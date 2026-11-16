@@ -11,7 +11,8 @@ pub(super) fn builder(
     org_id: i64,
     context: &ExecutionContext,
 ) -> LlmCallConfigBuilder {
-    let mut llm_config_builder = LlmCallConfigBuilder::from_config(config);
+    let mut llm_config_builder =
+        LlmCallConfigBuilder::from_config(config).with_metadata("purpose", "reason");
     // Inject embedder metadata first; system keys added below take precedence
     for (k, v) in embedder_metadata {
         llm_config_builder = llm_config_builder.with_metadata(k, v.clone());
@@ -24,6 +25,5 @@ pub(super) fn builder(
         .with_metadata("harness_id", harness_id.to_string())
         .with_metadata("turn_id", context.turn_id.to_string())
         .with_metadata("exec_id", context.exec_id.to_string())
-        .with_metadata("purpose", "reason")
         .with_metadata("org_id", format!("org_{:032x}", org_id))
 }
