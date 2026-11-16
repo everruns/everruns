@@ -936,6 +936,18 @@ pub(super) async fn apply_reactive_compaction(
                 config,
                 &summary_model,
             )?;
+            // Keep only attribution identifiers; the summary policy deliberately
+            // starts a separate request without arbitrary caller metadata.
+            for key in ["session_id", "turn_id", "agent_id", "org_id", "exec_id"] {
+                if let Some(value) = config.metadata.get(key) {
+                    summary_config
+                        .metadata
+                        .insert(key.to_owned(), value.clone());
+                }
+            }
+            summary_config
+                .metadata
+                .insert("purpose".into(), "compaction_summary".into());
             // Match portable continuity: internal summaries must also work on
             // models that do not accept a temperature override.
             summary_config.max_tokens = Some(2000);

@@ -24,5 +24,6 @@ pub(super) fn builder(
         .with_metadata("harness_id", harness_id.to_string())
         .with_metadata("turn_id", context.turn_id.to_string())
         .with_metadata("exec_id", context.exec_id.to_string())
+        .with_metadata("purpose", "reason")
         .with_metadata("org_id", format!("org_{:032x}", org_id))
 }
