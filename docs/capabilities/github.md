@@ -129,7 +129,7 @@ so a person cannot hide a finding by pasting a marker into their own comment.
 |---|---|---|
 | `acts_as` | `agent` | Whose GitHub identity the tools use: `agent`, `person`, or `person_or_agent`. See [Authentication](#authentication). |
 | `allow_pull_requests` | `false` | Adds `create_github_pull_request`. Pushing the branch also needs the GitHub App's **Contents: write** permission. |
-| `allow_merge` | `false` | Adds `mark_github_pull_request_ready` and `merge_github_pull_request`. Merging also needs the GitHub App's **Contents: write** permission. Independent of `allow_pull_requests`. |
+| `allow_merge` | `false` | Adds `mark_github_pull_request_ready` and `merge_github_pull_request`. Merging also needs the GitHub App's **Contents: write** permission. The agent's own App also asks for **Actions: write**, so the agent can re-run failed CI jobs on that work. Independent of `allow_pull_requests`. |
 | `private_issues_only` | `false` | `upsert_github_issue` refuses public repositories, so a finding is never disclosed in a public issue. |
 
 `upsert_github_comment` starts the comment with a hidden

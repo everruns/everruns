@@ -55,14 +55,30 @@ pub fn default_permissions() -> Value {
     })
 }
 
+/// What an agent does on GitHub beyond reading and commenting, which decides
+/// the write permissions its App asks for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AppNeeds {
+    /// Its `repositories` capability lets it push: a writable repository, or
+    /// leave to add one.
+    pub pushes_code: bool,
+    /// Its `github` capability lets it merge pull requests. An agent trusted to
+    /// merge green work may also re-run that work's failed CI jobs, so its App
+    /// asks for Actions write instead of read.
+    pub reruns_ci: bool,
+}
+
 /// Permissions an agent's App requests. Contents becomes writable only for an
-/// agent whose `repositories` capability lets it push (a writable repository,
-/// or leave to add one): every other agent keeps a read-only App, so a
-/// reviewer bot never gains push rights it does not use.
-pub fn agent_permissions(pushes_code: bool) -> Value {
+/// agent that pushes code, and Actions only for one that merges: every other
+/// agent keeps a read-only App, so a reviewer bot never gains push or CI
+/// rights it does not use.
+pub fn agent_permissions(needs: AppNeeds) -> Value {
     let mut permissions = default_permissions();
-    if pushes_code {
+    if needs.pushes_code {
         permissions["contents"] = json!("write");
+    }
+    if needs.reruns_ci {
+        permissions["actions"] = json!("write");
     }
     permissions
 }
@@ -96,7 +112,7 @@ pub fn scopes_from_permissions(permissions: &Value) -> Option<String> {
 /// Permissions an installation lacks compared with what new Apps request, as
 /// `name:level`. An App created before a permission was added keeps its old
 /// set until its owner updates it on GitHub and the installation accepts.
-pub fn missing_permissions(scopes: Option<&str>, pushes_code: bool) -> Vec<String> {
+pub fn missing_permissions(scopes: Option<&str>, needs: AppNeeds) -> Vec<String> {
     let granted: std::collections::HashMap<&str, &str> = scopes
         .unwrap_or_default()
         .split(',')
@@ -107,7 +123,7 @@ pub fn missing_permissions(scopes: Option<&str>, pushes_code: bool) -> Vec<Strin
         "read" => 1,
         _ => 0,
     };
-    let mut missing: Vec<String> = agent_permissions(pushes_code)
+    let mut missing: Vec<String> = agent_permissions(needs)
         .as_object()
         .into_iter()
         .flatten()
@@ -167,8 +183,8 @@ pub struct ManifestInput<'a> {
     pub frontend_url: &'a str,
     /// Row id the App will be stored under.
     pub app_row_id: Uuid,
-    /// Whether the agent pushes code, see [`agent_permissions`].
-    pub pushes_code: bool,
+    /// What the agent does on GitHub, see [`agent_permissions`].
+    pub needs: AppNeeds,
 }
 
 /// Build the manifest GitHub uses to create the App.
@@ -185,7 +201,7 @@ pub fn build_manifest(input: &ManifestInput<'_>) -> Value {
         "setup_url": format!("{api}/v1/github/apps/{}/setup", input.app_row_id),
         "setup_on_update": true,
         "public": false,
-        "default_permissions": agent_permissions(input.pushes_code),
+        "default_permissions": agent_permissions(input.needs),
         "default_events": DEFAULT_EVENTS,
     });
     if is_publicly_reachable(api) {
@@ -815,14 +831,30 @@ mod tests {
     fn missing_permissions_compares_levels_with_new_apps() {
         let all =
             "actions:read,checks:read,contents:read,issues:write,metadata:read,pull_requests:write";
-        assert!(missing_permissions(Some(all), false).is_empty());
+        assert!(missing_permissions(Some(all), AppNeeds::default()).is_empty());
         // An agent that pushes code needs Contents write on top.
-        assert_eq!(missing_permissions(Some(all), true), vec!["contents:write"]);
+        let pushes = AppNeeds {
+            pushes_code: true,
+            reruns_ci: false,
+        };
+        assert_eq!(
+            missing_permissions(Some(all), pushes),
+            vec!["contents:write"]
+        );
+        // An agent that merges needs Actions write, so it can re-run failed jobs.
+        let merges = AppNeeds {
+            pushes_code: false,
+            reruns_ci: true,
+        };
+        assert_eq!(
+            missing_permissions(Some(all), merges),
+            vec!["actions:write"]
+        );
         // An App created before CI triggers.
         assert_eq!(
             missing_permissions(
                 Some("contents:read,issues:write,metadata:read,pull_requests:write"),
-                false
+                AppNeeds::default()
             ),
             vec!["actions:read", "checks:read"]
         );
@@ -832,11 +864,11 @@ mod tests {
                 Some(
                     "actions:write,checks:read,contents:write,issues:read,metadata:read,pull_requests:write"
                 ),
-                false
+                AppNeeds::default()
             ),
             vec!["issues:write"]
         );
-        assert_eq!(missing_permissions(None, false).len(), 6);
+        assert_eq!(missing_permissions(None, AppNeeds::default()).len(), 6);
     }
 
     #[test]
@@ -952,7 +984,7 @@ mod tests {
             api_base_url: "https://app.everruns.com/api/",
             frontend_url: "https://app.everruns.com",
             app_row_id: id,
-            pushes_code: false,
+            needs: AppNeeds::default(),
         });
         assert_eq!(
             manifest["hook_attributes"]["url"],
@@ -973,9 +1005,26 @@ mod tests {
             api_base_url: "https://app.everruns.com/api/",
             frontend_url: "https://app.everruns.com",
             app_row_id: id,
-            pushes_code: true,
+            needs: AppNeeds {
+                pushes_code: true,
+                reruns_ci: false,
+            },
         });
         assert_eq!(pushing["default_permissions"]["contents"], "write");
+        assert_eq!(pushing["default_permissions"]["actions"], "read");
+        assert_eq!(manifest["default_permissions"]["actions"], "read");
+        let merging = build_manifest(&ManifestInput {
+            name: "housekeeper-abc123",
+            api_base_url: "https://app.everruns.com/api/",
+            frontend_url: "https://app.everruns.com",
+            app_row_id: id,
+            needs: AppNeeds {
+                pushes_code: false,
+                reruns_ci: true,
+            },
+        });
+        assert_eq!(merging["default_permissions"]["actions"], "write");
+        assert_eq!(merging["default_permissions"]["contents"], "read");
         assert_eq!(manifest["public"], false);
         assert!(
             manifest["default_events"]
@@ -992,7 +1041,7 @@ mod tests {
             api_base_url: "http://localhost:27100/api",
             frontend_url: "http://localhost:27100",
             app_row_id: Uuid::nil(),
-            pushes_code: false,
+            needs: AppNeeds::default(),
         });
         assert!(manifest.get("hook_attributes").is_none());
         assert_eq!(manifest["default_events"], json!([]));

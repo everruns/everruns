@@ -141,6 +141,8 @@ pub struct GitHubConfig {
     /// so the agent can take a pull request out of draft and merge it. GitHub
     /// must report it ready: no conflicts, required reviews in, every check
     /// passed. Protect the branch on GitHub to set what "ready" requires.
+    /// The agent's own GitHub App also asks for Actions write, so it can
+    /// re-run failed CI jobs on that work.
     #[schemars(title = "Merge pull requests")]
     pub allow_merge: bool,
     /// Refuse to file issues on public repositories, so findings such as
@@ -149,7 +151,17 @@ pub struct GitHubConfig {
     pub private_issues_only: bool,
 }
 
+/// The `github` capability's id.
+pub const GITHUB_CAPABILITY_ID: &str = "github";
+
 impl GitHubConfig {
+    /// Whether a stored `github` capability config lets the agent merge pull
+    /// requests. Its GitHub App then asks for Actions write, so the agent can
+    /// re-run failed CI jobs of the work it merges.
+    pub fn config_allows_merge(config: &serde_json::Value) -> bool {
+        Self::parse(config).is_ok_and(|config| config.allow_merge)
+    }
+
     fn parse(config: &serde_json::Value) -> Result<Self, String> {
         if config.is_null() {
             return Ok(Self::default());
@@ -160,7 +172,7 @@ impl GitHubConfig {
 
 impl Capability for GitHubCapability {
     fn id(&self) -> &str {
-        "github"
+        GITHUB_CAPABILITY_ID
     }
 
     fn name(&self) -> &str {
