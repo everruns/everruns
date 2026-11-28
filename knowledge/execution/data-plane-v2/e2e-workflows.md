@@ -41,7 +41,8 @@ a dispatch names.
 - A failed row gets one retry; both attempts are reported.
 - No skipped rows: a row that cannot run reports a failure.
 - The last row checks the database: the org is placed on the data plane and
-  the server's own `sessions` table is empty, so every row ran on v2.
+  every session record the server keeps has a data plane summary (channels
+  and triggers keep a record), so every row ran on v2.
 
 ## Rows
 
@@ -56,7 +57,7 @@ a dispatch names.
 | 7 | Knowledge, memory, SQL | a knowledge page is read, a fact remembered across sessions, a session database queried | in the suite (`memory`: memory across sessions and SQL; `knowledge`: the bundled `everruns-docs` collection read through `/knowledge`) |
 | 8 | Approvals | a guarded tool waits, runs once approved; auto-approval skips the wait | in the suite (`approvals`) |
 | 9 | Spend | usage reaches the control plane; a session at zero balance is refused | in the suite (`spend`: a session token budget of 1) |
-| 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | to add |
+| 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | in the suite (`slack`: signed Events API mentions start a v2 session bound to the thread, the agent answers, a thread reply reuses it; the post back to a real workspace, later) |
 | 11 | Moves | a v1 session moves to v2 and continues | to add |
 | 12 | Console | chat, the Threads panel and the Files tab render a v2 session | to add |
 

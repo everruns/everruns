@@ -15,10 +15,10 @@
 //   in scripts/e2e-compose-openrouter.mjs: it is never sent to the API,
 //   printed or written outside the run's private .env.
 // - The last check reads the database: the org must be placed on the data
-//   plane and the server's own sessions table must stay empty, so every
-//   row ran on v2.
+//   plane and every session record the server keeps must be the data
+//   plane's, so every row ran on v2.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { appendFile, copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 if (process.argv.includes("--help")) {
   console.log(`Usage: OPENROUTER_API_KEY=... EVERRUNS_TAG=<image tag> node scripts/e2e-v2-workflows.mjs [row ...]
-Rows: chat coding threads spawn schedules approvals memory spend scripts mcp knowledge.
+Rows: chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge.
 Default: every row.
 Optional: OPENROUTER_MODEL (default openai/gpt-6-luna), E2E_PORT (default 19400),
 E2E_REPORT (JSON report path), KEEP_STACK=1 (leave the stack running),
@@ -249,6 +249,10 @@ function stream(id, stop) {
   stop.finally(() => controller.abort());
   return { seen, done };
 }
+
+/** One value from the stack's database. */
+const sql = async (query) =>
+  (await compose(["exec", "-T", "postgres", "psql", "-U", "everruns", "-d", "everruns", "-tAc", query], { quiet: true })).trim();
 
 // --- Rows -------------------------------------------------------------------
 
@@ -628,6 +632,83 @@ const rows = {
     return { mcp_calls: served.length };
   },
 
+  /**
+   * A Slack mention starts a v2 session bound to its thread and the agent
+   * answers; a reply in the thread lands in the same session. Events come
+   * signed as Slack signs them; the bot token is a placeholder, so this
+   * checks the channel's v2 path and not the post back to Slack.
+   */
+  async slack() {
+    const agentId = await agent("slack", "You are a helpful assistant in Slack. Keep answers to one sentence.");
+    const signingSecret = randomBytes(16).toString("hex");
+    const channel = await post(`/agents/${agentId}/channels`, {
+      channel_type: "slack",
+      channel_config: {
+        signing_secret: signingSecret,
+        bot_token: "xoxb-e2e-placeholder",
+        team_id: "T_E2E",
+        session_strategy: "per_thread",
+      },
+      enabled: true,
+    });
+    await post(`/agents/${agentId}/channels/${channel.id}/publish`, {});
+    const send = async (event) => {
+      const body = JSON.stringify({
+        type: "event_callback",
+        team_id: "T_E2E",
+        event_id: `Ev${randomBytes(6).toString("hex")}`,
+        event,
+      });
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signature = `v0=${createHmac("sha256", signingSecret).update(`v0:${timestamp}:${body}`).digest("hex")}`;
+      const response = await fetch(`${base}/api/v1/channels/${channel.id}/slack/events`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Slack-Request-Timestamp": timestamp,
+          "X-Slack-Signature": signature,
+        },
+        body,
+        signal: AbortSignal.timeout(30_000),
+      });
+      assert(response.ok, `Slack event: HTTP ${response.status} ${(await response.text()).slice(0, 200)}`);
+    };
+    const threadTs = `${Math.floor(Date.now() / 1000)}.${String(agents).padStart(6, "0")}`;
+    await send({ type: "app_mention", text: "<@U_BOT> what is 2 plus 2?", user: "U_E2E", channel: "C_E2E", ts: threadTs });
+    let sessionId;
+    const deadline = Date.now() + 120_000;
+    while (!sessionId && Date.now() < deadline) {
+      const bound = await sql(
+        `SELECT session_id FROM channel_bindings WHERE binding_key LIKE '%${threadTs}' LIMIT 1`,
+      );
+      if (bound) sessionId = `session_${bound.replaceAll("-", "")}`;
+      else await delay(2000);
+    }
+    assert(sessionId, "the mention bound no session to its thread");
+    const onV2 = Number(await sql(`SELECT count(*) FROM dp_session_summaries WHERE session_id = '${sessionId}'`));
+    assert.equal(onV2, 1, "the thread's session is not on the data plane");
+    const answered = async (count) => {
+      const until = Date.now() + 240_000;
+      while (Date.now() < until) {
+        const all = await events(sessionId);
+        if (all.filter((e) => e.type === "turn.completed").length >= count) return all;
+        const failed = all.find((e) => e.type === "turn.failed");
+        assert(!failed, `turn failed: ${JSON.stringify(failed?.data).slice(0, 300)}`);
+        await delay(2000);
+      }
+      throw new Error(`the Slack session did not finish turn ${count} in 240s`);
+    };
+    const first = await answered(1);
+    assert(first.some((e) => e.type === "output.message.completed"), "the agent did not answer the mention");
+
+    const replyTs = `${Math.floor(Date.now() / 1000)}.${String(agents + 500000).padStart(6, "0")}`;
+    await send({ type: "message", text: "And 3 plus 3?", user: "U_E2E", channel: "C_E2E", ts: replyTs, thread_ts: threadTs });
+    await answered(2);
+    const bindings = Number(await sql(`SELECT count(DISTINCT session_id) FROM channel_bindings WHERE binding_key LIKE '%${threadTs}'`));
+    assert.equal(bindings, 1, "the thread reply started another session");
+    return { session: sessionId };
+  },
+
   /** An attached knowledge collection (the bundled docs) is read through its mount. */
   async knowledge() {
     const id = await session(
@@ -687,10 +768,16 @@ for (const name of selected) {
 }
 if (!setupError) {
   try {
-    const sql = async (query) =>
-      (await compose(["exec", "-T", "postgres", "psql", "-U", "everruns", "-d", "everruns", "-tAc", query], { quiet: true })).trim();
     const placed = Number(await sql("SELECT count(*) FROM dp_orgs"));
-    const v1 = Number(await sql("SELECT count(*) FROM sessions"));
+    // Channel and trigger sessions keep a control-plane record; one runs on
+    // v2 when the data plane holds its summary, so v1 means a record
+    // without one.
+    const v1 = Number(
+      await sql(
+        "SELECT count(*) FROM sessions s WHERE NOT EXISTS (SELECT 1 FROM dp_session_summaries d" +
+          " WHERE d.session_id = 'session_' || replace(s.id::text, '-', ''))",
+      ),
+    );
     const ok = placed >= 1 && v1 === 0;
     report.rows.push({ name: "ran on v2", ok, attempts: [{ ok, detail: { placed_orgs: placed, v1_sessions: v1 } }] });
   } catch (error) {
