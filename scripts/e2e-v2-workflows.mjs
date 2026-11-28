@@ -28,9 +28,11 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 if (process.argv.includes("--help")) {
   console.log(`Usage: OPENROUTER_API_KEY=... EVERRUNS_TAG=<image tag> node scripts/e2e-v2-workflows.mjs [row ...]
-Rows: ${"chat coding threads"}. Default: every row.
+Rows: chat coding threads spawn schedules approvals memory spend scripts mcp knowledge.
+Default: every row.
 Optional: OPENROUTER_MODEL (default openai/gpt-6-luna), E2E_PORT (default 19400),
-E2E_REPORT (JSON report path), KEEP_STACK=1 (leave the stack running).
+E2E_REPORT (JSON report path), KEEP_STACK=1 (leave the stack running),
+E2E_PULL=0 (use local images, never pull).
 Writes a pass/fail table to $GITHUB_STEP_SUMMARY when set.`);
   process.exit(0);
 }
@@ -95,8 +97,13 @@ async function startStack() {
     "",
   ];
   await writeFile(join(work, ".env"), lines.join("\n"), { mode: 0o600 });
-  await compose(["pull", "--quiet"], { timeout: 900_000 });
-  await compose(["up", "-d", "--wait", "--wait-timeout", "240"], { timeout: 300_000 });
+  // E2E_PULL=0 runs locally built images (a lab machine without registry
+  // access to unpublished tags); the default pulls the tag under test.
+  const pull = process.env.E2E_PULL !== "0";
+  if (pull) await compose(["pull", "--quiet"], { timeout: 900_000 });
+  await compose(["up", "-d", "--wait", "--wait-timeout", "240", ...(pull ? [] : ["--pull", "never"])], {
+    timeout: 300_000,
+  });
   for (let i = 0; i < 90; i++) {
     if ((await fetch(`${base}/health`).catch(() => undefined))?.ok) break;
     await delay(2000);
@@ -552,6 +559,97 @@ const rows = {
       assert(!turn.some((e) => e.type === "turn.completed"), "a session over its budget completed a turn");
     }
     return { model_calls: cost.model_calls, over_budget_status: refused.status };
+  },
+
+  /** A trigger runs one of the agent's saved scripts without a model call. */
+  async scripts() {
+    const agentId = await agent(
+      "scripts",
+      "You are a helpful assistant. Keep answers short.",
+      ["bashkit_shell", { ref: "shell_code_mode", config: { mode: "cli" } }],
+    );
+    await post(`/agents/${agentId}/scripts`, {
+      name: "greet",
+      description: "Print a greeting for the word on stdin.",
+      body: 'echo "script-ok-$(jq -r .word)"',
+    });
+    const trigger = await post(`/agents/${agentId}/triggers`, {
+      trigger_type: "schedule",
+      cron_expression: "0 0 1 1 *",
+      message: "Run the greeting",
+      script: { script: "greet", input: { word: "kestrel" } },
+    });
+    const fired = await post(`/agents/${agentId}/triggers/${trigger.id}/trigger`, {});
+    let sessionId = fired?.session_id;
+    let messageId = fired?.input_message_id;
+    const deadline = Date.now() + 120_000;
+    while (!sessionId && Date.now() < deadline) {
+      const runs = (await get(`/agents/${agentId}/triggers/${trigger.id}/runs`)).data ?? [];
+      sessionId = runs.find((run) => run.session_id)?.session_id;
+      messageId = runs.find((run) => run.input_message_id)?.input_message_id;
+      if (!sessionId) await delay(2000);
+    }
+    assert(sessionId, `the trigger started no session: ${JSON.stringify(fired).slice(0, 300)}`);
+    let turn;
+    while (Date.now() < deadline) {
+      const all = await events(sessionId);
+      if (all.some((e) => e.type === "turn.completed" || e.type === "turn.failed")) {
+        turn = messageId ? await turnOf(sessionId, messageId, { timeout: 30_000 }) : all;
+        break;
+      }
+      await delay(2000);
+    }
+    assert(turn, "the script run did not finish in 120s");
+    const ran = turn.find((e) => e.type === "tool.completed" && e.data?.tool_name === "bash");
+    assert(ran?.data?.success, `the script's bash call did not succeed: ${JSON.stringify(tools(turn))}`);
+    assert(
+      JSON.stringify(ran.data.result ?? "").includes("script-ok-kestrel"),
+      `the script's output is missing: ${JSON.stringify(ran.data.result ?? "").slice(0, 300)}`,
+    );
+    return { session: sessionId };
+  },
+
+  /** An MCP server on the agent serves a tool call (Microsoft Learn, public, no credentials). */
+  async mcp() {
+    const id = await session(
+      await post("/agents", {
+        name: `e2e-mcp-${runId}-${++agents}`,
+        system_prompt:
+          "You answer questions about Microsoft products by searching Microsoft Learn with your learn tools. Always search before answering, then answer in one sentence.",
+        default_model_id: modelId,
+        mcp_servers: { learn: { url: "https://learn.microsoft.com/api/mcp" } },
+      }).then((created) => created.id),
+    );
+    const turn = await turnOf(id, (await say(id, "What is Azure Functions? Search Microsoft Learn first.")).id, {
+      timeout: 300_000,
+    });
+    const served = tools(turn).filter((t) => t.name?.startsWith("mcp_learn__"));
+    assert(served.some((t) => t.ok), `no MCP tool call succeeded: ${JSON.stringify(tools(turn))}`);
+    return { mcp_calls: served.length };
+  },
+
+  /** An attached knowledge collection (the bundled docs) is read through its mount. */
+  async knowledge() {
+    const id = await session(
+      await agent(
+        "knowledge",
+        "You answer from the attached knowledge. Read /knowledge/index.md first, then the files it points to, with your file tools. Answer in one sentence.",
+        ["session_file_system", { ref: "knowledge", config: { collections: ["everruns-docs"], automatic: false } }],
+      ),
+    );
+    const turn = await turnOf(id, (await say(id, "Using the attached knowledge, what is a harness in Everruns?")).id, {
+      timeout: 300_000,
+    });
+    const calls = turn
+      .filter((e) => e.type === "tool.call_requested")
+      .flatMap((e) => e.data?.tool_calls ?? [])
+      .filter((call) => JSON.stringify(call.arguments ?? {}).includes("/knowledge"));
+    const done = new Map(
+      turn.filter((e) => e.type === "tool.completed").map((e) => [e.data?.tool_call_id, e.data?.success]),
+    );
+    const read = calls.filter((call) => done.get(call.id));
+    assert(read.length > 0, `nothing under /knowledge was read: ${JSON.stringify(tools(turn))}`);
+    return { knowledge_reads: read.length };
   },
 };
 

@@ -51,9 +51,9 @@ a dispatch names.
 | 2 | Coding | the agent writes and edits files, runs bash, and the session's git diff lists the edit | in the suite (session files and the in-process shell; the repositories Changes panel needs a sandbox, later) |
 | 3 | Threads | `start_thread` runs a child that asks its parent with `ask_parent`, gets the answer, calls `finish`; the assignment succeeds | in the suite |
 | 4 | Spawned agents | the parent spawns another agent, which runs and reports back | in the suite (`spawn`) |
-| 5 | Schedules and triggers | a schedule fires on time; a saved-script trigger runs | in the suite (`schedules`: a one-off schedule the agent creates; the saved-script trigger later) |
-| 6 | MCP | an org MCP server and a person's own connection both serve a tool call | to add |
-| 7 | Knowledge, memory, SQL | a knowledge page is read, a fact remembered across sessions, a session database queried | in the suite (`memory`: memory across sessions and SQL; knowledge pages later) |
+| 5 | Schedules and triggers | a schedule fires on time; a saved-script trigger runs | in the suite (`schedules`: a one-off schedule the agent creates; `scripts`: a manual fire of a trigger that runs a saved script, checked by the script's output) |
+| 6 | MCP | an org MCP server and a person's own connection both serve a tool call | in the suite (`mcp`: a public server on the agent, Microsoft Learn; a person's own connection needs an OAuth account, later) |
+| 7 | Knowledge, memory, SQL | a knowledge page is read, a fact remembered across sessions, a session database queried | in the suite (`memory`: memory across sessions and SQL; `knowledge`: the bundled `everruns-docs` collection read through `/knowledge`) |
 | 8 | Approvals | a guarded tool waits, runs once approved; auto-approval skips the wait | in the suite (`approvals`) |
 | 9 | Spend | usage reaches the control plane; a session at zero balance is refused | in the suite (`spend`: a session token budget of 1) |
 | 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | to add |
