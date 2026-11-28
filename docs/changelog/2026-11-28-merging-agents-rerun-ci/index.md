@@ -20,7 +20,12 @@ asks for **Actions: write** on its own GitHub App, and can re-run those jobs
 itself:
 
 ```json
-{ "ref": "github", "config": { "allow_merge": true } }
+{
+  "ref": "github",
+  "config": {
+    "allow_merge": true
+  }
+}
 ```
 
 Agents that only review or comment keep read-only Actions. An existing
