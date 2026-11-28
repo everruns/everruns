@@ -731,7 +731,7 @@ impl ReasonAtom {
 
         let thinking_enabled = reasoning_effort.is_some();
         if thinking_enabled {
-            tracing::info!(
+            tracing::debug!(
                 session_id = %session_id,
                 turn_id = %context.turn_id,
                 "ReasonAtom: emitting reason.thinking.started event"
@@ -754,7 +754,7 @@ impl ReasonAtom {
                     "ReasonAtom: failed to emit reason.thinking.started event"
                 );
             } else {
-                tracing::info!(
+                tracing::debug!(
                     session_id = %session_id,
                     "ReasonAtom: reason.thinking.started event emitted successfully"
                 );
@@ -1180,7 +1180,7 @@ impl ReasonAtom {
                         if time_to_first_token_ms.is_none() && !llm_config.prefer_non_streaming {
                             let ttft = llm_start.elapsed().as_millis() as u64;
                             time_to_first_token_ms = Some(ttft);
-                            tracing::info!(
+                            tracing::debug!(
                                 session_id = %session_id,
                                 time_to_first_token_ms = ttft,
                                 "ReasonAtom: received first token from LLM"

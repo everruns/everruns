@@ -113,6 +113,18 @@ pub struct DpSessionSummary<'a> {
     pub last_activity_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// A feed record the control plane failed to store (`dp_feed_failures`).
+pub struct DpFeedFailure<'a> {
+    pub source: &'a str,
+    pub incarnation: i64,
+    pub index: i64,
+    pub ordinal: i64,
+    pub org_id: Option<i64>,
+    pub kind: &'a str,
+    pub session_id: Option<&'a str>,
+    pub error: &'a str,
+}
+
 /// The channel the dispatcher listens on; the payload is the org id.
 pub const DP_CONFIG_CHANNEL: &str = "dp_config";
 
@@ -442,6 +454,46 @@ impl Database {
                 .fetch_one(&self.pool)
                 .await?,
         )
+    }
+
+    /// Count one failure to store a feed record (`dp_feed_failures`); whether
+    /// it is parked now, so the feed moves past it. It parks once it has
+    /// failed `park_after_attempts` times over at least `park_after_secs`.
+    pub async fn dp_feed_record_failed(
+        &self,
+        failure: DpFeedFailure<'_>,
+        park_after_attempts: i32,
+        park_after_secs: f64,
+    ) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "INSERT INTO dp_feed_failures
+                (source, incarnation, record_index, record_ordinal, org_id, kind, session_id, error)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (source, incarnation, record_index, record_ordinal) DO UPDATE
+               SET attempts = dp_feed_failures.attempts + 1,
+                   error = excluded.error,
+                   last_failed_at = now(),
+                   parked_at = CASE
+                     WHEN dp_feed_failures.parked_at IS NULL
+                      AND dp_feed_failures.attempts + 1 >= $9
+                      AND now() - dp_feed_failures.first_failed_at >= make_interval(secs => $10)
+                     THEN now()
+                     ELSE dp_feed_failures.parked_at
+                   END
+             RETURNING parked_at IS NOT NULL",
+        )
+        .bind(failure.source)
+        .bind(failure.incarnation)
+        .bind(failure.index)
+        .bind(failure.ordinal)
+        .bind(failure.org_id)
+        .bind(failure.kind)
+        .bind(failure.session_id)
+        .bind(failure.error)
+        .bind(park_after_attempts)
+        .bind(park_after_secs)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     pub async fn dp_set_feed_position(

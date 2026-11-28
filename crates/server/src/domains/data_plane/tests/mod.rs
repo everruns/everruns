@@ -1136,6 +1136,7 @@ async fn an_orgs_agents_are_in_its_data_planes_catalog() {
 
 mod calls;
 mod event_tap;
+mod feed_parking;
 mod mcp;
 mod memory;
 mod moves;
