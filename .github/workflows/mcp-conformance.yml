@@ -33,7 +33,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
+  CARGO_NET_RETRY: 10
+  CARGO_HTTP_MULTIPLEXING: "false"
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
 jobs:
   base:
@@ -46,9 +50,7 @@ jobs:
           persist-credentials: false
       - run: bash scripts/ci-prepare-disk.sh
       - run: bash scripts/ci-prepare-linker.sh
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: "1.96.0"
+      - uses: dtolnay/rust-toolchain@1.96.0
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -76,9 +78,7 @@ jobs:
           persist-credentials: false
       - run: bash scripts/ci-prepare-disk.sh
       - run: bash scripts/ci-prepare-linker.sh
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: "1.96.0"
+      - uses: dtolnay/rust-toolchain@1.96.0
       - uses: actions/setup-node@v7
         with:
           node-version: "24"

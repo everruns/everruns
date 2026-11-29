@@ -20,8 +20,11 @@ for arg in "$@"; do
 done
 
 apply_port_prefix_defaults
-HTTP_ADDR_DEFAULT="0.0.0.0:${API_PORT}"
-SERVER_GRPC_BIND_ADDR_DEFAULT="0.0.0.0:${WORKER_GRPC_PORT}"
+# Default local dev listeners to loopback so AUTH_MODE=none (anonymous admin)
+# and unauthenticated worker gRPC are not exposed on LAN interfaces; callers can
+# still override HTTP_ADDR / SERVER_GRPC_BIND_ADDR explicitly when needed.
+HTTP_ADDR_DEFAULT="127.0.0.1:${API_PORT}"
+SERVER_GRPC_BIND_ADDR_DEFAULT="127.0.0.1:${WORKER_GRPC_PORT}"
 SERVER_GRPC_ADDRESS_DEFAULT="127.0.0.1:${WORKER_GRPC_PORT}"
 PROXY_URL_DEFAULT="http://localhost:${PROXY_PORT}"
 VALKEY_URL_DEFAULT="redis://localhost:${VALKEY_PORT}"
