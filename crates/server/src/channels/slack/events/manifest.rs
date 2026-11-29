@@ -364,7 +364,15 @@ pub(crate) fn build_manifest_yaml(
 ) -> String {
     let escaped_name = yaml_escape(&build_app_name(app_name));
     let name = &escaped_name;
-    let display_name = yaml_escape(display_name);
+    // Slack derives the bot username from this field and rejects non-ASCII
+    // names with `bad_username`, even when the app name itself is valid.
+    let bot_display_name =
+        if display_name.is_ascii() && display_name.chars().any(|c| c.is_ascii_alphanumeric()) {
+            display_name
+        } else {
+            "Everruns agent"
+        };
+    let display_name = yaml_escape(bot_display_name);
     let short_desc = yaml_escape(&build_short_description(app_name, app_description));
     let long_desc = build_long_description(app_name, app_description);
     let long_desc = yaml_escape(&long_desc);
