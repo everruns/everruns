@@ -344,7 +344,11 @@ export function SessionProvider({
     !(readOnlyWhenArchived && session?.archived_at) &&
     !!session &&
     isChatThread(session) &&
-    (pathname === "/chat" || pathname === "/chats" || pathname === `/chats/${sessionId}`);
+    (pathname === "/chat" ||
+      pathname === "/chats" ||
+      pathname === `/chats/${sessionId}` ||
+      pathname.startsWith(`/chats/${sessionId}/threads/`) ||
+      pathname.endsWith(`/threads/${sessionId}`));
   const canSendWebMcpMessage = effectiveStatus === "idle" || effectiveStatus === "started";
 
   const sendMessageTool = useMemo<WebMcpToolDefinition>(

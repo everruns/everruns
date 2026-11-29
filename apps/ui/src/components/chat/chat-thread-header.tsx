@@ -109,12 +109,15 @@ export function ChatThreadHeader({
   contextLabel,
   layout = "chat",
   showPin = true,
+  leading,
   extraActions,
   threadMode = false,
 }: {
   contextLabel?: ReactNode;
   layout?: "chat" | "page";
   showPin?: boolean;
+  /** Before the avatar: the chat picker, or the way back from a thread. */
+  leading?: ReactNode;
   extraActions?: ReactNode;
   threadMode?: boolean;
   session: Session;
@@ -209,6 +212,7 @@ export function ChatThreadHeader({
     // A named container: beside a page the chat pane is narrow, so action labels
     // collapse to icons by the pane's width, not the viewport's.
     <div className="@container/chathead flex min-w-0 items-center gap-3 border-b border-border/70 bg-background/70 px-4 py-3 backdrop-blur-[1px] sm:px-6">
+      {leading && <div className="-ml-2 flex shrink-0 items-center">{leading}</div>}
       <AgentAvatar name={counterpart} avatar={agent?.avatar} />
       <div className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-center gap-2">
