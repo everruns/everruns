@@ -99,7 +99,9 @@ setup and `.deepsec/AGENTS.md` for agent usage.
   [`deny.toml`](../../deny.toml) owns the exception;
   [`test-nonworkspace-advisories.sh`](../../scripts/test-nonworkspace-advisories.sh)
   checks every committed lockfile so the advisory-ID exception cannot hide an
-  unfixed version elsewhere. Remove the exception when the legacy upstream has
+  unfixed version elsewhere. The license/advisory workflow runs the scope check
+  even for lockfile-only changes, and toolchain changes trigger that workflow.
+  Remove the exception when the legacy upstream has
   a supported fix. Normal dependency updates retain the seven-day floor.
 - **Alert visibility**: `.github/workflows/security-alerts.yml` publishes only
   aggregate code-scanning and Dependabot alert counts into a job log daily; alert

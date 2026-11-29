@@ -58,6 +58,11 @@ done
 grep -qE "^[[:space:]]*run:[[:space:]]*$GUARD[[:space:]]*$" "$WORKFLOW" ||
   fail "$WORKFLOW must have a 'run: $GUARD' step"
 
+# The scope check must run in the advisory workflow too: the general shell-test
+# job can be skipped for a lockfile-only or toolchain-only change.
+grep -qE '^[[:space:]]*run:[[:space:]]*bash scripts/test-nonworkspace-advisories\.sh[[:space:]]*$' "$WORKFLOW" ||
+  fail "$WORKFLOW must run the advisory exception scope check"
+
 # Path filters must cover every discovered lockfile, or a lockfile-only change
 # lands without the guard ever running.
 paths_block="$(awk '/^on:/{on=1} on && /^jobs:/{exit} on{print}' "$WORKFLOW")"
@@ -73,6 +78,11 @@ for dir in "${discovered[@]}"; do
   done < <(printf '%s\n' "$paths_block" | sed -n "s/^[[:space:]]*-[[:space:]]*'\(.*\)'[[:space:]]*$/\1/p")
 
   [ "$covered" -eq 1 ] || fail "$WORKFLOW paths filters do not cover $lock"
+done
+
+for input in rust-toolchain.toml scripts/test-nonworkspace-advisories.sh; do
+  grep -qF -- "- '$input'" <<< "$paths_block" ||
+    fail "$WORKFLOW paths filters do not cover $input"
 done
 
 # cargo-deny ignores advisory IDs across versions. Keep the legacy stable-only

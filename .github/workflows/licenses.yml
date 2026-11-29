@@ -9,6 +9,8 @@ on:
       - 'crates/**'
       - 'crates/integrations/**'
       - 'deny.toml'
+      - 'rust-toolchain.toml'
+      - 'scripts/test-nonworkspace-advisories.sh'
       - '.github/workflows/licenses.yml'
       # Non-workspace lockfiles: separate dependency trees the root cargo-deny
       # run never resolves. Kept in sync by scripts/test-nonworkspace-advisories.sh.
@@ -22,6 +24,8 @@ on:
       - 'crates/**'
       - 'crates/integrations/**'
       - 'deny.toml'
+      - 'rust-toolchain.toml'
+      - 'scripts/test-nonworkspace-advisories.sh'
       - '.github/workflows/licenses.yml'
       - '**/Cargo.lock'
       - 'scripts/lib/check-nonworkspace-advisories.sh'
@@ -75,6 +79,9 @@ jobs:
             cargo install cargo-deny --version "$CARGO_DENY_VERSION" --locked
           fi
           cargo deny --version
+
+      - name: Check advisory exception scope and scan wiring
+        run: bash scripts/test-nonworkspace-advisories.sh
 
       - name: Check licenses
         run: cargo deny check licenses
