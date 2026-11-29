@@ -2,6 +2,10 @@
 
 ## 2026-11-29
 
+- Record the maintainer-approved [Curve25519 security exception](security/security-testing.md):
+  update fixed releases immediately, retain only the unreachable stable-toolchain
+  legacy advisory, and guard its scope across all committed lockfiles.
+
 - [Native submission idempotency](framework/engine-durable-sessions.md): opaque,
   session-scoped keys reuse transactional admission receipts. Concurrent and
   restarted retries return the first insertion's identity and outcome without

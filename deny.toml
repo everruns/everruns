@@ -13,7 +13,14 @@ unmaintained = "none"
 # Advisory IDs to ignore, each with a justification comment. Prefer upgrading the
 # affected crate over ignoring; only ignore when no upstream fix path exists and
 # the advisory is not reachable in our usage.
-ignore = []
+ignore = [
+    # nkeys still requires curve25519-dalek 4.1.3, with no patched 4.x release.
+    # Its affected AVX-512 backend is nightly-only; production builds use the
+    # pinned stable toolchain. The 5.x lockfiles use the fixed 5.1.0 release.
+    # scripts/test-nonworkspace-advisories.sh rejects older versions elsewhere
+    # and a nightly production toolchain while this exception is present.
+    { id = "RUSTSEC-2026-0620", reason = "Unreachable on stable for the unpatched nkeys 4.1.3 dependency; all 5.x locks upgraded to 5.1.0" },
+]
 
 [licenses]
 # Allow these license types
