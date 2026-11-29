@@ -150,6 +150,11 @@ impl Default for DeliveryOptions {
 #[path = "delivery_checkpoint.rs"]
 mod checkpoint_state;
 
+#[path = "delivery_events.rs"]
+mod events;
+use events::*;
+pub use events::{is_setup_error_code, response_text};
+
 /// One session event, as reply delivery reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeliveryEvent {
@@ -251,10 +256,16 @@ pub struct TurnDelivery {
     telemetry: DeliveryTelemetry,
     /// Messages whose stream could not open; they post when complete.
     unstreamable: HashSet<String>,
+    /// Text seen before a stream opens, while it may still begin a ```a2ui
+    /// block: such a reply is posted whole so the channel can draw it natively.
+    preopen: BTreeMap<String, String>,
     /// Messages that started as working notes (explicit communication).
     notes: HashSet<String>,
     /// The agent sent a message with `send_message` this turn.
     sent_explicitly: bool,
+    /// The turn was started by the platform (a schedule, trigger, webhook or
+    /// wake), not by a person, so a quiet finish needs no notice.
+    automated: bool,
     /// The `error_code` of this turn's `turn.failed`, if it failed.
     failure_code: Option<String>,
     /// Platform keys of the messages this delivery knows, by message id.
@@ -292,8 +303,10 @@ impl TurnDelivery {
             progress: TaskProgress::default(),
             telemetry: DeliveryTelemetry::default(),
             unstreamable: HashSet::new(),
+            preopen: BTreeMap::new(),
             notes: HashSet::new(),
             sent_explicitly: false,
+            automated: false,
             failure_code: None,
             keys: HashMap::new(),
             new_links: Vec::new(),
@@ -495,6 +508,7 @@ impl TurnDelivery {
                 if let Some(carrier) = &event.turn_traceparent {
                     self.telemetry.anchor(carrier);
                 }
+                self.automated = is_automated_origin(&event.data);
                 self.set_status(self.options.thinking_status.clone()).await;
             }
             SESSION_TITLE_UPDATED => {
@@ -609,7 +623,11 @@ impl TurnDelivery {
         // before failing; the person still needs to know the request ended.
         let explicit_failure =
             self.sent_explicitly && matches!(event_type, TURN_FAILED | TURN_CANCELLED);
-        if (!self.delivered || explicit_failure) && !self.needs_recovery().await {
+        // Nobody is waiting on a platform-started turn that ended quietly, so
+        // "finished without a reply" would only be noise. Failures still post.
+        let quiet_automated = self.automated && event_type == TURN_COMPLETED;
+        if (!self.delivered || explicit_failure) && !quiet_automated && !self.needs_recovery().await
+        {
             let notice = self.notice(event_type);
             if let Err(error) = self.post(notice).await {
                 warn!(session_id = %self.session_id, %error, "channel: could not post the end-of-turn notice");
@@ -626,9 +644,30 @@ impl TurnDelivery {
             return;
         }
         let delta = data.get("delta").and_then(Value::as_str).unwrap_or("");
-        let accumulated = data.get("accumulated").and_then(Value::as_str);
+        let mut accumulated = data.get("accumulated").and_then(Value::as_str);
+        let seen;
 
         if !self.streams.contains_key(message_id) {
+            // Generative UI is drawn by the channel from the whole message, so a
+            // reply that opens with a ```a2ui block is never streamed.
+            seen = match accumulated {
+                Some(full) => full.to_string(),
+                None => {
+                    let mut text = self.preopen.remove(message_id).unwrap_or_default();
+                    text.push_str(delta);
+                    text
+                }
+            };
+            let head = seen.trim_start();
+            if head.starts_with(RICH_FENCE) {
+                self.unstreamable.insert(message_id.to_string());
+                return;
+            }
+            if RICH_FENCE.starts_with(head) {
+                self.preopen.insert(message_id.to_string(), seen);
+                return;
+            }
+            accumulated = Some(seen.as_str());
             let operation = format!("reply:{message_id}:start");
             if self.before_write(operation, false).await.is_err() {
                 return;
@@ -914,11 +953,15 @@ impl TurnDelivery {
             return DeliveryOutcome::Succeeded;
         }
         let pending = &stream.text[stream.sent..];
-        let end = if closing {
+        let mut end = if closing {
             pending.len()
         } else {
             open_token_start(pending)
         };
+        // A ```a2ui block is held back and posted whole after the stream stops.
+        if let Some(hold) = rich_fence_start(&stream.text) {
+            end = end.min(hold.saturating_sub(stream.sent));
+        }
         if end == 0 {
             return DeliveryOutcome::Succeeded;
         }
@@ -996,6 +1039,20 @@ impl TurnDelivery {
         }
         if stream.sent > 0 {
             self.delivered = true;
+        }
+        let rich = rich_fence_start(&stream.text)
+            .map(|hold| stream.text[hold..].trim().to_string())
+            .filter(|rest| !rest.is_empty());
+        if let Some(rest) = rich {
+            let posted = self
+                .post_scoped_message(rest, None, format!("reply:{message_id}:rich"))
+                .await;
+            if let Err(error) = &posted {
+                warn!(session_id = %self.session_id, %error, "channel: could not post a held-back rich block");
+            }
+            return flushed.or(stopped).or(posted
+                .err()
+                .map_or(DeliveryOutcome::Succeeded, |e| DeliveryOutcome::from(&e)));
         }
         flushed.or(stopped)
     }
@@ -1394,99 +1451,6 @@ impl TurnDelivery {
     }
 }
 
-/// Whether a turn failure's code means the agent's model or provider is set
-/// up wrong: retrying will not help until someone who manages it acts.
-pub fn is_setup_error_code(code: &str) -> bool {
-    use everruns_contracts::user_facing_error::codes;
-    matches!(
-        code,
-        codes::MODEL_UNAVAILABLE
-            | codes::MODEL_NOT_CONFIGURED
-            | codes::PROVIDER_MISCONFIGURED
-            | codes::PROVIDER_QUOTA_EXHAUSTED
-            | codes::PROVIDER_ATTESTATION_REQUIRED
-    )
-}
-
-/// The text of a completed assistant message. Blank parts are not reply text:
-/// a tool-calling step can carry one, and some platforms refuse empty posts.
-pub fn response_text(data: &Value) -> Option<String> {
-    let parts: Vec<&str> = data
-        .get("message")?
-        .get("content")?
-        .as_array()?
-        .iter()
-        .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
-        .filter_map(|part| part.get("text").and_then(Value::as_str))
-        .filter(|text| !text.trim().is_empty())
-        .collect();
-    (!parts.is_empty()).then(|| parts.join("\n"))
-}
-
-/// Whether a completed assistant message is an explicit agent's working note.
-fn is_working_note(data: &Value) -> bool {
-    data.get("message")
-        .and_then(|message| message.get("phase_source"))
-        .and_then(Value::as_str)
-        == Some("communication")
-}
-
-/// Whether a `tool.completed` is the agent deliberately not replying.
-fn chose_silence(data: &Value) -> bool {
-    data.get("tool_name").and_then(Value::as_str) == Some(NO_REPLY_TOOL_NAME)
-        && data.get("success").and_then(Value::as_bool) == Some(true)
-}
-
-/// Longest unclosed `<...` tail a stream flush holds back.
-const MAX_HELD_TOKEN_CHARS: usize = 64;
-
-/// Where an unclosed trailing `<...` token starts in `pending`, or its length
-/// when there is none.
-///
-/// Platforms parse `<...>` tokens (Slack's `<!here>`, `<@U123>`) from the
-/// whole streamed message, and a delivery adapter can only check or rewrite a
-/// token it sees whole. Holding a short unclosed tail until the next flush
-/// keeps a token inside one append; a long one is not a token and goes out.
-fn open_token_start(pending: &str) -> usize {
-    match pending.rfind('<') {
-        Some(start)
-            if !pending[start..].contains('>') && pending.len() - start <= MAX_HELD_TOKEN_CHARS =>
-        {
-            start
-        }
-        _ => pending.len(),
-    }
-}
-
 #[cfg(test)]
 #[path = "delivery_tests.rs"]
 mod tests;
-
-fn effect_key(kind: &str, data: &Value) -> String {
-    use base64::Engine;
-    use sha2::{Digest, Sha256};
-    if let Some(id) = ["tool_call_id", "message_id", "id"]
-        .into_iter()
-        .find_map(|name| data.get(name).and_then(Value::as_str))
-    {
-        return format!("{kind}:{id}");
-    }
-    fn canonical(value: &Value) -> Value {
-        match value {
-            Value::Object(object) => {
-                let sorted = object
-                    .iter()
-                    .map(|(key, value)| (key.clone(), canonical(value)))
-                    .collect::<BTreeMap<_, _>>();
-                Value::Object(sorted.into_iter().collect())
-            }
-            Value::Array(values) => Value::Array(values.iter().map(canonical).collect()),
-            value => value.clone(),
-        }
-    }
-    format!(
-        "{kind}:{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(Sha256::digest(canonical(data).to_string().as_bytes()))
-    )
-}

@@ -1843,9 +1843,9 @@ dependencies = [
 
 [[package]]
 name = "channelkit"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "395776205ce607b2dd4446e3d73a8ea06b433bbccae57306de1aef02c801fbfc"
+checksum = "d25ad2439d80ade1059b44ca3913740b305b6b0e810c78c3bed2fe989be6f9ba"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1863,9 +1863,9 @@ dependencies = [
 
 [[package]]
 name = "channelkit-agentmail"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05926df80b2b6b513f1f2d9211992fc320c38379423f68e75f56e68415f5ab2a"
+checksum = "e45ba5886579fd06b17ce9a880fddf3cda2f0f471a9ea635a4053a0a20e236ec"
 dependencies = [
  "base64 0.23.1",
  "channelkit",
@@ -1878,9 +1878,9 @@ dependencies = [
 
 [[package]]
 name = "channelkit-slack"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64cda4559d5f1a3faa394aefd7987bbfdcfcddd377ac1095f2cf06f848dfcb0f"
+checksum = "2263ff5b2cbbc105d308ec444cacb3de09ea60e38112bef6e1ad87530196184f"
 dependencies = [
  "async-trait",
  "channelkit",

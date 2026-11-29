@@ -138,6 +138,6 @@ qualify a provider-origin webhook deployment.
 
 Markkit resolves from published `0.3.3` with `email-body`, avoiding the unused MIME
 parser and preserving Rust 1.96 compatibility. Channelkit core and AgentMail resolve
-from published `0.1.0-alpha.7`. Exact registry versions replace the temporary source
+from published `0.1.0-alpha.8`. Exact registry versions replace the temporary source
 snapshots; the checkout no longer depends on sibling repositories. Cloud rollout
 remains separate from this core integration.

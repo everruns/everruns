@@ -1,5 +1,9 @@
 # Everruns Knowledge Update Log
 
+## 2026-11-29
+
+- [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
+
 ## 2026-11-27
 
 - [Channelkit migration](integrations/channelkit-migration.md): share the published alpha.7 core and Slack pin with the server's email adapter after merging current main; Slack provider source is unchanged from alpha.6. No additional upstream release is required.

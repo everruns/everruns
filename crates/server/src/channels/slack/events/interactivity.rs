@@ -419,6 +419,20 @@ async fn handle_block_action(
     let Some(action) = payload.actions.first() else {
         return Ok(ack());
     };
+    if action
+        .action_id
+        .starts_with(everruns_integrations::channelkit_ui::UI_ACTION_PREFIX)
+    {
+        return handle_ui_action(
+            state,
+            ingress,
+            slack_channel,
+            slack_config,
+            &payload,
+            request_id,
+        )
+        .await;
+    }
     let Some(decision) = ApprovalDecision::from_action_id(&action.action_id) else {
         // A block action from some other card. Not ours to answer.
         return Ok(ack());
@@ -625,6 +639,119 @@ async fn handle_block_action(
         "Recorded a Slack approval decision"
     );
     Ok(ack())
+}
+
+/// A click on an agent's generative-UI button: post its message as the clicker.
+///
+/// It carries no authority beyond what the clicker could type in the thread:
+/// the message is attributed to them, lands in the card's own thread, and Slack
+/// showed its exact text before sending whenever it differed from the label.
+/// The buttons are replaced with a note first, so the card is visibly answered.
+async fn handle_ui_action(
+    state: &SlackState,
+    ingress: &IngressContext,
+    slack_channel: &IngressChannel,
+    slack_config: &SlackChannelConfig,
+    payload: &InteractionPayload,
+    request_id: Option<String>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    use everruns_integrations::channelkit_ui::UiActionBinding;
+    let ingress_id = ingress.public_id.to_string();
+    let Some(clicker) = payload.user.as_ref().map(|user| user.id.as_str()) else {
+        return Ok(ack());
+    };
+    let Some(binding) = payload
+        .actions
+        .first()
+        .and_then(|action| action.value.as_deref())
+        .and_then(|value| serde_json::from_str::<UiActionBinding>(value).ok())
+        .filter(|binding| !binding.text.trim().is_empty())
+    else {
+        tracing::warn!(ingress_id = %ingress_id, "Slack UI click carried no usable binding");
+        return Ok(ack());
+    };
+    // THREAT[TM-TENANT-001]: the binding rode through Slack; resolve the
+    // session org-scoped and require this endpoint before anything is written.
+    let Ok(session_id) = binding
+        .session_id
+        .parse::<everruns_contracts::typed_id::SessionId>()
+    else {
+        return Ok(ack());
+    };
+    let session = match state.db.get_session(ingress.org_id, session_id).await {
+        Ok(Some(session)) if session.channel_id == Some(slack_channel.internal_id) => session,
+        Ok(_) => {
+            tracing::warn!(ingress_id = %ingress_id, %session_id, "Slack UI click named a session this endpoint cannot reach");
+            return Ok(ack());
+        }
+        Err(error) => {
+            tracing::error!(ingress_id = %ingress_id, %error, "Failed to load session for Slack UI click");
+            return Err(ErrorResponse::new("Internal server error")
+                .into_response(StatusCode::INTERNAL_SERVER_ERROR));
+        }
+    };
+    let Some(event) = payload.decision_event(clicker) else {
+        return Ok(ack());
+    };
+    if slack_config
+        .channel_id
+        .as_deref()
+        .is_some_and(|id| event.channel.as_deref() != Some(id))
+    {
+        return Ok(ack());
+    }
+    if let (Some(client), Some(channel), Some(message)) = (
+        payload.client.as_ref(),
+        payload.channel.as_ref(),
+        payload.message.as_ref(),
+    ) {
+        let note = format!("<@{clicker}> sent: {}", slack_escape(&binding.text));
+        let settled = async {
+            let conversation = channelkit::ConversationKey::new(
+                channelkit::Provider::Slack,
+                slack_channel.public_id.to_string(),
+                &channel.id,
+                message.thread_ts.clone(),
+            )?;
+            client
+                .settle_actions(
+                    &channelkit::MessageRef {
+                        conversation,
+                        id: message.ts.clone(),
+                    },
+                    &note,
+                )
+                .await
+        }
+        .await;
+        if settled.is_err() {
+            tracing::warn!(ingress_id = %ingress_id, %session_id, "Could not settle Slack UI buttons");
+        }
+    }
+    if let Err(error) = post_decision_message(
+        state,
+        ingress,
+        slack_channel,
+        &session,
+        &event,
+        clicker,
+        slack_config,
+        &binding.text,
+        request_id,
+    )
+    .await
+    {
+        tracing::error!(ingress_id = %ingress_id, %session_id, %error, "Failed to post Slack UI choice");
+        return Err(ErrorResponse::new("Internal server error")
+            .into_response(StatusCode::INTERNAL_SERVER_ERROR));
+    }
+    Ok(ack())
+}
+
+fn slack_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[allow(clippy::too_many_arguments)]
