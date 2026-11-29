@@ -75,6 +75,41 @@ for dir in "${discovered[@]}"; do
   [ "$covered" -eq 1 ] || fail "$WORKFLOW paths filters do not cover $lock"
 done
 
+# cargo-deny ignores advisory IDs across versions. Keep the legacy stable-only
+# exception from masking an unfixed 5.x dependency in any committed lockfile.
+python3 - <<'PY' || fail "Curve25519 advisory exception escaped its supported scope"
+import pathlib
+import re
+import subprocess
+import tomllib
+
+root = pathlib.Path.cwd()
+policy = tomllib.loads((root / "deny.toml").read_text())
+ignored = {
+    item if isinstance(item, str) else item["id"]
+    for item in policy["advisories"]["ignore"]
+}
+if "RUSTSEC-2026-0620" in ignored:
+    channel = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", channel):
+        raise SystemExit("The legacy Curve25519 exception requires a pinned stable production toolchain")
+    unsafe = []
+    locks = subprocess.check_output(["git", "ls-files", "--", "*Cargo.lock"], text=True).splitlines()
+    for lock in locks:
+        packages = tomllib.loads((root / lock).read_text())["package"]
+        for package in packages:
+            if package["name"] != "curve25519-dalek":
+                continue
+            version = package["version"]
+            if version == "4.1.3":
+                continue  # Nightly-only AVX-512 backend; no upstream 4.x fix.
+            release = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\+.*)?", version)
+            if not release or tuple(map(int, release.groups())) < (5, 1, 0):
+                unsafe.append(f"{lock}: curve25519-dalek {version}")
+    if unsafe:
+        raise SystemExit("Unfixed Curve25519 versions masked by the legacy exception:\n" + "\n".join(unsafe))
+PY
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed" >&2
   exit 1
