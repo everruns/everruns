@@ -97,10 +97,12 @@ async function startStack() {
     "",
   ];
   await writeFile(join(work, ".env"), lines.join("\n"), { mode: 0o600 });
-  // E2E_PULL=0 runs locally built images (a lab machine without registry
-  // access to unpublished tags); the default pulls the tag under test.
+  // E2E_PULL=0 runs locally built Everruns images (a lab machine without
+  // registry access to unpublished tags): their pulls fail and are ignored,
+  // so only the third-party images (Postgres, Valkey, NATS, Caddy) come
+  // down. The default pulls the tag under test.
   const pull = process.env.E2E_PULL !== "0";
-  if (pull) await compose(["pull", "--quiet"], { timeout: 900_000 });
+  await compose(["pull", "--quiet", ...(pull ? [] : ["--ignore-pull-failures"])], { timeout: 900_000 });
   await compose(["up", "-d", "--wait", "--wait-timeout", "240", ...(pull ? [] : ["--pull", "never"])], {
     timeout: 300_000,
   });
