@@ -24,6 +24,17 @@ Verifies real-model Slack replies, requester-bound approvals and retained output
 - A separate controlled transport-fault fixture for uncertain writes. Never inject faults into another application's Slack traffic.
 - The opt-in [live bridge contracts](../../../../crates/integrations/tests/slack_channel_live.rs) cover provider readback and cleanup for files, reactions and DM streams. They complement the native user-message and approval-click steps below.
 
+### Maintainer Mac test identities
+
+Use only the Everruns Dev Slack workspace (`T0AJNF74UH5`) and its `#testing` channel (`C0AL0CW70GN`). Both addresses below deliver to the existing `everruns-testing@agentmail.to` AgentMail inbox; its API key and the Slack app credentials are in Doppler `channelkit/dev`.
+
+| Role | Slack member | Email address | Slack user ID | Guarded browser |
+| --- | --- | --- | --- | --- |
+| Sends native messages and makes the authorized approval decision | Everruns Testing | `everruns-testing+slack@agentmail.to` | `U0CLKA1RF6K` | `/Users/mykhailochalyi/.local/share/everruns-testing/run-browser` |
+| Attempts the denied approval decision before the requester | Everruns Testing Slack Denied | `everruns-testing+slack-denied@agentmail.to` | `U0CMMT0V7PD` | `/Users/mykhailochalyi/.local/share/everruns-testing/run-browser-approval-tester` |
+
+On that Mac, read `/Users/mykhailochalyi/.local/share/everruns-testing/README.md` for the current runner and browser-session state. Verify each browser's signed-in profile before a click. Keep the accounts in separate guarded sessions; do not copy their browser profiles, sign-in codes, invitation links or tokens into the repository. The second member is for the unauthorized-click test, never as an alternate requester.
+
 ## Test Data
 
 | Field | Value |
