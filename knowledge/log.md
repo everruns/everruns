@@ -1,5 +1,12 @@
 # Everruns Knowledge Update Log
 
+## 2026-11-29
+
+- [Native submission idempotency](framework/engine-durable-sessions.md): opaque,
+  session-scoped keys reuse transactional admission receipts. Concurrent and
+  restarted retries return the first insertion's identity and outcome without
+  storing the raw key in conversation history.
+
 ## 2026-11-27
 
 - [Channelkit migration](integrations/channelkit-migration.md): share the published alpha.7 core and Slack pin with the server's email adapter after merging current main; Slack provider source is unchanged from alpha.6. No additional upstream release is required.
