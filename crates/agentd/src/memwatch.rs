@@ -60,18 +60,55 @@ pub struct Heartbeat {
 
 /// The container's usage less what the kernel reclaims before killing,
 /// and its limit (0 when it has none or this is not cgroup v2).
+///
+/// Decision (Mac mini G1, 2026-11-27): `/sys/fs/cgroup` is this
+/// process's own cgroup only in a private cgroup namespace. Where the
+/// namespace is the host's (a privileged pod; kind), it is the root: its
+/// `memory.max` read the kind node's 32 GiB and its usage the whole pod,
+/// so each executor judged itself against every process in the pod. The
+/// own cgroup is named in `/proc/self/cgroup`; its usage is read there,
+/// and the limit is the tightest on the way up to the root.
 pub fn working() -> (u64, u64) {
     let file = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    let own = own_cgroup(&file("/proc/self/cgroup"));
+    let dir = format!("/sys/fs/cgroup{own}");
+    let limit = limit_on_path(&own, |path| {
+        file(&format!("/sys/fs/cgroup{path}/memory.max"))
+    });
     (
         working_bytes(
-            &file("/sys/fs/cgroup/memory.current"),
-            &file("/sys/fs/cgroup/memory.stat"),
+            &file(&format!("{dir}/memory.current")),
+            &file(&format!("{dir}/memory.stat")),
         ),
-        file("/sys/fs/cgroup/memory.max")
-            .trim()
-            .parse()
-            .unwrap_or(0),
+        limit,
     )
+}
+
+/// This process's cgroup v2 path (`""` for the root or when unknown),
+/// from `/proc/self/cgroup`'s `0::` line.
+fn own_cgroup(proc_cgroup: &str) -> String {
+    proc_cgroup
+        .lines()
+        .find_map(|l| l.strip_prefix("0::"))
+        .map(|p| p.trim().trim_end_matches('/').to_owned())
+        .unwrap_or_default()
+}
+
+/// The tightest `memory.max` from cgroup `own` up to the root (0: none).
+fn limit_on_path(own: &str, read: impl Fn(&str) -> String) -> u64 {
+    let mut path = own.to_owned();
+    let mut best = 0u64;
+    loop {
+        if let Ok(limit) = read(&path).trim().parse::<u64>()
+            && (best == 0 || limit < best)
+        {
+            best = limit;
+        }
+        if path.is_empty() {
+            return best;
+        }
+        path.truncate(path.rfind('/').unwrap_or(0));
+    }
 }
 
 /// This process's resident set size, from `/proc` (0 elsewhere).
@@ -297,6 +334,33 @@ pub fn spawn(data_dir: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A privileged pod in kind: `/sys/fs/cgroup` is the node's root. The
+    /// pod's own limit, two levels up from the container, is the one that
+    /// counts; the root's `max`-less levels and the node's own limit are
+    /// looser.
+    #[test]
+    fn the_limit_is_the_tightest_on_this_process_own_path() {
+        let own = own_cgroup(
+            "0::/kubepods.slice/kubepods-burstable.slice/pod1.slice/cri-containerd-x.scope\n",
+        );
+        assert_eq!(
+            own,
+            "/kubepods.slice/kubepods-burstable.slice/pod1.slice/cri-containerd-x.scope"
+        );
+        let read = |path: &str| {
+            match path {
+                "" => "34359738368",
+                "/kubepods.slice" => "33000000000",
+                "/kubepods.slice/kubepods-burstable.slice/pod1.slice" => "28991029248",
+                _ => "max",
+            }
+            .to_owned()
+        };
+        assert_eq!(limit_on_path(&own, read), 28991029248);
+        assert_eq!(limit_on_path("", |_| "max".to_owned()), 0);
+        assert_eq!(own_cgroup("0::/\n"), "");
+    }
 
     #[test]
     fn working_bytes_leave_out_inactive_file_pages() {
