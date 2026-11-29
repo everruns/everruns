@@ -252,6 +252,7 @@ fn recovered_tool_failure_completes_the_turn_with_an_issue_count() {
     let state = turn_state();
     let (plan, _) = plan_after_act(
         &state,
+        fixed_now(),
         ActOutcome {
             issue_count: 1,
             ..ActOutcome::default()
@@ -335,9 +336,11 @@ fn act_blocked_completes_end_turn() {
     let state = turn_state();
     let (plan, effects) = plan_after_act(
         &state,
+        fixed_now(),
         ActOutcome {
             issue_count: 0,
             blocked: true,
+            soft_approval_requested: false,
             waiting_for_tool_results: false,
             waiting_for_url_elicitation: false,
             waiting_for_ask_user: false,
@@ -355,6 +358,32 @@ fn act_blocked_completes_end_turn() {
             stop_reason: TurnStopReason::EndTurn,
             error: None,
         }
+    ));
+}
+
+#[test]
+fn soft_approval_request_ends_the_turn_before_the_model_can_ask_again() {
+    let state = turn_state();
+    let (plan, effects) = plan_after_act(
+        &state,
+        fixed_now(),
+        ActOutcome {
+            soft_approval_requested: true,
+            ..ActOutcome::default()
+        },
+        false,
+        false,
+        false,
+        Vec::new(),
+    );
+    assert!(matches!(plan, TurnPlan::Complete { .. }));
+    assert!(matches!(
+        effects.as_slice(),
+        [
+            TurnLifecycleEffect::TurnCompleted { .. },
+            TurnLifecycleEffect::SessionIdled { .. },
+            TurnLifecycleEffect::FireTurnEndHooks { success: true, .. }
+        ]
     ));
 }
 
@@ -427,9 +456,11 @@ fn act_waiting_pauses_when_hint_enabled() {
     let state = turn_state();
     let (plan, effects) = plan_after_act(
         &state,
+        fixed_now(),
         ActOutcome {
             issue_count: 0,
             blocked: false,
+            soft_approval_requested: false,
             waiting_for_tool_results: true,
             waiting_for_url_elicitation: false,
             waiting_for_ask_user: false,
@@ -460,9 +491,11 @@ fn act_waiting_continues_when_hint_absent() {
     let state = turn_state();
     let (plan, effects) = plan_after_act(
         &state,
+        fixed_now(),
         ActOutcome {
             issue_count: 0,
             blocked: false,
+            soft_approval_requested: false,
             waiting_for_tool_results: true,
             waiting_for_url_elicitation: false,
             waiting_for_ask_user: false,
@@ -489,19 +522,29 @@ fn act_waiting_on_a_url_elicitation_pauses_only_on_its_own_hint() {
     let outcome = ActOutcome {
         issue_count: 0,
         blocked: false,
+        soft_approval_requested: false,
         waiting_for_tool_results: true,
         waiting_for_url_elicitation: true,
         waiting_for_ask_user: false,
         waiting_for_tool_approval: false,
     };
 
-    let (plan, effects) = plan_after_act(&state, outcome, false, true, false, Vec::new());
+    let (plan, effects) =
+        plan_after_act(&state, fixed_now(), outcome, false, true, false, Vec::new());
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
     assert_eq!(effects.len(), 1);
 
     // No hint for it: the elicitation reaches the user as an ordinary tool
     // result instead of stalling the turn on a card nobody draws.
-    let (plan, effects) = plan_after_act(&state, outcome, false, false, false, Vec::new());
+    let (plan, effects) = plan_after_act(
+        &state,
+        fixed_now(),
+        outcome,
+        false,
+        false,
+        false,
+        Vec::new(),
+    );
     assert!(matches!(plan, TurnPlan::ScheduleReason(_)));
     assert!(effects.is_empty());
 }
@@ -518,6 +561,7 @@ fn an_ask_user_pause_without_the_hint_continues_the_turn() {
     let outcome = ActOutcome {
         issue_count: 0,
         blocked: false,
+        soft_approval_requested: false,
         waiting_for_tool_results: true,
         waiting_for_url_elicitation: false,
         waiting_for_ask_user: true,
@@ -537,7 +581,7 @@ fn an_ask_user_pause_without_the_hint_continues_the_turn() {
     // setup_connection is on, which is enough for any other client-side tool.
     // It must not be enough for a question: a client can finish a connection
     // setup and still have no way to render one.
-    let (plan, effects) = plan_after_act(&state, outcome, true, true, false, calls);
+    let (plan, effects) = plan_after_act(&state, fixed_now(), outcome, true, true, false, calls);
     match plan {
         TurnPlan::ScheduleReason(_) => {}
         other => panic!("expected the turn to continue, got {other:?}"),
@@ -557,6 +601,7 @@ fn an_ask_user_pause_with_the_hint_parks_as_usual() {
     let outcome = ActOutcome {
         issue_count: 0,
         blocked: false,
+        soft_approval_requested: false,
         waiting_for_tool_results: true,
         waiting_for_url_elicitation: false,
         waiting_for_ask_user: true,
@@ -568,7 +613,7 @@ fn an_ask_user_pause_with_the_hint_parks_as_usual() {
     )];
 
     // The hint is the only thing on, so it is the hint doing the work.
-    let (plan, effects) = plan_after_act(&state, outcome, false, false, true, calls);
+    let (plan, effects) = plan_after_act(&state, fixed_now(), outcome, false, false, true, calls);
     match plan {
         TurnPlan::WaitForToolResults { .. } => {}
         other => panic!("expected the turn to park, got {other:?}"),
@@ -590,12 +635,14 @@ fn the_ask_user_hint_does_not_speak_for_a_url_elicitation() {
     let outcome = ActOutcome {
         issue_count: 0,
         blocked: false,
+        soft_approval_requested: false,
         waiting_for_tool_results: true,
         waiting_for_url_elicitation: true,
         waiting_for_ask_user: false,
         waiting_for_tool_approval: false,
     };
-    let (plan, effects) = plan_after_act(&state, outcome, false, false, true, Vec::new());
+    let (plan, effects) =
+        plan_after_act(&state, fixed_now(), outcome, false, false, true, Vec::new());
     match plan {
         TurnPlan::ScheduleReason(_) => {}
         other => panic!("expected the turn to continue, got {other:?}"),
@@ -615,12 +662,21 @@ fn a_tool_approval_pause_holds_without_any_hint() {
     let outcome = ActOutcome {
         issue_count: 0,
         blocked: false,
+        soft_approval_requested: false,
         waiting_for_tool_results: true,
         waiting_for_url_elicitation: false,
         waiting_for_ask_user: false,
         waiting_for_tool_approval: true,
     };
-    let (plan, effects) = plan_after_act(&state, outcome, false, false, false, Vec::new());
+    let (plan, effects) = plan_after_act(
+        &state,
+        fixed_now(),
+        outcome,
+        false,
+        false,
+        false,
+        Vec::new(),
+    );
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
     assert!(matches!(
         effects.as_slice(),
@@ -637,7 +693,7 @@ fn a_tool_approval_pause_holds_without_any_hint() {
         "toolu_ask_1".to_string(),
         serde_json::json!({"questions": []}),
     )];
-    let (plan, _) = plan_after_act(&state, outcome, false, false, false, calls);
+    let (plan, _) = plan_after_act(&state, fixed_now(), outcome, false, false, false, calls);
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
 }
 

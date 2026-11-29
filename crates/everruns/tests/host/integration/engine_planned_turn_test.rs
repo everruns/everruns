@@ -532,6 +532,7 @@ fn planner_state_survives_a_restart_between_every_step() {
     // act -> reason
     let (plan, effects) = plan_after_act(
         &round_trip(&resumed),
+        now,
         ActOutcome::default(),
         false,
         false,

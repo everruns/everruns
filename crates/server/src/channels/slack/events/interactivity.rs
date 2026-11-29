@@ -575,7 +575,7 @@ async fn handle_block_action(
     if binding.private {
         // Ephemeral cards cannot be updated with chat.update. Even if the
         // response URL expired, never copy their contents into the channel.
-        respond_private_resolution(&payload, &decision.as_resolution(clicker)).await;
+        respond_private_resolution(&payload, decision.as_resolution()).await;
     } else if let (Some(channel), Some(message)) =
         (payload.channel.as_ref(), payload.message.as_ref())
     {
@@ -600,11 +600,7 @@ async fn handle_block_action(
                         },
                         &channelkit_slack::SlackCard {
                             title: None,
-                            text: format!(
-                                "{}\n{}",
-                                request.action,
-                                decision.as_resolution(clicker)
-                            ),
+                            text: format!("{}\n{}", request.action, decision.as_resolution()),
                             actions: vec![],
                         },
                     )
@@ -698,8 +694,7 @@ async fn respond_private_resolution(payload: &InteractionPayload, text: &str) {
 }
 
 async fn send_private_response(payload: &InteractionPayload, text: &str, replace: bool) {
-    // A signed callback must exist; a failed private response never becomes public.
-    let (Some(response), Some(client)) = (&payload.response, &payload.client) else {
+    let Some(client) = &payload.client else {
         return;
     };
     let card = channelkit_slack::SlackCard {
@@ -709,6 +704,11 @@ async fn send_private_response(payload: &InteractionPayload, text: &str, replace
         actions: vec![],
     };
     let result = if replace {
+        // Replacing a private card requires its verified callback. A missing
+        // callback must never turn that card into a public message.
+        let Some(response) = &payload.response else {
+            return;
+        };
         client.replace_ephemeral(response, &card).await
     } else if let (Some(conversation), Some(user)) = (&payload.conversation, &payload.user) {
         client
