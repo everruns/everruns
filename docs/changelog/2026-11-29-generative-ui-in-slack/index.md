@@ -18,7 +18,18 @@ A button with a message posts it into the thread as the person who clicked,
 after Slack shows them the exact text:
 
 ```json
-{"id":"merge","component":"Button","label":"Merge as is","variant":"primary","onClick":{"event":{"name":"merge","userMessage":"Merge everruns#5702 as is"}}}
+{
+  "id": "merge",
+  "component": "Button",
+  "label": "Merge as is",
+  "variant": "primary",
+  "onClick": {
+    "event": {
+      "name": "merge",
+      "userMessage": "Merge everruns#5702 as is"
+    }
+  }
+}
 ```
 
 The buttons then turn into a note naming who sent what. A chart becomes a table
