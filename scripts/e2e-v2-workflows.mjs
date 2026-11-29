@@ -219,8 +219,19 @@ async function turnOf(id, messageId, { timeout = 240_000, until = "turn.complete
   }
   throw new Error(`no ${until} for message ${messageId} in ${timeout / 1000}s`);
 }
+// A failed call carries its error, so a row's failure message says why.
 const tools = (turn) =>
-  turn.filter((e) => e.type === "tool.completed").map((e) => ({ name: e.data?.tool_name, ok: e.data?.success }));
+  turn
+    .filter((e) => e.type === "tool.completed")
+    .map((e) => ({
+      name: e.data?.tool_name,
+      ok: e.data?.success,
+      ...(e.data?.success
+        ? {}
+        : { error: String(e.data?.error ?? JSON.stringify(e.data?.result ?? "")).slice(0, 240) }),
+    }));
+/** A list reply: the platform's lists are bare arrays, some wrapped in `data`. */
+const list = (body) => (Array.isArray(body) ? body : body?.data ?? []);
 const succeeded = (turn, name) => tools(turn).some((t) => t.name === name && t.ok);
 
 /** Every event the session's stream sends until `stop` resolves. */
@@ -375,7 +386,7 @@ const rows = {
     const deadline = Date.now() + 300_000;
     let tasks;
     while (Date.now() < deadline) {
-      tasks = (await get(`/sessions/${parent}/tasks`)).data ?? [];
+      tasks = list(await get(`/sessions/${parent}/tasks`));
       const assignment = tasks.find((t) => t.kind === "assignment");
       if (assignment && ["succeeded", "failed", "cancelled"].includes(assignment.state)) break;
       await delay(2000);
@@ -448,7 +459,7 @@ const rows = {
     );
     const first = await turnOf(id, asked.id);
     assert(succeeded(first, "create_schedule"), `no schedule created: ${JSON.stringify(tools(first))}`);
-    const listed = (await get(`/sessions/${id}/schedules`)).data ?? [];
+    const listed = list(await get(`/sessions/${id}/schedules`));
     assert(listed.length > 0, "the session lists no schedule");
     const deadline = at.getTime() + 120_000;
     while (Date.now() < deadline) {
@@ -485,8 +496,8 @@ const rows = {
     }
     assert(requested, "the guarded call never asked for approval");
     assert(
-      !(await events(guarded)).some((e) => e.type === "tool.completed" && e.data?.tool_name === "bash"),
-      "bash ran before it was approved",
+      !succeeded(await events(guarded), "bash"),
+      `bash ran before it was approved: ${JSON.stringify(tools(await events(guarded)))}`,
     );
     for (let tries = 0; ; tries++) {
       const answer = await api(`/sessions/${guarded}/tool-approvals`, "POST", {
@@ -561,8 +572,14 @@ const rows = {
       message: { role: "user", content: [{ type: "text", text: "Write a long poem." }] },
     }, { ok: false });
     if (refused.status < 300) {
-      const turn = await turnOf(capped, refused.body.id, { until: "turn.failed", timeout: 120_000 });
-      assert(!turn.some((e) => e.type === "turn.completed"), "a session over its budget completed a turn");
+      const until = Date.now() + 120_000;
+      let ended;
+      while (!ended && Date.now() < until) {
+        ended = (await events(capped)).find((e) => e.type === "turn.failed" || e.type === "turn.completed");
+        if (!ended) await delay(2000);
+      }
+      assert(ended, "the over-budget message neither failed nor finished in 120s");
+      assert.equal(ended.type, "turn.failed", `a session over its budget completed a turn (${refused.status})`);
     }
     return { model_calls: cost.model_calls, over_budget_status: refused.status };
   },
@@ -583,6 +600,7 @@ const rows = {
       trigger_type: "schedule",
       cron_expression: "0 0 1 1 *",
       message: "Run the greeting",
+      session_mode: "session_per_invocation",
       script: { script: "greet", input: { word: "kestrel" } },
     });
     const fired = await post(`/agents/${agentId}/triggers/${trigger.id}/trigger`, {});
@@ -590,7 +608,7 @@ const rows = {
     let messageId = fired?.input_message_id;
     const deadline = Date.now() + 120_000;
     while (!sessionId && Date.now() < deadline) {
-      const runs = (await get(`/agents/${agentId}/triggers/${trigger.id}/runs`)).data ?? [];
+      const runs = list(await get(`/agents/${agentId}/triggers/${trigger.id}/runs`));
       sessionId = runs.find((run) => run.session_id)?.session_id;
       messageId = runs.find((run) => run.input_message_id)?.input_message_id;
       if (!sessionId) await delay(2000);
@@ -695,7 +713,7 @@ const rows = {
         const all = await events(sessionId);
         if (all.filter((e) => e.type === "turn.completed").length >= count) return all;
         const failed = all.find((e) => e.type === "turn.failed");
-        assert(!failed, `turn failed: ${JSON.stringify(failed?.data).slice(0, 300)}`);
+        if (failed) throw new Error(`turn failed: ${JSON.stringify(failed.data ?? {}).slice(0, 300)}`);
         await delay(2000);
       }
       throw new Error(`the Slack session did not finish turn ${count} in 240s`);
