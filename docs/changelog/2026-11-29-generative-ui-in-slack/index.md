@@ -10,17 +10,19 @@ links:
   docs: [/features/generative-ui/]
 ---
 
-An Agent with the [A2UI](/features/generative-ui/) capability could draw a
-report card in the console, but in Slack the same reply arrived as a block of
-JSON. A daily report with a table of merged pull requests and two decisions to
-make was unreadable exactly where people read it.
+An Agent with the [A2UI](/features/generative-ui/) capability that answered in
+Slack used to send its card as a block of JSON. Now the card arrives as a native
+Slack message: headings, key and value rows, a table, images and buttons.
 
-Now the card is sent as a native Slack message. Headings, key and value rows, a
-table with right-aligned numbers, dividers, images and buttons keep their shape.
-A button with a message posts it into the thread as the person who clicked, after
-Slack shows them the exact text, and the buttons then turn into a note such as
-"@ana sent: Merge as is". Link buttons open their page. A chart becomes a table
-of its data; forms stay in the Everruns session and the message says so.
+A button with a message posts it into the thread as the person who clicked,
+after Slack shows them the exact text:
 
-Scheduled and triggered runs that finish without anything to say no longer post
-"The agent finished without a reply" into the channel.
+```json
+{"id":"merge","component":"Button","label":"Merge as is","variant":"primary","onClick":{"event":{"name":"merge","userMessage":"Merge everruns#5702 as is"}}}
+```
+
+The buttons then turn into a note naming who sent what. A chart becomes a table
+of its data; forms stay in the Everruns session.
+
+Scheduled and triggered runs that finish with nothing to say no longer post
+"The agent finished without a reply".
