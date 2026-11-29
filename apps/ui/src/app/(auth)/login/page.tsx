@@ -81,7 +81,6 @@ export default function LoginPage() {
   const oauthError = useMemo(() => {
     const category = searchParams.get("error");
     return category ? (OAUTH_ERROR_COPY[category] ?? OAUTH_ERROR_COPY.oauth_failed) : null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
   // Sanitize to a safe relative path — prevents open-redirect into

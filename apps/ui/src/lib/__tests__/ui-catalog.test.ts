@@ -1,10 +1,27 @@
 import { semanticMessages } from "@/lib/semantic-messages";
 import { type SupportedLocale, type MessageKey, englishMessages } from "@/lib/i18n";
+import { messages as ukQualityMonitoring } from "@/lib/messages/uk/quality-monitoring";
 import { uiMessages, uiMessagesByLocale } from "@/lib/ui-messages";
 
 const tokens = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
 
 describe("Ukrainian product catalog", () => {
+  it("exposes only supported locale keys in uiMessagesByLocale", () => {
+    expect(Object.keys(uiMessagesByLocale).sort()).toEqual([
+      "de",
+      "en-GB",
+      "es",
+      "fr",
+      "uk",
+      "zh-CN",
+    ]);
+  });
+  it("includes quality-monitoring translations in uk catalog", () => {
+    for (const [source, translation] of Object.entries(ukQualityMonitoring)) {
+      expect(uiMessages[source]).toBe(translation);
+      expect(uiMessagesByLocale.uk[source]).toBe(translation);
+    }
+  });
   it("does not treat object prototype names as translations", () => {
     expect(uiMessages["constructor"]).toBeUndefined();
     expect(uiMessages["__proto__"]).toBeUndefined();

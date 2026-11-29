@@ -23,7 +23,7 @@ import { PromptEditor } from "@/components/ui/prompt-editor";
 import { Check, Loader2, X } from "lucide-react";
 import { ModelPicker } from "@/components/models/model-picker";
 import { CapabilitySelector } from "@/components/agents/capability-selector";
-import { HarnessSelect } from "@/components/harness/harness-select";
+import { HarnessSelect } from "@/components/harnesses/harness-select";
 import { InitialFilesEditor } from "@/components/initial-files-editor";
 import { NetworkAccessEditor } from "@/components/network-access-editor";
 import {

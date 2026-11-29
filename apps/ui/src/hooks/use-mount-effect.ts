@@ -1,6 +1,5 @@
 // Named wrapper around useEffect with an empty dependency array.
 // Makes mount-only intent explicit and enables lint rules that ban raw useEffect.
-// eslint-disable-next-line no-restricted-imports
 import { useEffect, type EffectCallback } from "react";
 
 /**

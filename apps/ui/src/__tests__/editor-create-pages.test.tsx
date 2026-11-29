@@ -70,7 +70,7 @@ jest.mock("@/components/models/model-picker", () => ({
   ModelPicker: () => <div data-testid="model-picker" />,
 }));
 
-jest.mock("@/components/harness/harness-select", () => ({
+jest.mock("@/components/harnesses/harness-select", () => ({
   HarnessSelect: ({
     id,
     value,

@@ -17,7 +17,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { ModelPicker } from "@/components/models/model-picker";
 import { AgentSelect } from "@/components/agent/agent-select";
-import { HarnessSelect } from "@/components/harness/harness-select";
+import { HarnessSelect } from "@/components/harnesses/harness-select";
 import type { EvalTarget, CreateEvalRequest } from "@/lib/api/types";
 
 function NewEvalForm() {
