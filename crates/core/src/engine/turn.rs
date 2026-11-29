@@ -156,6 +156,9 @@ pub enum TurnLifecycleEffect {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ActOutcome {
     pub blocked: bool,
+    /// A successful soft approval request is the pause; the model must not
+    /// reason again and issue another card before the user's next input.
+    pub soft_approval_requested: bool,
     /// Tool calls that failed and went back to the model as results. Issues,
     /// not errors: the turn carries on.
     pub issue_count: u32,
@@ -340,6 +343,7 @@ pub fn plan_next_turn(
         ),
         ActivityOutcome::Act(outcome) => plan_after_act(
             state,
+            now,
             outcome,
             facts.setup_connection_hint_enabled,
             facts.url_elicitation_hint_enabled,
@@ -556,6 +560,7 @@ pub fn act_pauses_turn(
 /// short-circuit exactly.
 pub fn plan_after_act(
     state: &TurnState,
+    now: DateTime<Utc>,
     outcome: ActOutcome,
     setup_connection_hint_enabled: bool,
     url_elicitation_hint_enabled: bool,
@@ -569,6 +574,51 @@ pub fn plan_after_act(
                 error: None,
             },
             Vec::new(),
+        );
+    }
+
+    if outcome.soft_approval_requested && !outcome.waiting_for_tool_results {
+        // The request itself is the pause. Another reason step can repeat it
+        // before a person has answered, creating competing approval cards.
+        let turn_id = state.turn_id.unwrap_or_default();
+        return (
+            TurnPlan::Complete {
+                stop_reason: TurnStopReason::EndTurn,
+                error: None,
+            },
+            vec![
+                TurnLifecycleEffect::TurnCompleted {
+                    input_message_id: state.input_message_id,
+                    data: TurnCompletedData {
+                        termination_reason: Some(TurnStopReason::EndTurn),
+                        turn_id,
+                        iterations: state.iteration,
+                        duration_ms: state.duration_ms(now),
+                        usage: state.cumulative_usage.clone(),
+                        input_content: None,
+                        final_message_id: state.final_message_id,
+                        final_answer_preview: state.final_answer_preview.clone(),
+                        time_to_first_token_ms: state.time_to_first_token_ms,
+                        tool_call_count: Some(state.tool_call_count),
+                        llm_call_count: Some(state.llm_call_count),
+                        issue_count: Some(state.issue_count),
+                        status: Some("completed".to_string()),
+                        stop_reason: None,
+                    },
+                },
+                TurnLifecycleEffect::SessionIdled {
+                    turn_id,
+                    input_message_id: state.input_message_id,
+                    iterations: Some(state.iteration),
+                    usage: state.cumulative_usage.clone(),
+                },
+                TurnLifecycleEffect::FireTurnEndHooks {
+                    harness_id: state.harness_id,
+                    agent_id: state.agent_id,
+                    turn_id,
+                    success: true,
+                },
+            ],
         );
     }
 

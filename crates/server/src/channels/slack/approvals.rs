@@ -193,7 +193,7 @@ impl ApprovalPolicy {
                 "This request cannot be approved from Slack because it is not bound to a requester."
                     .to_string()
             }
-            Self::Requester => format!("Only <@{}> can answer this request.", binding.requester),
+            Self::Requester => "Only the requester can answer this request.".to_string(),
         }
     }
 }
@@ -226,11 +226,13 @@ impl ApprovalDecision {
         }
     }
 
-    /// How the card reads once it has been answered.
-    pub fn as_resolution(self, clicker: &str) -> String {
+    /// How the card reads once it has been answered. Channelkit renders card
+    /// text as plain text, so Slack mention markup would show as a raw user ID.
+    /// The only supported policy currently permits the requester to click.
+    pub fn as_resolution(self) -> &'static str {
         match self {
-            Self::Approved => format!("Approved by <@{clicker}>"),
-            Self::Declined => format!("Declined by <@{clicker}>"),
+            Self::Approved => "Approved by the requester",
+            Self::Declined => "Declined by the requester",
         }
     }
 }
@@ -381,10 +383,7 @@ mod tests {
     fn a_bystander_may_not_answer() {
         assert!(!ApprovalPolicy::Requester.allows(&binding(), "U_SOMEONE_ELSE"));
         let refusal = ApprovalPolicy::Requester.refusal(&binding());
-        assert!(
-            refusal.contains("U_REQUESTER"),
-            "the refusal must say who can answer: {refusal}"
-        );
+        assert_eq!(refusal, "Only the requester can answer this request.");
     }
 
     /// An unbound card must fail closed rather than let the empty string match
@@ -488,11 +487,10 @@ mod tests {
             question: Some("Go ahead?".to_string()),
             turn_id: None,
         };
-        let resolved =
-            build_resolved_blocks(&request, &ApprovalDecision::Approved.as_resolution("U_R"));
+        let resolved = build_resolved_blocks(&request, ApprovalDecision::Approved.as_resolution());
         let rendered = resolved.to_string();
         assert!(rendered.contains("delete the staging database"));
-        assert!(rendered.contains("Approved by <@U_R>"));
+        assert!(rendered.contains("Approved by the requester"));
         assert!(
             !rendered.contains(APPROVE_ACTION_ID) && !rendered.contains(DECLINE_ACTION_ID),
             "an answered card must not keep its buttons: {rendered}"

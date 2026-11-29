@@ -78,6 +78,13 @@ pub async fn advance_host_execution<A: RuntimeHostAdapter, E: Execution>(
             Ok(transition.plan)
         }
         "act" => {
+            let results: Vec<crate::engine::ToolCallResult> = output
+                .get("results")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| AgentLoopError::Internal(error.into()))?
+                .unwrap_or_default();
             let client_tool_calls: Vec<everruns_contracts::tool_types::ToolCall> = output
                 .get("client_tool_calls")
                 .cloned()
@@ -108,6 +115,7 @@ pub async fn advance_host_execution<A: RuntimeHostAdapter, E: Execution>(
                 waiting_for_tool_approval: crate::engine::has_pending_tool_approval(
                     &client_tool_calls,
                 ),
+                soft_approval_requested: soft_approval_requested(&results),
             };
 
             let hints = resolve_pause_hints(
@@ -364,5 +372,52 @@ pub(crate) fn act_outcome(act_result: &crate::engine::ActResult) -> ActOutcome {
         waiting_for_tool_approval: crate::engine::has_pending_tool_approval(
             &act_result.client_tool_calls,
         ),
+        soft_approval_requested: soft_approval_requested(&act_result.results),
+    }
+}
+
+fn soft_approval_requested(results: &[crate::engine::ToolCallResult]) -> bool {
+    // ToolResult can carry the approval payload as a text content part. The
+    // successful built-in call is the durable signal that the pause was raised.
+    results
+        .iter()
+        .any(|entry| entry.success && entry.tool_call.name == "request_approval")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::soft_approval_requested;
+    use crate::engine::ToolCallResult;
+    use everruns_contracts::tool_types::{ToolCall, ToolResult};
+
+    fn result(name: &str, success: bool) -> ToolCallResult {
+        ToolCallResult {
+            tool_call: ToolCall {
+                id: "call_1".into(),
+                name: name.into(),
+                arguments: serde_json::json!({"action": "simulated deployment"}),
+            },
+            // The built-in payload can be encoded as a content part by the
+            // host; the success and tool identity still describe the pause.
+            result: ToolResult {
+                tool_call_id: "call_1".into(),
+                result: Some(serde_json::json!([{"text": "awaiting approval"}])),
+                ..ToolResult::default()
+            },
+            success,
+            status: if success { "success" } else { "error" }.into(),
+            connection_required: None,
+            determinism_fatal: None,
+        }
+    }
+
+    #[test]
+    fn only_successful_approval_calls_end_the_turn() {
+        assert!(soft_approval_requested(&[result("request_approval", true)]));
+        assert!(!soft_approval_requested(&[result(
+            "request_approval",
+            false
+        )]));
+        assert!(!soft_approval_requested(&[result("other_tool", true)]));
     }
 }
