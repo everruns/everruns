@@ -20,8 +20,8 @@ sidebar.
 ![Main chat on the left, Overview in the middle and the navigation rail on the right edge](./chat-first@2x.png)
 
 Drag the visible divider between chat and page to resize it, double-click to
-reset, or drag the chat to the edge for full screen. Threads open in the page pane, and the
-browser's Back button returns to the page you came from.
+reset, or drag the chat to the edge for full screen. Threads open inside the chat column,
+so the page stays where it is.
 
 **Classic**, with the left sidebar and Chat full screen, stays the default.
 Your choice follows you to every device, browser and organization. See

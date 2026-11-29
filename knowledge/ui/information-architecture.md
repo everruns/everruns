@@ -129,9 +129,9 @@ See [source and binding policy](../../crates/server/src/domains/sessions/playgro
 organization. Each side chat is a new instance of the managed Agent, with
 separate history, workspace files and threads. Selecting one replaces the
 conversation; it never opens beside another chat. Every chat is a coordinator:
-its **Threads** panel on the right lists the threads it started, and a thread
-opens in that panel (or in the page pane, at `/threads/{id}`, when Chat sits
-beside a page). A thread uses its validated chat parent. In the default Chat
+**Threads · N** lists the threads it started, and a thread opens inside its
+chat, never in the page: beside the chat in wide full screen, otherwise in the
+chat's place (address `/chats/{chat}/threads/{thread}` in full screen). A thread uses its validated chat parent. In the default Chat
 first layout the conversation stays beside every app page, with navigation in a
 rail on the right; Classic keeps the left sidebar. `/chats` routes show the
 conversation full screen. See

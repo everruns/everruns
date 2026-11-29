@@ -3,6 +3,7 @@
 import { useUiTranslations, useLocale } from "@/providers/locale-provider";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useChatMode } from "@/components/chat-mode/chat-mode-context";
 import { GitFork, Loader2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import Link from "next/link";
@@ -29,6 +30,7 @@ export function SessionForkButton({
 }) {
   const ui = useUiTranslations();
   const router = useRouter();
+  const chatMode = useChatMode();
   const { t } = useLocale();
   const forkSession = useForkSession();
   const [forkError, setForkError] = useState<string | null>(null);
@@ -52,7 +54,11 @@ export function SessionForkButton({
       },
       {
         onSuccess: (session) =>
-          onForked ? onForked(session.id) : router.push(`/chats/${session.id}`),
+          onForked
+            ? onForked(session.id)
+            : chatMode?.openChat
+              ? chatMode.openChat(session.id)
+              : router.push(`/chats/${session.id}`),
         onError: (error) =>
           setForkError(error instanceof Error ? error.message : t("fork_session_error")),
       },
