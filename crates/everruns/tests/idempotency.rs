@@ -1,6 +1,21 @@
 //! Opaque submission keys reuse the authority's atomic admission receipts.
 use everruns::hosting::{AgentBuild, MemoryHosting, SessionHosting};
 use everruns::{Agent, Engine, IdempotencyKey, Model, SessionId};
+use std::sync::{Arc, Barrier};
+
+struct RacingInput {
+    text: &'static str,
+    ready: Arc<Barrier>,
+}
+
+impl From<RacingInput> for everruns::InputMessage {
+    fn from(input: RacingInput) -> Self {
+        // Conversion happens after the initial receipt lookup. Force both
+        // submitters past that lookup before either can insert its input.
+        input.ready.wait();
+        Self::user(input.text)
+    }
+}
 
 fn engine(profile: impl SessionHosting) -> Engine {
     Engine::builder()
@@ -38,7 +53,7 @@ async fn default_engine_supports_keyed_submission_without_registration() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_retries_admit_and_execute_once_per_session() {
     let engine = engine(MemoryHosting::default());
     let session = engine
@@ -46,12 +61,20 @@ async fn concurrent_retries_admit_and_execute_once_per_session() {
         .await
         .unwrap();
     let key = IdempotencyKey::new("opaque / case-sensitive 🔑").unwrap();
-    let (first, retry) = tokio::join!(
-        session.send_idempotent(&key, "hello"),
-        session.send_idempotent(&key, "competing content"),
-    );
-    let first = first.unwrap();
-    let retry = retry.unwrap();
+    let ready = Arc::new(Barrier::new(2));
+    let submit = |text| {
+        let session = session.clone();
+        let key = key.clone();
+        let ready = ready.clone();
+        tokio::spawn(async move {
+            session
+                .send_idempotent(&key, RacingInput { text, ready })
+                .await
+        })
+    };
+    let (first, retry) = tokio::join!(submit("hello"), submit("competing content"));
+    let first = first.unwrap().unwrap();
+    let retry = retry.unwrap().unwrap();
     assert_eq!(first.message_id, retry.message_id);
     let first_turn = first.wait().await.unwrap();
     assert_eq!(first_turn.turn_id, retry.wait().await.unwrap().turn_id);
