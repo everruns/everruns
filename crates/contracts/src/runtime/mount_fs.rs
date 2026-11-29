@@ -287,6 +287,33 @@ impl MountFs {
         })
     }
 
+    /// The child of `dir` on the way to each additional mount strictly below it
+    /// (`/memory` → `/memory/user`; `/` → `/memory`). The primary workspace
+    /// mounts are the backend itself, so they are not listed twice.
+    fn mounts_below(&self, dir: &str) -> Vec<String> {
+        let base = if dir == "/" { "" } else { dir };
+        let mut out: Vec<String> = Vec::new();
+        for mount in &self.mounts {
+            if mount.primary_workspace || mount.mount_point == dir {
+                continue;
+            }
+            let Some(rest) = mount_suffix(dir, &mount.mount_point) else {
+                continue;
+            };
+            let Some(segment) = rest.trim_start_matches('/').split('/').next() else {
+                continue;
+            };
+            if segment.is_empty() {
+                continue;
+            }
+            let child = format!("{base}/{segment}");
+            if !out.contains(&child) {
+                out.push(child);
+            }
+        }
+        out
+    }
+
     fn grep_mounts(&self) -> Vec<ResolvedMount> {
         let mut out: Vec<ResolvedMount> = Vec::new();
         for mount in self.mounts.iter().rev() {
@@ -676,13 +703,44 @@ impl SessionFileSystem for MountFs {
 
     async fn list_directory(&self, session_id: SessionId, path: &str) -> Result<Vec<FileInfo>> {
         let resolved = self.resolve(path)?;
-        Ok(resolved
+        let mut entries: Vec<FileInfo> = resolved
             .backend
             .list_directory(session_id, &resolved.backend_path)
             .await?
             .into_iter()
             .map(|info| resolved.map_file_info(info))
-            .collect())
+            .collect();
+        // A mount below this directory has no entry in the backend that owns the
+        // directory: `/memory` lives in the workspace, `/memory/user` in its own
+        // store. List it, as the server's file service does, so `ls /memory`
+        // (and the memory builtin, which finds stores that way) sees it.
+        let now = chrono::Utc::now();
+        for child in self.mounts_below(&normalize_virtual(path, &self.cwd())) {
+            let rest = mount_suffix(&resolved.mount_point, &child).unwrap_or_else(|| child.clone());
+            let child_path =
+                resolved.to_virtual_output_path(&join_backend_path(&resolved.backend_root, &rest));
+            if entries
+                .iter()
+                .any(|e| e.path.trim_end_matches('/') == child_path)
+            {
+                continue;
+            }
+            // The mount itself is as writable as its store says; a directory on
+            // the way down to one has nothing of its own to write.
+            let is_readonly = !self.mounts.iter().any(|m| m.mount_point == child);
+            entries.push(FileInfo {
+                id: uuid::Uuid::nil(),
+                session_id: session_id.uuid(),
+                name: FileInfo::name_from_path(&child_path),
+                path: child_path,
+                is_directory: true,
+                is_readonly,
+                size_bytes: 0,
+                created_at: now,
+                updated_at: now,
+            });
+        }
+        Ok(entries)
     }
 
     async fn list_tree(&self, session_id: SessionId, path: &str) -> Result<Option<Vec<FileInfo>>> {
@@ -705,11 +763,29 @@ impl SessionFileSystem for MountFs {
 
     async fn stat_file(&self, session_id: SessionId, path: &str) -> Result<Option<FileStat>> {
         let resolved = self.resolve(path)?;
-        Ok(resolved
+        if let Some(stat) = resolved
             .backend
             .stat_file(session_id, &resolved.backend_path)
             .await?
-            .map(|stat| resolved.map_file_stat(stat)))
+        {
+            return Ok(Some(resolved.map_file_stat(stat)));
+        }
+        // A directory on the way down to a mount (`/memory` above `/memory/user`).
+        let virtual_path = normalize_virtual(path, &self.cwd());
+        if self.mounts_below(&virtual_path).is_empty() {
+            return Ok(None);
+        }
+        let now = chrono::Utc::now();
+        let path = resolved.to_virtual_output_path(&resolved.backend_path);
+        Ok(Some(FileStat {
+            name: FileInfo::name_from_path(&path),
+            path,
+            is_directory: true,
+            is_readonly: true,
+            size_bytes: 0,
+            created_at: now,
+            updated_at: now,
+        }))
     }
 
     async fn grep_files(
@@ -1259,6 +1335,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn directories_above_a_mount_list_and_stat_it() {
+        let workspace: Arc<dyn SessionFileSystem> = Arc::new(FlatStore::default());
+        let scope = |key: &str| crate::runtime::dreaming::DreamMemoryScope {
+            key: key.into(),
+            private: true,
+        };
+        let fs = MountFs::new(workspace)
+            .with_memory_mount("/memory/user", Arc::new(FlatStore::default()), scope("u"))
+            .with_memory_mount("/memory/team", Arc::new(FlatStore::default()), scope("t"));
+        let paths = |entries: Vec<FileInfo>| {
+            let mut paths: Vec<_> = entries
+                .into_iter()
+                .inspect(|e| assert!(e.is_directory))
+                .map(|e| e.path)
+                .collect();
+            paths.sort();
+            paths
+        };
+        // The memory builtin finds its stores by listing `/memory`.
+        assert_eq!(
+            paths(fs.list_directory(sid(), "/memory").await.unwrap()),
+            ["/memory/team", "/memory/user"]
+        );
+        assert_eq!(
+            paths(fs.list_directory(sid(), "/").await.unwrap()),
+            ["/memory"]
+        );
+        // The workspace alias does not list itself or the root mount.
+        assert!(
+            fs.list_directory(sid(), "/workspace")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let stat = fs.stat_file(sid(), "/memory").await.unwrap().unwrap();
+        assert!(stat.is_directory);
+        assert_eq!(stat.path, "/memory");
+        assert!(fs.stat_file(sid(), "/elsewhere").await.unwrap().is_none());
     }
 
     #[tokio::test]

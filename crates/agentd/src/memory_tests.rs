@@ -288,6 +288,16 @@ mod files_server {
         let (files, cp, executor) = setup();
         let session = SessionId::new();
         let fs = mounted(&executor, session);
+        // The memory builtin finds its stores by listing `/memory`.
+        let mut stores: Vec<_> = fs
+            .list_directory(session, "/memory")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        stores.sort();
+        assert_eq!(stores, ["/memory/shared", "/memory/user"]);
 
         let written = fs
             .write_file(session, "/memory/user/notes.md", "likes tea", "text")
