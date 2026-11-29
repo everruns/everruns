@@ -136,9 +136,10 @@ def run(a):
         [DRIVE, "load", "--gateways", ",".join(f"http://{fleet.addr(0, n)}" for n in NODES),
          *workload, "--sessions", str(a.sessions), "--turns", str(a.turns),
          "--concurrency", str(a.concurrency), "--think", str(a.think)],
-        capture_output=True, text=True)
+        stdout=subprocess.PIPE, stderr=open(os.path.join(fleet.STATE, "logs", "drive.log"), "w"), text=True)
     if out.returncode != 0:
-        sys.exit(f"the load failed:\n{out.stderr[-4000:]}")
+        with open(os.path.join(fleet.STATE, "logs", "drive.log")) as f:
+            sys.exit(f"the load failed:\n{f.read()[-4000:]}")
     report = json.loads(out.stdout)
     load_secs = time.time() - started
     settle(5)
@@ -159,6 +160,9 @@ def run(a):
         "sessions": a.sessions,
         "turns": turns,
         "errors": report["errors"],
+        # The driver's first error texts; every failed session, with when it
+        # failed, is in .shard/logs/drive.log.
+        "first_errors": report.get("first_errors"),
         "load_secs": round(load_secs),
         "turn_p99_ms": report["turn"]["p99_ms"],
         "resident_mb": stats.get("resident_mb"),

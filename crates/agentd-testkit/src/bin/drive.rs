@@ -863,15 +863,29 @@ async fn load(
         let ticker = report_progress(progress.clone(), client.clone(), started);
         results = stream::iter(ids.clone().into_iter().enumerate())
             .map(|(i, id)| {
-                drive_session(
+                let run = drive_session(
                     client.clone(),
-                    id,
+                    id.clone(),
                     turns,
                     plans.get(i).1,
                     think,
                     streams(i, stream_share),
                     progress.clone(),
-                )
+                );
+                // Each failed session, when it failed: the report keeps only
+                // the first five texts, and none of their times (G1 on the
+                // Mac mini, 2026-11-29: 1,157 failed sessions, no way to tell
+                // the ramp from the steady state).
+                async move {
+                    let result = run.await;
+                    if let Err(error) = &result {
+                        eprintln!(
+                            "{:.0}s session {id} failed: {error:#}",
+                            started.elapsed().as_secs_f64()
+                        );
+                    }
+                    result
+                }
             })
             .buffer_unordered(concurrency)
             .collect()
