@@ -87,10 +87,20 @@ setup and `.deepsec/AGENTS.md` for agent usage.
   `cargo deny check advisories` (config in `deny.toml`), enforced by
   `.github/workflows/licenses.yml` on PRs that touch Cargo or crate files. The
   advisories step gates against RustSec vulnerabilities and yanked crates
-  (vulnerabilities always fail; unmaintained advisories are not yet gated).
+  (vulnerabilities fail except for the qualified exception below; unmaintained
+  advisories are not yet gated).
 - **Dependency updates**: handled by Dependabot (`.github/dependabot.yml`),
   which covers the `cargo`, `docker`, and `npm` ecosystems, with security alerts
   reviewed in the GitHub Security tab.
+- **Curve25519 security exception**: on 2026-11-29 the maintainer approved using
+  the fixed 5.1.0 release before the normal seven-day age floor for
+  RUSTSEC-2026-0620. The unpatched legacy dependency is exempt only on the pinned
+  stable production toolchain, where its affected AVX-512 backend is unavailable.
+  [`deny.toml`](../../deny.toml) owns the exception;
+  [`test-nonworkspace-advisories.sh`](../../scripts/test-nonworkspace-advisories.sh)
+  checks every committed lockfile so the advisory-ID exception cannot hide an
+  unfixed version elsewhere. Remove the exception when the legacy upstream has
+  a supported fix. Normal dependency updates retain the seven-day floor.
 - **Alert visibility**: `.github/workflows/security-alerts.yml` publishes only
   aggregate code-scanning and Dependabot alert counts into a job log daily; alert
   details remain protected by the security-alert API's access control. The alert APIs are
