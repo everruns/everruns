@@ -11,6 +11,8 @@ pub mod brave_search;
 pub mod browserless;
 #[cfg(feature = "slack-channel")]
 pub mod channelkit_bridge;
+#[cfg(feature = "slack-channel")]
+pub mod channelkit_ui;
 #[cfg(feature = "cursor")]
 pub mod cursor;
 #[cfg(feature = "daytona")]

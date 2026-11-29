@@ -132,6 +132,25 @@ Whether approval is restricted to the requester, to an allowlist, or open to any
 channel member is per-channel configuration. The default should be the
 requester, because that is the only choice that is never surprising.
 
+## Generative UI buttons
+
+An Agent with the A2UI capability can answer in Slack with a card: Everruns turns
+its `a2ui` surface into Channelkit's rich message, which Slack draws as Block Kit
+(headers, field rows, a native table, buttons). A button whose A2UI event carries a
+`userMessage` posts that message back into the conversation **as the person who
+clicked**, exactly as if they had typed it. It grants nothing a channel member
+could not already do by typing, so it needs no separate approval policy, and it is
+not a way to answer a pending tool approval.
+
+Three rules keep it that way. The button value names the session it was posted
+for, and the click is refused unless that session belongs to the org and is bound
+to the same Slack channel endpoint. Slack shows the exact message in a
+confirmation whenever it differs from the button's label, so nobody sends text
+they did not read. After a click the buttons are replaced with a note naming who
+sent what, so a decision is not taken twice. Link buttons only accept `https`
+URLs. A reply whose surface does not parse, or a tree with nothing drawable, falls
+back to the plain Markdown reply.
+
 ## Shape
 
 ```
