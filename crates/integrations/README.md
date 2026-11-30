@@ -38,6 +38,7 @@ let _ = std::any::type_name::<FileSystemCapability>();
 | `image-generation` | `image_generation` | Image generation (GPT Image, Muse, Gemini; stills, GIF, SVG) |
 | `openrouter` | `openrouter` | OpenRouter provider integration |
 | `parallel` | `parallel` | Parallel search |
+| `discord-channel` | `discord_channel` | Discord Gateway normalization and scoped text delivery through Channelkit |
 | `slack-channel` | `slack_channel` | Slack channel driver (Events API in, `chat.postMessage` out) |
 | `typesafe` | `typesafe` | TypeSafe decisions |
 | `web-fetch` | `web_fetch` | Authenticated web fetch |

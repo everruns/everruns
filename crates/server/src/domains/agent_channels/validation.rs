@@ -31,6 +31,7 @@ pub(crate) fn normalize_and_validate_channel_config(
         ChannelType::Email
         | ChannelType::Fcp
         | ChannelType::Slack
+        | ChannelType::Discord
         | ChannelType::Schedule
         | ChannelType::Webhook
         | ChannelType::Voice
@@ -61,6 +62,21 @@ pub(crate) fn normalize_and_validate_channel_config(
             if config.purpose.trim().is_empty() || config.purpose.len() > 4096 {
                 return Err(CommandError::bad_request(
                     "Email purpose must be 1 to 4096 bytes",
+                ));
+            }
+        }
+        ChannelType::Discord => {
+            // A response/export flag is never an input credential or authority.
+            if let Some(map) = channel_config.as_object_mut() {
+                map.remove("bot_token_configured");
+            }
+            let config: everruns_integrations::discord_channel::DiscordConfig =
+                serde_json::from_value(channel_config.clone()).map_err(|_| {
+                    CommandError::bad_request("Invalid Discord channel configuration")
+                })?;
+            if !config.validate() {
+                return Err(CommandError::bad_request(
+                    "Discord requires valid application, server, bot and channel IDs and a 64-character hexadecimal public key",
                 ));
             }
         }
@@ -647,6 +663,14 @@ pub(crate) fn merge_preserved_secret_fields(
     };
 
     match channel_type {
+        ChannelType::Discord => {
+            out.remove("bot_token_configured");
+            if !out.contains_key("bot_token")
+                && let Some(value) = existing.get("bot_token")
+            {
+                out.insert("bot_token".into(), value.clone());
+            }
+        }
         ChannelType::Slack => {
             // Settings edits must not discard the app's install credentials or delivery evidence.
             // THREAT[TM-SLACK-010]: a PATCH cannot invent or replace server-owned install metadata.
@@ -969,6 +993,22 @@ fn validate_pact_profile(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn discord_secret_preservation_and_scope_validation() {
+        let existing = json!({"bot_token":"test-only"});
+        let mut next = json!({"application_id":"10", "guild_id":"20", "bot_user_id":"30",
+            "channel_id":"40", "public_key":"00".repeat(32), "bot_token_configured":true});
+        merge_preserved_secret_fields(ChannelType::Discord, &mut next, &existing);
+        assert_eq!(next["bot_token"], "test-only");
+        assert!(next.get("bot_token_configured").is_none());
+        assert!(normalize_and_validate_channel_config(ChannelType::Discord, next.clone()).is_ok());
+        next["bot_token"] = json!("");
+        merge_preserved_secret_fields(ChannelType::Discord, &mut next, &existing);
+        assert_eq!(next["bot_token"], "");
+        next["guild_id"] = json!("../../another-guild");
+        assert!(normalize_and_validate_channel_config(ChannelType::Discord, next).is_err());
+    }
 
     #[test]
     fn private_approval_setting_survives_omission_but_can_be_disabled() {

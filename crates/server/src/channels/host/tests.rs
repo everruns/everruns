@@ -29,6 +29,72 @@ use crate::storage::{CreateAgentChannelRow, StorageBackend};
 
 const LEASE: Duration = Duration::from_secs(60);
 
+#[tokio::test]
+async fn discord_gateway_ownership_is_fenced_and_reclaimed_after_expiry() {
+    let fixture = Fixture::new("discord").await;
+    let id = fixture.scope.channel.internal_id;
+    let mut unsupported = fixture
+        .db
+        .get_ingress_channel_by_id(id)
+        .await
+        .unwrap()
+        .unwrap();
+    unsupported.channel_type = "future-unsupported-provider".into();
+    assert!(row_to_ingress(None, unsupported).is_err());
+    let first = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    assert!(fixture.db.claim_discord_gateway(id, first).await.unwrap());
+    assert!(!fixture.db.claim_discord_gateway(id, second).await.unwrap());
+    assert!(fixture.db.claim_discord_gateway(id, first).await.unwrap());
+    sqlx::query("UPDATE discord_gateway_leases SET expires_at=now()-interval '1 second' WHERE channel_id=$1")
+        .bind(id).execute(fixture.db.pool()).await.unwrap();
+    assert!(fixture.db.claim_discord_gateway(id, second).await.unwrap());
+    assert!(!fixture.db.claim_discord_gateway(id, first).await.unwrap());
+}
+
+#[tokio::test]
+async fn discord_gateway_messages_use_canonical_channel_sessions_and_dedup() {
+    use everruns_contracts::runtime::channel::ChannelDriver;
+    use everruns_integrations::discord_channel::{Discord, DiscordConfig};
+    let config: DiscordConfig =
+        serde_json::from_value(json!({"application_id":"10","guild_id":"20",
+        "bot_user_id":"30","channel_id":"40","public_key":"00".repeat(32),"bot_token":"test-only"}))
+        .unwrap();
+    let fixture = Fixture::with_config("discord", serde_json::to_value(&config).unwrap()).await;
+    let host = ChannelHost::builder(Arc::new(fixture.port.clone()))
+        .store(Arc::new(fixture.store()))
+        .build();
+    let driver = Discord::new(fixture.name(), config);
+    let body = json!({"id":"50","guild_id":"20","channel_id":"40","author":{"id":"60","username":"Person"},
+        "content":"<@30> scoped hello", "mentions":[{"id":"30"}]});
+    let verified = driver
+        .gateway_dispatch("session", 1, "MESSAGE_CREATE", &body)
+        .unwrap()
+        .unwrap();
+    let mut config = fixture.config();
+    config.delivery.replies = false;
+    let resolved = ResolvedChannel::messaging(config, Arc::new(verified));
+    let first = host
+        .try_handle(&resolved, &Default::default())
+        .await
+        .unwrap();
+    let session_id: SessionId = first.body["session_id"].as_str().unwrap().parse().unwrap();
+    let row = fixture
+        .db
+        .get_session(DEFAULT_ORG_ID, session_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.source, "discord");
+    assert_eq!(row.channel_id, Some(fixture.scope.channel.internal_id));
+    let again = host
+        .try_handle(&resolved, &Default::default())
+        .await
+        .unwrap();
+    assert!(again.body.get("session_id").is_none());
+    assert!(driver.receive(&Default::default()).await.is_err());
+}
+
 /// Starts nothing: a started turn never ends.
 #[derive(Default)]
 struct IdleRunner {

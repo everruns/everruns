@@ -1,5 +1,12 @@
 # Everruns Knowledge Update Log
 
+## 2026-11-30
+
+- Add [Discord channels](integrations/discord.md) on the shared host using
+  published Channelkit. Server-owned Gateway lifecycle and fenced ownership
+  preserve scope; text delivery retains confirmed parts without retrying
+  uncertain acceptance.
+
 ## 2026-11-29
 
 - [Unit-test quality](evaluation/unit-test-quality.md): isolate Slack mock-provider

@@ -13789,6 +13789,7 @@ export interface components {
      */
     ChannelType:
       | "email"
+      | "discord"
       | "slack"
       | "ag_ui"
       | "schedule"
@@ -33679,6 +33680,7 @@ export interface components {
       | "chat"
       | "playground"
       | "api"
+      | "discord"
       | "slack"
       | "email"
       | "ag_ui"

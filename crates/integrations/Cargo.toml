@@ -47,6 +47,8 @@ web-fetch = ["dep:chrono", "dep:async-trait", "dep:url", "dep:base64", "dep:byte
 webhook-channel = ["dep:reqwest", "dep:async-trait", "dep:serde_json", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 slack-channel = ["dep:channelkit", "dep:channelkit-slack", "dep:futures", "dep:tokio","dep:uuid", "dep:url", "dep:reqwest", "dep:async-trait", "dep:serde", "dep:serde_json", "dep:tracing", "dep:hmac", "dep:sha2", "dep:hex", "dep:everruns-contracts", "everruns-contracts/runtime"]
 slack-live-tests = ["slack-channel"]
+discord-live-tests = ["discord-channel"]
+discord-channel = ["dep:tracing", "dep:channelkit", "dep:channelkit-discord", "dep:futures", "dep:tokio", "dep:async-trait", "dep:serde", "dep:serde_json", "dep:everruns-contracts", "everruns-contracts/runtime"]
 modal = ["dep:inventory", "dep:async-trait", "dep:base64", "dep:chrono", "dep:futures", "dep:hyper-util", "dep:prost", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tonic", "dep:tonic-prost", "dep:tracing", "dep:uuid", "dep:everruns-contracts", "everruns-contracts/runtime", "dep:protox", "dep:tonic-prost-build"]
 boxd = ["dep:inventory", "dep:async-trait", "dep:chrono", "dep:futures", "dep:hyper-util", "dep:prost", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tonic", "dep:tonic-prost", "dep:tracing", "dep:uuid", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "dep:protox", "dep:tonic-prost-build"]
 brave-search-hosted = ["brave-search"]
@@ -75,6 +77,7 @@ boxd-test-util = ["boxd", "dep:prost-types"]
 
 
 [dependencies]
+channelkit-discord = { workspace = true, optional = true }
 channelkit = { workspace = true, optional = true }
 channelkit-slack = { workspace = true, optional = true }
 
@@ -163,6 +166,11 @@ everruns-core = { workspace = true, default-features = false, features = ["host"
 name = "slack_channel_live"
 path = "tests/slack_channel_live.rs"
 required-features = ["slack-live-tests"]
+
+[[test]]
+name = "discord_channel_live"
+path = "tests/discord_channel_live.rs"
+required-features = ["discord-live-tests"]
 
 [lints]
 workspace = true

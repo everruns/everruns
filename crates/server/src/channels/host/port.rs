@@ -129,6 +129,7 @@ fn session_id(session_id: &str) -> Result<SessionId, ChannelError> {
 fn session_source(channel_type: &ChannelType) -> SessionSource {
     match channel_type {
         ChannelType::Slack => SessionSource::Slack,
+        ChannelType::Discord => SessionSource::Discord,
         ChannelType::Email => SessionSource::Email,
         ChannelType::AgUi | ChannelType::PublicChat => SessionSource::AgUi,
         ChannelType::Fcp => SessionSource::Fcp,

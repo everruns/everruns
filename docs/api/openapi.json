@@ -46074,6 +46074,7 @@
         "description": "Supported channel types for app distribution.",
         "enum": [
           "email",
+          "discord",
           "slack",
           "ag_ui",
           "schedule",
@@ -82059,6 +82060,7 @@
           "chat",
           "playground",
           "api",
+          "discord",
           "slack",
           "email",
           "ag_ui",

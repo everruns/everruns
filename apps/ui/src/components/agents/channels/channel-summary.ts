@@ -99,6 +99,12 @@ export type ChannelStatus = "published" | "draft" | "needs_setup";
 /// it: today that is a Slack channel with no app installed.
 export function channelStatus(channel: AgentChannel): ChannelStatus {
   if (
+    channel.channel_type === "discord" &&
+    !(channel.channel_config as { bot_token_configured?: boolean }).bot_token_configured
+  ) {
+    return "needs_setup";
+  }
+  if (
     channel.channel_type === "slack" &&
     !hasSlackCredentials(channel.channel_config as SlackChannelConfig)
   ) {

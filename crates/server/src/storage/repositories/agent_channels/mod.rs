@@ -1,6 +1,7 @@
 // PostgreSQL repository: Agent-owned channel CRUD and ingress resolution.
 
 pub(super) mod conversion;
+pub(super) mod discord;
 pub(super) mod rows;
 pub(super) mod slack_socket;
 use rows::*;
