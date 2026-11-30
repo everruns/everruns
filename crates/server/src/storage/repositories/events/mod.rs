@@ -630,16 +630,17 @@ impl Database {
         .await?)
     }
 
-    /// One turn's events of the given types, oldest first: from the turn's
-    /// `turn.started` (found through the partial turns index, newest first, so
-    /// usually the first row it reads) to the end of the session.
-    pub async fn list_turn_events(
+    /// The timing fields of one turn's events of the given types, oldest
+    /// first: from the turn's `turn.started` (found through the partial turns
+    /// index, newest first, so usually the first row it reads) to the end of
+    /// the session. Only scalars leave the database, never `data` itself.
+    pub async fn list_turn_timings(
         &self,
         session_id: SessionId,
         turn_id: &str,
         event_types: &[String],
-    ) -> Result<Vec<EventRow>> {
-        Ok(sqlx::query_as::<_, EventRow>(sql!(
+    ) -> Result<Vec<TurnTimingRow>> {
+        Ok(sqlx::query_as::<_, TurnTimingRow>(
             r#"
             WITH started AS (
                 SELECT sequence FROM events
@@ -649,15 +650,28 @@ impl Database {
                 ORDER BY sequence DESC
                 LIMIT 1
             )
-            SELECT {EventRow}
+            SELECT event_type,
+                   ts,
+                   CASE WHEN jsonb_typeof(data->'metadata'->'duration_ms') = 'number'
+                        THEN (data->'metadata'->>'duration_ms')::numeric::bigint END
+                       AS llm_duration_ms,
+                   CASE WHEN jsonb_typeof(data->'metadata'->'time_to_first_token_ms') = 'number'
+                        THEN (data->'metadata'->>'time_to_first_token_ms')::numeric::bigint END
+                       AS ttft_ms,
+                   CASE WHEN jsonb_typeof(data->'duration_ms') = 'number'
+                        THEN (data->>'duration_ms')::numeric::bigint END
+                       AS tool_duration_ms,
+                   CASE WHEN context->>'input_message_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                        THEN (context->>'input_message_id')::uuid END
+                       AS input_message_id
             FROM events
             WHERE session_id = $1
               AND sequence >= (SELECT sequence FROM started)
               AND event_type = ANY($3)
               AND context->>'turn_id' = $2
             ORDER BY sequence ASC
-            "#
-        ))
+            "#,
+        )
         .bind(session_id.uuid())
         .bind(turn_id)
         .bind(event_types)

@@ -19,6 +19,20 @@ pub struct EventRow {
     pub created_at: DateTime<Utc>,
 }
 
+/// The timing fields of one turn event, extracted in SQL so a turn-latency
+/// replay never reads event payloads. `llm.generation` carries the whole
+/// conversation sent to the model, so a long turn's full rows reach gigabytes
+/// (2026-11-30: one 2,700-event turn OOM-killed every server replica).
+#[derive(Debug, Clone, FromRow)]
+pub struct TurnTimingRow {
+    pub event_type: String,
+    pub ts: DateTime<Utc>,
+    pub llm_duration_ms: Option<i64>,
+    pub ttft_ms: Option<i64>,
+    pub tool_duration_ms: Option<i64>,
+    pub input_message_id: Option<uuid::Uuid>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateEventRow {
     pub session_id: SessionId,

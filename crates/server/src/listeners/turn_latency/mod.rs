@@ -31,9 +31,14 @@
 // every event of a session, in order, to the one replica holding the
 // session's partition, so the listener keeps each running turn's clock in
 // memory and reads storage only for a turn whose start it did not see (a
-// partition that moved mid-turn, or a restart). The replay read the turn's
-// stored events, `llm.generation` payloads included, once per turn: about
-// 20 ms of database time per turn in the stress bench.
+// partition that moved mid-turn, or a restart).
+//
+// Decision: the replay reads only timing scalars, extracted in SQL
+// (`list_turn_timings`), never event payloads. Each `llm.generation` carries
+// the whole conversation sent to the model, so full rows grow with the square
+// of a turn's length: on 2026-11-30 one ~2,700-event turn pushed every server
+// replica past its 2 GiB limit, and at-least-once feed delivery replayed it
+// after each restart, an OOM loop that took the API down.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -48,8 +53,7 @@ use everruns_core::{
 };
 
 use crate::metrics_names as names;
-use crate::services::EventService;
-use crate::storage::StorageBackend;
+use crate::storage::{StorageBackend, TurnTimingRow};
 use everruns_contracts::typed_id::{SessionId, TurnId};
 
 /// The events a turn's breakdown is replayed from.
@@ -99,6 +103,20 @@ impl<'a> Observation<'a> {
                 .context
                 .input_message_id
                 .and_then(|id| uuid_v7_time(id.uuid())),
+        }
+    }
+}
+
+impl<'a> Observation<'a> {
+    fn from_timing(row: &'a TurnTimingRow) -> Self {
+        let ms = |v: Option<i64>| v.and_then(|v| u64::try_from(v).ok());
+        Self {
+            event_type: &row.event_type,
+            ts: row.ts,
+            llm_duration_ms: ms(row.llm_duration_ms),
+            ttft_ms: ms(row.ttft_ms),
+            tool_duration_ms: ms(row.tool_duration_ms),
+            input_created_at: row.input_message_id.and_then(uuid_v7_time),
         }
     }
 }
@@ -415,15 +433,14 @@ impl TurnLatencyListener {
         let types = TURN_EVENT_TYPES.map(str::to_string);
         let rows = self
             .db
-            .list_turn_events(event.session_id, &turn_id.to_string(), &types)
+            .list_turn_timings(event.session_id, &turn_id.to_string(), &types)
             .await
             .inspect_err(|e| {
                 tracing::debug!(error = %e, "turn latency: could not read the turn's events");
             })
             .ok()?;
-        let events: Vec<Event> = rows.into_iter().map(EventService::row_to_event).collect();
         let observations: Vec<Observation<'_>> =
-            events.iter().map(Observation::from_event).collect();
+            rows.iter().map(Observation::from_timing).collect();
         let (gaps, latency) = summarize(&observations, outcome, event.ts);
         Some((gaps, latency?))
     }
