@@ -6,7 +6,7 @@
 "use client";
 
 import { useUiTranslations } from "@/providers/locale-provider";
-import { Component, useState, type ReactNode } from "react";
+import { Component, useId, useState, type ReactNode } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
@@ -151,13 +151,9 @@ function NavSection({
   isFirst: boolean;
   renderExtra?: (section: NavigationSection) => ReactNode;
 }) {
-  // A collapsed-by-default group still opens when the current page is in it,
-  // so the active link is never hidden.
   const ui = useUiTranslations();
-  const [collapsed, setCollapsed] = useState(
-    (section.defaultCollapsed ?? false) &&
-      !section.items.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`)),
-  );
+  const contentId = useId();
+  const [collapsed, setCollapsed] = useState(section.defaultCollapsed ?? false);
 
   const isCollapsible = section.defaultCollapsed !== undefined && section.label;
 
@@ -168,14 +164,16 @@ function NavSection({
         (isCollapsible ? (
           <button
             type="button"
+            aria-expanded={!collapsed}
+            aria-controls={contentId}
             onClick={() => setCollapsed((value) => !value)}
-            className="flex w-full items-center justify-between px-3 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="flex w-full items-center justify-between px-3 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {ui(section.label)}
             {collapsed ? (
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
             ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
+              <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
             )}
           </button>
         ) : (
@@ -183,11 +181,11 @@ function NavSection({
             {ui(section.label)}
           </p>
         ))}
-      {!collapsed &&
-        section.items.map((item) => (
-          <NavLink key={ui(item.name)} item={item} pathname={pathname} />
-        ))}
-      {!collapsed && renderExtra?.(section)}
+      <div id={contentId}>
+        {!collapsed &&
+          section.items.map((item) => <NavLink key={item.href} item={item} pathname={pathname} />)}
+        {!collapsed && renderExtra?.(section)}
+      </div>
     </>
   );
 }

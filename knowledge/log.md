@@ -4,6 +4,10 @@
 
 - [Published browser appearance](integrations/work-chat.md#appearance-and-interface-language): Applications and Work Chats share three themes, independent system/light/dark modes, host-local preferences and browser-driven interface localization.
 
+- [Navigation](ui/information-architecture.md): keep Build ordered Agents, Applications,
+  Playground; start Blocks and Observability closed, with accessible independent
+  toggles and unchanged command-search availability.
+
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
 
 ## 2026-11-27

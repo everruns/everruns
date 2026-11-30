@@ -157,7 +157,7 @@ function isStartupApi(pathname: string) {
 for (const layout of ["chat_first", "classic"] as const)
   test.describe(`Navigation prefetch (${layout})`, () => {
     test.setTimeout(60_000);
-    test.use({ viewport: { width: 1440, height: 2000 } });
+    test.use({ viewport: { width: 1440, height: 2000 }, deviceScaleFactor: 2 });
 
     test.beforeEach(async ({ context, page, baseURL }) => {
       const origin = new URL(baseURL ?? "http://localhost:9100");
@@ -172,6 +172,51 @@ for (const layout of ["chat_first", "classic"] as const)
       await mockAppApi(page, layout);
     });
 
+    if (layout === "classic") {
+      for (const width of [1440, 390]) {
+        test(`secondary groups toggle with the keyboard at ${width}px`, async ({
+          page,
+        }, testInfo) => {
+          await page.setViewportSize({ width, height: 900 });
+          await page.goto("/chats");
+          if (width < 768) await page.getByRole("button", { name: "Open navigation" }).click();
+          const agents = page.getByRole("link", { name: "Agents", exact: true });
+          await expect(agents).toBeVisible();
+          const buildLinks = page
+            .locator('a[href="/agents"], a[href="/applications"], a[href="/playground"]')
+            .filter({ visible: true });
+          await expect(buildLinks).toHaveText(["Agents", "Applications", "Playground"]);
+          const blocks = page.getByRole("button", { name: "Blocks", exact: true });
+          const observability = page.getByRole("button", { name: "Observability", exact: true });
+          await expect(blocks).toHaveAttribute("aria-expanded", "false");
+          await expect(observability).toHaveAttribute("aria-expanded", "false");
+          await expect(page.getByRole("link", { name: "Sessions", exact: true })).toHaveCount(0);
+          await expect(page.getByRole("link", { name: "Harnesses", exact: true })).toHaveCount(0);
+          await testInfo.attach("sidebar-closed", {
+            body: await page.screenshot({ scale: "device" }),
+            contentType: "image/png",
+          });
+          await observability.focus();
+          await page.keyboard.press("Enter");
+          await expect(observability).toHaveAttribute("aria-expanded", "true");
+          await expect(page.getByRole("link", { name: "Sessions", exact: true })).toBeVisible();
+          await expect(blocks).toHaveAttribute("aria-expanded", "false");
+          await blocks.focus();
+          await page.keyboard.press("Space");
+          await expect(blocks).toHaveAttribute("aria-expanded", "true");
+          await expect(page.getByRole("link", { name: "Harnesses", exact: true })).toBeVisible();
+          await testInfo.attach("sidebar-expanded", {
+            body: await page.screenshot({ scale: "device" }),
+            contentType: "image/png",
+          });
+          await observability.click();
+          await expect(observability).toHaveAttribute("aria-expanded", "false");
+          await expect(page.getByRole("link", { name: "Sessions", exact: true })).toHaveCount(0);
+          await expect(blocks).toHaveAttribute("aria-expanded", "true");
+        });
+      }
+    }
+
     test("Landing-surface startup does not prefetch unrelated sidebar routes or APIs", async ({
       page,
     }) => {
@@ -179,7 +224,7 @@ for (const layout of ["chat_first", "classic"] as const)
       page.on("request", (request) => requests.push(request));
 
       await page.goto("/chats");
-      await expect(page.getByRole("link", { name: "Sessions" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
       await expect(page.getByRole("link", { name: "Content Studio" })).toHaveAttribute(
         "href",
         "https://studio.work.example.com",
@@ -220,7 +265,7 @@ for (const layout of ["chat_first", "classic"] as const)
           route.fulfill({ json: { policies: { "model.manage": canManageModels } } }),
         );
         await page.goto("/chats");
-        await expect(page.getByRole("link", { name: "Sessions" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
         await page.waitForLoadState("networkidle");
         const extractionLink = page.getByRole("link", { name: "Extractions", exact: true });
         if (adopted && canManageModels) {
@@ -256,7 +301,10 @@ for (const layout of ["chat_first", "classic"] as const)
 
     test("sidebar click navigation works without broad route prefetch", async ({ page }) => {
       await page.goto("/chats");
-      await expect(page.getByRole("link", { name: "Sessions" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
+      if (layout === "classic") {
+        await page.getByRole("button", { name: "Observability", exact: true }).click();
+      }
       await page.getByRole("link", { name: "Sessions" }).click();
       await expect(page).toHaveURL(/\/sessions$/, { timeout: NAVIGATION_TIMEOUT });
       await expect(
@@ -271,7 +319,7 @@ for (const layout of ["chat_first", "classic"] as const)
       });
 
       await page.goto("/chats");
-      await expect(page.getByRole("link", { name: "Sessions" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
       await page.waitForLoadState("networkidle");
 
       settingsRequests.length = 0;
