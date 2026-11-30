@@ -110,3 +110,53 @@ fn tenant_lookup_preserves_missing_and_moved_sessions() {
         Response::Moved { shard: 2 }
     ));
 }
+
+/// A wait whose shard does not answer still answers by its deadline, with
+/// "not yet" (G1 on the Mac mini: one wait ran past a minute).
+#[tokio::test]
+async fn a_wait_on_a_silent_shard_answers_not_yet_by_its_deadline() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let app = Router::new()
+        .route(
+            "/shard/directory/{session}",
+            get(|| async { Json(json!({"shard": 0, "generation": 1})) }),
+        )
+        .route(
+            "/shard/sessions/{session}/wait",
+            get(|| async {
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+                Json(json!({}))
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("topology.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&crate::cluster::Topology {
+            directory_shard: 0,
+            shards: BTreeMap::from([(0, BTreeMap::from([(1, addr)]))]),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let gw = Gateway::new(TopologySource { path });
+    let session = SessionId::new();
+    let started = Instant::now();
+    let answer = wait(
+        State(gw),
+        Path(session.to_string()),
+        Query(WaitQuery {
+            turns: 1,
+            timeout_ms: Some(100),
+        }),
+    )
+    .await;
+    let took = started.elapsed();
+    assert_eq!(answer.err().map(|(status, _)| status), Some(WAIT_NOT_YET));
+    assert!(
+        took < Duration::from_millis(100) + WAIT_MARGIN + Duration::from_secs(1),
+        "answered after {took:?}"
+    );
+}

@@ -192,6 +192,15 @@ impl Client {
                     source.refused(token);
                     refused = true;
                 }
+                // A turn wait past its deadline (only `/wait` answers 504 as
+                // "not yet"): the caller polls again. A 504 anywhere else (a
+                // proxy on create or send) stays an error.
+                Ok(response)
+                    if response.status() == reqwest::StatusCode::GATEWAY_TIMEOUT
+                        && path.contains("/wait?") =>
+                {
+                    return Err(anyhow::Error::new(NotYet(path.to_owned())));
+                }
                 Ok(response)
                     if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
                         && started.elapsed() < SHED_DEADLINE =>
@@ -648,9 +657,21 @@ async fn run_turns(
         progress.waiting.lock().insert(id.to_string(), (turn, at));
         let waited = async {
             loop {
-                let view = client
+                let asked = Instant::now();
+                let view = match client
                     .send("GET", &format!("/v1/sessions/{id}/wait?turns={turn}"), None)
-                    .await?;
+                    .await
+                {
+                    Ok(view) => view,
+                    Err(error) if is_timeout(&error) => {
+                        progress.slow_waits.fetch_add(1, Ordering::Relaxed);
+                        progress
+                            .slow_wait_max_ms
+                            .fetch_max(asked.elapsed().as_millis() as u64, Ordering::Relaxed);
+                        serde_json::Value::Null
+                    }
+                    Err(error) => return Err(error),
+                };
                 if view["turns_completed"].as_u64().unwrap_or(0) >= turn {
                     return anyhow::Ok(());
                 }
@@ -688,7 +709,40 @@ struct Progress {
     /// How long each open-loop session create took, microseconds: the
     /// ramp's latency (75k verifier B3).
     creates: parking_lot::Mutex<Vec<u128>>,
+    /// Long polls on a turn that timed out on the client, and the longest
+    /// such wait in milliseconds (see [`is_timeout`]).
+    slow_waits: AtomicUsize,
+    slow_wait_max_ms: std::sync::atomic::AtomicU64,
 }
+
+/// Whether `error` is a request that timed out on this side.
+///
+/// Decision (G1 on the Mac mini, 2026-11-29): a long poll on a turn
+/// (`/wait`) that a CPU-saturated node answered after the client's 60 s
+/// failed its whole session, though the turn was still running and
+/// finished: 1,157 of 25,000 sessions "errored" that way. A wait that
+/// times out is "not yet": the turn is polled again, and only
+/// [`TURN_LIMIT`] ends it. Such waits are counted and reported, not hidden.
+fn is_timeout(error: &anyhow::Error) -> bool {
+    error.chain().any(|e| {
+        e.downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_timeout)
+            || e.downcast_ref::<NotYet>().is_some()
+    })
+}
+
+/// The gateway's "not done yet" answer to a wait that ran out of time
+/// (504, `gateway.rs` `WAIT_NOT_YET`).
+#[derive(Debug)]
+struct NotYet(String);
+
+impl std::fmt::Display for NotYet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not done yet: {}", self.0)
+    }
+}
+
+impl std::error::Error for NotYet {}
 
 impl Progress {
     fn stream_error(&self, kind: &str) {
@@ -934,6 +988,8 @@ async fn load(
             .collect::<Vec<_>>(),
         "turns_completed": latencies.len(),
         "shed": client.shed.load(Ordering::Relaxed),
+        "slow_waits": progress.slow_waits.load(Ordering::Relaxed),
+        "slow_wait_max_ms": progress.slow_wait_max_ms.load(Ordering::Relaxed),
         "errors": errors.len(),
         "first_errors": errors.iter().take(5).collect::<Vec<_>>(),
         "create_secs": create_secs,
@@ -1108,4 +1164,43 @@ async fn check(
         std::process::exit(1);
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    /// A poll the node holds past the client's timeout is a timeout (the
+    /// session polls again); a refused connection is not.
+    #[tokio::test]
+    async fn a_wait_past_the_client_timeout_is_not_yet_and_other_errors_are_errors() {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = silent.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = silent.accept().await {
+                held.push(socket); // accepted, never answered
+            }
+        });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let slow = http
+            .get(format!("http://{addr}/v1/sessions/s/wait?turns=1"))
+            .timeout(Duration::from_millis(100))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(is_timeout(&anyhow::Error::new(slow)));
+
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gone = closed.local_addr().unwrap();
+        drop(closed);
+        let refused = http
+            .get(format!("http://{gone}/"))
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(!is_timeout(&anyhow::Error::new(refused)));
+    }
 }

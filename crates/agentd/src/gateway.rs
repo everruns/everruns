@@ -1324,8 +1324,21 @@ struct WaitQuery {
     timeout_ms: Option<u64>,
 }
 
+/// How long past its `timeout_ms` a wait may take to answer.
+const WAIT_MARGIN: Duration = Duration::from_secs(5);
+
+/// The answer to a wait that ran out of time: the turn may still be running.
+pub(crate) const WAIT_NOT_YET: StatusCode = StatusCode::GATEWAY_TIMEOUT;
+
 /// Long-poll until the session completed `turns` turns. Not part of the
 /// Everruns API; the load driver uses it instead of polling.
+///
+/// Decision (G1 on the Mac mini, 2026-11-29): the whole wait has one
+/// deadline, `timeout_ms` plus [`WAIT_MARGIN`]. `with_shard` follows moves
+/// and missing sessions, each pass with a fresh shard call and its own
+/// budget, so on a busy fleet one wait ran past a minute and its caller gave
+/// up on a turn that was still running. Past the deadline the answer is
+/// [`WAIT_NOT_YET`]: not done yet, ask again.
 async fn wait(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
@@ -1335,21 +1348,30 @@ async fn wait(
     let timeout = query.timeout_ms.unwrap_or(30_000);
     let turns = query.turns;
     let gw = gateway.clone();
-    let view = gateway
-        .with_shard(id, |shard| {
+    let deadline = Duration::from_millis(timeout) + WAIT_MARGIN;
+    let waited = tokio::time::timeout(
+        deadline,
+        gateway.with_shard(id, |shard| {
             let gw = gw.clone();
             async move {
                 gw.call_within(
                     shard,
                     &format!("/shard/sessions/{id}/wait?turns={turns}&timeout_ms={timeout}"),
                     None,
-                    Duration::from_millis(timeout) + Duration::from_secs(5),
+                    Duration::from_millis(timeout) + WAIT_MARGIN,
                 )
                 .await
             }
-        })
-        .await?;
-    Ok(Json(view))
+        }),
+    )
+    .await;
+    match waited {
+        Ok(view) => Ok(Json(view?)),
+        Err(_) => Err((
+            WAIT_NOT_YET,
+            format!("turn {turns} of {id} not done within {timeout} ms; wait again"),
+        )),
+    }
 }
 
 #[cfg(test)]
