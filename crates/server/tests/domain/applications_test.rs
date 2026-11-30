@@ -920,6 +920,9 @@ async fn application_mcp_uses_only_bound_consumer_chats_and_stops_when_unpublish
     let bearer = jwt
         .generate_mcp_access_token(user.id, &user.email, &user.name, &[], resource)
         .unwrap();
+    call(&server, Method::GET, &path, Some(&bearer), None)
+        .await
+        .assert_status(StatusCode::METHOD_NOT_ALLOWED);
     let request = |chat: &str| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_action","arguments":{"action":"sessions.create","chat":chat}}});
     let created: Value = call(
         &server,

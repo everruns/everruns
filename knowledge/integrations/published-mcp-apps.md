@@ -11,6 +11,9 @@ An [Application](applications.md) or standalone [Work Chat](work-chat.md) is the
 publication. MCP is another consumer transport for it, not a new aggregate,
 management identity or parallel permission system. Its editor shows the canonical
 MCP address once published. The workspace `/mcp` endpoint remains independent.
+The transport is stateless: POST carries JSON-RPC, unauthenticated GET discovers
+OAuth, and an authorized GET returns method-not-allowed rather than reopening
+authorization for an unavailable SSE stream.
 
 ## Authority
 
@@ -36,6 +39,8 @@ Agent, channel, management path or another consumer's conversation.
 
 The finite operation catalog in [the transport](../../crates/server/src/api/published_mcp/mod.rs)
 dispatches through the existing consumer routes. There is no management dispatcher.
+Only status reads are annotated read-only and closed-world; starting or changing
+a conversation can run the published Agent's external actions.
 Question and approval answers use the existing single-claim resolvers. Secrets
 cannot pass through the external host: stop that conversation and start a private
 one in the published browser experience. Standalone Work Chat and Application external audiences have separate MCP

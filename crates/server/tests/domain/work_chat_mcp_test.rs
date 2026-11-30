@@ -195,6 +195,13 @@ async fn published_mcp_never_accepts_another_publication_or_workspace_token() {
     let token = jwt
         .generate_mcp_access_token(user.id, &user.email, &user.name, &[], resource)
         .unwrap();
+    call(&server, Method::GET, &path, None, None)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+    let stream = call(&server, Method::GET, &path, Some(&token), None)
+        .await
+        .assert_status(StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(stream.headers()["allow"], "POST");
     let rpc = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
     let list: Value = call(
         &server,
@@ -208,6 +215,16 @@ async fn published_mcp_never_accepts_another_publication_or_workspace_token() {
     .json();
     let tools = list["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 3);
+    for (name, read_only, open_world) in [
+        ("app_open", false, true),
+        ("app_status", true, false),
+        ("app_action", false, true),
+    ] {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        assert_eq!(tool["annotations"]["readOnlyHint"], read_only);
+        assert_eq!(tool["annotations"]["openWorldHint"], open_world);
+    }
+
     assert!(
         tools
             .iter()
@@ -235,6 +252,9 @@ async fn published_mcp_never_accepts_another_publication_or_workspace_token() {
     )
     .await
     .assert_status(StatusCode::UNAUTHORIZED);
+    call(&server, Method::GET, &path, Some(&workspace), None)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
     let create:Value=call(&server,Method::POST,&path,Some(&token),Some(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"app_action","arguments":{"action":"sessions.create"}}}))).await.assert_success().json();
     assert!(
         create["result"]["structuredContent"]["id"]

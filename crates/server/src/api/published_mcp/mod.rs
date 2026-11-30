@@ -60,11 +60,14 @@ fn unauthorized(state: &AppState, kind: &str, id: &str) -> Response {
 async fn challenge(
     State(state): State<AppState>,
     Path((kind, id)): Path<(String, String)>,
+    headers: HeaderMap,
 ) -> Response {
-    if resource(&state, &kind, &id).is_err() {
-        return StatusCode::NOT_FOUND.into_response();
+    match state.consumer(&kind, &id, &headers).await {
+        // Streamable HTTP clients may probe GET after authenticating. There
+        // is no SSE stream: 405 stops that probe; 401 would restart OAuth.
+        Ok(_) => (StatusCode::METHOD_NOT_ALLOWED, [("Allow", "POST")]).into_response(),
+        Err(response) => response,
     }
-    unauthorized(&state, &kind, &id)
 }
 async fn metadata(
     State(state): State<AppState>,
@@ -369,7 +372,7 @@ fn tool(name: &str, description: &str, visible: bool) -> Value {
         "chat":{"type":"string","description":"Chat slug from app manifest"},"session_id":{"type":"string"},"message":{"type":"string"},
         "action":{"type":"string","enum":["manifest","sessions.list","sessions.create","session.get","events.list","messages.send","questions.answer","approvals.decide","session.cancel","view.get"]},
         "after_sequence":{"type":"integer","minimum":0},"submission":{"type":"object"}},"additionalProperties":false},
-        "annotations":{"readOnlyHint":name=="app_status","openWorldHint":false}});
+        "annotations":{"readOnlyHint":name=="app_status","openWorldHint":name!="app_status"}});
     tool["_meta"] = if visible {
         json!({"ui":{"resourceUri":VIEW_URI}})
     } else {
