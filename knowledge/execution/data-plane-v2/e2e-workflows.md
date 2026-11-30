@@ -58,8 +58,8 @@ a dispatch names.
 | 8 | Approvals | a guarded tool waits, runs once approved; auto-approval skips the wait | in the suite (`approvals`) |
 | 9 | Spend | usage reaches the control plane; a session at zero balance is refused | in the suite (`spend`: a session token budget of 1; the first turn runs, the next is refused once the control plane holds the session) |
 | 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | in the suite (`slack`: signed Events API mentions start a v2 session bound to the thread, the agent answers, a thread reply reuses it; the post back to a real workspace, later) |
-| 11 | Moves | a v1 session moves to v2 and continues | to add |
-| 12 | Console | chat, the Threads panel and the Files tab render a v2 session | to add |
+| 11 | Moves | a v1 session moves to v2 and continues | in the suite (`moves`, always first: the org goes back to v1 with `dataplane to-v1`, runs a v1 turn, `dataplane move` takes the session to v2 with its history, and its next turn runs there) |
+| 12 | Console | chat, the Threads panel and the Files tab render a v2 session | in the suite (`console`: Chromium signs in and opens the session's conversation, Files and Agents pages; the Threads panel inside chat, later) |
 
 Done means every row passes on main for a week; then the v1, v2 or hybrid
 decision.

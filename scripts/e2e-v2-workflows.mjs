@@ -20,6 +20,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { appendFile, copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -28,7 +29,9 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 if (process.argv.includes("--help")) {
   console.log(`Usage: OPENROUTER_API_KEY=... EVERRUNS_TAG=<image tag> node scripts/e2e-v2-workflows.mjs [row ...]
-Rows: chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge.
+Rows: moves chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge console.
+The console row drives Chromium through apps/ui's Playwright (pnpm install; pnpm exec playwright install chromium).
+The moves row runs the admin image (everruns-admin:<tag>) and always runs first.
 Default: every row.
 Optional: OPENROUTER_MODEL (default openai/gpt-6-luna), E2E_PORT (default 19400),
 E2E_REPORT (JSON report path), KEEP_STACK=1 (leave the stack running),
@@ -63,10 +66,14 @@ const env = {
   EXAMPLE_PROXY_PORT: String(port),
 };
 
-function compose(args, { timeout = 300_000, quiet = false } = {}) {
-  if (!quiet) log(`$ docker compose ${args.join(" ")}`);
+function compose(args, options) {
+  return docker(["compose", ...args], options);
+}
+
+function docker(args, { timeout = 300_000, quiet = false } = {}) {
+  if (!quiet) log(`$ docker ${args.join(" ")}`);
   return new Promise((done, fail) => {
-    const child = spawn("docker", ["compose", ...args], { cwd: work, env });
+    const child = spawn("docker", args, { cwd: work, env });
     let out = "";
     child.stdout.on("data", (chunk) => (out += chunk));
     child.stderr.on("data", (chunk) => (out += chunk));
@@ -76,7 +83,7 @@ function compose(args, { timeout = 300_000, quiet = false } = {}) {
       clearTimeout(timer);
       code === 0
         ? done(out)
-        : fail(new Error(`docker compose ${args[0]} exited ${code}: ${redact(out.slice(-2000))}`));
+        : fail(new Error(`docker ${args.slice(0, 2).join(" ")} exited ${code}: ${redact(out.slice(-2000))}`));
     });
   });
 }
@@ -151,7 +158,9 @@ async function api(path, method = "GET", body, { ok = true } = {}) {
 const get = async (path) => (await api(path)).body;
 const post = async (path, body = {}) => (await api(path, "POST", body)).body;
 
+let adminPassword;
 async function signIn(password) {
+  adminPassword = password;
   const { access_token } = await post("/auth/login", {
     email: "admin@example.com",
     password,
@@ -269,9 +278,62 @@ function stream(id, stop) {
 const sql = async (query) =>
   (await compose(["exec", "-T", "postgres", "psql", "-U", "everruns", "-d", "everruns", "-tAc", query], { quiet: true })).trim();
 
+/** The admin image's `dataplane` command against the stack (docs/sre/agentd.md). */
+const dataplane = (args) =>
+  docker([
+    "run", "--rm", "--network", `${project}_default`, "--env-file", join(work, ".env"),
+    "-e", "DATABASE_URL=postgres://everruns:everruns@postgres:5432/everruns",
+    `ghcr.io/everruns/everruns-admin:${tag}`, "dataplane", ...args,
+  ], { timeout: 600_000 });
+
+/** A new token for the same person: the edge caches where an org runs per
+ *  credential (a minute for "not on a data plane"), so a change of plane is
+ *  seen at once only under a credential it has not seen. */
+async function freshToken() {
+  token = (await post("/auth/personal-access-tokens", { name: `e2e-v2-${randomBytes(3).toString("hex")}` })).token;
+}
+
 // --- Rows -------------------------------------------------------------------
 
 const rows = {
+  /** A v1 session moves to v2 with its conversation and runs its next turn there.
+   *  Runs first: only an org that never ran a session on v2 goes back to v1. */
+  async moves() {
+    const org = (await get("/orgs")).data[0].id;
+    await dataplane(["to-v1", "local", org]);
+    await freshToken();
+    const id = await session(await agent("moves", "You are a helpful assistant. Keep answers short."));
+    const first = await say(id, "Remember the word kestrel. Reply OK.");
+    await turnOf(id, first.id);
+    const summaries = (session) =>
+      sql(`SELECT count(*) FROM dp_session_summaries WHERE session_id = '${session}'`).then(Number);
+    assert.equal(await summaries(id), 0, "the session ran on v2 before it moved");
+
+    const moved = await dataplane(["move", org, id]);
+    log(moved.trim().split("\n").slice(-5).join("\n"));
+    await freshToken();
+    // The conversation moved with it: the v1 turn's input is in its history.
+    const history = await events(id);
+    assert(
+      history.some(
+        (e) =>
+          e.data?.input_message_id === first.id ||
+          e.data?.message?.id === first.id ||
+          e.context?.input_message_id === first.id,
+      ),
+      `the v1 turn is missing after the move: ${history.map((e) => e.type).join(",").slice(0, 300)}`,
+    );
+    const next = await say(id, "What word did I ask you to remember? Answer with the word only.");
+    await turnOf(id, next.id);
+    let placed = 0;
+    for (let i = 0; i < 30 && !placed; i++) {
+      placed = await summaries(id);
+      if (!placed) await delay(1000);
+    }
+    assert(placed > 0, "the moved session's turn did not run on v2");
+    return { moved: id };
+  },
+
   /** A message streams a reply; `wait=true` returns the reply; cancel stops a turn. */
   async chat() {
     const id = await session(await agent("chat", "You are a helpful assistant. Keep answers short."));
@@ -770,12 +832,52 @@ const rows = {
     assert(read.length > 0, `nothing under /knowledge was read: ${JSON.stringify(tools(turn))}`);
     return { knowledge_reads: read.length };
   },
+
+  /** The Console renders a v2 session: its conversation, its files and its agents. */
+  async console() {
+    const { chromium, expect } = createRequire(join(root, "apps/ui/package.json"))("@playwright/test");
+    const id = await session(await agent("console", "You are a helpful assistant. Keep answers short."));
+    const text = `Console check ${runId}: reply with OK.`;
+    await turnOf(id, (await say(id, text)).id);
+    const file = `console-${runId}.md`;
+    await post(`/sessions/${id}/fs/notes/${file}`, { content: "# Console check\n" });
+
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      page.setDefaultTimeout(30_000);
+      const failed = [];
+      page.on("response", (r) => {
+        if (r.url().includes(`/sessions/${id}`) && r.status() >= 500) failed.push(`${r.status()} ${r.url()}`);
+      });
+      await page.goto(`${base}/login`);
+      await page.getByLabel("Email", { exact: true }).fill("admin@example.com");
+      await page.getByRole("button", { name: "Continue with email" }).click();
+      await page.getByLabel("Password", { exact: true }).fill(adminPassword);
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await expect(page).toHaveURL(/\/chats$/);
+
+      await page.goto(`${base}/sessions/${id}`);
+      await expect(page.getByText(text).first()).toBeVisible();
+      await page.goto(`${base}/sessions/${id}/files`);
+      await expect(page.getByText(file).first()).toBeVisible();
+      await page.goto(`${base}/sessions/${id}/agents`);
+      await expect(page.getByText(/something went wrong/i)).toHaveCount(0);
+      assert.equal(failed.length, 0, `the Console's session calls failed: ${failed.join(", ")}`);
+      return { rendered: ["conversation", "files", "agents"] };
+    } finally {
+      await browser.close();
+    }
+  },
 };
 
 // --- Run --------------------------------------------------------------------
 
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));
-const selected = wanted.length ? wanted : Object.keys(rows);
+// `moves` needs an org that never ran a session on v2, so it goes first.
+const selected = (wanted.length ? wanted : Object.keys(rows)).sort(
+  (a, b) => (b === "moves") - (a === "moves"),
+);
 for (const name of selected) assert(rows[name], `unknown row ${name}`);
 
 const report = { tag, model: modelSlug, started_at: new Date().toISOString(), rows: [] };
