@@ -2,6 +2,10 @@
 
 ## 2026-11-29
 
+- [CI build time](project/ci-build-time.md): extend the server compiler-memory
+  bound to Clippy after repeated hosted runner shutdowns; retain all targets and
+  features with bounded cold-build headroom.
+
 - [Data plane tests](execution/data-plane-v2/testing.md): bound cross-shard
   completion checks by the child's event evidence, rather than assuming a settled
   parent assignment makes that evidence immediately visible.
