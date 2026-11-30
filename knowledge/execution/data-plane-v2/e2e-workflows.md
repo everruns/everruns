@@ -31,9 +31,8 @@ a dispatch names.
   rows against an install of the chart that already exists (`everruns k8s up`
   with the bundled PostgreSQL), reached through a port-forward. The script
   never installs the chart, so a run tests exactly the install it is given.
-  The approvals row needs the utility model on the server and on the
-  executors (`server.extraEnvFrom`, `dataPlane.extraEnv`), which Compose sets
-  for both. CI stays on Compose.
+  The approvals row needs the utility model, which the chart's `utilityLlm`
+  gives the server, the workers and the executors alike. CI stays on Compose.
 - **A real model**, GPT-6 Luna through OpenRouter, from Doppler. Workflows
   depend on the model choosing tools, which a simulated model only pretends.
   The key reaches the server through startup seeding only.

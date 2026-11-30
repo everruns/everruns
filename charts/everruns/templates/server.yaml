@@ -121,6 +121,7 @@ spec:
             - name: {{ . }}
               valueFrom: { secretKeyRef: { name: {{ $keys }}, key: {{ . }}, optional: true } }
             {{- end }}
+            {{- include "everruns.utilityLlmEnv" . | nindent 12 }}
             - { name: SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV, value: {{ .Values.seedDefaultProviderKeys | quote }} }
             {{- with .Values.publicUrl }}
             - { name: PUBLIC_APP_URL, value: {{ . | quote }} }
