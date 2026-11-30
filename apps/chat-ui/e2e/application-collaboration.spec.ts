@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 // Rendering and retry behavior only; the Rust domain suite uses real PostgreSQL
 // to verify admission, grants, visibility, quota and delivery boundaries.
 test("participants browse runtime rooms and retry creation with the same key", async ({ page }) => {
+  // Both collection and room routes compile on first use in the dev server.
+  test.setTimeout(180_000);
   const rooms = [{ slug: "launch-review", name: "Launch review", visibility: "restricted" }];
   let created = false,
     firstKey = "";
@@ -66,7 +68,7 @@ test("participants browse runtime rooms and retry creation with the same key", a
   await page.getByRole("button", { name: "Create room", exact: true }).click();
   await expect(page.getByText("The request could not be completed", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Create room", exact: true }).click();
-  await expect(page).toHaveURL(/\/rooms\/incident-review$/, { timeout: 20000 });
+  await expect(page).toHaveURL(/\/rooms\/incident-review$/, { timeout: 60000 });
   await expect(page.getByRole("heading", { name: "Incident review", exact: true })).toBeVisible();
   await expect(page.locator("article").getByText("External agent", { exact: true })).toBeVisible();
 });
