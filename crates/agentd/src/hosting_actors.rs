@@ -8,6 +8,7 @@ use super::*;
 /// `backends` with the shard's allowance as the turn's budget authority: the
 /// Engine's budget gate asks it before every provider call, and the shard
 /// reserves the call's maximum from the session's tenant (see `allowance`).
+/// Also the deployment's utility model, when one is configured.
 pub(super) fn with_allowance(
     inner: Arc<Inner>,
     session: SessionId,
@@ -16,7 +17,32 @@ pub(super) fn with_allowance(
     let checker: Arc<dyn everruns_contracts::runtime::tool_execution::BudgetChecker> =
         Arc::new(ShardBudget { inner, session });
     backends.extensions.authorities.budget = Some(Arc::new(move |_| Some(checker.clone())));
+    if backends.extensions.composition.utility_llm.is_none() {
+        backends.extensions.composition.utility_llm = utility_llm();
+    }
     backends
+}
+
+/// The deployment's utility model (`UTILITY_OPENROUTER_API_KEY` or
+/// `UTILITY_OPENAI_API_KEY`), read once.
+///
+/// Decision: an executor runs the same native capabilities as a v1 worker,
+/// so it takes the utility model from its environment as the worker does
+/// (`worker/src/platform.rs`): auto approval review, guardrail checks and
+/// titles need it, and without one auto review asks a person every time.
+/// It is the deployment's own key, not an org's, as on v1.
+fn utility_llm() -> Option<Arc<dyn everruns_core::UtilityLlmService>> {
+    static SERVICE: std::sync::OnceLock<Option<Arc<dyn everruns_core::UtilityLlmService>>> =
+        std::sync::OnceLock::new();
+    SERVICE
+        .get_or_init(|| {
+            use everruns::utility_llm::SystemUtilityLlmConfig;
+            match SystemUtilityLlmConfig::from_env() {
+                SystemUtilityLlmConfig::Disabled => None,
+                config => Some(config.into_service()),
+            }
+        })
+        .clone()
 }
 
 struct ShardBudget {

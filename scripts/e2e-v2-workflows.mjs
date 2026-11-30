@@ -93,6 +93,8 @@ async function startStack() {
     "AUTH_ADMIN_EMAIL=admin@example.com",
     `AUTH_ADMIN_PASSWORD=${password}`,
     `DEFAULT_OPENROUTER_API_KEY=${key}`,
+    // The utility model reviews calls in auto approval mode.
+    `UTILITY_OPENROUTER_API_KEY=${key}`,
     "SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV=true",
     "",
   ];
