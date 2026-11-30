@@ -39,6 +39,7 @@ pub trait RetryHost: Send + Sync {
 tokio::task_local! {
     static HOST: Arc<dyn RetryHost>;
     static ATTEMPT: bool;
+    static ATTEMPT_INDEX: u32;
 }
 
 pub async fn scope<F: Future>(host: Arc<dyn RetryHost>, future: F) -> F::Output {
@@ -51,6 +52,25 @@ pub async fn attempt<F: Future>(future: F) -> F::Output {
     ATTEMPT
         .scope(HOST.try_with(|_| true).unwrap_or(false), future)
         .await
+}
+
+/// [`attempt`], numbered: `index` is the 0-based provider attempt this call
+/// makes for its operation, from the checkpoint's retry count. Only under a
+/// retry host, where that count is durable.
+pub async fn attempt_numbered<F: Future>(index: u32, future: F) -> F::Output {
+    if HOST.try_with(|_| ()).is_ok() {
+        ATTEMPT_INDEX.scope(index, attempt(future)).await
+    } else {
+        attempt(future).await
+    }
+}
+
+/// The 0-based provider attempt of the call in scope, counted across
+/// processes: a parked retry may resume on another executor, so anything
+/// that varies by attempt (the simulated provider's `fail_first`) must not
+/// count in its own memory. `None` outside a retry host.
+pub fn attempt_index() -> Option<u32> {
+    ATTEMPT_INDEX.try_with(|index| *index).ok()
 }
 
 pub fn single_attempt() -> bool {
