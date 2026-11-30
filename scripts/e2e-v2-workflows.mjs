@@ -839,7 +839,14 @@ const rows = {
       .filter((e) => e.type === "tool.call_requested")
       .flatMap((e) => e.data?.tool_calls ?? [])
       .map((call) => `${call.name} ${JSON.stringify(call.arguments ?? {})}`);
-    assert(read.length > 0, `nothing under /knowledge was read: ${JSON.stringify(args)}`);
+    const answer = turn
+      .filter((e) => e.type === "output.message.completed")
+      .map((e) => JSON.stringify(e.data?.message?.content ?? e.data).slice(0, 400));
+    const kinds = [...new Set(turn.map((e) => e.type))];
+    assert(
+      read.length > 0,
+      `nothing under /knowledge was read: calls ${JSON.stringify(args)}; events ${kinds.join(",")}; answer ${answer.join(" | ")}`,
+    );
     return { knowledge_reads: read.length };
   },
 
@@ -858,8 +865,10 @@ const rows = {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       page.setDefaultTimeout(30_000);
       const failed = [];
+      const seen = [];
       page.on("response", (r) => {
         if (r.url().includes(`/sessions/${id}`) && r.status() >= 500) failed.push(`${r.status()} ${r.url()}`);
+        if (/\/(fs|workspaces)\b/.test(r.url())) seen.push(`${r.status()} ${r.url()}`);
       });
       await page.goto(`${base}/login`);
       await page.getByLabel("Email", { exact: true }).fill("admin@example.com");
@@ -871,7 +880,16 @@ const rows = {
       await page.goto(`${base}/sessions/${id}`);
       await expect(page.getByText(text).first()).toBeVisible();
       await page.goto(`${base}/sessions/${id}/files`);
-      await expect(page.getByText(file).first()).toBeVisible();
+      try {
+        await expect(page.getByText(file).first()).toBeVisible();
+      } catch (error) {
+        const shot = join(tmpdir(), `e2e-v2-console-${runId}.png`);
+        await page.screenshot({ path: shot, fullPage: true });
+        const { workspace_id } = await get(`/sessions/${id}`);
+        throw new Error(
+          `${file} not on the Files page (workspace ${workspace_id}, screenshot ${shot}); file calls: ${seen.join(", ") || "none"}; ${error.message.split("\n")[0]}`,
+        );
+      }
       await page.goto(`${base}/sessions/${id}/agents`);
       await expect(page.getByText(/something went wrong/i)).toHaveCount(0);
       assert.equal(failed.length, 0, `the Console's session calls failed: ${failed.join(", ")}`);
