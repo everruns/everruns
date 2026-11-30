@@ -61,6 +61,8 @@ pub mod execution_api;
 pub mod execution_phase;
 pub mod form_elicitation_types;
 pub mod hosted_mcp;
+pub mod idempotency;
+pub use idempotency::{IdempotencyKey, InvalidIdempotencyKey};
 #[cfg(feature = "http")]
 pub mod http_transport;
 mod llm_call_config_builder;
