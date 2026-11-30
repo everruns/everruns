@@ -198,7 +198,12 @@ async fn serve(
                             session.id = frame["d"]["session_id"].as_str().map(str::to_owned);
                         }
                         if let Some(sequence) = frame["s"].as_u64() { session.sequence = Some(sequence); }
-                        if frame["t"] != "MESSAGE_CREATE" { continue; }
+                        // Discard unrelated guild traffic before allocating jobs or touching the database.
+                        if frame["t"] != "MESSAGE_CREATE"
+                            || frame["d"]["guild_id"] != config.guild_id
+                            || frame["d"]["channel_id"] != config.channel_id
+                            || frame["d"]["author"]["bot"] == true
+                        { continue; }
                         anyhow::ensure!(jobs.len() < 32, "Discord intake capacity reached");
                         let Some(session_id) = session.id.clone() else { continue; };
                         let state = state.clone(); let config = config.clone();
