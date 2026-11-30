@@ -312,6 +312,8 @@ const rows = {
       sql(`SELECT count(*) FROM dp_session_summaries WHERE session_id = '${session}'`).then(Number);
     assert.equal(await summaries(id), 0, "the session ran on v2 before it moved");
 
+    // Back on the data plane (`to-v1` set it aside), then move the session.
+    await dataplane(["enable", org, "local"]);
     const moved = await dataplane(["move", org, id]);
     log(moved.trim().split("\n").slice(-5).join("\n"));
     await freshToken();
@@ -821,7 +823,7 @@ const rows = {
         ["session_file_system", { ref: "knowledge", config: { collections: ["everruns-docs"], automatic: false } }],
       ),
     );
-    const turn = await turnOf(id, (await say(id, "Using the attached knowledge, what is a harness in Everruns?")).id, {
+    const turn = await turnOf(id, (await say(id, "Read /knowledge/index.md with your file tools, then answer: what is a harness in Everruns?")).id, {
       timeout: 300_000,
     });
     const calls = turn
@@ -848,7 +850,8 @@ const rows = {
     const text = `Console check ${runId}: reply with OK.`;
     await turnOf(id, (await say(id, text)).id);
     const file = `console-${runId}.md`;
-    await post(`/sessions/${id}/fs/notes/${file}`, { content: "# Console check\n" });
+    // At the root: the Files tree opens with only the root expanded.
+    await post(`/sessions/${id}/fs/${file}`, { content: "# Console check\n" });
 
     const browser = await chromium.launch({ headless: true });
     try {
