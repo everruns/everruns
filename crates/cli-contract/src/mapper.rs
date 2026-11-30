@@ -105,6 +105,18 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
         "Published workspaces with Chats, Rooms, shared Memory and one audience.",
     ),
     (
+        "applications agent-grants",
+        "Enroll external agents and inspect or revoke their installations.",
+    ),
+    (
+        "applications participants",
+        "Participants enrolled in an Application and their collaboration permissions.",
+    ),
+    (
+        "applications participants agent-grants",
+        "Replace an enrolled agent's installation while keeping its identity and rooms.",
+    ),
+    (
         "applications resources",
         "Create and attach resources to an Application.",
     ),
