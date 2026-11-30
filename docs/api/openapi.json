@@ -11492,7 +11492,7 @@
         "tags": [
           "applications"
         ],
-        "summary": "List agent installation metadata without secrets or secret hashes",
+        "summary": "List agent installations",
         "operationId": "list_application_agent_grants",
         "parameters": [
           {
@@ -11570,7 +11570,7 @@
         "tags": [
           "applications"
         ],
-        "summary": "Revoke an agent installation and all access tokens naming it",
+        "summary": "Revoke agent installation",
         "operationId": "revoke_application_agent_grant",
         "parameters": [
           {
@@ -11656,7 +11656,7 @@
         "tags": [
           "applications"
         ],
-        "summary": "Suspend a participant or change its bounded collaboration permissions",
+        "summary": "Update Application participant",
         "operationId": "update_application_participant",
         "parameters": [
           {

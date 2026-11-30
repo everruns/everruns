@@ -58,7 +58,7 @@ pub struct CreatedApplicationAgentGrant {
     #[schema(example = "2026-12-29T12:00:00Z")]
     pub expires_at: chrono::DateTime<Utc>,
 }
-#[command(name="create_application_agent_grant",category="applications",summary="Enroll Application agent",description="Enroll an external agent in one Application and return its installation secret once.",method="POST",path="/v1/platform/applications/{application_id}/agent-grants",policy=APPLICATION_MANAGE,http=created)]
+#[command(name="create_application_agent_grant",category="applications",summary="Enroll Application agent",description="Enroll an external agent in one Application and return its installation secret once.",method="POST",path="/v1/platform/applications/{application_id}/agent-grants",policy=APPLICATION_MANAGE,http=created,cli=CliRoute::new(&["applications","agent-grants"],"create").with_examples(&[CliExample::new("Enroll an incident reviewer that can create rooms","everruns applications agent-grants create --application-id application_01940000000070008000000000000001 --name 'Incident reviewer' --handle reviewer --can-create --expires-in-days 30")]))]
 impl Command for CreateApplicationAgentGrant {
     type Output = CreatedApplicationAgentGrant;
     fn transactional() -> bool {
@@ -124,7 +124,7 @@ pub struct RevokeApplicationAgentGrant {
     #[schema(example = "01940000-0000-7000-8000-000000000003")]
     pub grant_id: Uuid,
 }
-#[command(name="revoke_application_agent_grant",category="applications",description="Revoke an agent installation and all access tokens naming it.",method="DELETE",path="/v1/platform/applications/{application_id}/agent-grants/{grant_id}",policy=APPLICATION_MANAGE,http=plain)]
+#[command(name="revoke_application_agent_grant",category="applications",summary="Revoke agent installation",description="Revoke an agent installation and all access tokens naming it.",method="DELETE",path="/v1/platform/applications/{application_id}/agent-grants/{grant_id}",policy=APPLICATION_MANAGE,http=plain,cli=CliRoute::new(&["applications","agent-grants"],"revoke").with_examples(&[CliExample::new("Invalidate a compromised installation and its access tokens","everruns applications agent-grants revoke --application-id application_01940000000070008000000000000001 --grant-id 01940000-0000-7000-8000-000000000003")]))]
 impl Command for RevokeApplicationAgentGrant {
     type Output = serde_json::Value;
     fn transactional() -> bool {
@@ -158,7 +158,7 @@ pub struct ListApplicationParticipants {
     #[schema(example = "application_01940000000070008000000000000001")]
     pub application_id: ApplicationId,
 }
-#[command(name="list_application_participants",category="applications",description="List the Application's enrolled participants.",method="GET",path="/v1/platform/applications/{application_id}/participants",policy=APPLICATION_VIEW,http=plain)]
+#[command(name="list_application_participants",category="applications",description="List the Application's enrolled participants.",method="GET",path="/v1/platform/applications/{application_id}/participants",policy=APPLICATION_VIEW,http=plain,cli=CliRoute::new(&["applications","participants"],"list").with_examples(&[CliExample::new("Inspect the agents and people enrolled in the workspace","everruns applications participants list --application-id application_01940000000070008000000000000001")]))]
 impl Command for ListApplicationParticipants {
     type Output = Vec<ApplicationParticipant>;
     async fn execute(self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
@@ -197,7 +197,7 @@ pub struct UpdateApplicationParticipant {
     #[schema(example = false)]
     pub can_invite: bool,
 }
-#[command(name="update_application_participant",category="applications",description="Suspend a participant or change its bounded collaboration permissions.",method="PATCH",path="/v1/platform/applications/{application_id}/participants/{participant_id}",policy=APPLICATION_MANAGE,http=plain)]
+#[command(name="update_application_participant",category="applications",summary="Update Application participant",description="Suspend a participant or change its bounded collaboration permissions.",method="PATCH",path="/v1/platform/applications/{application_id}/participants/{participant_id}",policy=APPLICATION_MANAGE,http=plain,cli=CliRoute::new(&["applications","participants"],"update").with_examples(&[CliExample::new("Suspend an enrolled agent while preserving its rooms","everruns applications participants update --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --active false --can-create false --can-invite false")]))]
 impl Command for UpdateApplicationParticipant {
     type Output = ApplicationParticipant;
     fn transactional() -> bool {
@@ -260,7 +260,7 @@ pub struct ListApplicationAgentGrants {
     #[schema(example = "application_01940000000070008000000000000001")]
     pub application_id: ApplicationId,
 }
-#[command(name="list_application_agent_grants",category="applications",description="List agent installation metadata without secrets or secret hashes.",method="GET",path="/v1/platform/applications/{application_id}/agent-grants",policy=APPLICATION_MANAGE,http=plain)]
+#[command(name="list_application_agent_grants",category="applications",summary="List agent installations",description="List agent installation metadata without secrets or secret hashes.",method="GET",path="/v1/platform/applications/{application_id}/agent-grants",policy=APPLICATION_MANAGE,http=plain,cli=CliRoute::new(&["applications","agent-grants"],"list").with_examples(&[CliExample::new("Find active installations before rotating an agent secret","everruns applications agent-grants list --application-id application_01940000000070008000000000000001")]))]
 impl Command for ListApplicationAgentGrants {
     type Output = Vec<ApplicationGrantInfo>;
     fn read_only() -> bool {
@@ -290,7 +290,7 @@ pub struct CreateApplicationParticipantGrant {
     #[schema(example = 30)]
     pub expires_in_days: i64,
 }
-#[command(name="create_application_participant_grant",category="applications",summary="Replace agent installation",description="Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",method="POST",path="/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",policy=APPLICATION_MANAGE,http=created)]
+#[command(name="create_application_participant_grant",category="applications",summary="Replace agent installation",description="Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",method="POST",path="/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",policy=APPLICATION_MANAGE,http=created,cli=CliRoute::new(&["applications","participants","agent-grants"],"create").with_examples(&[CliExample::new("Rotate an installation while keeping the agent identity and rooms","everruns applications participants agent-grants create --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --expires-in-days 30")]))]
 impl Command for CreateApplicationParticipantGrant {
     type Output = CreatedApplicationAgentGrant;
     fn transactional() -> bool {
