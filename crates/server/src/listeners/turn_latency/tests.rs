@@ -225,7 +225,7 @@ async fn a_turn_whose_events_this_replica_never_saw_is_replayed_from_storage() {
     let turn = TurnId::new();
     let other_turn = TurnId::new();
     // The input's UUIDv7 id dates it (`input_created_at`).
-    let input = everruns_contracts::typed_id::MessageId::new();
+    let input = everruns_contracts::typed_id::MessageId::from_uuid(uuid::Uuid::now_v7());
     let store = |turn: &TurnId, event_type: &str, ms: i64, data: serde_json::Value| {
         let db = db.clone();
         let row = CreateEventRow {
