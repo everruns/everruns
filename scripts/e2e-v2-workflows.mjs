@@ -826,19 +826,20 @@ const rows = {
     const turn = await turnOf(id, (await say(id, "Read /knowledge/index.md with your file tools, then answer: what is a harness in Everruns?")).id, {
       timeout: 300_000,
     });
-    const calls = turn
-      .filter((e) => e.type === "tool.call_requested")
-      .flatMap((e) => e.data?.tool_calls ?? [])
+    // A call is announced on its tool.started (data.tool_call), and on
+    // tool.call_requested where that event is emitted; count each id once.
+    const requested = [
+      ...turn.filter((e) => e.type === "tool.started").map((e) => e.data?.tool_call),
+      ...turn.filter((e) => e.type === "tool.call_requested").flatMap((e) => e.data?.tool_calls ?? []),
+    ].filter((call, i, all) => call?.id && all.findIndex((c) => c?.id === call.id) === i);
+    const calls = requested
       // The mount answers to `/knowledge/...` and to a relative `knowledge/...`.
       .filter((call) => /(^|["\/])knowledge\//.test(JSON.stringify(call.arguments ?? {})));
     const done = new Map(
       turn.filter((e) => e.type === "tool.completed").map((e) => [e.data?.tool_call_id, e.data?.success]),
     );
     const read = calls.filter((call) => done.get(call.id));
-    const args = turn
-      .filter((e) => e.type === "tool.call_requested")
-      .flatMap((e) => e.data?.tool_calls ?? [])
-      .map((call) => `${call.name} ${JSON.stringify(call.arguments ?? {})}`);
+    const args = requested.map((call) => `${call.name} ${JSON.stringify(call.arguments ?? {})}`);
     const answer = turn
       .filter((e) => e.type === "output.message.completed")
       .map((e) => JSON.stringify(e.data?.message?.content ?? e.data).slice(0, 400));
