@@ -10,7 +10,7 @@ links:
   docs: [/how-to/define-agents-as-files/]
 ---
 
-Sync with GitHub used to need the Agent's files in the repository first, so an
+[Sync with GitHub](/how-to/define-agents-as-files/) used to need the Agent's files in the repository first, so an
 Agent built in Everruns could not move into a fresh repository without copying
 files by hand. Now pick an empty repository or a folder that does not exist yet
 and choose two-way sync: the first sync commits the Agent's manifest,
