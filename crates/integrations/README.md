@@ -56,3 +56,18 @@ See the [integration guides](https://everruns.com/docs/integrations) and the [AP
 ## License
 
 MIT. See the [repository license](https://github.com/everruns/everruns/blob/main/LICENSE).
+
+## Discord live qualification
+
+The opt-in `discord_channel_live` test sends a split reply to a designated fixture,
+checks provider readback and removes only its own message IDs. Set
+`DISCORD_APPLICATION_ID`, `DISCORD_GUILD_ID`, `DISCORD_BOT_USER_ID`,
+`DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY` and `DISCORD_TEST_CHANNEL`, then run:
+
+```sh
+cargo test -p everruns-integrations --no-default-features --features discord-live-tests --test discord_channel_live -- --nocapture
+```
+
+This proves API delivery, separately from native human-origin Gateway admission.
+On Linux runners with slow dual-stack DNS, `RES_OPTIONS=single-request-reopen`
+can avoid resolver timeouts; DNS pinning and egress checks remain enabled.

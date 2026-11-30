@@ -221,14 +221,12 @@ impl ChannelDeliveryAdapter for Discord {
                         |code| {
                             matches!(
                                 code,
-                                "50001"
-                                    | "50013"
-                                    | "10003"
-                                    | "10004"
-                                    | "10008"
-                                    | "401"
-                                    | "403"
-                                    | "404"
+                                "http_400"
+                                    | "http_401"
+                                    | "http_403"
+                                    | "http_404"
+                                    | "http_405"
+                                    | "http_413"
                             )
                         },
                         |reference| reference.id.clone(),
@@ -267,6 +265,7 @@ mod tests {
     struct FakeEgress {
         posts: Mutex<Vec<Value>>,
         fail_second: bool,
+        reject_post: bool,
     }
     #[async_trait]
     impl EgressService for FakeEgress {
@@ -293,7 +292,11 @@ mod tests {
                 json!({"guild_id":"20"})
             };
             Ok(EgressStreamResponse {
-                status: 200,
+                status: if self.reject_post && request.method == "POST" {
+                    403
+                } else {
+                    200
+                },
                 headers: BTreeMap::new(),
                 body: Box::pin(futures::stream::iter([Ok(
                     serde_json::to_vec(&value).unwrap()
@@ -316,6 +319,7 @@ mod tests {
             let egress = Arc::new(FakeEgress {
                 posts: Mutex::new(vec![]),
                 fail_second,
+                reject_post: false,
             });
             let receipts = Arc::new(Receipts::default());
             let mut context = DeliveryTarget::new("40", "50").context("");
@@ -346,6 +350,29 @@ mod tests {
                 assert!(matches!(outcome, DeliveryResult::Ok));
             }
         }
+    }
+    #[tokio::test]
+    async fn provider_http_permission_rejection_is_permanent() {
+        let egress = Arc::new(FakeEgress {
+            posts: Mutex::new(vec![]),
+            fail_second: false,
+            reject_post: true,
+        });
+        let mut context = DeliveryTarget::new("40", "50").context("");
+        context.egress = Some(egress.clone());
+        let outcome = driver()
+            .deliver(
+                &OutboundChannelMessage {
+                    session_id: everruns_contracts::typed_id::SessionId::new(),
+                    text: "denied".into(),
+                    thread_ref: "50".into(),
+                    correlation_id: None,
+                },
+                &context,
+            )
+            .await;
+        assert!(matches!(outcome, DeliveryResult::PermanentError(_)));
+        assert_eq!(egress.posts.lock().unwrap().len(), 1);
     }
     fn driver() -> Discord {
         Discord::new(

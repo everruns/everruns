@@ -69,12 +69,25 @@ async fn split_delivery_readback_and_cleanup() -> Result<()> {
     context.egress = Some(egress);
     context.receipts = Some(receipts.clone());
     let nonce = format!("everruns-discord-{}", uuid::Uuid::new_v4());
+    println!("Discord qualification nonce: {nonce}");
     let text = format!("{nonce}\n{}", "Ж".repeat(2100));
     let expected = text.clone();
     let result = async {
-        let outcome = driver.deliver(&OutboundChannelMessage { session_id: SessionId::new(),
-            text, thread_ref: String::new(), correlation_id: None }, &context).await;
-        ensure!(matches!(outcome, DeliveryResult::Ok), "Discord bridge delivery did not confirm acceptance");
+        let message = OutboundChannelMessage { session_id: SessionId::new(),
+            text, thread_ref: String::new(), correlation_id: None };
+        let mut outcome = DeliveryResult::Unknown { confirmed: vec![] };
+        // Retry only explicit nonacceptance, as the host does. Never replay a
+        // partial or ambiguous post to make a qualification test pass.
+        for _ in 0..3 {
+            outcome = driver.deliver(&message, &context).await;
+            let delay = match &outcome {
+                DeliveryResult::TransientError(_) => std::time::Duration::from_secs(1),
+                DeliveryResult::RateLimited { retry_after } => (*retry_after).min(std::time::Duration::from_secs(10)),
+                _ => break,
+            };
+            tokio::time::sleep(delay).await;
+        }
+        ensure!(matches!(outcome, DeliveryResult::Ok), "Discord bridge delivery did not confirm acceptance: {outcome:?}");
         let known = receipts.0.lock().map_err(|_| anyhow::anyhow!("Receipt lock unavailable"))?.clone();
         ensure!(known.len() == 2, "Expected two confirmed split messages");
         let page = adapter.history(&key, None, 20).await?;
@@ -93,20 +106,37 @@ async fn split_delivery_readback_and_cleanup() -> Result<()> {
         .lock()
         .map_err(|_| anyhow::anyhow!("Receipt lock unavailable"))?
         .clone();
-    let mut cleanup_error = None;
+    let mut cleanup_failed = false;
     for id in known {
-        if let Err(error) = adapter
-            .delete(&MessageRef {
-                conversation: key.clone(),
-                id,
-            })
-            .await
-        {
-            cleanup_error = Some(error);
+        println!("Discord cleanup receipt: {id}");
+        let target = MessageRef {
+            conversation: key.clone(),
+            id,
+        };
+        let mut cleaned = false;
+        // DELETE is idempotent. A missing message proves cleanup, and a lost
+        // acknowledgement can safely be retried for this exact test-owned ID.
+        for _ in 0..3 {
+            match adapter.delete(&target).await {
+                Ok(()) => {
+                    cleaned = true;
+                    break;
+                }
+                Err(channelkit::Error::Rejected { code }) if code == "http_404" => {
+                    cleaned = true;
+                    break;
+                }
+                Err(channelkit::Error::RateLimited { retry_after }) => {
+                    tokio::time::sleep(retry_after.min(std::time::Duration::from_secs(10))).await;
+                }
+                Err(_) => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+            }
         }
+        cleanup_failed |= !cleaned;
     }
-    if cleanup_error.is_some() {
-        anyhow::bail!("Discord fixture cleanup failed; inspect the test-owned receipt IDs");
-    }
+    ensure!(
+        !cleanup_failed,
+        "Discord fixture cleanup failed; inspect the test-owned receipt IDs"
+    );
     result
 }
