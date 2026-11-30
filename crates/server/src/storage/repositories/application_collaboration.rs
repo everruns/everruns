@@ -69,6 +69,18 @@ pub struct ApplicationRoom {
     pub request_hash: Option<String>,
 }
 
+/// Ownership and retry metadata committed with a newly created runtime room.
+pub struct NewApplicationRoom<'a> {
+    pub app: ApplicationId,
+    pub room: RoomId,
+    pub slug: &'a str,
+    pub visibility: &'a str,
+    pub creator: Uuid,
+    pub key: &'a str,
+    pub hash: &'a str,
+    pub external_ref: Option<&'a str>,
+}
+
 impl Database {
     pub async fn ensure_application_participant(
         &self,
@@ -180,17 +192,10 @@ impl Database {
     }
     pub async fn bind_application_runtime_room(
         &self,
-        app: ApplicationId,
-        room: RoomId,
-        slug: &str,
-        visibility: &str,
-        creator: Uuid,
-        key: &str,
-        hash: &str,
-        external_ref: Option<&str>,
+        input: NewApplicationRoom<'_>,
     ) -> anyhow::Result<ApplicationRoom> {
         Ok(sqlx::query_as("INSERT INTO application_rooms(application_id,room_id,slug,visibility,creator_id,dynamic,idempotency_key,request_hash,external_ref) VALUES($1,$2,$3,$4,$5,true,$6,$7,$8) RETURNING *")
-            .bind(app.uuid()).bind(room.uuid()).bind(slug).bind(visibility).bind(creator).bind(key).bind(hash).bind(external_ref).fetch_one(&self.pool).await?)
+            .bind(input.app.uuid()).bind(input.room.uuid()).bind(input.slug).bind(input.visibility).bind(input.creator).bind(input.key).bind(input.hash).bind(input.external_ref).fetch_one(&self.pool).await?)
     }
     pub async fn application_visible_rooms(
         &self,

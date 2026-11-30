@@ -20,8 +20,7 @@ use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-mod post;
-pub use post::PostRoomMessage;
+pub use super::post::PostRoomMessage;
 
 /// Longest message, in characters.
 const MAX_TEXT_CHARS: usize = 40_000;
@@ -55,7 +54,7 @@ fn clean_optional(
     Ok((!value.is_empty()).then_some(value))
 }
 
-fn clean_text(text: &str) -> Result<String, CommandError> {
+pub(super) fn clean_text(text: &str) -> Result<String, CommandError> {
     let text = text.trim();
     if text.is_empty() {
         return Err(CommandError::bad_request("Message text is empty"));

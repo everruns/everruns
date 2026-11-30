@@ -1,7 +1,14 @@
 //! Room posting with participant-scoped retries and durable dispatch.
-use super::super::wake::{RelevanceRun, Waker, wake_agents};
-use super::*;
+use super::commands::clean_text;
+use super::queries::{self as q, RoomView};
+use super::rules;
+use super::types::*;
+use super::wake::{RelevanceRun, Waker, wake_agents};
+use crate::domains::common::*;
 use crate::storage::CreateRoomMessageRow;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use utoipa::ToSchema;
 
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct PostRoomMessage {
@@ -22,7 +29,7 @@ pub struct PostRoomMessage {
     description = "Post a message in a room, at the top level or as a reply. Returns the message and the agents it woke.",
     method = "POST",
     path = "/v1/platform/rooms/{room_id}/messages",
-    policy = super::super::ROOM_ACCESS,
+    policy = super::ROOM_ACCESS,
     cli = CliRoute::new(&["rooms", "messages"], "post").with_examples(&[CliExample::new("Ask an agent in the room to look at something", "everruns rooms messages post --room-id room_01h9 --text '@triage can you look at ticket 4521?'")]),
     http = plain,
 )]
@@ -138,14 +145,9 @@ impl PostRoomMessage {
             .as_ref()
             .and_then(|checker| checker.fallback.clone())
         {
-            super::super::memory::spawn_extraction(
-                ctx.db.clone(),
-                models,
-                view.room.clone(),
-                row.clone(),
-            );
+            super::memory::spawn_extraction(ctx.db.clone(), models, view.room.clone(), row.clone());
         }
-        let woke = if super::super::dispatch::is_application_room(&ctx.db, view.room.id).await? {
+        let woke = if super::dispatch::is_application_room(&ctx.db, view.room.id).await? {
             Vec::new()
         } else {
             match (&ctx.session_service, &ctx.message_service) {

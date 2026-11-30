@@ -92,10 +92,10 @@ pub async fn execute(
     }
     let writes = ["room_write_file", "room_edit_file", "room_remember"];
     if op == "room_write_file"
-        && !args
+        && args
             .get("if_version")
             .and_then(Value::as_i64)
-            .is_some_and(|v| v >= 0)
+            .is_none_or(|v| v < 0)
     {
         return Err(StatusCode::BAD_REQUEST);
     }

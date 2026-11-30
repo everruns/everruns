@@ -25,23 +25,22 @@ async fn resource(
         .map_err(internal)?
         .into_iter()
         .find(|r| r.slug == slug && r.kind == kind);
-    if resource.is_none() && kind == ApplicationResourceKind::Room {
-        if let Some(owned) = state
+    if resource.is_none()
+        && kind == ApplicationResourceKind::Room
+        && let Some(owned) = state
             .rooms
             .db
             .application_owned_room(id, slug)
             .await
             .map_err(internal)?
-        {
-            resource = Some(ApplicationResource {
-                slug: owned.slug,
-                name: String::new(),
-                kind,
-                resource_id: everruns_contracts::typed_id::RoomId::from_uuid(owned.room_id)
-                    .to_string(),
-                writable: false,
-            });
-        }
+    {
+        resource = Some(ApplicationResource {
+            slug: owned.slug,
+            name: String::new(),
+            kind,
+            resource_id: everruns_contracts::typed_id::RoomId::from_uuid(owned.room_id).to_string(),
+            writable: false,
+        });
     }
     let mut resource = resource.ok_or(StatusCode::NOT_FOUND)?;
     let participant = state

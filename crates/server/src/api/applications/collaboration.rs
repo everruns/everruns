@@ -183,9 +183,8 @@ pub async fn create(
     {
         return Err(bad());
     }
-    if !input.participants.is_empty()
-        && !(policy.allow_participant_invites && actor.participant.can_invite)
-    {
+    let can_invite = policy.allow_participant_invites && actor.participant.can_invite;
+    if !input.participants.is_empty() && !can_invite {
         return Err(StatusCode::FORBIDDEN);
     }
     let hash = participants::secret_hash(&serde_json::to_string(&input).map_err(internal)?);
@@ -276,16 +275,16 @@ pub async fn create(
                 .map_err(command_error)?;
             let room_id: RoomId = room.id.parse().map_err(internal)?;
             let owned = db
-                .bind_application_runtime_room(
+                .bind_application_runtime_room(crate::storage::NewApplicationRoom {
                     app,
-                    room_id,
-                    &input.slug,
-                    &input.visibility,
-                    actor.participant.id,
-                    &input.idempotency_key,
-                    &hash,
-                    input.external_ref.as_deref(),
-                )
+                    room: room_id,
+                    slug: &input.slug,
+                    visibility: &input.visibility,
+                    creator: actor.participant.id,
+                    key: &input.idempotency_key,
+                    hash: &hash,
+                    external_ref: input.external_ref.as_deref(),
+                })
                 .await
                 .map_err(|e| {
                     if e.downcast_ref::<sqlx::Error>()
