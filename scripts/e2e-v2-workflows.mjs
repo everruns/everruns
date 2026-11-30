@@ -36,6 +36,10 @@ Default: every row.
 Optional: OPENROUTER_MODEL (default openai/gpt-6-luna), E2E_PORT (default 19400),
 E2E_REPORT (JSON report path), KEEP_STACK=1 (leave the stack running),
 E2E_PULL=0 (use local images, never pull).
+Kubernetes: E2E_K8S_NAMESPACE runs the rows against a chart install there
+(everruns k8s up) instead of starting Compose; E2E_K8S_RELEASE (default
+everruns) names it, E2E_K8S_CONTEXT picks the kubectl context and
+E2E_ADMIN_IMAGE the admin image (default ghcr.io/everruns/everruns-admin:<tag>).
 Writes a pass/fail table to $GITHUB_STEP_SUMMARY when set.`);
   process.exit(0);
 }
@@ -57,7 +61,7 @@ const project = `everruns-e2e-v2-${randomBytes(4).toString("hex")}`;
 const env = {
   ...Object.fromEntries(
     Object.entries(process.env).filter(([name]) =>
-      ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "TMPDIR"].includes(name),
+      ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "TMPDIR", "KUBECONFIG"].includes(name),
     ),
   ),
   COMPOSE_PROJECT_NAME: project,
@@ -70,10 +74,14 @@ function compose(args, options) {
   return docker(["compose", ...args], options);
 }
 
-function docker(args, { timeout = 300_000, quiet = false } = {}) {
-  if (!quiet) log(`$ docker ${args.join(" ")}`);
+function docker(args, options) {
+  return command("docker", args, options);
+}
+
+function command(program, args, { timeout = 300_000, quiet = false } = {}) {
+  if (!quiet) log(`$ ${program} ${args.join(" ")}`);
   return new Promise((done, fail) => {
-    const child = spawn("docker", args, { cwd: work, env });
+    const child = spawn(program, args, { cwd: work, env });
     let out = "";
     child.stdout.on("data", (chunk) => (out += chunk));
     child.stderr.on("data", (chunk) => (out += chunk));
@@ -83,12 +91,71 @@ function docker(args, { timeout = 300_000, quiet = false } = {}) {
       clearTimeout(timer);
       code === 0
         ? done(out)
-        : fail(new Error(`docker ${args.slice(0, 2).join(" ")} exited ${code}: ${redact(out.slice(-2000))}`));
+        : fail(new Error(`${program} ${args.slice(0, 2).join(" ")} exited ${code}: ${redact(out.slice(-2000))}`));
     });
   });
 }
 
+// Kubernetes mode: the rows run against an install of charts/everruns that
+// already exists (everruns k8s up), reached through a port-forward to its
+// proxy. Decision: the script does not install the chart, so a run tests
+// exactly the install it is pointed at; Compose stays the CI path.
+const k8s = process.env.E2E_K8S_NAMESPACE
+  ? (() => {
+      const release = process.env.E2E_K8S_RELEASE || "everruns";
+      // charts/everruns/templates/_helpers.tpl: everruns.fullname
+      const full = (release.includes("everruns") ? release : `${release}-everruns`).slice(0, 50).replace(/-+$/, "");
+      return { namespace: process.env.E2E_K8S_NAMESPACE, full, context: process.env.E2E_K8S_CONTEXT };
+    })()
+  : undefined;
+
+function kubectl(args, options) {
+  return command(
+    "kubectl",
+    [...(k8s.context ? ["--context", k8s.context] : []), "--namespace", k8s.namespace, ...args],
+    options,
+  );
+}
+
+let portForward;
+async function startK8s() {
+  const secret = await kubectl(
+    ["get", "secret", `${k8s.full}-generated`, "-o", "jsonpath={.data.AUTH_ADMIN_PASSWORD}"],
+    { quiet: true },
+  );
+  const password = Buffer.from(secret.trim(), "base64").toString();
+  assert(password, `no AUTH_ADMIN_PASSWORD in secret ${k8s.full}-generated`);
+  const args = [
+    ...(k8s.context ? ["--context", k8s.context] : []),
+    "--namespace", k8s.namespace, "port-forward", `svc/${k8s.full}`, `${port}:9300`,
+  ];
+  log(`$ kubectl ${args.join(" ")}`);
+  portForward = spawn("kubectl", args, { cwd: work, env, stdio: "ignore" });
+  for (let i = 0; i < 90; i++) {
+    if ((await fetch(`${base}/health`).catch(() => undefined))?.ok) break;
+    await delay(2000);
+  }
+  const health = await fetch(`${base}/health`);
+  assert(health.ok, `GET /health: HTTP ${health.status}`);
+  return password;
+}
+
+async function stopK8s() {
+  const logs = [];
+  for (const workload of ["deploy/server", "statefulset/agentd", "deploy/executor", "deploy/edge"]) {
+    const [kind, name] = workload.split("/");
+    const out = await kubectl(["logs", `${kind}/${k8s.full}-${name}`, "--tail", "200"], { quiet: true }).catch(
+      (e) => e.message,
+    );
+    logs.push(`--- ${workload}\n${out}`);
+  }
+  await writeFile(join(process.env.E2E_LOGS || work, `${project}.log`), redact(logs.join("\n"))).catch(() => {});
+  portForward?.kill("SIGTERM");
+  await rm(work, { recursive: true, force: true });
+}
+
 async function startStack() {
+  if (k8s) return startK8s();
   await copyFile(join(root, "infra/docker-compose/docker-compose.yaml"), join(work, "docker-compose.yaml"));
   const password = randomBytes(16).toString("hex");
   const lines = [
@@ -125,6 +192,7 @@ async function startStack() {
 }
 
 async function stopStack() {
+  if (k8s) return stopK8s();
   if (process.env.KEEP_STACK === "1") {
     log(`Stack left running: project ${project} in ${work}`);
     return;
@@ -275,16 +343,49 @@ function stream(id, stop) {
 }
 
 /** One value from the stack's database. */
-const sql = async (query) =>
-  (await compose(["exec", "-T", "postgres", "psql", "-U", "everruns", "-d", "everruns", "-tAc", query], { quiet: true })).trim();
+const sql = async (query) => {
+  const psql = ["psql", "-U", "everruns", "-d", "everruns", "-tAc", query];
+  // Kubernetes mode needs the chart's bundled PostgreSQL (--bundled-postgres).
+  const out = k8s
+    ? await kubectl(["exec", `statefulset/${k8s.full}-postgresql`, "--", ...psql], { quiet: true })
+    : await compose(["exec", "-T", "postgres", ...psql], { quiet: true });
+  return out.trim();
+};
 
 /** The admin image's `dataplane` command against the stack (docs/sre/agentd.md). */
 const dataplane = (args) =>
-  docker([
+  k8s ? dataplaneK8s(args) : docker([
     "run", "--rm", "--network", `${project}_default`, "--env-file", join(work, ".env"),
     "-e", "DATABASE_URL=postgres://everruns:everruns@postgres:5432/everruns",
     `ghcr.io/everruns/everruns-admin:${tag}`, "dataplane", ...args,
   ], { timeout: 600_000 });
+
+/** The same command as a one-off pod in the install's namespace, with the
+ *  release's Secrets (database URL, encryption key, data plane link), as the
+ *  Kubernetes section of docs/sre/agentd.md describes. */
+function dataplaneK8s(args) {
+  const name = `e2e-dataplane-${randomBytes(3).toString("hex")}`;
+  const image = process.env.E2E_ADMIN_IMAGE || `ghcr.io/everruns/everruns-admin:${tag}`;
+  const overrides = {
+    spec: {
+      containers: [
+        {
+          name,
+          image,
+          imagePullPolicy: "IfNotPresent",
+          args: ["dataplane", ...args],
+          envFrom: ["config", "internal", "generated"].map((suffix) => ({
+            secretRef: { name: `${k8s.full}-${suffix}`, optional: true },
+          })),
+        },
+      ],
+    },
+  };
+  return kubectl(
+    ["run", name, "--rm", "-i", "--quiet", "--restart=Never", `--image=${image}`, `--overrides=${JSON.stringify(overrides)}`],
+    { timeout: 600_000 },
+  );
+}
 
 /** A new token for the same person: the edge caches where an org runs per
  *  credential (a minute for "not on a data plane"), so a change of plane is

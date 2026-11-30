@@ -27,6 +27,13 @@ by dispatching it on main after it lands.
   GitHub runner, from one commit's images: main's own (a missing set is
   built by an amd64-only Docker Publish main snapshot), or any published tag
 a dispatch names.
+- **Or a Kubernetes install** (`E2E_K8S_NAMESPACE`), for runs off CI: the same
+  rows against an install of the chart that already exists (`everruns k8s up`
+  with the bundled PostgreSQL), reached through a port-forward. The script
+  never installs the chart, so a run tests exactly the install it is given.
+  The approvals row needs the utility model on the server and on the
+  executors (`server.extraEnvFrom`, `dataPlane.extraEnv`), which Compose sets
+  for both. CI stays on Compose.
 - **A real model**, GPT-6 Luna through OpenRouter, from Doppler. Workflows
   depend on the model choosing tools, which a simulated model only pretends.
   The key reaches the server through startup seeding only.
