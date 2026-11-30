@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import { ProvidersTab } from "@/components/providers/providers-tab";
 import {
   DefaultsTab,
+  PLATFORM_DEFAULT_LABEL,
   modelDefaultProblem,
   providerDefaultProblem,
 } from "@/components/models/defaults-tab";
@@ -201,7 +202,9 @@ describe("DefaultsTab", () => {
   it("keeps showing a default model that was disabled, next to its warning", () => {
     render(<DefaultsTab models={[model({ enabled: false })]} providers={providers} canManage />);
     const row = screen.getByLabelText("Default model");
-    expect(within(row).getByRole("combobox")).toHaveTextContent("GPT-5.2 (OpenAI Production)");
+    expect(within(row).getByRole("combobox", { name: PLATFORM_DEFAULT_LABEL })).toHaveTextContent(
+      "GPT-5.2 (OpenAI Production)",
+    );
     expect(screen.getByText(/This model is disabled/)).toBeInTheDocument();
   });
 
@@ -216,13 +219,23 @@ describe("DefaultsTab", () => {
     const { rerender } = render(
       <DefaultsTab models={[model({})]} providers={providers} canManage />,
     );
-    fireEvent.click(within(screen.getByLabelText("Small model")).getByRole("combobox"));
+    fireEvent.click(
+      within(screen.getByLabelText("Small model")).getByRole("combobox", {
+        name: "Not set · titles use session model",
+      }),
+    );
     fireEvent.click(screen.getByRole("option", { name: "GPT-5.2 (OpenAI Production)" }));
-    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({ small_model_id: "model-1" });
+    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({
+      small_model_id: "model-1",
+      small_model_request_defaults: null,
+    });
     mockOrg = { ...mockOrg, small_model_id: "model-1" };
     rerender(<DefaultsTab models={[model({})]} providers={providers} canManage />);
     fireEvent.click(within(screen.getByLabelText("Small model")).getByRole("button"));
-    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({ small_model_id: null });
+    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({
+      small_model_id: null,
+      small_model_request_defaults: null,
+    });
   });
 
   it("shows the automatic research model and sets or resets an explicit one", () => {
@@ -230,19 +243,26 @@ describe("DefaultsTab", () => {
     const models = [model({}), model({ id: "fable", display_name: "Claude Fable 5.2" })];
     const { rerender } = render(<DefaultsTab models={models} providers={providers} canManage />);
     const row = () => screen.getByLabelText("Research model");
-    expect(within(row()).getByRole("combobox")).toHaveTextContent(
+    const automatic = "Automatic · Claude Fable 5.2 (OpenAI Production)";
+    expect(within(row()).getByRole("combobox", { name: automatic })).toHaveTextContent(
       "Automatic · Claude Fable 5.2 (OpenAI Production)",
     );
-    fireEvent.click(within(row()).getByRole("combobox"));
+    fireEvent.click(within(row()).getByRole("combobox", { name: automatic }));
     fireEvent.click(screen.getByRole("option", { name: "GPT-5.2 (OpenAI Production)" }));
-    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({ research_model_id: "model-1" });
+    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({
+      research_model_id: "model-1",
+      research_model_request_defaults: null,
+    });
     mockOrg = { ...mockOrg, research_model_id: "model-1" };
     rerender(<DefaultsTab models={models} providers={providers} canManage />);
-    fireEvent.click(within(row()).getByRole("combobox"));
+    fireEvent.click(within(row()).getByRole("combobox", { name: automatic }));
     fireEvent.click(
       screen.getByRole("option", { name: "Automatic · Claude Fable 5.2 (OpenAI Production)" }),
     );
-    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({ research_model_id: null });
+    expect(mockUpdateOrganization).toHaveBeenLastCalledWith({
+      research_model_id: null,
+      research_model_request_defaults: null,
+    });
   });
 
   it("retains an unavailable small selection with repair guidance", () => {
@@ -254,9 +274,11 @@ describe("DefaultsTab", () => {
         canManage
       />,
     );
-    expect(within(screen.getByLabelText("Small model")).getByRole("combobox")).toHaveTextContent(
-      "Small (OpenAI Production)",
-    );
+    expect(
+      within(screen.getByLabelText("Small model")).getByRole("combobox", {
+        name: "Not set · titles use session model",
+      }),
+    ).toHaveTextContent("Small (OpenAI Production)");
     expect(screen.getByText(/This model is disabled/)).toBeInTheDocument();
   });
 
@@ -272,7 +294,11 @@ describe("DefaultsTab", () => {
         canManage
       />,
     );
-    fireEvent.click(within(screen.getByLabelText("Small model")).getByRole("combobox"));
+    fireEvent.click(
+      within(screen.getByLabelText("Small model")).getByRole("combobox", {
+        name: "Not set · titles use session model",
+      }),
+    );
     expect(screen.queryByRole("option", { name: /Personal|Decision/ })).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: "GPT-5.2 (OpenAI Production)" })).toBeInTheDocument();
   });

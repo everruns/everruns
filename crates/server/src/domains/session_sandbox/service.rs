@@ -921,6 +921,7 @@ mod tests {
         harness_id: everruns_contracts::typed_id::HarnessId,
     ) -> crate::storage::SessionRow {
         db.create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,
@@ -1006,6 +1007,7 @@ mod tests {
 
         let session = db
             .create_session(CreateSessionRow {
+                helper_model_binding: None,
                 mcp_creator: None,
                 playground_user_id: None,
                 source: crate::domains::sessions::record::SessionSource::Api,
@@ -1125,6 +1127,7 @@ mod tests {
         .await
         .unwrap();
         db.create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,
@@ -1227,6 +1230,7 @@ mod tests {
         .unwrap();
         let session = db
             .create_session(CreateSessionRow {
+                helper_model_binding: None,
                 mcp_creator: None,
                 playground_user_id: None,
                 source: crate::domains::sessions::record::SessionSource::Api,
@@ -1338,6 +1342,7 @@ mod tests {
 
         let session = db
             .create_session(CreateSessionRow {
+                helper_model_binding: None,
                 mcp_creator: None,
                 playground_user_id: None,
                 source: crate::domains::sessions::record::SessionSource::Api,
@@ -1401,6 +1406,7 @@ mod tests {
         .await
         .unwrap();
         db.create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,

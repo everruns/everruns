@@ -58,7 +58,8 @@ export function useUpdateOrganization() {
 
   return useMutation({
     mutationFn: (data: UpdateOrganizationRequest) => updateOrganization(org!, data),
-    onSuccess: async (_organization, data) => {
+    onSuccess: async (organization, data) => {
+      if (org) queryClient.setQueryData(queryKeys.organizations.detail(org), organization);
       const refreshes = [queryClient.invalidateQueries({ queryKey: queryKeys.organizations.all })];
       if (org) {
         refreshes.push(
@@ -66,7 +67,19 @@ export function useUpdateOrganization() {
             queryKey: queryKeys.organizations.detail(org),
           }),
         );
-        if (data.default_model_id !== undefined || data.chat_model_id !== undefined) {
+        if (
+          [
+            "default_model_id",
+            "chat_model_id",
+            "small_model_id",
+            "coding_model_id",
+            "research_model_id",
+            "default_model_request_defaults",
+            "small_model_request_defaults",
+            "coding_model_request_defaults",
+            "research_model_request_defaults",
+          ].some((field) => Object.hasOwn(data, field))
+        ) {
           refreshes.push(
             queryClient.invalidateQueries({ queryKey: queryKeys.sessions.scoped(org) }),
           );

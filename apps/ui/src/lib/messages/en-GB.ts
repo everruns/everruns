@@ -1,3 +1,4 @@
+import { messages as modelDefaults } from "./en-GB/model-defaults";
 import { messages as onboardingModels } from "./en-GB/onboarding-models";
 import { messages as applications } from "./en-GB/applications";
 import { messages as email } from "./en-GB/email";
@@ -6,6 +7,7 @@ import { messages as extractions } from "./en-GB/extractions";
 // British English overrides; identifiers and authored values stay unchanged.
 export const messages: Readonly<Record<string, string>> = {
   ...onboardingModels,
+  ...modelDefaults,
   "Tool definitions refreshed": "Tool definitions refreshed",
   "Tool declarations changed; no conversation messages were removed.":
     "Tool declarations changed; no conversation messages were removed.",

@@ -17,6 +17,8 @@ import { usePageSettingsDraft } from "@/components/chat-mode/use-page-settings-d
 // models, and each row says when its choice cannot currently be used.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ModelDefaultReasoning } from "./model-default-reasoning";
+import type { ReasoningEffort } from "@/lib/api/model-types";
 import { Combobox } from "@/components/ui/combobox";
 import {
   Select,
@@ -43,6 +45,28 @@ const PROVIDER_SERVICES: { key: string; label: string; description: string }[] =
 ];
 
 const defaultsSchema = z.strictObject({
+  default_reasoning_effort: z.enum([
+    "",
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]),
+  small_reasoning_effort: z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max"]),
+  coding_reasoning_effort: z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max"]),
+  research_reasoning_effort: z.enum([
+    "",
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]),
   default_model_id: z.string(),
   small_model_id: z.string(),
   research_model_id: z.string(),
@@ -124,7 +148,7 @@ export function DefaultsTab({
     if (org?.default_provider_per_service) setServiceDraft(org.default_provider_per_service);
   }, [org?.default_provider_per_service]);
 
-  const settings = usePageSettingsDraft({
+  const settings = usePageSettingsDraft<z.infer<typeof defaultsSchema>>({
     schema: defaultsSchema,
     entityType: "model_defaults",
     entityId: org?.id,
@@ -133,6 +157,10 @@ export function DefaultsTab({
     enabled: !!org,
     writable: canManage && !!org && !updateOrg.isPending,
     values: {
+      default_reasoning_effort: org?.default_model_request_defaults?.reasoning_effort ?? "",
+      small_reasoning_effort: org?.small_model_request_defaults?.reasoning_effort ?? "",
+      coding_reasoning_effort: org?.coding_model_request_defaults?.reasoning_effort ?? "",
+      research_reasoning_effort: org?.research_model_request_defaults?.reasoning_effort ?? "",
       default_model_id: org?.default_model_id ?? "",
       small_model_id: org?.small_model_id ?? "",
       research_model_id: org?.research_model_id ?? "",
@@ -155,6 +183,18 @@ export function DefaultsTab({
         small_model_id: values.small_model_id || null,
         research_model_id: values.research_model_id || null,
         coding_model_id: values.coding_model_id || null,
+        default_model_request_defaults: values.default_reasoning_effort
+          ? { reasoning_effort: values.default_reasoning_effort }
+          : null,
+        small_model_request_defaults: values.small_reasoning_effort
+          ? { reasoning_effort: values.small_reasoning_effort }
+          : null,
+        coding_model_request_defaults: values.coding_reasoning_effort
+          ? { reasoning_effort: values.coding_reasoning_effort }
+          : null,
+        research_model_request_defaults: values.research_reasoning_effort
+          ? { reasoning_effort: values.research_reasoning_effort }
+          : null,
         system_decisions: values.system_decisions,
         default_provider_per_service: services,
       });
@@ -331,6 +371,69 @@ export function DefaultsTab({
     : (org?.system_decisions ?? "deployment");
   const busy = !canManage || !org || updateOrg.isPending || settings.pending;
 
+  type Role = "default" | "small" | "coding" | "research";
+  const currentIds = {
+    default: currentModelId,
+    small: currentSmallModelId,
+    coding: currentCodingModelId,
+    research: currentResearchModelId,
+  };
+  function chooseModel(role: Role, value: string) {
+    if ((currentIds[role] ?? "") === value) return;
+    if (settings.adopted) {
+      settings.setValues({
+        ...settings.values,
+        [`${role}_model_id`]: value,
+        [`${role}_reasoning_effort`]: "",
+      });
+    } else {
+      void run(() =>
+        updateOrg.mutateAsync({
+          [`${role}_model_id`]: value || null,
+          [`${role}_model_request_defaults`]: null,
+        }),
+      );
+    }
+  }
+  function reasoning(role: Role, label: string) {
+    const selected = currentIds[role];
+    const effective =
+      selected ||
+      (role === "research"
+        ? org?.effective_research_model_id
+        : role === "coding"
+          ? currentModelId
+          : null);
+    const model = models.find((model) => model.id === effective);
+    const effort = settings.adopted
+      ? settings.values[`${role}_reasoning_effort`]
+      : (org?.[`${role}_model_request_defaults`]?.reasoning_effort ?? "");
+    return (
+      <ModelDefaultReasoning
+        label={label}
+        defaultLabel={
+          role === "coding" && !selected ? ui("Use default model reasoning") : undefined
+        }
+        model={model}
+        value={effort}
+        disabled={busy}
+        onChange={(value) => {
+          if (settings.adopted)
+            settings.setValues({ ...settings.values, [`${role}_reasoning_effort`]: value });
+          else
+            void run(() =>
+              updateOrg.mutateAsync({
+                [`${role}_model_id`]: selected || null,
+                [`${role}_model_request_defaults`]: value
+                  ? { reasoning_effort: value as ReasoningEffort }
+                  : null,
+              }),
+            );
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       {settings.controls}
@@ -358,18 +461,12 @@ export function DefaultsTab({
           <Combobox
             options={chatOptions}
             value={currentModelId ?? ""}
-            onValueChange={(value) =>
-              settings.adopted
-                ? settings.setValues({
-                    ...settings.values,
-                    default_model_id: value,
-                  })
-                : void run(() => updateOrg.mutateAsync({ default_model_id: value || null }))
-            }
+            onValueChange={(value) => chooseModel("default", value)}
             placeholder={ui(PLATFORM_DEFAULT_LABEL)}
             searchPlaceholder="Search chat models…"
             disabled={busy}
           />
+          {reasoning("default", ui("Default model"))}
         </DefaultRow>
         <DefaultRow
           label={ui("Small model")}
@@ -379,18 +476,12 @@ export function DefaultsTab({
           <Combobox
             options={smallModelOptions}
             value={currentSmallModelId ?? ""}
-            onValueChange={(value) =>
-              settings.adopted
-                ? settings.setValues({
-                    ...settings.values,
-                    small_model_id: value,
-                  })
-                : void run(() => updateOrg.mutateAsync({ small_model_id: value || null }))
-            }
+            onValueChange={(value) => chooseModel("small", value)}
             placeholder={ui("Not set · titles use session model")}
             searchPlaceholder="Search chat models…"
             disabled={busy}
           />
+          {reasoning("small", ui("Small model"))}
         </DefaultRow>
         <DefaultRow
           label={ui("Coding model")}
@@ -400,15 +491,12 @@ export function DefaultsTab({
           <Combobox
             options={codingModelOptions}
             value={currentCodingModelId ?? ""}
-            onValueChange={(value) =>
-              settings.adopted
-                ? settings.setValues({ ...settings.values, coding_model_id: value })
-                : void run(() => updateOrg.mutateAsync({ coding_model_id: value || null }))
-            }
+            onValueChange={(value) => chooseModel("coding", value)}
             placeholder={ui("Not set · uses the default model")}
             searchPlaceholder="Search chat models…"
             disabled={busy}
           />
+          {reasoning("coding", ui("Coding model"))}
         </DefaultRow>
         <DefaultRow
           label={ui("Research model")}
@@ -422,16 +510,13 @@ export function DefaultsTab({
             value={currentResearchModelId || AUTOMATIC}
             onValueChange={(picked) => {
               const value = picked === AUTOMATIC ? "" : picked;
-              if (settings.adopted) {
-                settings.setValues({ ...settings.values, research_model_id: value });
-              } else {
-                void run(() => updateOrg.mutateAsync({ research_model_id: value || null }));
-              }
+              chooseModel("research", value);
             }}
             placeholder={automaticResearchLabel}
             searchPlaceholder="Search chat models…"
             disabled={busy}
           />
+          {reasoning("research", ui("Research model"))}
         </DefaultRow>
       </DefaultSection>
       <DefaultSection

@@ -85,11 +85,16 @@ pub fn automatic_pick(
 /// The organization research model: the explicit selection, else the
 /// Automatic pick. `None` means the caller falls back to the org default.
 pub async fn org_research_model_id(db: &StorageBackend, org_id: i64) -> Result<Option<ModelId>> {
-    if let Some(id) = db
-        .get_organization_settings(org_id)
-        .await?
-        .and_then(|settings| settings.research_model_id)
-    {
+    let settings = db.get_organization_settings(org_id).await?;
+    research_model_for_settings(db, org_id, settings.as_ref()).await
+}
+
+pub(super) async fn research_model_for_settings(
+    db: &StorageBackend,
+    org_id: i64,
+    settings: Option<&crate::storage::OrganizationSettingsRow>,
+) -> Result<Option<ModelId>> {
+    if let Some(id) = settings.and_then(|settings| settings.research_model_id) {
         return Ok(Some(id));
     }
     let models = db.list_all_models(org_id).await?;
@@ -144,22 +149,50 @@ pub async fn turn_model_id(
     harness_name: Option<&str>,
     harness_model: Option<ModelId>,
 ) -> Result<Option<ModelId>> {
+    Ok(turn_model_selection(
+        db,
+        org_id,
+        session_model,
+        agent,
+        harness_name,
+        harness_model,
+    )
+    .await?
+    .model_id)
+}
+
+pub async fn turn_model_selection(
+    db: &StorageBackend,
+    org_id: i64,
+    session_model: Option<ModelId>,
+    agent: Option<&crate::domains::agents::record::Agent>,
+    harness_name: Option<&str>,
+    harness_model: Option<ModelId>,
+) -> Result<super::model_defaults::ModelSelection> {
+    use super::model_defaults::{ModelDefaultRole, ModelSelection};
     use crate::domains::model_presets::{ModelJob, service::job_model};
     if let Some(id) = session_model.or(agent.and_then(|a| a.default_model_id)) {
-        return Ok(Some(id));
+        return Ok(ModelSelection::explicit(id));
     }
+    let settings = db.get_organization_settings(org_id).await?;
     let preset = agent.and_then(|a| a.model_preset.as_deref());
     let coding = harness_name == Some(CODING_HARNESS);
     if agent.and_then(|a| a.model_role) == Some(AgentModelRole::Research) {
         if let Some(preset) = preset
             && let Some(id) = job_model(db, org_id, preset, ModelJob::Research).await?
         {
-            return Ok(Some(id));
+            return Ok(ModelSelection::explicit(id));
         }
-        if let Some(id) = org_research_model_id(db, org_id).await? {
-            return Ok(Some(id));
+        if let Some(id) = research_model_for_settings(db, org_id, settings.as_ref()).await? {
+            return Ok(ModelSelection::from_settings(
+                org_id,
+                ModelDefaultRole::Research,
+                Some(id),
+                settings.as_ref(),
+            ));
         }
     }
+
     if let Some(preset) = preset {
         let job = if coding {
             ModelJob::Coding
@@ -167,21 +200,25 @@ pub async fn turn_model_id(
             ModelJob::Default
         };
         if let Some(id) = job_model(db, org_id, preset, job).await? {
-            return Ok(Some(id));
+            return Ok(ModelSelection::explicit(id));
         }
     }
     if let Some(id) = harness_model {
-        return Ok(Some(id));
+        return Ok(ModelSelection::explicit(id));
     }
     if coding
-        && let Some(id) = db
-            .get_organization_settings(org_id)
-            .await?
+        && let Some(id) = settings
+            .as_ref()
             .and_then(|settings| settings.coding_model_id)
     {
-        return Ok(Some(id));
+        return Ok(ModelSelection::from_settings(
+            org_id,
+            ModelDefaultRole::Coding,
+            Some(id),
+            settings.as_ref(),
+        ));
     }
-    match agent {
+    let chat = match agent {
         Some(agent) => {
             crate::platform_chat_agent::org_chat_model_id(
                 db,
@@ -189,10 +226,26 @@ pub async fn turn_model_id(
                 &agent.name,
                 agent.is_built_in,
             )
-            .await
+            .await?
         }
-        None => Ok(None),
+        None => None,
+    };
+    if let Some(id) = chat {
+        return Ok(ModelSelection::explicit(id));
     }
+    let fallback = if agent.and_then(|agent| agent.model_role) == Some(AgentModelRole::Research) {
+        ModelDefaultRole::Research
+    } else if coding {
+        ModelDefaultRole::Coding
+    } else {
+        ModelDefaultRole::Default
+    };
+    Ok(ModelSelection::from_settings(
+        org_id,
+        fallback,
+        None,
+        settings.as_ref(),
+    ))
 }
 
 #[cfg(test)]

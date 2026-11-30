@@ -100,6 +100,8 @@ impl ExternalActor {
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 pub struct ReasoningConfig {
     /// Effort level for reasoning.
+    /// An empty reasoning object explicitly uses the provider default; omitting
+    /// the reasoning object inherits the selected model's request defaults.
     ///
     /// Typed rather than free-form: the effort taxonomy is closed, and each
     /// driver previously re-parsed the string with its own case handling, which

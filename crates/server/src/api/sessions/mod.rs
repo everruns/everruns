@@ -476,6 +476,7 @@ pub async fn get_session(
 /// The model the runtime will use when a turn has no per-message override.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct SessionResolvedModelResponse {
+    pub request_defaults: everruns_contracts::ModelRequestDefaults,
     #[schema(value_type = Option<String>)]
     pub model_id: Option<ModelId>,
 }
@@ -501,13 +502,19 @@ pub async fn get_session_resolved_model(
     Path(session_id): Path<String>,
 ) -> ApiResult<SessionResolvedModelResponse> {
     let session = GetSession { session_id }.run(&state.ctx(&org)).await?;
-    let model_id = state
+    let binding = state
         .session_service
-        .resolved_model_id(org.org_id, &session)
+        .resolved_model_binding(org.org_id, &session)
         .await
-        .log_internal_error_json("resolve session model")?;
-
-    Ok(Json(SessionResolvedModelResponse { model_id }))
+        .log_internal_error_json("resolve session model binding")?;
+    let (model_id, request_defaults) = match binding {
+        Some((id, binding)) => (Some(id), binding.request_defaults),
+        None => (None, everruns_contracts::ModelRequestDefaults::default()),
+    };
+    Ok(Json(SessionResolvedModelResponse {
+        model_id,
+        request_defaults,
+    }))
 }
 
 /// GET /v1/platform/sessions/{session_id}/participants - List session participants

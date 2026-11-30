@@ -42,6 +42,11 @@ branches.
   product (rather than of a test) tells a reader Everruns can serve models
   without a vendor, which it cannot. Quickstarts may use it to prove wiring
   without an API key, and must say that is what they are doing.
+- Request defaults travel in a credential-free `ModelBinding` beside the
+  unchanged `ModelSpec` identity. Defaults are scoped to that exact account and
+  wire model; they never enter provider options or the resolver's identity cache.
+  Explicit message and live controls win. Provider default and explicit Off are
+  distinct, including for arbitrary custom drivers.
 - Built-in provider conveniences and custom providers converge on the same
   resolution and execution path.
 - Provider-specific protocol differences remain behind the driver boundary.

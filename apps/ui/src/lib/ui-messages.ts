@@ -1,3 +1,4 @@
+import { messages as modelDefaults } from "./messages/uk/model-defaults";
 import { messages as onboardingModels } from "./messages/uk/onboarding-models";
 import type { SupportedLocale } from "./locale-registry";
 import { messages as applications } from "./messages/uk/applications";
@@ -55,6 +56,7 @@ import { messages as catalog18 } from "./messages/uk/settings-02";
 export const uiMessages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
   onboardingModels,
+  modelDefaults,
   qualityMonitoring,
   applications,
   // First, so a translation another catalog already owns keeps its wording.

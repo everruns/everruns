@@ -87,6 +87,10 @@ impl Command for UpdateOrg {
             small_model_id,
             research_model_id,
             coding_model_id,
+            mut default_model_request_defaults,
+            mut small_model_request_defaults,
+            mut coding_model_request_defaults,
+            mut research_model_request_defaults,
             mut default_harness_id,
             default_harness_name,
             base_harness_id,
@@ -240,6 +244,33 @@ impl Command for UpdateOrg {
             ),
             None => None,
         };
+        super::model_defaults::validate_changes(
+            ctx,
+            row.org_id,
+            [
+                (
+                    super::model_defaults::ModelDefaultRole::Default,
+                    default_model_id,
+                    &mut default_model_request_defaults,
+                ),
+                (
+                    super::model_defaults::ModelDefaultRole::Small,
+                    small_model_id,
+                    &mut small_model_request_defaults,
+                ),
+                (
+                    super::model_defaults::ModelDefaultRole::Coding,
+                    coding_model_id,
+                    &mut coding_model_request_defaults,
+                ),
+                (
+                    super::model_defaults::ModelDefaultRole::Research,
+                    research_model_id,
+                    &mut research_model_request_defaults,
+                ),
+            ],
+        )
+        .await?;
         let updated = ctx
             .db
             .update_organization(row.org_id, UpdateOrganization { name })
@@ -250,6 +281,10 @@ impl Command for UpdateOrg {
             || small_model_id.is_some()
             || research_model_id.is_some()
             || coding_model_id.is_some()
+            || default_model_request_defaults.is_some()
+            || small_model_request_defaults.is_some()
+            || coding_model_request_defaults.is_some()
+            || research_model_request_defaults.is_some()
             || default_harness_id.is_some()
             || base_harness_id.is_some()
             || default_provider_per_service.is_some()
@@ -271,6 +306,14 @@ impl Command for UpdateOrg {
                         small_model_id: model_field(small_model_id),
                         research_model_id: model_field(research_model_id),
                         coding_model_id: model_field(coding_model_id),
+                        default_model_request_defaults: default_model_request_defaults
+                            .map_or(UpdateField::Unchanged, UpdateField::from_option),
+                        small_model_request_defaults: small_model_request_defaults
+                            .map_or(UpdateField::Unchanged, UpdateField::from_option),
+                        coding_model_request_defaults: coding_model_request_defaults
+                            .map_or(UpdateField::Unchanged, UpdateField::from_option),
+                        research_model_request_defaults: research_model_request_defaults
+                            .map_or(UpdateField::Unchanged, UpdateField::from_option),
                         default_harness_id: default_harness_id
                             .map_or(UpdateField::Unchanged, UpdateField::from_option),
                         base_harness_id: base_harness_id

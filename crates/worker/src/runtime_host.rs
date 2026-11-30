@@ -512,11 +512,14 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
                 )
             })?;
         let agent_definition = context.agent.as_ref();
-        let snapshot = ResolvedExecutionSnapshot::project(
+        let mut snapshot = ResolvedExecutionSnapshot::project(
             &harness_definition,
             agent_definition,
             &context.session,
         )?;
+        if let Some((id, binding)) = context.model_binding {
+            snapshot = snapshot.with_model_binding(Some(id), binding);
+        }
         if let Some(model_id) = snapshot.default_model_id {
             self.reads
                 .prefetch_model(&self.adapters, org_id, model_id.uuid(), session_id);

@@ -2,8 +2,21 @@
 
 ## 2026-11-29
 
+- [Unit-test quality](evaluation/unit-test-quality.md): isolate Slack mock-provider
+  origins across test runtimes; preserve protocol assertions and single-send
+  checks after reproducing intermittent transport failures in the delivery suite.
+
+- [CI build time](project/ci-build-time.md): extend the server compiler-memory
+  bound to Clippy after repeated hosted runner shutdowns; retain all targets and
+  features with bounded cold-build headroom.
+
+- [Data plane tests](execution/data-plane-v2/testing.md): bound cross-shard
+  completion checks by the child's event evidence, rather than assuming a settled
+  parent assignment makes that evidence immediately visible.
+
 - [Knowledge pages](ui/knowledge-pages.md): redirect the retired indexes entry point
   before page rendering so old bookmarks reliably reach Knowledge.
+- [Model jobs](foundations/model-presets.md#reasoning-defaults): bind independent reasoning defaults to each organization job, carry them through Framework, worker and Engine execution, preserve explicit controls, and retain helper bindings across recovery.
 
 - [Localization](operations/localization.md#catalog-structure): type the interface
   locale-map constructor and keep Ukrainian monitoring copy inside its catalog;

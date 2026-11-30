@@ -130,13 +130,19 @@ impl InProcessRuntimeBuilder {
 
     /// Select the runtime's default credential-free model specification.
     pub fn default_model(mut self, model: everruns_contracts::model_spec::ModelSpec) -> Self {
-        self.model_spec = Some(model);
+        self.model_binding = Some(model.into());
         self
     }
 
     /// Select a credential-free model served by a provider registered on this builder.
     pub fn model_spec(mut self, model: everruns_contracts::model_spec::ModelSpec) -> Self {
-        self.model_spec = Some(model);
+        self.model_binding = Some(model.into());
+        self
+    }
+
+    /// Select a credential-free model and its low-precedence request defaults.
+    pub fn model_binding(mut self, binding: everruns_contracts::ModelBinding) -> Self {
+        self.model_binding = Some(binding);
         self
     }
 }

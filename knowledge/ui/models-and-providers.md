@@ -11,6 +11,16 @@ tags:
 
 # Models and Providers
 
+## Reasoning per model job
+
+Defaults places a reasoning control directly under each Default, Small, Coding
+and Research model picker. It lists the current profile's supported levels and
+an explicit Model default option, separate from Off. Model changes reset that
+row's reasoning. Save stages and writes each model/default pair atomically;
+failed saves keep the draft. An unknown saved level stays visible and can be
+cleared. Small without a model defers to the session and offers no guessed
+levels. The built-in Chat's independent selection is unchanged.
+
 ## Purpose
 
 One page for everything that decides which models agents can use: the

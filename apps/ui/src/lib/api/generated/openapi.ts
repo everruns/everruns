@@ -23045,6 +23045,8 @@ export interface components {
          * @example model_01933b5a00007000800000000000001
          */
         coding_model_id?: string | null;
+        /** @description Low-precedence request defaults for the coding model job. */
+        coding_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
         /**
          * Format: date-time
          * @description When the organization was created
@@ -23061,6 +23063,8 @@ export interface components {
          * @example model_01933b5a00007000800000000000001
          */
         default_model_id?: string | null;
+        /** @description Low-precedence request defaults for the default model job. */
+        default_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
         /**
          * @description Org-level default provider per service (EVE-569), keyed by service kind.
          *     Empty when no org defaults are configured.
@@ -23114,6 +23118,8 @@ export interface components {
          * @example model_01933b5a00007000800000000000001
          */
         research_model_id?: string | null;
+        /** @description Low-precedence request defaults for the research model job. */
+        research_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
         /**
          * @description What Everruns does on its own when a finding opens (Settings →
          *     Limits): pause a repeating schedule automatically, and whether the
@@ -23126,6 +23132,8 @@ export interface components {
          * @example model_01933b5a00007000800000000000001
          */
         small_model_id?: string | null;
+        /** @description Low-precedence request defaults for the small model job. */
+        small_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
         /**
          * @description Who answers deployment-owned decision checks: `deployment` (default)
          *     or `organization` (the org's default decision model).
@@ -25876,6 +25884,16 @@ export interface components {
       source: string;
       vendor?: components["schemas"]["ModelVendor"] | null;
     };
+    /**
+     * @description Low-precedence request values, resolved by the application or host.
+     *
+     *     Organization roles, presets and inheritance policy stay outside this value.
+     *     An absent effort leaves the provider's default untouched; it never means
+     *     [`ReasoningEffort::None`], which explicitly requests reasoning be disabled.
+     */
+    ModelRequestDefaults: {
+      reasoning_effort?: components["schemas"]["ReasoningEffort"] | null;
+    };
     /** @description A reviewed model enablement change with the provider and state the user saw. */
     ModelSelectionChange: {
       enabled: boolean;
@@ -27290,6 +27308,8 @@ export interface components {
        * @example model_01933b5a00007000800000000000001
        */
       coding_model_id?: string | null;
+      /** @description Low-precedence request defaults for the coding model job. */
+      coding_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
       /**
        * Format: date-time
        * @description When the organization was created
@@ -27306,6 +27326,8 @@ export interface components {
        * @example model_01933b5a00007000800000000000001
        */
       default_model_id?: string | null;
+      /** @description Low-precedence request defaults for the default model job. */
+      default_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
       /**
        * @description Org-level default provider per service (EVE-569), keyed by service kind.
        *     Empty when no org defaults are configured.
@@ -27359,6 +27381,8 @@ export interface components {
        * @example model_01933b5a00007000800000000000001
        */
       research_model_id?: string | null;
+      /** @description Low-precedence request defaults for the research model job. */
+      research_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
       /**
        * @description What Everruns does on its own when a finding opens (Settings →
        *     Limits): pause a repeating schedule automatically, and whether the
@@ -27371,6 +27395,8 @@ export interface components {
        * @example model_01933b5a00007000800000000000001
        */
       small_model_id?: string | null;
+      /** @description Low-precedence request defaults for the small model job. */
+      small_model_request_defaults: components["schemas"]["ModelRequestDefaults"];
       /**
        * @description Who answers deployment-owned decision checks: `deployment` (default)
        *     or `organization` (the org's default decision model).
@@ -27538,6 +27564,7 @@ export interface components {
       model: string;
       /** @description Stable provider name, such as openai or anthropic. */
       provider: string;
+      request_defaults?: components["schemas"]["ModelRequestDefaults"] | null;
     };
     /**
      * @description Response wrapper for paginated list endpoints.
@@ -33385,6 +33412,7 @@ export interface components {
     /** @description The model the runtime will use when a turn has no per-message override. */
     SessionResolvedModelResponse: {
       model_id?: string | null;
+      request_defaults: components["schemas"]["ModelRequestDefaults"];
     };
     /** @description A resource registered in the session resource registry. */
     SessionResourceEntry: {
@@ -37675,6 +37703,7 @@ export interface components {
        *     Omit to preserve; null falls back to the default model.
        */
       coding_model_id?: string | null;
+      coding_model_request_defaults?: components["schemas"]["ModelRequestDefaults"] | null;
       /**
        * @description Default harness to preselect in the UI for new sessions.
        *     Mutually exclusive with `default_harness_name`.
@@ -37693,6 +37722,7 @@ export interface components {
        * @example model_01933b5a00007000800000000000001
        */
       default_model_id?: string | null;
+      default_model_request_defaults?: components["schemas"]["ModelRequestDefaults"] | null;
       /**
        * @description Org-level default provider per service (EVE-569). Maps a service kind
        *     (`chat`, `embeddings`, `realtime`, `images`, `rerank`) to the provider id
@@ -37724,12 +37754,14 @@ export interface components {
        *     preserve; null returns to Automatic. Must be an enabled shared chat model.
        */
       research_model_id?: string | null;
+      research_model_request_defaults?: components["schemas"]["ModelRequestDefaults"] | null;
       self_healing?: components["schemas"]["SelfHealingPolicy"] | null;
       /**
        * @description Shared small chat model for lightweight work. Omit to preserve the selection;
        *     pass null to clear it. Does not change the main chat or decision default.
        */
       small_model_id?: string | null;
+      small_model_request_defaults?: components["schemas"]["ModelRequestDefaults"] | null;
       system_decisions?: components["schemas"]["SystemDecisions"] | null;
       tool_approval_policy?: components["schemas"]["OrgToolApprovalPolicy"] | null;
       web_search_defaults?: components["schemas"]["WebSearchDefaults"] | null;

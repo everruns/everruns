@@ -84,7 +84,7 @@ use observability::capability_usage_snapshot_records;
 pub use observability::capability_usage_snapshot_records as capability_usage_records;
 use observability::emit_capability_usage_snapshot;
 use output_hooks::{client_visible_guardrail_text, collect_output_hooks};
-use request_controls::resolve_request_controls;
+use request_controls::controls_for_model;
 use stream_state::{
     StreamReplayState, StreamTermination, advances_stall_deadline, append_guarded_thinking_delta,
     batch_due, inspect_guarded_reasoning_item, merge_retry_metadata,
@@ -365,11 +365,10 @@ impl ReasonAtom {
             stateful_response_continuation = false;
         }
 
-        let controls = resolve_request_controls(
+        let controls = controls_for_model(
             &messages,
             self.reasoning_effort_handle.as_ref(),
-            &model_with_provider.provider_type,
-            &model_with_provider.model,
+            &model_with_provider,
         );
         let reasoning_effort = controls.reasoning_effort;
         let speed = controls.speed;

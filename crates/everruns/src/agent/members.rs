@@ -264,6 +264,15 @@ impl AgentBuilder {
                 .map_err(|error| invalid(format!("agent {name}: {error}")))?;
             if builder.model.is_none() {
                 builder.model = self.model.clone();
+                builder.request_defaults = builder.request_defaults.or(self.request_defaults);
+                if let Some(parent_binding) = self
+                    .package_manifest
+                    .as_ref()
+                    .and_then(|m| m.model.as_ref())
+                    && let Some(manifest) = builder.package_manifest.as_mut()
+                {
+                    manifest.model = Some(parent_binding.clone());
+                }
             }
             builder.providers = self.providers.clone();
             builder.host_services = self.host_services.clone();

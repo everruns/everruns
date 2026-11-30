@@ -230,18 +230,18 @@ impl Host for StandardHost {
                 // A direct host provider takes precedence over the org's provider.
                 let local = self
                     .providers
-                    .get(spec.provider.as_str())
-                    .and_then(|factory| factory(&spec.model));
+                    .get(spec.spec.provider.as_str())
+                    .and_then(|factory| factory(&spec.spec.model));
                 match (local, orgs) {
                     (Some(model), _) => model,
                     (None, Some(orgs)) => {
                         services = services.providers(orgs.providers.clone());
-                        Model::on(spec.provider.as_str(), spec.model.as_str())
+                        Model::on(spec.spec.provider.as_str(), spec.spec.model.as_str())
                     }
                     (None, None) => {
                         return Err(format!(
                             "this node does not serve {} on {}",
-                            spec.model, spec.provider
+                            spec.spec.model, spec.spec.provider
                         ));
                     }
                 }
