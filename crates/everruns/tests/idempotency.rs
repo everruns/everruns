@@ -1,18 +1,41 @@
 //! Opaque submission keys reuse the authority's atomic admission receipts.
 use everruns::hosting::{AgentBuild, MemoryHosting, SessionHosting};
 use everruns::{Agent, Engine, IdempotencyKey, Model, SessionId};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+#[derive(Default)]
+struct AdmissionGate {
+    arrivals: Mutex<usize>,
+    ready: Condvar,
+}
+
+impl AdmissionGate {
+    fn arrive(&self) {
+        let mut arrivals = self.arrivals.lock().unwrap();
+        *arrivals += 1;
+        self.ready.notify_all();
+        let (arrivals, _) = self
+            .ready
+            .wait_timeout_while(arrivals, Duration::from_secs(10), |count| *count < 2)
+            .unwrap();
+        assert_eq!(
+            *arrivals, 2,
+            "both submitters must reach the admission gate"
+        );
+    }
+}
 
 struct RacingInput {
     text: &'static str,
-    ready: Arc<Barrier>,
+    ready: Arc<AdmissionGate>,
 }
 
 impl From<RacingInput> for everruns::InputMessage {
     fn from(input: RacingInput) -> Self {
         // Conversion happens after the initial receipt lookup. Force both
         // submitters past that lookup before either can insert its input.
-        input.ready.wait();
+        input.ready.arrive();
         Self::user(input.text)
     }
 }
@@ -53,7 +76,7 @@ async fn default_engine_supports_keyed_submission_without_registration() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn concurrent_retries_admit_and_execute_once_per_session() {
     let engine = engine(MemoryHosting::default());
     let session = engine
@@ -61,15 +84,17 @@ async fn concurrent_retries_admit_and_execute_once_per_session() {
         .await
         .unwrap();
     let key = IdempotencyKey::new("opaque / case-sensitive 🔑").unwrap();
-    let ready = Arc::new(Barrier::new(2));
+    let ready = Arc::new(AdmissionGate::default());
+    let runtime = tokio::runtime::Handle::current();
     let submit = |text| {
         let session = session.clone();
         let key = key.clone();
         let ready = ready.clone();
-        tokio::spawn(async move {
-            session
-                .send_idempotent(&key, RacingInput { text, ready })
-                .await
+        let runtime = runtime.clone();
+        // Synchronous input conversion must not block an async worker: a
+        // second submitter can be parked in that worker's non-stealable slot.
+        tokio::task::spawn_blocking(move || {
+            runtime.block_on(session.send_idempotent(&key, RacingInput { text, ready }))
         })
     };
     let (first, retry) = tokio::join!(submit("hello"), submit("competing content"));
