@@ -17,6 +17,7 @@ use crate::valkey::ValkeyClient;
 use std::sync::Arc;
 
 pub(super) struct ChannelDeps {
+    pub command_service: Arc<crate::domains::session_commands::SessionCommandService>,
     pub session_service: Arc<crate::domains::sessions::SessionService>,
     pub db: Arc<StorageBackend>,
     pub encryption: Option<Arc<EncryptionService>>,
@@ -105,6 +106,7 @@ impl ChannelStates {
             deps.rate_limiter("apikey"),
         )
         .with_runtime_auth(deps.auth.clone())
+        .with_command_service(deps.command_service.clone())
         .with_session_service(deps.session_service.clone())
         .with_egress(deps.egress.clone());
         if let Some(verifier) = &deps.auth_verifier {
@@ -174,4 +176,35 @@ impl ChannelStates {
         let root = crate::channels::poppy::well_known_routes(self.poppy);
         (api, root)
     }
+}
+
+/// Publication transports share the same configured consumer identity boundary.
+pub(super) fn publication_states(
+    channels: &ChannelStates,
+    rooms: api::rooms::AppState,
+    auth: auth::AuthState,
+    verifier: Option<api::channel_auth::ChannelAuthVerifier>,
+) -> (api::applications::AppState, api::published_mcp::AppState) {
+    let application = api::applications::AppState {
+        rooms,
+        auth,
+        oidc: api::applications::deployment_oidc(),
+        verifier: verifier.unwrap_or_default(),
+    };
+    let mcp = api::published_mcp::AppState::new(channels.api.clone(), application.clone());
+    (application, mcp)
+}
+
+pub(super) fn mcp_routes(
+    workspace: api::mcp_endpoint::AppState,
+    publication: api::published_mcp::AppState,
+    consumer: axum::Router,
+) -> axum::Router {
+    axum::Router::new()
+        .merge(api::mcp_endpoint::routes(
+            workspace.with_app_router(consumer.clone()),
+        ))
+        .merge(api::published_mcp::routes(
+            publication.with_consumer_router(consumer),
+        ))
 }

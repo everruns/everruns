@@ -244,6 +244,25 @@ impl SessionCommandService {
         }
     }
 
+    /// `console_only` keeps consumer publications out of the display surface.
+    pub(crate) async fn mcp_app_views_in_consumer(&self, org_id: i64, server: &str) -> bool {
+        match self.db.list_mcp_servers(org_id, None, false).await {
+            Ok(rows) => rows
+                .iter()
+                .find(|row| sanitize_mcp_server_name(&row.name) == server)
+                .map(|row| {
+                    crate::domains::mcp_servers::McpServerService::settings_from_row(row)
+                        .interactive_views
+                        == McpInteractiveViews::On
+                })
+                .unwrap_or(true),
+            Err(error) => {
+                tracing::warn!(%error, server, "could not verify consumer MCP view policy");
+                false
+            }
+        }
+    }
+
     /// Read a view (`ui://`) from one of the session's MCP servers.
     pub async fn read_mcp_app_view(
         &self,
@@ -321,6 +340,13 @@ impl SessionCommandService {
         session_id: SessionId,
         request: McpAppToolCallRequest,
     ) -> Result<McpAppToolCallResponse> {
+        if !self
+            .interactive_views(caller.org_id, &request.server)
+            .await
+            .in_console()
+        {
+            return Err(BadRequestError::new("Interactive views are off for this server").into());
+        }
         let (invoker, is_owner) = self.mcp_app_invoker(caller, session_id).await?;
         if !is_owner {
             return Err(everruns_core::PolicyError::denied(
@@ -385,6 +411,13 @@ impl SessionCommandService {
         session_id: SessionId,
         request: McpAppResourceReadRequest,
     ) -> Result<Value> {
+        if !self
+            .interactive_views(caller.org_id, &request.server)
+            .await
+            .in_console()
+        {
+            return Err(BadRequestError::new("Interactive views are off for this server").into());
+        }
         let (invoker, is_owner) = self.mcp_app_invoker(caller, session_id).await?;
         if !is_owner && !mcp_apps::is_view_uri(&request.uri) {
             return Err(everruns_core::PolicyError::denied(

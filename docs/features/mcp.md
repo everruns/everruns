@@ -495,3 +495,13 @@ This is metadata hygiene, not prompt-injection protection. Schema traversal is
 limited to 64 levels and 16,384 schema nodes; metadata beyond these limits and
 inside opaque extensions stays unchanged. Emoji, script joiners and combining
 marks are preserved.
+
+### Published Applications and Work Chat
+
+To connect a focused experience, copy **MCP App** from a published Application
+or Work Chat instead of connecting the workspace `/mcp` endpoint. Its OAuth
+token is bound to that publication, and every operation uses its consumer
+audience and conversation permissions. See [Applications](/features/applications/#connect-an-application-as-an-mcp-app).
+
+Connected servers' interactive views also work inside these consumer chats.
+Widget actions stay tied to the completed tool call in the viewer's own session.

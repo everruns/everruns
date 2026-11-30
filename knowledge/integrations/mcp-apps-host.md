@@ -1,7 +1,7 @@
 ---
 type: Specification
 title: "MCP Apps host: showing connected servers' views"
-description: "Everruns as an MCP Apps (SEP-1865) host: views a connected server ships render under their tool call in the console, as a picture plus link in Slack, sandboxed and unable to act on their own authority."
+description: "Everruns as an MCP Apps (SEP-1865) host: views a connected server ships render under their tool call in the console and consumer chats, as a picture plus link in Slack, sandboxed and unable to act on their own authority."
 tags:
   - everruns
   - mcp
@@ -72,3 +72,11 @@ only the text. The feature is generic: any connected server that declares
 - [MCP Server Specification](mcp-servers.md)
 - [MCP Resources](mcp-resources.md)
 - Threat TM-WEB-027 in [the threat model](../security/threat-model.md)
+
+## Consumer publications
+
+Applications and Work Chat use the same frame and tool policy. Their event-scoped
+API and opaque sandbox-document boundary are owned by [Published MCP Apps](published-mcp-apps.md).
+The `console_only` server setting keeps widgets in the management console;
+consumer chats and Slack pictures require On. Off rejects both rendering and
+later widget actions.

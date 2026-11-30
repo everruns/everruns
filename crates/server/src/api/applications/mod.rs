@@ -123,7 +123,7 @@ async fn application_config(
         .filter(|r| r.status == "published")
         .ok_or(StatusCode::NOT_FOUND)?;
     Ok(Json(
-        json!({"name":row.name,"description":row.description,"kind":"application"}),
+        json!({"name":row.name,"description":row.description,"kind":"application", "mcp_url":format!("{}/mcp/applications/{id}",crate::auth::builtin::root_url_from_api_base(&state.auth.config.base_url))}),
     ))
 }
 #[utoipa::path(post, operation_id="application_exchange",path="/v1/applications/{application_id}/runtime-auth",description="Exchange a verified deployment identity for Application access.",params(("application_id" = String, Path)),responses((status=200,description="Success",body=serde_json::Value),(status=401,description="Sign-in required"),(status=403,description="Access denied"),(status=404,description="Unavailable")),tag="applications")]
@@ -143,6 +143,14 @@ async fn application_exchange(
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
+    exchange_identity(&state, id, identity).await
+}
+
+pub(crate) async fn exchange_identity(
+    state: &AppState,
+    id: ApplicationId,
+    identity: super::channel_auth::ChannelAuthPrincipal,
+) -> Result<Json<Value>, StatusCode> {
     let db = &state.rooms.db;
     let org = db
         .get_application_organization_id(&id.to_string())
@@ -289,7 +297,7 @@ async fn application_manifest(
         .await
         .map_err(internal)?;
     Ok(Json(
-        json!({"name":row.name,"description":row.description,"resources":resources,"virtual_user_id":account.id}),
+        json!({"name":row.name,"description":row.description,"resources":resources,"virtual_user_id":account.id,"public_url":public_url(&row.slug)}),
     ))
 }
 fn internal(error: impl std::fmt::Display) -> StatusCode {

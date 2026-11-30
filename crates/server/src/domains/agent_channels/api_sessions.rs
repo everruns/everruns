@@ -412,7 +412,10 @@ pub async fn create_api_session(
                 mcp_servers: Default::default(),
                 system_prompt: None,
                 initial_files: vec![],
-                hints: None,
+                // Work Chat (standalone or in an Application) renders question
+                // cards. Without this hint the runtime silently uses defaults.
+                hints: (channel.channel_type == super::record::ChannelType::WorkChat)
+                    .then(|| std::collections::HashMap::from([("ask_user".into(), json!(true))])),
                 network_access: None,
                 max_iterations: None,
                 parallel_tool_calls: None,

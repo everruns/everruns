@@ -3,6 +3,7 @@ import { ApplicationRoomSettings } from "./application-room-settings";
 import { useOrg } from "@/providers/org-provider";
 import { useState } from "react";
 import Link from "next/link";
+import { PublishedMcpAddress } from "@/components/mcp/published-mcp-address";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   PanelsTopLeft,
@@ -243,6 +244,9 @@ export function ApplicationEditor({
           </div>
         }
       />
+      {application.status === "published" && (
+        <PublishedMcpAddress configPath={`/v1/applications/${application.id}/config`} />
+      )}
       {error && (
         <p className="mb-4 text-destructive" role="alert">
           {error}

@@ -82,6 +82,7 @@ pub mod prometheus;
 pub mod prometheus_recorder;
 pub mod providers;
 pub mod public;
+pub mod published_mcp;
 pub mod question_answers;
 pub mod resolver;
 pub mod rooms;

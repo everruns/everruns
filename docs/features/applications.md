@@ -97,3 +97,25 @@ execution is not enabled.
 Removing a Chat from an Application restores that Chat's own audience policy. Chats
 created inside Applications start with an organization-only standalone audience;
 change it in the Agent's Work Chat settings if you want to publish it separately.
+
+## Connect an Application as an MCP App
+
+Publish the Application, then copy its **MCP App** address from the editor into
+an MCP Apps host. Sign in through Everruns and approve access to that publication.
+The host can start conversations, show replies, ask questions and request tool
+approvals using the same published audience. A token for one publication cannot
+open another or reach the management API. Standalone Work Chat publishes its own
+MCP App address under its chat link.
+
+For example, a published Application's endpoint has this form:
+
+```text
+https://your-everruns.example/mcp/applications/application_0123456789abcdef0123456789abcdef
+```
+
+Connected MCP servers' interactive views also render in Application chats and
+Work Chat. Views are sandboxed, identify their source and use the same tool
+confirmation policy as the console. A view's suggested message fills the
+composer for you to review. Published Agent Views reuse the A2UI or static HTML
+layout in the external app. Questions requesting secrets must be completed in
+the published browser experience.
