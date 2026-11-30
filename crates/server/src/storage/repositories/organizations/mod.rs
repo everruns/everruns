@@ -92,6 +92,10 @@ impl Database {
             VALUES ($1, $2)
             ON CONFLICT (org_id) DO UPDATE SET
                 default_model_id = EXCLUDED.default_model_id,
+                default_model_request_defaults = CASE
+                    WHEN organization_settings.default_model_id IS DISTINCT FROM EXCLUDED.default_model_id THEN '{}'::jsonb
+                    ELSE organization_settings.default_model_request_defaults
+                END,
                 updated_at = NOW()
             RETURNING {OrganizationSettingsRow}
             "#
@@ -111,6 +115,8 @@ impl Database {
         // The per-service default map is replaced wholesale: `Set` overwrites,
         // `Clear` resets to `{}`, `Unchanged` keeps the stored value. A NULL bind
         // (Unchanged/Clear) collapses to `{}` only when the CASE selects it.
+        // Compare model identity inside this write too: validation may have
+        // observed an older selection before a concurrent update committed.
         let default_providers_changed = input.default_provider_per_service.is_changed();
         let default_providers_json: Option<serde_json::Value> =
             match input.default_provider_per_service.clone().into_value() {
@@ -120,8 +126,8 @@ impl Database {
 
         let row = sqlx::query_as::<_, OrganizationSettingsRow>(
             sql!(r#"
-            INSERT INTO organization_settings (org_id, default_model_id, default_harness_id, base_harness_id, default_provider_per_service, system_decisions, small_model_id, chat_model_id, research_model_id, coding_model_id, monthly_session_limit, monthly_agent_limit)
-            VALUES ($1, $2, $4, $6, COALESCE($9, '{}'::jsonb), COALESCE($10, 'deployment'), $11, $13, $15, $17, COALESCE($19, $20), COALESCE($21, $22))
+            INSERT INTO organization_settings (org_id, default_model_id, default_harness_id, base_harness_id, default_provider_per_service, system_decisions, small_model_id, chat_model_id, research_model_id, coding_model_id, monthly_session_limit, monthly_agent_limit, default_model_request_defaults, small_model_request_defaults, coding_model_request_defaults, research_model_request_defaults)
+            VALUES ($1, $2, $4, $6, COALESCE($9, '{}'::jsonb), COALESCE($10, 'deployment'), $11, $13, $15, $17, COALESCE($19, $20), COALESCE($21, $22), COALESCE($23, '{}'::jsonb), COALESCE($25, '{}'::jsonb), COALESCE($27, '{}'::jsonb), COALESCE($29, '{}'::jsonb))
             ON CONFLICT (org_id) DO UPDATE SET
                 default_model_id = CASE
                     WHEN $3 THEN $2
@@ -146,6 +152,26 @@ impl Database {
                 coding_model_id = CASE WHEN $18 THEN $17 ELSE organization_settings.coding_model_id END,
                 monthly_session_limit = COALESCE($19, organization_settings.monthly_session_limit),
                 monthly_agent_limit = COALESCE($21, organization_settings.monthly_agent_limit),
+                default_model_request_defaults = CASE
+                    WHEN $24 THEN COALESCE($23, '{}'::jsonb)
+                    WHEN $3 AND organization_settings.default_model_id IS DISTINCT FROM $2 THEN '{}'::jsonb
+                    ELSE organization_settings.default_model_request_defaults
+                END,
+                small_model_request_defaults = CASE
+                    WHEN $26 THEN COALESCE($25, '{}'::jsonb)
+                    WHEN $12 AND organization_settings.small_model_id IS DISTINCT FROM $11 THEN '{}'::jsonb
+                    ELSE organization_settings.small_model_request_defaults
+                END,
+                coding_model_request_defaults = CASE
+                    WHEN $28 THEN COALESCE($27, '{}'::jsonb)
+                    WHEN $18 AND organization_settings.coding_model_id IS DISTINCT FROM $17 THEN '{}'::jsonb
+                    ELSE organization_settings.coding_model_request_defaults
+                END,
+                research_model_request_defaults = CASE
+                    WHEN $30 THEN COALESCE($29, '{}'::jsonb)
+                    WHEN $16 AND organization_settings.research_model_id IS DISTINCT FROM $15 THEN '{}'::jsonb
+                    ELSE organization_settings.research_model_request_defaults
+                END,
                 updated_at = NOW()
             RETURNING {OrganizationSettingsRow}
             "#),
@@ -172,6 +198,14 @@ impl Database {
         .bind(crate::domains::organizations::types::DEFAULT_MONTHLY_SESSION_LIMIT)
         .bind(input.monthly_agent_limit)
         .bind(crate::domains::organizations::types::DEFAULT_MONTHLY_AGENT_LIMIT)
+        .bind(input.default_model_request_defaults.clone().into_value().map(sqlx::types::Json))
+        .bind(input.default_model_request_defaults.is_changed())
+        .bind(input.small_model_request_defaults.clone().into_value().map(sqlx::types::Json))
+        .bind(input.small_model_request_defaults.is_changed())
+        .bind(input.coding_model_request_defaults.clone().into_value().map(sqlx::types::Json))
+        .bind(input.coding_model_request_defaults.is_changed())
+        .bind(input.research_model_request_defaults.clone().into_value().map(sqlx::types::Json))
+        .bind(input.research_model_request_defaults.is_changed())
         .fetch_one(&self.pool)
         .await?;
         Ok(row)

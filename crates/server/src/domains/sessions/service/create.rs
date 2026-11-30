@@ -63,6 +63,30 @@ impl SessionService {
         source: SessionSource,
         req: CreateSessionRequest,
     ) -> Result<Session> {
+        self.create_bound(
+            caller,
+            harness_id,
+            agent_internal_id,
+            agent_public_id,
+            source,
+            req,
+            None,
+        )
+        .await
+    }
+
+    /// Carry a host-resolved binding separately from client-supplied configuration.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn create_bound(
+        &self,
+        caller: &Caller,
+        harness_id: Uuid,
+        agent_internal_id: Option<Uuid>,
+        agent_public_id: Option<AgentId>,
+        source: SessionSource,
+        req: CreateSessionRequest,
+        model_binding: Option<everruns_contracts::ModelBinding>,
+    ) -> Result<Session> {
         self.create_inner(
             caller,
             harness_id,
@@ -73,6 +97,7 @@ impl SessionService {
             None,
             source,
             req,
+            model_binding,
         )
         .await
     }
@@ -104,6 +129,7 @@ impl SessionService {
             Some((owner_principal_id, resolved_owner_user_id)),
             source,
             req,
+            None,
         )
         .await
     }
@@ -136,6 +162,7 @@ impl SessionService {
             Some((owner_principal_id, resolved_owner_user_id)),
             source,
             req,
+            None,
         )
         .await
     }
@@ -165,6 +192,7 @@ impl SessionService {
         // client-declarable variants the CreateSession command validates.
         source: SessionSource,
         req: CreateSessionRequest,
+        model_binding: Option<everruns_contracts::ModelBinding>,
     ) -> Result<Session> {
         // Every ingress path lands here, so the retired attach is refused at the
         // creation boundary too, not only by the `CreateSession` command.
@@ -536,6 +564,7 @@ impl SessionService {
             locale: req.locale.clone(),
             tags: req.tags,
             model_id,
+            helper_model_binding: model_binding,
             capabilities: capabilities_json,
             tools: serde_json::to_value(&req.tools).unwrap_or_default(),
             mcp_servers: serde_json::to_value(&req.mcp_servers).unwrap_or_default(),
@@ -762,6 +791,7 @@ impl SessionService {
             locale: req.locale,
             tags: req.tags,
             model_id: None,
+            helper_model_binding: None,
             capabilities: serde_json::Value::Array(vec![]),
             tools: serde_json::Value::Array(vec![]),
             mcp_servers: serde_json::to_value(&req.mcp_servers).unwrap_or_default(),

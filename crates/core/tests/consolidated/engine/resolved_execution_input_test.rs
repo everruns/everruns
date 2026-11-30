@@ -110,6 +110,7 @@ async fn kernel_executes_from_resolved_values_without_stores() {
                 provider: ProviderKey::new("external-provider"),
                 provider_type: DriverId::LlmSim,
                 driver: Arc::new(FixedDriver),
+                request_defaults: everruns_contracts::ModelRequestDefaults::default(),
                 provider_managed_reduction_option: None,
             },
             resolved_model_id: Some(model_id),

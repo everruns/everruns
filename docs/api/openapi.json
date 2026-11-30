@@ -62634,6 +62634,10 @@
                 "quality_monitoring",
                 "id",
                 "name",
+                "default_model_request_defaults",
+                "small_model_request_defaults",
+                "coding_model_request_defaults",
+                "research_model_request_defaults",
                 "default_provider_per_service",
                 "system_decisions",
                 "web_search_defaults",
@@ -62683,6 +62687,10 @@
                   "description": "Default for coding work: coding-harness agents and `coding` helpers.\nNone falls back to the default model.",
                   "example": "model_01933b5a00007000800000000000001"
                 },
+                "coding_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the coding model job."
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -62704,6 +62712,10 @@
                   ],
                   "description": "Default LLM model for the organization.",
                   "example": "model_01933b5a00007000800000000000001"
+                },
+                "default_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the default model job."
                 },
                 "default_provider_per_service": {
                   "type": "object",
@@ -62770,6 +62782,10 @@
                   "description": "Research model: the org's strongest model for hard reasoning and long\nresearch. None means Automatic.",
                   "example": "model_01933b5a00007000800000000000001"
                 },
+                "research_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the research model job."
+                },
                 "self_healing": {
                   "$ref": "#/components/schemas/SelfHealingPolicy",
                   "description": "What Everruns does on its own when a finding opens (Settings →\nLimits): pause a repeating schedule automatically, and whether the\nInspector suggests changes to agents. Code defaults when the\norganization never set any."
@@ -62781,6 +62797,10 @@
                   ],
                   "description": "Optional small chat model, independent of the main chat and decision defaults.",
                   "example": "model_01933b5a00007000800000000000001"
+                },
+                "small_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the small model job."
                 },
                 "system_decisions": {
                   "$ref": "#/components/schemas/SystemDecisions",
@@ -68043,6 +68063,23 @@
           }
         }
       },
+      "ModelRequestDefaults": {
+        "type": "object",
+        "description": "Low-precedence request values, resolved by the application or host.\n\nOrganization roles, presets and inheritance policy stay outside this value.\nAn absent effort leaves the provider's default untouched; it never means\n[`ReasoningEffort::None`], which explicitly requests reasoning be disabled.",
+        "properties": {
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReasoningEffort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ModelSelectionChange": {
         "type": "object",
         "description": "A reviewed model enablement change with the provider and state the user saw.",
@@ -70313,6 +70350,10 @@
           "quality_monitoring",
           "id",
           "name",
+          "default_model_request_defaults",
+          "small_model_request_defaults",
+          "coding_model_request_defaults",
+          "research_model_request_defaults",
           "default_provider_per_service",
           "system_decisions",
           "web_search_defaults",
@@ -70362,6 +70403,10 @@
             "description": "Default for coding work: coding-harness agents and `coding` helpers.\nNone falls back to the default model.",
             "example": "model_01933b5a00007000800000000000001"
           },
+          "coding_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the coding model job."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -70383,6 +70428,10 @@
             ],
             "description": "Default LLM model for the organization.",
             "example": "model_01933b5a00007000800000000000001"
+          },
+          "default_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the default model job."
           },
           "default_provider_per_service": {
             "type": "object",
@@ -70449,6 +70498,10 @@
             "description": "Research model: the org's strongest model for hard reasoning and long\nresearch. None means Automatic.",
             "example": "model_01933b5a00007000800000000000001"
           },
+          "research_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the research model job."
+          },
           "self_healing": {
             "$ref": "#/components/schemas/SelfHealingPolicy",
             "description": "What Everruns does on its own when a finding opens (Settings →\nLimits): pause a repeating schedule automatically, and whether the\nInspector suggests changes to agents. Code defaults when the\norganization never set any."
@@ -70460,6 +70513,10 @@
             ],
             "description": "Optional small chat model, independent of the main chat and decision defaults.",
             "example": "model_01933b5a00007000800000000000001"
+          },
+          "small_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the small model job."
           },
           "system_decisions": {
             "$ref": "#/components/schemas/SystemDecisions",
@@ -70786,6 +70843,17 @@
           "provider": {
             "type": "string",
             "description": "Stable provider name, such as openai or anthropic."
+          },
+          "request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Low-precedence request values for this exact model and provider account."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -74128,7 +74196,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReasoningEffort",
-                "description": "Effort level for reasoning.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
+                "description": "Effort level for reasoning.\nAn empty reasoning object explicitly uses the provider default; omitting\nthe reasoning object inherits the selected model's request defaults.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
               },
               {
                 "type": "null"
@@ -81479,12 +81547,18 @@
       "SessionResolvedModelResponse": {
         "type": "object",
         "description": "The model the runtime will use when a turn has no per-message override.",
+        "required": [
+          "request_defaults"
+        ],
         "properties": {
           "model_id": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults"
           }
         }
       },
@@ -89459,6 +89533,17 @@
             ],
             "description": "Default model for coding work (coding-harness agents and `coding` helpers).\nOmit to preserve; null falls back to the default model."
           },
+          "coding_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the coding model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "default_harness_id": {
             "type": [
               "string",
@@ -89482,6 +89567,17 @@
             ],
             "description": "Default LLM model for this organization. Must be enabled; pass null to use the platform\ndefault.",
             "example": "model_01933b5a00007000800000000000001"
+          },
+          "default_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the default model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "default_provider_per_service": {
             "type": [
@@ -89542,6 +89638,17 @@
             ],
             "description": "Research model for agents set to \"Organization research model\". Omit to\npreserve; null returns to Automatic. Must be an enabled shared chat model."
           },
+          "research_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the research model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self_healing": {
             "oneOf": [
               {
@@ -89559,6 +89666,17 @@
               "null"
             ],
             "description": "Shared small chat model for lightweight work. Omit to preserve the selection;\npass null to clear it. Does not change the main chat or decision default."
+          },
+          "small_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the small model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "system_decisions": {
             "oneOf": [

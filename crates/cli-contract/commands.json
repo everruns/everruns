@@ -11817,6 +11817,12 @@
         "help": "Default model for coding work (coding-harness agents and `coding` helpers). Omit to preserve;..."
       },
       {
+        "field": "coding_model_request_defaults",
+        "long": "coding-model-request-defaults",
+        "kind": "json",
+        "required": false
+      },
+      {
         "field": "default_harness_id",
         "long": "default-harness-id",
         "kind": "string",
@@ -11836,6 +11842,12 @@
         "kind": "string",
         "required": false,
         "help": "Default LLM model for this organization."
+      },
+      {
+        "field": "default_model_request_defaults",
+        "long": "default-model-request-defaults",
+        "kind": "json",
+        "required": false
       },
       {
         "field": "default_provider_per_service",
@@ -11885,6 +11897,12 @@
         "help": "Research model for agents set to \"Organization research model\"."
       },
       {
+        "field": "research_model_request_defaults",
+        "long": "research-model-request-defaults",
+        "kind": "json",
+        "required": false
+      },
+      {
         "field": "self_healing",
         "long": "self-healing",
         "kind": "json",
@@ -11896,6 +11914,12 @@
         "kind": "string",
         "required": false,
         "help": "Shared small chat model for lightweight work."
+      },
+      {
+        "field": "small_model_request_defaults",
+        "long": "small-model-request-defaults",
+        "kind": "json",
+        "required": false
       },
       {
         "field": "system_decisions",

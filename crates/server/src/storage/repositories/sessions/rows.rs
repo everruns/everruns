@@ -76,6 +76,9 @@ pub struct SessionRow {
     pub locale: Option<String>,
     pub tags: Vec<String>,
     pub model_id: Option<ModelId>,
+    /// Internal binding for a spawned helper; ignored after a model switch.
+    #[sqlx(default)]
+    pub helper_model_binding: Option<sqlx::types::Json<everruns_contracts::ModelBinding>>,
     /// Session-level capabilities (JSONB in DB)
     #[sqlx(default)]
     pub capabilities: serde_json::Value,
@@ -307,6 +310,7 @@ pub struct CreateSessionRow {
     pub locale: Option<String>,
     pub tags: Vec<String>,
     pub model_id: Option<ModelId>,
+    pub helper_model_binding: Option<everruns_contracts::ModelBinding>,
     /// Session-level capabilities (additive to agent capabilities)
     pub capabilities: serde_json::Value,
     /// Client-side tools (additive to agent tools, JSONB in DB)
@@ -343,6 +347,7 @@ pub struct CreateSessionRow {
 impl Default for CreateSessionRow {
     fn default() -> Self {
         Self {
+            helper_model_binding: None,
             mcp_creator: None,
             org_id: 0,
             source: crate::domains::sessions::record::SessionSource::Api,

@@ -319,7 +319,7 @@ impl CompletionRequest {
 /// Trusted, process-local live settings of one session (see the module docs).
 #[derive(Default)]
 pub(crate) struct LiveControls {
-    model: Arc<RwLock<Option<ModelSpec>>>,
+    model: Arc<RwLock<Option<everruns_contracts::ModelBinding>>>,
     /// The session's effort selection, which every turn starts from.
     effort: ReasoningEffortHandle,
     /// The running turn's live effort (Core resets it at each turn start).
@@ -342,7 +342,7 @@ impl fmt::Debug for LiveControls {
 }
 
 impl LiveControls {
-    fn selected_model(&self) -> Option<ModelSpec> {
+    fn selected_model(&self) -> Option<everruns_contracts::ModelBinding> {
         self.model
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -369,7 +369,12 @@ impl LiveControls {
 
     /// The live model and effort selections, as a cutover carries them into
     /// authority configuration (EVE-1298).
-    pub(crate) fn selections(&self) -> (Option<ModelSpec>, Option<ReasoningEffort>) {
+    pub(crate) fn selections(
+        &self,
+    ) -> (
+        Option<everruns_contracts::ModelBinding>,
+        Option<ReasoningEffort>,
+    ) {
         (self.selected_model(), self.effort.get())
     }
 
@@ -426,7 +431,7 @@ impl LiveControls {
 /// Provider store whose default model is the session's live selection.
 struct LiveModelStore {
     inner: Arc<dyn RuntimeProviderStore>,
-    selection: Arc<RwLock<Option<ModelSpec>>>,
+    selection: Arc<RwLock<Option<everruns_contracts::ModelBinding>>>,
     agent_provider: Option<ProviderKey>,
 }
 
@@ -436,7 +441,9 @@ impl ProviderStore for LiveModelStore {
         self.inner.get_model_spec(model_id).await
     }
 
-    async fn get_default_model_spec(&self) -> LoopResult<Option<ModelSpec>> {
+    async fn get_default_model_binding(
+        &self,
+    ) -> LoopResult<Option<everruns_contracts::ModelBinding>> {
         let selected = self
             .selection
             .read()
@@ -450,17 +457,24 @@ impl ProviderStore for LiveModelStore {
                 if self
                     .agent_provider
                     .as_ref()
-                    .is_some_and(|provider| *provider != model.provider) =>
+                    .is_some_and(|provider| *provider != model.spec.provider) =>
             {
                 Err(AgentLoopError::config(format!(
                     "selected provider {} is not configured for this agent; refusing to fall \
                      back to another provider",
-                    model.provider
+                    model.spec.provider
                 )))
             }
             Some(model) => Ok(Some(model)),
-            None => self.inner.get_default_model_spec().await,
+            None => self.inner.get_default_model_binding().await,
         }
+    }
+
+    async fn get_default_model_spec(&self) -> LoopResult<Option<ModelSpec>> {
+        Ok(self
+            .get_default_model_binding()
+            .await?
+            .map(|binding| binding.spec))
     }
 
     async fn get_provider_config_for_session(
@@ -485,6 +499,13 @@ impl ProviderStore for LiveModelStore {
 impl RuntimeProviderStore for LiveModelStore {
     async fn set_default_model_spec(&self, model: ModelSpec) -> LoopResult<()> {
         self.inner.set_default_model_spec(model).await
+    }
+
+    async fn set_default_model_binding(
+        &self,
+        binding: everruns_contracts::ModelBinding,
+    ) -> LoopResult<()> {
+        self.inner.set_default_model_binding(binding).await
     }
 }
 
@@ -767,6 +788,24 @@ impl Session {
         &self,
         model: impl Into<Model>,
     ) -> Result<ModelSpec, SessionControlError> {
+        self.set_model_selection(model.into(), None).await
+    }
+
+    /// Select a model and its low-precedence request defaults atomically.
+    /// Live and message reasoning controls still take precedence.
+    pub async fn set_model_with_defaults(
+        &self,
+        model: impl Into<Model>,
+        defaults: everruns_contracts::ModelRequestDefaults,
+    ) -> Result<ModelSpec, SessionControlError> {
+        self.set_model_selection(model.into(), Some(defaults)).await
+    }
+
+    async fn set_model_selection(
+        &self,
+        model: Model,
+        defaults: Option<everruns_contracts::ModelRequestDefaults>,
+    ) -> Result<ModelSpec, SessionControlError> {
         let live = self.inner.execution.live_controls();
         let _gate = live.gate.lock().await;
         let runtime = self.control_runtime().await?;
@@ -775,16 +814,24 @@ impl Session {
             ControlRuntime::Hosted(query) => query.agent.clone(),
         };
         let spec = agent
-            .live_model_spec(model.into())
+            .live_model_spec(model)
             .await
             .map_err(SessionControlError::Rejected)?;
         if let Some(effort) = live.effort.get() {
             let context = runtime.runtime().load_context(self.session_id()).await?;
             check_effort(&context.model.provider_type, &spec.model, effort)?;
         }
+        let defaults = defaults.unwrap_or_else(|| {
+            live.selected_model()
+                .unwrap_or_else(|| agent.model_binding())
+                .defaults_for(&spec)
+                .unwrap_or_default()
+        });
+        let binding =
+            everruns_contracts::ModelBinding::from(spec.clone()).with_request_defaults(defaults);
         if let ControlRuntime::Hosted(_) = runtime {
             self.configure_hosted(crate::hosting::SessionConfiguration {
-                model: Some(Some(spec.clone())),
+                model: Some(Some(binding.clone())),
                 ..Default::default()
             })
             .await?;
@@ -792,7 +839,7 @@ impl Session {
         *live
             .model
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(spec.clone());
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(binding);
         Ok(spec)
     }
 

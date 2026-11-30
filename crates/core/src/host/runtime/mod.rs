@@ -203,7 +203,7 @@ pub struct InProcessRuntimeBuilder {
     /// changing model selection. Used by deterministic simulator adapters.
     replacement_providers: Vec<everruns_contracts::runtime_provider::Provider>,
     providers: Vec<everruns_contracts::runtime_provider::Provider>,
-    model_spec: Option<everruns_contracts::model_spec::ModelSpec>,
+    model_binding: Option<everruns_contracts::ModelBinding>,
     backends: Option<HostBackends>,
     workspace_policy: Option<crate::WorkspacePolicy>,
     session_file_system_factory_context: SessionFileSystemFactoryContext,
@@ -262,7 +262,7 @@ impl InProcessRuntimeBuilder {
             default_provider: None,
             replacement_providers: Vec::new(),
             providers: Vec::new(),
-            model_spec: None,
+            model_binding: None,
             backends: None,
             workspace_policy: None,
             session_file_system_factory_context: SessionFileSystemFactoryContext::new(),
@@ -546,10 +546,9 @@ impl InProcessRuntimeBuilder {
                 .driver_registry_mut()
                 .replace_provider(provider);
 
-            if self.model_spec.is_none() {
-                self.model_spec = Some(everruns_contracts::model_spec::ModelSpec::on(
-                    provider_key,
-                    model_id,
+            if self.model_binding.is_none() {
+                self.model_binding = Some(everruns_contracts::ModelBinding::from(
+                    everruns_contracts::model_spec::ModelSpec::on(provider_key, model_id),
                 ));
             }
         }
@@ -566,7 +565,7 @@ impl InProcessRuntimeBuilder {
                 .register_provider(provider)?;
         }
 
-        let model_spec = self.model_spec.ok_or_else(|| {
+        let model_binding = self.model_binding.ok_or_else(|| {
             AgentLoopError::config(
                 "in-process runtime requires a default model; call \
                  InProcessRuntimeBuilder::model_spec(...) or \
@@ -577,7 +576,7 @@ impl InProcessRuntimeBuilder {
 
         backends
             .provider_store
-            .set_default_model_spec(model_spec)
+            .set_default_model_binding(model_binding)
             .await?;
 
         // Hydrate bare plugin: refs in harnesses/agents/sessions with the

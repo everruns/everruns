@@ -4,6 +4,7 @@
 
 - [Knowledge pages](ui/knowledge-pages.md): redirect the retired indexes entry point
   before page rendering so old bookmarks reliably reach Knowledge.
+- [Model jobs](foundations/model-presets.md#reasoning-defaults): bind independent reasoning defaults to each organization job, carry them through Framework, worker and Engine execution, preserve explicit controls, and retain helper bindings across recovery.
 
 - [Localization](operations/localization.md#catalog-structure): type the interface
   locale-map constructor and keep Ukrainian monitoring copy inside its catalog;

@@ -93,6 +93,7 @@ async fn seed(db: &Arc<StorageBackend>, spec: Seed) -> SessionId {
     };
     let row = db
         .create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: spec.source,
@@ -439,6 +440,7 @@ async fn facets_never_count_across_organizations() {
 
     let other_org = DEFAULT_ORG_ID + 1;
     db.create_session(CreateSessionRow {
+        helper_model_binding: None,
         mcp_creator: None,
         playground_user_id: None,
         source: SessionSource::Chat,

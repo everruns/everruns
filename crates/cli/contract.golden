@@ -307,7 +307,7 @@ orgs quality-monitoring scores list	--context-revision --org! --reason
 orgs quality-monitoring scores review	--agrees! --context-revision --note --org! --reason --score!
 orgs resolve	--context-revision --id! --reason
 orgs select
-orgs update	--agentid-agents-per-owner --background-limits --base-harness-id --chat-model-id --coding-model-id --context-revision --default-harness-id --default-harness-name --default-model-id --default-provider-per-service --monthly-agent-limit --monthly-session-limit --name --org! --quality-monitoring --reason --research-model-id --self-healing --small-model-id --system-decisions --tool-approval-policy --web-search-defaults
+orgs update	--agentid-agents-per-owner --background-limits --base-harness-id --chat-model-id --coding-model-id --coding-model-request-defaults --context-revision --default-harness-id --default-harness-name --default-model-id --default-model-request-defaults --default-provider-per-service --monthly-agent-limit --monthly-session-limit --name --org! --quality-monitoring --reason --research-model-id --research-model-request-defaults --self-healing --small-model-id --small-model-request-defaults --system-decisions --tool-approval-policy --web-search-defaults
 plugin-marketplaces create	--context-revision --name! --reason --source! --source-type!
 plugin-marketplaces delete	--context-revision --id --reason <id>
 plugin-marketplaces get	--context-revision --id --reason <id>

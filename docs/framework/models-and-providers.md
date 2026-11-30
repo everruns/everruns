@@ -18,6 +18,41 @@ that ship today, the environment variables each driver reads, provider model
 catalogs, and writing your own driver. To call a model once without building an
 agent, see [Direct model calls](/framework/direct-model-calls/).
 
+## Reasoning defaults
+
+Set the reasoning level alongside the agent's model:
+
+```rust
+use everruns::{Agent, OpenAI, ReasoningEffort};
+
+let agent = Agent::builder()
+    .instructions("Help with the current task.")
+    .provider(OpenAI::from_env()?)
+    .model("gpt-6.2-sol")
+    .reasoning_effort(ReasoningEffort::Low)
+    .build()?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Message controls and live session overrides take precedence. Clearing a live
+reasoning override with `session.set_reasoning_effort(None)` returns to the
+message control, or the agent's default when no message override exists.
+
+An unset effort leaves the provider's default intact. `ReasoningEffort::None`
+explicitly requests reasoning off; it is a different value. Custom drivers
+receive the typed effort and validate their own supported levels.
+
+Hosting adapters can name the paired value with `HostModelBinding` from
+`everruns::hosting::services`, alongside `HostModelSpec`. No direct Core or
+contracts dependency is needed.
+
+Packages preserve the model's request defaults. A session model change clears
+the previous model's defaults; use `set_model_with_defaults` to choose another
+model and its defaults together. Provider account changes also clear inherited
+defaults. The Platform configures these values by organization job in
+**Models → Defaults**; importing a package with per-agent request defaults into
+that host reports an unsupported setting rather than silently discarding it.
+
 ## Provider configuration
 
 Each production provider has a typed configuration under `everruns::providers`,

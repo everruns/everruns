@@ -12,6 +12,7 @@ use tokio::sync::{Mutex, Notify};
 struct FakeGenerator {
     replies: Mutex<VecDeque<String>>,
     models: Mutex<Vec<ModelId>>,
+    defaults: Mutex<Vec<everruns_contracts::ModelRequestDefaults>>,
     pause: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 #[async_trait]
@@ -21,9 +22,11 @@ impl TitleGenerator for FakeGenerator {
         _: i64,
         _: SessionId,
         model: ModelId,
+        defaults: everruns_contracts::ModelRequestDefaults,
         _: String,
     ) -> Result<GeneratedTitle> {
         self.models.lock().await.push(model);
+        self.defaults.lock().await.push(defaults);
         if let Some((started, release)) = &self.pause {
             started.notify_one();
             release.notified().await;
@@ -103,6 +106,7 @@ async fn fixture(caps: serde_json::Value, replies: &[&str], pause: bool) -> Fixt
     let generator = Arc::new(FakeGenerator {
         replies: Mutex::new(replies.iter().map(|s| (*s).to_string()).collect()),
         models: Mutex::new(vec![]),
+        defaults: Mutex::new(vec![]),
         pause: pause.then(|| (Arc::new(Notify::new()), Arc::new(Notify::new()))),
     });
     let listener = AutomaticSessionTitlesListener::new(
@@ -519,6 +523,52 @@ async fn small_default_is_live_and_explicit_modes_override_it() {
 }
 
 #[tokio::test]
+async fn automatic_titles_keep_small_reasoning_independent_for_the_same_model() {
+    use everruns_contracts::{ModelRequestDefaults, ReasoningEffort};
+    let f = fixture(
+        enabled(json!({})),
+        &[r#"{"title":"Plan database migration"}"#],
+        false,
+    )
+    .await;
+    let small = f.model;
+    let mut profile = everruns_contracts::ModelProfile::minimal("title-test");
+    profile.reasoning = true;
+    profile.reasoning_effort = Some(serde_json::from_value(json!({"values":[{"value":"low","name":"Low"},{"value":"high","name":"High"}],"default":"low"})).unwrap());
+    f.db.update_model(
+        1,
+        small.uuid(),
+        crate::storage::UpdateModel {
+            provider_metadata: Some(json!({"discovered_profile":profile})),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    f.db.patch_organization_settings(
+        1,
+        UpdateOrganizationSettings {
+            small_model_id: UpdateField::Set(small),
+            small_model_request_defaults: UpdateField::Set(
+                ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::Low),
+            ),
+            default_model_request_defaults: UpdateField::Set(
+                ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::High),
+            ),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    f.turn().await.unwrap();
+    assert_eq!(*f.generator.models.lock().await, vec![small]);
+    assert_eq!(
+        f.generator.defaults.lock().await[0].reasoning_effort,
+        Some(ReasoningEffort::Low)
+    );
+}
+
+#[tokio::test]
 async fn unavailable_small_selection_does_not_fall_back() {
     let f = fixture(enabled(json!({})), &[], false).await;
     let small = f.small().await;
@@ -547,13 +597,13 @@ async fn real_generator_rejects_missing_and_foreign_models_before_http() {
     };
     assert!(
         generator
-            .generate(2, f.id, f.model, "data".into())
+            .generate(2, f.id, f.model, Default::default(), "data".into())
             .await
             .is_err()
     );
     assert!(
         generator
-            .generate(1, f.id, ModelId::new(), "data".into())
+            .generate(1, f.id, ModelId::new(), Default::default(), "data".into())
             .await
             .is_err()
     );

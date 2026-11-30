@@ -9,7 +9,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ModelWithProvider, ReasoningEffort, Verbosity } from "@/lib/api/types";
+import type {
+  ModelWithProvider,
+  ModelRequestDefaults,
+  ReasoningEffort,
+  Verbosity,
+} from "@/lib/api/types";
 import { isChatModel } from "@/lib/model-capabilities";
 
 // How many recently-used models to remember and surface in the picker.
@@ -34,6 +39,7 @@ export function useChatModelSelection({
   sessionId,
   models,
   defaultModel,
+  defaultRequestDefaults,
   defaultModelLoading,
   modelsLoading,
   reasoningEffort,
@@ -45,6 +51,7 @@ export function useChatModelSelection({
   sessionId: string;
   models: ModelWithProvider[];
   defaultModel?: ModelWithProvider;
+  defaultRequestDefaults?: ModelRequestDefaults;
   defaultModelLoading: boolean;
   modelsLoading: boolean;
   reasoningEffort: ReasoningEffort | "";
@@ -121,9 +128,10 @@ export function useChatModelSelection({
     return effort?.name ?? value;
   };
 
-  const defaultEffortName = reasoningEffortConfig?.default
-    ? getReasoningEffortName(reasoningEffortConfig.default)
-    : "Medium";
+  const defaultEffort =
+    (activeModel?.id === defaultModel?.id ? defaultRequestDefaults?.reasoning_effort : undefined) ??
+    reasoningEffortConfig?.default;
+  const defaultEffortName = defaultEffort ? getReasoningEffortName(defaultEffort) : "Medium";
 
   const verbosityConfig = activeModel?.profile?.verbosity;
   const supportsVerbosity = Boolean(verbosityConfig);

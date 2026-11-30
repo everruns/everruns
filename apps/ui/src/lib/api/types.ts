@@ -22,3 +22,5 @@ export * from "./runtime-account-types";
 export * from "./model-types";
 
 export type { CompactionStatus } from "./compaction-types";
+
+export type { ModelRequestDefaults } from "./organization-types";

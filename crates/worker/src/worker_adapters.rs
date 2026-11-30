@@ -872,6 +872,10 @@ pub struct TurnContext {
     pub session: ExecutionSession,
     pub messages: Vec<RuntimeMessage>,
     pub model: Option<ModelSpec>,
+    pub model_binding: Option<(
+        everruns_contracts::typed_id::ModelId,
+        everruns_contracts::ModelBinding,
+    )>,
     /// MCP tool definitions pre-resolved from agent's MCP capabilities
     pub mcp_tool_definitions: Vec<ToolDefinition>,
 }

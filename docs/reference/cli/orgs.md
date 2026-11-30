@@ -110,9 +110,11 @@ everruns orgs update [OPTIONS] --org <org>
 | `--base-harness-id <BASE_HARNESS_ID>` | Base harness to use when a session is started without an explicit harness_id. |
 | `--chat-model-id <CHAT_MODEL_ID>` | Independent model for the built-in Everruns Chat. |
 | `--coding-model-id <CODING_MODEL_ID>` | Default model for coding work (coding-harness agents and `coding` helpers). Omit to preserve;... |
+| `--coding-model-request-defaults <CODING_MODEL_REQUEST_DEFAULTS>` |  |
 | `--default-harness-id <DEFAULT_HARNESS_ID>` | Default harness to preselect in the UI for new sessions. Mutually exclusive with `default_har... |
 | `--default-harness-name <DEFAULT_HARNESS_NAME>` | Alternative to `default_harness_id` — looked up by stable name within the org. Mutually exclu... |
 | `--default-model-id <DEFAULT_MODEL_ID>` | Default LLM model for this organization. |
+| `--default-model-request-defaults <DEFAULT_MODEL_REQUEST_DEFAULTS>` |  |
 | `--default-provider-per-service <DEFAULT_PROVIDER_PER_SERVICE>` | Org-level default provider per service (EVE-569). |
 | `--monthly-agent-limit <MONTHLY_AGENT_LIMIT>` | Maximum agents this organization can create per UTC calendar month. |
 | `--monthly-session-limit <MONTHLY_SESSION_LIMIT>` | Maximum sessions this organization can create per UTC calendar month. |
@@ -120,8 +122,10 @@ everruns orgs update [OPTIONS] --org <org>
 | `--org <ORG>` | Required. |
 | `--quality-monitoring <QUALITY_MONITORING>` |  |
 | `--research-model-id <RESEARCH_MODEL_ID>` | Research model for agents set to "Organization research model". |
+| `--research-model-request-defaults <RESEARCH_MODEL_REQUEST_DEFAULTS>` |  |
 | `--self-healing <SELF_HEALING>` |  |
 | `--small-model-id <SMALL_MODEL_ID>` | Shared small chat model for lightweight work. |
+| `--small-model-request-defaults <SMALL_MODEL_REQUEST_DEFAULTS>` |  |
 | `--system-decisions <SYSTEM_DECISIONS>` |  |
 | `--tool-approval-policy <TOOL_APPROVAL_POLICY>` |  |
 | `--web-search-defaults <WEB_SEARCH_DEFAULTS>` |  |

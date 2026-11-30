@@ -80,6 +80,20 @@ pub trait RuntimeSessionStore: SessionStore + SessionMutator + Send + Sync {
 pub trait RuntimeProviderStore: ProviderStore + Send + Sync {
     /// Set the runtime default credential-free model selection.
     async fn set_default_model_spec(&self, model: ModelSpec) -> Result<()>;
+
+    /// Store identity and request defaults together. A legacy host must opt in
+    /// before accepting nonempty defaults, rather than silently discarding them.
+    async fn set_default_model_binding(
+        &self,
+        binding: everruns_contracts::ModelBinding,
+    ) -> Result<()> {
+        if !binding.request_defaults.is_empty() {
+            return Err(everruns_contracts::error::AgentLoopError::config(
+                "this provider store does not support model request defaults",
+            ));
+        }
+        self.set_default_model_spec(binding.spec).await
+    }
 }
 
 /// Non-filesystem backend bundle supplied to an execution host.
@@ -345,6 +359,14 @@ impl RuntimeSessionStore for InMemorySessionStore {
 impl RuntimeProviderStore for InMemoryProviderStore {
     async fn set_default_model_spec(&self, model: ModelSpec) -> Result<()> {
         InMemoryProviderStore::set_default_model_spec(self, model).await;
+        Ok(())
+    }
+
+    async fn set_default_model_binding(
+        &self,
+        binding: everruns_contracts::ModelBinding,
+    ) -> Result<()> {
+        InMemoryProviderStore::set_default_model_binding(self, binding).await;
         Ok(())
     }
 }

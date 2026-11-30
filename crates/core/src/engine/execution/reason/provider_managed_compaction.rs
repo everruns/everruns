@@ -297,11 +297,10 @@ fn preflight_fallback_reason(
     {
         return Some("dynamic_conversation_context");
     }
-    let controls = super::request_controls::resolve_request_controls(
+    let controls = super::request_controls::controls_for_model(
         &assembled.messages,
         atom.reasoning_effort_handle.as_ref(),
-        &assembled.model.provider_type,
-        &assembled.model.model,
+        &assembled.model,
     );
     let mut config =
         crate::engine::llm_conversions::llm_call_config_from_agent(&assembled.turn_agent);

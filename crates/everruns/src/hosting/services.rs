@@ -109,6 +109,7 @@ pub use super::request_metadata::{
     RequestMetadata,
 };
 pub use async_trait::async_trait;
+pub use everruns_contracts::ModelBinding as HostModelBinding;
 pub use everruns_contracts::driver_registry::{DriverRegistry, ProviderConfig, ProviderMetadata};
 pub use everruns_contracts::error::{AgentLoopError, Result};
 pub use everruns_contracts::llm_retry::LlmRetryConfig;
@@ -501,7 +502,7 @@ fn unconfigured(provider: &ProviderKey) -> AgentLoopError {
 /// everything else is the host's.
 pub(crate) struct HostProviderStore {
     providers: HostProviders,
-    default_model: tokio::sync::RwLock<Option<ModelSpec>>,
+    default_model: tokio::sync::RwLock<Option<everruns_contracts::ModelBinding>>,
 }
 
 impl HostProviderStore {
@@ -535,6 +536,15 @@ impl ProviderStore for HostProviderStore {
     }
 
     async fn get_default_model_spec(&self) -> Result<Option<ModelSpec>> {
+        Ok(self
+            .default_model
+            .read()
+            .await
+            .as_ref()
+            .map(|binding| binding.spec.clone()))
+    }
+
+    async fn get_default_model_binding(&self) -> Result<Option<everruns_contracts::ModelBinding>> {
         Ok(self.default_model.read().await.clone())
     }
 
@@ -560,7 +570,15 @@ impl ProviderStore for HostProviderStore {
 #[derive_async_trait]
 impl everruns_core::host::RuntimeProviderStore for HostProviderStore {
     async fn set_default_model_spec(&self, model: ModelSpec) -> Result<()> {
-        *self.default_model.write().await = Some(model);
+        *self.default_model.write().await = Some(model.into());
+        Ok(())
+    }
+
+    async fn set_default_model_binding(
+        &self,
+        binding: everruns_contracts::ModelBinding,
+    ) -> Result<()> {
+        *self.default_model.write().await = Some(binding);
         Ok(())
     }
 }

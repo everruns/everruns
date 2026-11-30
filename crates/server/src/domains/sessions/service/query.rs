@@ -104,6 +104,23 @@ impl SessionService {
         }))
     }
 
+    /// Model identity and defaults for the session's ordinary execution selection.
+    pub async fn resolved_model_binding(
+        &self,
+        org_id: i64,
+        session: &Session,
+    ) -> Result<Option<(ModelId, everruns_contracts::ModelBinding)>> {
+        let row = self
+            .db
+            .get_session(org_id, session.id)
+            .await?
+            .ok_or_else(|| crate::errors::ResourceNotFoundError::new("Session"))?;
+        crate::domains::organizations::model_defaults::session_selection(&self.db, org_id, &row)
+            .await?
+            .binding(&self.db, org_id)
+            .await
+    }
+
     /// Resolve the model used by turns without a per-message override.
     ///
     /// Follows the runtime precedence: session, agent, harness, organization.

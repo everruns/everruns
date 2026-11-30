@@ -7551,7 +7551,7 @@
               "oneOf": [
                 {
                   "$ref": "#/$defs/ReasoningEffort",
-                  "description": "Effort level for reasoning.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
+                  "description": "Effort level for reasoning.\nAn empty reasoning object explicitly uses the provider default; omitting\nthe reasoning object inherits the selected model's request defaults.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
                 },
                 {
                   "type": "null"
@@ -30517,6 +30517,23 @@
           },
           "type": "object"
         },
+        "ModelRequestDefaults": {
+          "additionalProperties": false,
+          "description": "Low-precedence request values, resolved by the application or host.\n\nOrganization roles, presets and inheritance policy stay outside this value.\nAn absent effort leaves the provider's default untouched; it never means\n[`ReasoningEffort::None`], which explicitly requests reasoning be disabled.",
+          "properties": {
+            "reasoning_effort": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ReasoningEffort"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
         "OrgToolApprovalPolicy": {
           "additionalProperties": false,
           "description": "An organization's approval policy. Empty means no limits.",
@@ -30594,6 +30611,19 @@
             }
           },
           "type": "object"
+        },
+        "ReasoningEffort": {
+          "description": "Reasoning effort level for models that support it",
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "type": "string"
         },
         "SearchFallbackMode": {
           "description": "What happens when a provider cannot answer.",
@@ -30723,6 +30753,17 @@
                 "null"
               ]
             },
+            "coding_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the coding model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "default_harness_id": {
               "description": "Default harness to preselect in the UI for new sessions.\nMutually exclusive with `default_harness_name`.",
               "example": "harness_01933b5a000070008000000000000602",
@@ -30745,6 +30786,17 @@
               "type": [
                 "string",
                 "null"
+              ]
+            },
+            "default_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the default model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "default_provider_per_service": {
@@ -30806,6 +30858,17 @@
                 "null"
               ]
             },
+            "research_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the research model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "self_healing": {
               "oneOf": [
                 {
@@ -30822,6 +30885,17 @@
               "type": [
                 "string",
                 "null"
+              ]
+            },
+            "small_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the small model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "system_decisions": {

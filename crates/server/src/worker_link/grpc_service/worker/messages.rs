@@ -188,20 +188,49 @@ impl WorkerServiceImpl {
         // Get model with provider (decrypted API key) via ProviderResolverService
         // Priority: session model > agent model or model role > harness model >
         // Chat model (built-in Chat agent) > default model
-        let model_id = if omit_messages_and_model {
-            None
-        } else {
-            crate::domains::organizations::research_model::turn_model_id(
+        let selection = crate::domains::organizations::research_model::turn_model_selection(
+            &self.db,
+            req.org_id,
+            session.model_id,
+            agent.as_ref(),
+            harness.as_ref().map(|h| h.name.as_str()),
+            harness.as_ref().and_then(|h| h.default_model_id),
+        )
+        .await
+        .map_err(|_| Status::internal("Failed to select model"))?;
+        let selection = selection
+            .with_session_id(&self.db, req.org_id, session.id)
+            .await
+            .map_err(|_| Status::internal("Failed to bind session model"))?;
+        let model_binding = selection
+            .binding_for_invocation(
                 &self.db,
                 req.org_id,
-                session.model_id,
-                agent.as_ref(),
-                harness.as_ref().map(|h| h.name.as_str()),
-                harness.as_ref().and_then(|h| h.default_model_id),
+                session.id,
+                input_message.map(everruns_contracts::typed_id::MessageId::from_uuid),
             )
             .await
-            .map_err(|_| Status::internal("Failed to resolve model"))?
-        };
+            .map_err(|error| match error {
+                everruns_contracts::error::AgentLoopError::ModelNotConfigured => {
+                    Status::not_found("Model not configured")
+                }
+                _ => Status::internal("Failed to bind model"),
+            })?;
+        let model_id = model_binding
+            .as_ref()
+            .map(|(id, _)| *id)
+            .or(selection.catalog_id());
+        let model_binding = model_binding.map(|(id, binding)| proto::ResolvedModelBinding {
+            model_id: Some(proto::Uuid {
+                value: id.uuid().to_string(),
+            }),
+            provider: binding.spec.provider.to_string(),
+            model: binding.spec.model,
+            reasoning_effort: binding
+                .request_defaults
+                .reasoning_effort
+                .map(|effort| effort.as_str().to_owned()),
+        });
 
         let model: Option<proto::ResolvedModel> = if omit_messages_and_model {
             None
@@ -318,6 +347,7 @@ impl WorkerServiceImpl {
             session: Some(proto_session),
             messages: proto_messages,
             model,
+            model_binding,
             mcp_tool_definitions,
             harness: proto_harness,
             messages_truncated,

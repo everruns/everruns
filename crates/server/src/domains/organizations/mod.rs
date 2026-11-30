@@ -12,3 +12,5 @@ pub mod types;
 pub mod web_search;
 
 pub use commands::*;
+
+pub mod model_defaults;

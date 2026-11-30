@@ -589,6 +589,7 @@ export type OpenApiModelPresetJobs = Schemas["ModelPresetJobs"];
 export type OpenApiModelPresetKind = Schemas["ModelPresetKind"];
 export type OpenApiModelProfile = Schemas["ModelProfile"];
 export type OpenApiModelProfileResponse = Schemas["ModelProfileResponse"];
+export type OpenApiModelRequestDefaults = Schemas["ModelRequestDefaults"];
 export type OpenApiModelSelectionChange = Schemas["ModelSelectionChange"];
 export type OpenApiModelSelectionReceipt = Schemas["ModelSelectionReceipt"];
 export type OpenApiModelSource = Schemas["ModelSource"];

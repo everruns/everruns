@@ -477,6 +477,7 @@ pub use everruns_core::{
 pub use everruns_contracts::message::{LlmMessage, LlmMessageContent, LlmMessageRole};
 // Reasoning is part of the public surface: `ReasoningConfig` above carries a
 // `ReasoningEffort`, and the artifact types appear on assistant messages.
+pub use everruns_contracts::ModelRequestDefaults;
 pub use everruns_contracts::model::ReasoningEffort;
 // Model identity and capability metadata: what a picker renders next to an id,
 // and what an application checks before selecting one.
