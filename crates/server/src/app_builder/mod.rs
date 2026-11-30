@@ -862,16 +862,8 @@ impl ServerAppBuilder {
         .with_mcp_app_snapshots(commands_state.command_service.clone())
         .with_channel_host();
         let relevance = Arc::new(slack_state.relevance_checker());
-        crate::channels::slack::socket_mode::spawn(&mut supervisor, slack_state.clone());
+        crate::channels::spawn_gateways(&mut supervisor, slack_state.clone());
         let channel_recovery = slack_state.channels.clone();
-        if let Some(channels) = &channel_recovery {
-            crate::channels::discord::spawn(
-                &mut supervisor,
-                db.clone(),
-                encryption.clone(),
-                channels.clone(),
-            );
-        }
         let channel_states = channels::ChannelStates::build(channels::ChannelDeps {
             command_service: commands_state.command_service.clone(),
             session_service: sessions_state.session_service.clone(),
