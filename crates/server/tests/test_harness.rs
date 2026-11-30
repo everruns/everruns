@@ -927,7 +927,8 @@ impl TestServer {
             sse_tracker.clone(),
             api::channel_rate_limit::ChannelRateLimiter::in_memory("apikey"),
         )
-        .with_runtime_auth(auth_state.clone());
+        .with_runtime_auth(auth_state.clone())
+        .with_command_service(commands_state.command_service.clone());
         channel_api_state.session_service = Arc::new(
             everruns_server::domains::sessions::SessionService::with_registry(
                 db.clone(),
@@ -1006,6 +1007,13 @@ impl TestServer {
 
         let application_verifier = api::channel_auth::ChannelAuthVerifier::new();
         // Build API routes
+        let application_state = api::applications::AppState {
+                rooms:api::rooms::AppState{db:api_state.db.clone(),encryption:api_state.encryption.clone(),capability_service:api_state.capability_service.clone(),auth:api_state.auth.clone(),session_service:messages_state.session_service.clone(),message_service:messages_state.message_service.clone(),relevance:None},
+                auth:auth_state.clone(),verifier:application_verifier.clone(),
+                oidc:Some(serde_json::from_value(serde_json::json!({"mode":"oidc","provider":{"type":"oidc","issuer":"https://application-identity.example.com"},"requirements":{"audiences":["application-tests"]}})).unwrap()),
+            };
+        let published_mcp_state =
+            api::published_mcp::AppState::new(channel_api_state.clone(), application_state.clone());
         let mut api_routes = Router::new()
             .merge(api::health_issues::routes(api_state.clone()))
             .merge(api::agents::routes(agents_state))
@@ -1022,11 +1030,7 @@ impl TestServer {
             .merge(api::harnesses::routes(harnesses_state))
             .merge(api::sessions::routes(sessions_state))
             .merge(api::rooms::routes_from(&api_state, &messages_state))
-            .merge(api::applications::routes(api::applications::AppState {
-                rooms:api::rooms::AppState{db:api_state.db.clone(),encryption:api_state.encryption.clone(),capability_service:api_state.capability_service.clone(),auth:api_state.auth.clone(),session_service:messages_state.session_service.clone(),message_service:messages_state.message_service.clone(),relevance:None},
-                auth:auth_state.clone(),verifier:application_verifier.clone(),
-                oidc:Some(serde_json::from_value(serde_json::json!({"mode":"oidc","provider":{"type":"oidc","issuer":"https://application-identity.example.com"},"requirements":{"audiences":["application-tests"]}})).unwrap()),
-            }))
+            .merge(api::applications::routes(application_state))
             .merge(api::session_trace::routes(api_state.clone()))
             .merge(everruns_server::channels::voice::routes(voice_state))
             .merge(api::messages::routes(messages_state))
@@ -1122,6 +1126,13 @@ impl TestServer {
             ))
             .merge(api::mcp_endpoint::routes(
                 mcp_endpoint_state.with_app_router(auth::pat_scope::classify_api_routes(
+                    api_routes.clone(),
+                    "/api",
+                    Default::default(),
+                )),
+            ))
+            .merge(api::published_mcp::routes(
+                published_mcp_state.with_consumer_router(auth::pat_scope::classify_api_routes(
                     api_routes.clone(),
                     "/api",
                     Default::default(),

@@ -4,6 +4,7 @@ import { useUiTranslations } from "@/providers/locale-provider";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
+import { PublishedMcpAddress } from "@/components/mcp/published-mcp-address";
 import { CopyButton } from "@/components/ui/copy-button";
 import type { AgentChannel } from "@/lib/api/types";
 
@@ -95,6 +96,7 @@ export function WorkChatAddress({
               )}
         </p>
       )}
+      {live && <PublishedMcpAddress configPath={`/v1/channels/${channel.id}/chat/config`} />}
     </section>
   );
 }

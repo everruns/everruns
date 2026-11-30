@@ -1,4 +1,9 @@
 export const messages: Readonly<Record<string, string>> = {
+  "MCP App": "MCP 应用",
+  "Connect this address in an MCP Apps host. Access follows the published audience.":
+    "在 MCP Apps 宿主中连接此地址。访问权限遵循已发布的受众设置。",
+  "Copy MCP address": "复制 MCP 地址",
+
   "A separate application identity for anyone accepted by the identity provider.":
     "为身份提供商认可的每个人创建独立的应用身份。",
   "Add a resource": "添加一个资源",

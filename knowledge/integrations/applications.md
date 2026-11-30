@@ -139,3 +139,10 @@ and restarts. Keep the session encryption key stable across upgrades.
 * [Boundary tests](../../crates/server/tests/domain/applications_test.rs)
 * [Work Chat](work-chat.md), the underlying chat and browser-auth contract
 * [Rooms](../runtime-resources/rooms.md) and [Memory](../runtime-resources/memory.md)
+
+## Publication-scoped MCP Apps
+
+Published Applications and Work Chat also expose a focused MCP App with their
+existing audience and consumer session checks. Their chats host connected widgets
+through the shared sandbox renderer. The [Published MCP Apps contract](../integrations/published-mcp-apps.md)
+owns transport, identity, presentation and qualification rules.

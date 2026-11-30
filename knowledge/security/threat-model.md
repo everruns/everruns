@@ -2292,3 +2292,23 @@ Joint cost grouping uses fixed SQL fragments from an allowlist; filters are boun
 parameters. Read pages are bounded, delivery retention is time-based, and compact
 v2 cost reads omit model request/response content. The new reads retain the existing
 privilege boundaries.
+
+## Publication-scoped MCP Apps
+
+The publication transport extends TM-MCP-006, TM-TENANT-024 and TM-WEB-024.
+OAuth consent binds the publication resource; persisted code/refresh context
+preserves that resource and refuses substitution before consuming a credential.
+Exact resource/type validation rejects workspace tokens, PATs and another
+publication's tokens. Existing consumer admission and session checks run per
+operation; the transport has no management dispatcher.
+
+Connected widget requests derive server/URI from an actual completed event in
+the caller's session, after Application binding and audience authorization.
+Consumer streams copy only typed app data. The sandbox HTML response carries
+an HTTP `sandbox allow-scripts` CSP as well as the iframe sandbox, including on
+direct navigation. Widget messages become drafts and non-read-only tool calls
+retain the shared confirmation policy. The publication view-renderer page has
+no normal auth providers or management bridge. Its document nonce authenticates
+a transferred MessagePort, supporting inherited opaque origins without posting
+view data to a subsequently navigated frame. See the [contract](../integrations/published-mcp-apps.md)
+for evidence and source boundaries.

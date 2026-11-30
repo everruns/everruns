@@ -172,3 +172,10 @@ Source: [experience routes](../../crates/server/src/api/agent_api/work_chat/expe
 ## Application publication
 
 A Work Chat can also be attached to an [Application](applications.md), which owns its audience and public navigation alongside other Chats, Rooms and Memory. Application-owned Chats require Application admission; their standalone credentials are not an alternate entry point.
+
+## Publication-scoped MCP Apps
+
+Published Applications and Work Chat also expose a focused MCP App with their
+existing audience and consumer session checks. Their chats host connected widgets
+through the shared sandbox renderer. The [Published MCP Apps contract](../integrations/published-mcp-apps.md)
+owns transport, identity, presentation and qualification rules.

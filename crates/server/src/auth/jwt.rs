@@ -111,6 +111,8 @@ pub struct RefreshTokenClaims {
 /// the `/oauth/authorize` confirmation form. See [`OAUTH_CONSENT_TOKEN_TYPE`].
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct OAuthConsentClaims {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
     /// Subject (user ID) the consent form was rendered for. The POST handler
     /// must confirm this equals the authenticated session user.
     pub sub: String,
@@ -347,10 +349,19 @@ impl JwtService {
     /// freshly-set cookie that did not reliably round-trip from real MCP-client
     /// browser contexts — see [`OAUTH_CONSENT_TOKEN_TYPE`].
     pub fn generate_oauth_consent_token(&self, user_id: Uuid) -> Result<String> {
+        self.generate_oauth_consent_token_for_resource(user_id, None)
+    }
+
+    pub fn generate_oauth_consent_token_for_resource(
+        &self,
+        user_id: Uuid,
+        resource: Option<String>,
+    ) -> Result<String> {
         let now = Utc::now();
         let exp = now + Duration::seconds(OAUTH_CONSENT_TOKEN_LIFETIME_SECS);
 
         let claims = OAuthConsentClaims {
+            resource,
             sub: user_id.to_string(),
             token_type: OAUTH_CONSENT_TOKEN_TYPE.to_string(),
             exp: exp.timestamp(),

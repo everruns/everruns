@@ -1410,3 +1410,34 @@ select {
     margin-left: auto;
   }
 }
+
+.mcp-app {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  overflow: hidden;
+}
+.mcp-app > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.mcp-app-fullscreen {
+  position: fixed;
+  inset: 1rem;
+  z-index: 80;
+  margin: 0;
+}
+.mcp-app-confirmation {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  z-index: 90;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  box-shadow: 0 1rem 3rem #0003;
+}

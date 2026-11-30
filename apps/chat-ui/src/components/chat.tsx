@@ -962,7 +962,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
           {messages.map((message, index) => {
             const next = messages[index + 1];
             const ownWork =
-              message.role === "user" && next?.role !== "assistant"
+              message.role === "user" && (!next || next.role === "user")
                 ? (turnWork.byUser.get(message.id) ?? [])
                 : [];
             if (message.origin) {
@@ -973,7 +973,12 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                     {originLabel(message.origin, t)}
                   </p>
                   {ownWork.length > 0 && (
-                    <WorkLog events={ownWork} running={running && index === messages.length - 1} />
+                    <WorkLog
+                      sessionId={selected ?? undefined}
+                      onDraft={changeDraft}
+                      events={ownWork}
+                      running={running && index === messages.length - 1}
+                    />
                   )}
                 </div>
               );
@@ -985,7 +990,11 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                     {message.role === "user" ? t("You") : t("Assistant")}
                   </span>
                   {message.role !== "user" && (
-                    <WorkLog events={turnWork.logs.get(message.id) ?? []} />
+                    <WorkLog
+                      sessionId={selected ?? undefined}
+                      onDraft={changeDraft}
+                      events={turnWork.logs.get(message.id) ?? []}
+                    />
                   )}
                   <MessageContent
                     text={message.text}
@@ -1027,7 +1036,12 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                   />
                 )}
                 {ownWork.length > 0 && (
-                  <WorkLog events={ownWork} running={running && index === messages.length - 1} />
+                  <WorkLog
+                    sessionId={selected ?? undefined}
+                    onDraft={changeDraft}
+                    events={ownWork}
+                    running={running && index === messages.length - 1}
+                  />
                 )}
               </div>
             );

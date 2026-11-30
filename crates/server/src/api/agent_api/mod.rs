@@ -852,10 +852,11 @@ pub async fn agent_api_list_events(
         limit: Some(limit),
         ..Default::default()
     };
-    let events = match state.event_service.list_advanced(&params).await {
-        Ok(events) => events,
-        Err(err) => return internal_error(err),
-    };
+    let (events, next_sequence, has_more) =
+        match state.event_service.list_advanced_page(&params).await {
+            Ok(events) => events,
+            Err(err) => return internal_error(err),
+        };
     let data: Vec<Value> = events
         .iter()
         .filter_map(|event| {
@@ -867,7 +868,8 @@ pub async fn agent_api_list_events(
             }
         })
         .collect();
-    Json(json!({ "data": data })).into_response()
+    Json(json!({ "data": data, "next_sequence": next_sequence, "has_more": has_more }))
+        .into_response()
 }
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]

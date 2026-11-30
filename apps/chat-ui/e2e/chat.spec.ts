@@ -1088,3 +1088,109 @@ test("public A2UI 1.0 shares render with execution controls disabled", async ({
   ).toBeDisabled();
   expect(sent).toBe(0);
 });
+
+test("hosts an MCP App with confirmation, opaque sandbox and draft messages", async ({
+  page,
+  request,
+}, testInfo) => {
+  await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  await request.get("http://127.0.0.1:9141/view/none");
+  const appEvent = {
+    id: "event_widget",
+    sequence: 2,
+    type: "tool.completed",
+    data: {
+      tool_call_id: "widget",
+      success: true,
+      mcp_app_result: {
+        content: [{ type: "text", text: "Revenue chart" }],
+        structuredContent: { value: 42 },
+        isError: false,
+      },
+      details: {
+        mcp_app: {
+          server: "demo",
+          tool: "chart",
+          resource_uri: "ui://chart",
+          structured_content: { value: 42 },
+        },
+      },
+    },
+  };
+  const html = `<!doctype html><html><body><p id="value"></p><p id="input"></p><p id="summary"></p><button id="mutate">Change</button><button id="draft">Draft</button><script>
+    let next=1;const pending=new Map();function request(method,params){const id=next++;return new Promise(resolve=>{pending.set(id,resolve);parent.postMessage({jsonrpc:'2.0',id,method,params},'*');});}
+    addEventListener('message',e=>{if(e.source!==parent)return;const m=e.data;if(pending.has(m.id)){pending.get(m.id)(m.result);pending.delete(m.id);}if(m.method==='ui/notifications/tool-result'){document.getElementById('value').textContent='Value: '+m.params.structuredContent.value;document.getElementById('summary').textContent=m.params.content[0]?.text||'';}if(m.method==='ui/notifications/tool-input')document.getElementById('input').textContent='Report: '+m.params.arguments.report;});
+    request('ui/initialize',{}).then(()=>parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*'));
+    document.getElementById('mutate').onclick=()=>request('tools/call',{name:'change',arguments:{value:43}}).then(r=>document.getElementById('value').textContent=r.content[0].text);
+    document.getElementById('draft').onclick=()=>request('ui/message',{content:[{type:'text',text:'Explain the chart'}]});
+    </script></body></html>`;
+  let mutations = 0;
+  let viewsEnabled = true;
+  await page.route("**/api/sessions/session_main/events**", (route) =>
+    route.fulfill({ json: { data: [events[0], appEvent, events[2]] } }),
+  );
+  await page.route("**/api/sessions/session_main/sse**", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: [events[0], appEvent, events[2]]
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join(""),
+    }),
+  );
+  await page.route("**/mcp-apps/event_widget/view**", (route) => {
+    if (new URL(route.request().url()).searchParams.has("document"))
+      return route.fulfill({
+        contentType: "text/html",
+        body: html,
+        headers: {
+          "Content-Security-Policy":
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+        },
+      });
+    return route.fulfill({
+      json: {
+        html,
+        policy: {},
+        interactive_views: viewsEnabled ? "on" : "off",
+        tool_input: { report: "revenue" },
+        can_call_tools: true,
+      },
+    });
+  });
+  await page.route("**/mcp-apps/event_widget/tools-call", async (route) => {
+    if (!route.request().postDataJSON().confirmed)
+      return route.fulfill({ json: { status: "confirmation_required", title: "Change chart" } });
+    mutations++;
+    return route.fulfill({
+      json: { status: "done", result: { content: [{ type: "text", text: "Changed: 43" }] } },
+    });
+  });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Launch research", exact: true }).click();
+  const frame = page.frameLocator('iframe[title="App from demo"]');
+  await expect(frame.getByText("Value: 42")).toBeVisible();
+  await expect(frame.getByText("Revenue chart", { exact: true })).toBeVisible();
+  await expect(frame.getByText("Report: revenue", { exact: true })).toBeVisible();
+  await expect(page.locator('iframe[title="App from demo"]')).toHaveAttribute(
+    "sandbox",
+    "allow-scripts",
+  );
+  await frame.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Confirm app action" })).toBeVisible();
+  expect(mutations).toBe(0);
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(frame.getByText("Changed: 43")).toBeVisible();
+  expect(mutations).toBe(1);
+  await frame.getByRole("button", { name: "Draft", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("Explain the chart");
+  await page.screenshot({
+    path: testInfo.outputPath("consumer-mcp-app.png"),
+    fullPage: true,
+  });
+  viewsEnabled = false;
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/mcp-apps/event_widget/view")),
+    page.reload(),
+  ]);
+  await expect(page.getByRole("region", { name: "App from demo" })).toHaveCount(0);
+});

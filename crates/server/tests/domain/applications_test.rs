@@ -886,3 +886,104 @@ async fn application_rejects_foreign_organization_resources_atomically() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn application_mcp_uses_only_bound_consumer_chats_and_stops_when_unpublished() {
+    let server = TestServer::in_memory().await;
+    let channel = chat(&server).await;
+    let app = publish_fixture(
+        &server,
+        input(json!([{"kind":"chat","slug":"planner","name":"Planner","resource_id":channel}])),
+    )
+    .await;
+    let id = app["id"]
+        .as_str()
+        .unwrap()
+        .parse::<ApplicationId>()
+        .unwrap();
+    let path = format!("/mcp/applications/{id}");
+    let metadata: Value = server
+        .get(&format!("/.well-known/oauth-protected-resource{path}"))
+        .await
+        .assert_success()
+        .json();
+    let resource = metadata["resource"].as_str().unwrap();
+    let user = server
+        .db
+        .get_user(everruns_server::auth::middleware::AuthUser::anonymous().id)
+        .await
+        .unwrap()
+        .unwrap();
+    let jwt = everruns_server::auth::jwt::JwtService::new(
+        everruns_server::auth::AuthConfig::default().jwt,
+    );
+    let bearer = jwt
+        .generate_mcp_access_token(user.id, &user.email, &user.name, &[], resource)
+        .unwrap();
+    call(&server, Method::GET, &path, Some(&bearer), None)
+        .await
+        .assert_status(StatusCode::METHOD_NOT_ALLOWED);
+    let request = |chat: &str| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_action","arguments":{"action":"sessions.create","chat":chat}}});
+    let created: Value = call(
+        &server,
+        Method::POST,
+        &path,
+        Some(&bearer),
+        Some(request("planner")),
+    )
+    .await
+    .assert_success()
+    .json();
+    assert!(
+        created["result"]["structuredContent"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("session_"),
+        "{created}"
+    );
+    let unknown: Value = call(
+        &server,
+        Method::POST,
+        &path,
+        Some(&bearer),
+        Some(request("another-app")),
+    )
+    .await
+    .assert_success()
+    .json();
+    assert_eq!(unknown["result"]["isError"], true);
+    let standalone_resource =
+        resource.split("/mcp/").next().unwrap().to_string() + "/mcp/work-chats/" + &channel;
+    let standalone = jwt
+        .generate_mcp_access_token(user.id, &user.email, &user.name, &[], &standalone_resource)
+        .unwrap();
+    call(
+        &server,
+        Method::POST,
+        &format!("/mcp/work-chats/{channel}"),
+        Some(&standalone),
+        Some(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})),
+    )
+    .await
+    .assert_status(StatusCode::FORBIDDEN);
+    let changed = server
+        .db
+        .set_application_status(
+            DEFAULT_ORG_ID,
+            id,
+            app["version"].as_i64().unwrap(),
+            "draft",
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed.status, "draft");
+    call(
+        &server,
+        Method::POST,
+        &path,
+        Some(&bearer),
+        Some(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND);
+}
