@@ -19,6 +19,20 @@ pub struct EventRow {
     pub created_at: DateTime<Utc>,
 }
 
+/// The few fields of a stored event the turn latency listener reads, taken
+/// out of the payload by the database: a long turn's `llm.generation`
+/// payloads carry its whole context, and loading them all once held a
+/// server over its memory limit.
+#[derive(Debug, Clone, FromRow)]
+pub struct TurnLatencyRow {
+    pub event_type: String,
+    pub ts: DateTime<Utc>,
+    pub llm_duration_ms: Option<i64>,
+    pub ttft_ms: Option<i64>,
+    pub tool_duration_ms: Option<i64>,
+    pub input_message_id: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateEventRow {
     pub session_id: SessionId,
