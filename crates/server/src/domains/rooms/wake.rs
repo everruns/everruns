@@ -120,6 +120,11 @@ pub async fn wake_agents(
     let mut considered = Vec::new();
     let mut room_limit_noted = false;
     for member in agents {
+        let delivered:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM application_room_wake_receipts WHERE message_id=$1 AND member_id=$2)")
+            .bind(message.id.uuid()).bind(member.id.uuid()).fetch_one(db.database().tx_pool()).await.map_err(anyhow::Error::from)?;
+        if delivered {
+            continue;
+        }
         let candidate = WakeCandidate {
             member: member.id.uuid(),
             mode: WakeMode::parse(&member.wake),
@@ -525,7 +530,7 @@ async fn wake_one(
         ])),
         tags: None,
         external_actor: None,
-        client_message_id: None,
+        client_message_id: Some(message.id.uuid()),
     };
     // Existing v2 orgs may predate Room event delivery. Install the posting
     // subscription before admitting the turn, including after an upgrade.
@@ -548,6 +553,8 @@ async fn wake_one(
         data: json!({ "session_id": session_id.to_string(), "reason": reason }),
     })
     .await?;
+    sqlx::query("INSERT INTO application_room_wake_receipts(message_id,member_id) SELECT $1,$2 WHERE EXISTS(SELECT 1 FROM application_rooms WHERE room_id=$3) ON CONFLICT DO NOTHING")
+        .bind(message.id.uuid()).bind(member.id.uuid()).bind(room.id.uuid()).execute(db.database().tx_pool()).await?;
     Ok(session_id)
 }
 

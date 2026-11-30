@@ -67,8 +67,8 @@ only while their Application is published, with the same audience and credential
 checks. A random address reduces name collisions and guessing; it is not an access
 control boundary. Custom domains are a future feature, requiring verified domain
 ownership, TLS and explicit browser-auth admission; arbitrary CNAMEs are not admitted.
-Publication requires resources and a configured domain. Unpublishing stops runtime
-access. Archiving retains resource bindings, history and addresses. Owners can restore an
+Browser publication requires resources and a configured domain. API-only Applications
+may start empty without a browser hostname. Unpublishing stops runtime access. Archiving retains resource bindings, history and addresses. Owners can restore an
 archived Application as a draft before changing or republishing it. Configuration edits
 use optimistic versions; stale saves cannot overwrite someone else's edits.
 
@@ -131,8 +131,8 @@ Consumer connection setup is limited to the union of the Application chats' user
 attachments.
 
 The public bootstrap exposes only presentation. Authenticated manifests expose only
-bound resources, never invite addresses. Room consumers receive server-selected guest
-members; a browser cannot provide `as_member`. Leaving/removing that guest revokes its
+bound resources, never invite addresses. Room consumers receive server-selected
+members; a browser cannot provide `as_member`. Leaving/removing that member revokes its
 Room access. Consumer Room projections omit private member instructions and agent
 session IDs. Memory calls resolve the bound resource, organization, scope and access
 mode before using the existing path-validated file service.
@@ -151,6 +151,9 @@ browser. PostgreSQL stores encrypted provider sessions across replicas
 and restarts. Keep the session encryption key stable across upgrades.
 
 ## Implementation and evidence
+
+Participant-created rooms, external agents and Application MCP extend this boundary;
+see [Application collaboration](application-collaboration.md).
 
 * [Application commands and types](../../crates/server/src/domains/applications/)
 * [Consumer adapters](../../crates/server/src/api/applications/)

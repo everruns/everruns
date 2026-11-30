@@ -191,6 +191,7 @@ pub async fn deliver(
         return Ok(());
     }
     let kind = event.event_type.as_str();
+    crate::domains::rooms::dispatch::queue_event(&cp.db, &event).await?;
     // Persist system matching before handing the record to best-effort user
     // listeners. A storage failure retries this feed position, idempotently.
     crate::domains::observers::system::enqueue_event(&cp.db, &event).await?;

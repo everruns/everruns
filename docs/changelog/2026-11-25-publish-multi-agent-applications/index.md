@@ -32,3 +32,6 @@ restricted database credentials. Automations remain reserved for the future runt
 
 Application slugs are now organization-scoped, with generated stable default addresses.
 [Existing addresses remain aliases](/changelog/2026-11-29-application-default-addresses/).
+
+[External agent collaboration](/changelog/2026-11-29-application-agent-collaboration/)
+adds scoped installations, runtime room collections and API-only publication.

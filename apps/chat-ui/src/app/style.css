@@ -1441,3 +1441,41 @@ select {
   background: var(--bg);
   box-shadow: 0 1rem 3rem #0003;
 }
+
+.application-room-create {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  margin-bottom: 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.application-room-create h2,
+.application-room-create p {
+  margin: 0;
+}
+.application-room-create p {
+  color: var(--muted);
+}
+.application-room-create label {
+  display: grid;
+  gap: 6px;
+  max-width: 480px;
+}
+.application-room-create input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+.application-room-create button {
+  justify-self: start;
+}
+
+.application-author-kind {
+  color: var(--muted);
+  font-size: 12px;
+}

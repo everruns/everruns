@@ -638,6 +638,7 @@ impl ServerAppBuilder {
             messages_state.session_service.clone(),
             messages_state.message_service.clone(),
         );
+
         let tool_results_state = api::tool_results::AppState::new(
             db.clone(),
             runner.clone(),
@@ -936,6 +937,42 @@ impl ServerAppBuilder {
             message_service: messages_state.message_service.clone(),
             relevance: Some(relevance.clone()),
         };
+        {
+            let db = db.clone();
+            let sessions = messages_state.session_service.clone();
+            let messages = messages_state.message_service.clone();
+            let relevance = rooms_state.relevance.clone().map(|checker| {
+                crate::domains::rooms::wake::RelevanceRun {
+                    checker,
+                    sessions: sessions.clone(),
+                    messages: messages.clone(),
+                }
+            });
+            supervisor.spawn(
+                "application_room_dispatch",
+                crate::background::supervised_task::RestartPolicy::always_after(
+                    std::time::Duration::from_secs(1),
+                ),
+                move || {
+                    let (db, sessions, messages, relevance) = (db.clone(), sessions.clone(), messages.clone(), relevance.clone());
+                    async move {
+                        loop {
+                            for _ in 0..20 {
+                                match crate::domains::rooms::dispatch::tick_with_relevance(&db, &sessions, &messages, relevance.clone()).await {
+                                    Ok(true) => {}
+                                    Ok(false) => break,
+                                    Err(error) => {
+                                        tracing::warn!(%error, "Application room dispatch failed; retrying durable work");
+                                        break;
+                                    }
+                                }
+                            }
+                            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        }
+                    }
+                },
+            );
+        }
         let mut agent_triggers_state = api::agent_triggers::AppState::new(
             db.clone(),
             encryption.clone(),

@@ -1,5 +1,6 @@
 "use client";
 import { ApplicationRoomSettings } from "./application-room-settings";
+import { ApplicationCollaboration } from "./application-collaboration";
 import { useOrg } from "@/providers/org-provider";
 import { useState } from "react";
 import Link from "next/link";
@@ -190,7 +191,10 @@ export function ApplicationEditor({
           </Badge>
         }
         description={
-          application.public_url ?? ui("Set up an Application domain to publish this application.")
+          application.config.api_only
+            ? ui("API-only application")
+            : (application.public_url ??
+              ui("Set up an Application domain to publish this application."))
         }
         actions={
           <div className="flex gap-2">
@@ -219,7 +223,9 @@ export function ApplicationEditor({
                 !canManage ||
                 busy ||
                 dirty ||
-                (application.status !== "archived" && !draft.resources.length)
+                (application.status !== "archived" &&
+                  !draft.config.api_only &&
+                  !draft.resources.length)
               }
               onClick={() =>
                 void act(() =>
@@ -535,6 +541,23 @@ export function ApplicationEditor({
                 </span>
               </label>
             ))}
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={draft.config.api_only ?? false}
+                onChange={(e) =>
+                  change({ config: { ...draft.config, api_only: e.target.checked } })
+                }
+              />
+              {ui("API-only application")}
+            </label>
+            <ApplicationCollaboration
+              agents={agents.data ?? []}
+              id={application.id}
+              policy={draft.config.collaboration}
+              onChange={(collaboration) => change({ config: { ...draft.config, collaboration } })}
+              disabled={!canManage || busy}
+            />
             {draft.config.membership === "invites" && (
               <label className="grid gap-2 text-sm">
                 {ui("Invited email addresses")}

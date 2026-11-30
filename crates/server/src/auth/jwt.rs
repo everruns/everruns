@@ -725,6 +725,52 @@ pub struct ApplicationIdentityClaims {
     pub email: Option<String>,
 }
 
+/// Explicitly enrolled agents have room-only authority; these tokens are never
+/// accepted as platform, channel, or consumer self-service credentials.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplicationAgentClaims {
+    pub application_id: everruns_contracts::typed_id::ApplicationId,
+    pub participant_id: Uuid,
+    pub grant_id: Uuid,
+    pub token_type: String,
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
+}
+impl JwtService {
+    pub fn generate_application_agent_token(
+        &self,
+        application_id: everruns_contracts::typed_id::ApplicationId,
+        participant_id: Uuid,
+        grant_id: Uuid,
+    ) -> Result<String> {
+        let now = Utc::now().timestamp();
+        Ok(encode(
+            &Header::default(),
+            &ApplicationAgentClaims {
+                application_id,
+                participant_id,
+                grant_id,
+                token_type: "application_agent_access".into(),
+                aud: "everruns-application-agent".into(),
+                exp: now + 900,
+                iat: now,
+            },
+            &self.encoding_key,
+        )?)
+    }
+    pub fn validate_application_agent_token(&self, token: &str) -> Result<ApplicationAgentClaims> {
+        let mut validation = Validation::default();
+        validation.set_audience(&["everruns-application-agent"]);
+        let claims =
+            decode::<ApplicationAgentClaims>(token, &self.decoding_key, &validation)?.claims;
+        if claims.token_type != "application_agent_access" {
+            anyhow::bail!("Invalid agent credential");
+        }
+        Ok(claims)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeAccessClaims {
     pub sub: String,

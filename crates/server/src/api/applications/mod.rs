@@ -13,6 +13,9 @@ use axum::{
 };
 use everruns_contracts::typed_id::ApplicationId;
 use serde_json::{Value, json};
+pub(crate) mod collaboration;
+pub(crate) mod collaboration_content;
+pub(crate) mod participant_mcp;
 pub(crate) mod resources;
 #[derive(Clone)]
 pub struct AppState {
@@ -48,6 +51,29 @@ pub fn routes(state: AppState) -> Router {
         .command::<UpdateApplication>()
         .command::<SetApplicationStatus>()
         .command::<CreateApplicationResource>()
+        .command::<CreateApplicationAgentGrant>()
+        .command::<ListApplicationAgentGrants>()
+        .command::<CreateApplicationParticipantGrant>()
+        .command::<RevokeApplicationAgentGrant>()
+        .command::<ListApplicationParticipants>()
+        .command::<UpdateApplicationParticipant>()
+        .route(
+            "/v1/applications/{application_id}/agent-token",
+            post(collaboration::application_agent_token),
+        )
+        .route(
+            "/v1/applications/{application_id}/collaboration",
+            post(collaboration::application_collaboration),
+        )
+        .route(
+            "/v1/applications/{application_id}/mcp",
+            post(participant_mcp::application_agent_mcp),
+        )
+        .route(
+            "/v1/applications/{application_id}/rooms",
+            get(collaboration::application_room_collection)
+                .post(collaboration::application_create_room),
+        )
         .route(
             "/v1/platform/application-launchers",
             get(application_launchers),
@@ -262,17 +288,107 @@ pub(crate) async fn exchange_identity(
         json!({"access_token":token,"token_type":"Bearer","expires_in":900,"virtual_user_id":user.id}),
     ))
 }
-async fn account(
+pub(crate) async fn account(
     state: &AppState,
     id: ApplicationId,
     headers: &HeaderMap,
 ) -> Result<crate::auth::runtime::RuntimeAccount, StatusCode> {
     let bearer = super::channel_auth::extract_bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let jwt = crate::auth::jwt::JwtService::new(state.auth.config.jwt.clone());
+    if let Ok(claims) = jwt.validate_application_agent_token(bearer) {
+        if claims.application_id != id {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let grant = state
+            .rooms
+            .db
+            .application_grant(id, claims.grant_id)
+            .await
+            .map_err(internal)?
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        if grant.participant_id != claims.participant_id {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let participant = state
+            .rooms
+            .db
+            .application_participant(id, grant.participant_id)
+            .await
+            .map_err(internal)?
+            .filter(|p| p.active && p.kind == "agent")
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let org = state
+            .rooms
+            .db
+            .get_application_organization_id(&id.to_string())
+            .await
+            .map_err(internal)?
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let app = state
+            .rooms
+            .db
+            .application(org, id)
+            .await
+            .map_err(internal)?
+            .filter(|a| a.status == "published")
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let config: ApplicationConfig = serde_json::from_value(app.config).map_err(internal)?;
+        if !config.collaboration.external_agents {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let user: everruns_contracts::typed_id::VirtualUserId = participant.virtual_user_id.into();
+        state
+            .rooms
+            .db
+            .get_virtual_user(org, user)
+            .await
+            .map_err(internal)?
+            .filter(|u| u.status == "active" && u.usage == "end_user")
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let binding_live = state
+            .rooms
+            .db
+            .list_virtual_user_bindings(org, user)
+            .await
+            .map_err(internal)?
+            .iter()
+            .any(|b| {
+                b.provider == "application_agent"
+                    && b.realm == id.to_string()
+                    && b.subject == participant.id.to_string()
+            });
+        if !binding_live {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        return Ok(crate::auth::runtime::RuntimeAccount {
+            org_id: org,
+            id: user,
+            management: None,
+            channel_id: None,
+            application_id: Some(id),
+        });
+    }
     let account = crate::auth::runtime::RuntimeAccount::from_token(&state.auth, bearer)
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
     if account.application_id != Some(id) {
         return Err(StatusCode::FORBIDDEN);
+    }
+    let user = state
+        .rooms
+        .db
+        .get_virtual_user(account.org_id, account.id)
+        .await
+        .map_err(internal)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let participant = state
+        .rooms
+        .db
+        .ensure_application_participant(id, account.id, &user.name)
+        .await
+        .map_err(internal)?;
+    if !participant.active {
+        return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(account)
 }
@@ -296,6 +412,35 @@ async fn application_manifest(
         .application_resources(id.uuid())
         .await
         .map_err(internal)?;
+    let participant = state
+        .rooms
+        .db
+        .application_participant_for_user(id, account.id)
+        .await
+        .map_err(internal)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let mut visible = Vec::new();
+    for resource in resources {
+        if participant.kind == "agent" && resource.kind != ApplicationResourceKind::Room {
+            continue;
+        }
+        if resource.kind == ApplicationResourceKind::Room
+            && !state
+                .rooms
+                .db
+                .application_room_visible(
+                    id,
+                    resource.resource_id.parse().map_err(internal)?,
+                    account.id,
+                )
+                .await
+                .map_err(internal)?
+        {
+            continue;
+        }
+        visible.push(resource);
+    }
+    let resources = visible;
     Ok(Json(
         json!({"name":row.name,"description":row.description,"resources":resources,"virtual_user_id":account.id,"public_url":public_url(&row.slug)}),
     ))
