@@ -18,6 +18,7 @@
       header,
       .row {
         display: flex;
+        flex-wrap: wrap;
         gap: 12px;
         align-items: center;
         justify-content: space-between;
@@ -86,6 +87,7 @@
     <header>
       <h1 id="title">Everruns App</h1>
       <button id="refresh">Refresh</button>
+      <button id="stop" disabled>Stop conversation</button>
     </header>
     <p id="description"></p>
     <button id="open-browser" hidden>Open published app in browser</button>
@@ -207,12 +209,23 @@
         if (!closed && session)
           timer = setTimeout(
             () => refresh().catch(fail),
-            session.last_turn_status === "started" &&
+            working(session) &&
               !session.pending_questions?.length &&
               !session.pending_approvals?.length
               ? 2000
               : 10000,
           );
+      }
+      function working(value) {
+        return ["started", "active"].includes(value?.status);
+      }
+      function canStop() {
+        return (
+          session &&
+          (working(session) ||
+            session.pending_questions?.length ||
+            session.pending_approvals?.length)
+        );
       }
       async function listSessions() {
         const result = await action("sessions.list");
@@ -232,6 +245,7 @@
         eventHistory = [];
         afterSequence = 0;
         session = value;
+        $("stop").disabled = !canStop();
         publishedView = null;
         resetRenderer();
         formKey = "";
@@ -294,15 +308,18 @@
           )
             return;
           session = current;
+          $("stop").disabled = !canStop();
           afterSequence = cursor;
           eventHistory = [
             ...new Map(history.map((event) => [event.id ?? event.sequence, event])).values(),
           ].slice(-500);
           $("status").textContent = current.pending_questions?.length
             ? "Your answer is needed"
-            : current.last_turn_status === "started"
-              ? "Agent working"
-              : current.last_turn_status || "Ready";
+            : current.pending_approvals?.length
+              ? "Your approval is needed"
+              : working(current)
+                ? "Agent working"
+                : current.last_turn_status || current.status || "Ready";
           const messages = [];
           for (const event of eventHistory) {
             if (event.type === "conversation.message")
@@ -355,7 +372,10 @@
         for (const batch of current.pending_questions || []) {
           if (batch.questions.some((q) => q.kind === "secret")) {
             $("questions").append(
-              el("p", "Open the published Work Chat to answer this secret question."),
+              el(
+                "p",
+                "This external app cannot collect secrets. Stop this conversation and open the published app to start a private browser conversation.",
+              ),
             );
             continue;
           }
@@ -471,6 +491,23 @@
         if (busy) return;
         $("error").textContent = "";
         refresh().catch(fail);
+      };
+      $("stop").onclick = async () => {
+        if (busy || !canStop()) return;
+        busy = true;
+        generation++;
+        $("stop").disabled = true;
+        clearTimeout(timer);
+        try {
+          await action("session.cancel");
+          formKey = "";
+          await refresh();
+        } catch (error) {
+          fail(error);
+        } finally {
+          busy = false;
+          $("stop").disabled = !canStop();
+        }
       };
       $("chat").onchange = async () => {
         chat = $("chat").value || null;

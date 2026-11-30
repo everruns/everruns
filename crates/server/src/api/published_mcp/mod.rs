@@ -262,7 +262,7 @@ impl AppState {
                     })
                 })
             {
-                return Err("Complete secret questions in the published Work Chat. Secrets cannot pass through an external MCP host.".into());
+                return Err("This external MCP app cannot collect secrets. Stop this conversation and start a private conversation in the published browser app.".into());
             }
         }
         let (method, path, body) = match action {

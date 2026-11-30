@@ -36,8 +36,11 @@ Agent, channel, management path or another consumer's conversation.
 
 The finite operation catalog in [the transport](../../crates/server/src/api/published_mcp/mod.rs)
 dispatches through the existing consumer routes. There is no management dispatcher.
-Question and approval answers use the existing single-claim resolvers; secrets
-require the published browser experience. Tools retain readable results when a
+Question and approval answers use the existing single-claim resolvers. Secrets
+cannot pass through the external host: stop that conversation and start a private
+one in the published browser experience. Standalone Work Chat and Application external audiences have separate MCP
+and browser consumer identities. The browser link does not transfer the MCP
+credential or promise to resume its conversation. Tools retain readable results when a
 client cannot render MCP Apps. Directory listing, installation in a third-party
 host and that host's own approval policy are separate from publication.
 

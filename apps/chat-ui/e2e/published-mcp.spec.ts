@@ -38,8 +38,8 @@ test("external app keeps choices through refresh, crosses hidden pages and resum
     const answers: unknown[] = [];
     const session = () => ({
       id: "session_fixture",
-      status: "active",
-      last_turn_status: stage === 2 ? "completed" : "started",
+      status: stage === 2 ? "idle" : "waitingforinput",
+      last_turn_status: stage === 2 ? "completed" : null,
       pending_approvals: [],
       pending_questions:
         stage === 2
@@ -219,4 +219,92 @@ test("external app keeps choices through refresh, crosses hidden pages and resum
     tool_call_id: "interests_call",
     answers: [{ id: "interests", selected: ["Architecture", "Food"] }],
   });
+});
+
+test("secret questions offer a private browser conversation and the external run can be stopped", async ({
+  page,
+}) => {
+  await page.setContent(
+    '<iframe id="app" sandbox="allow-scripts" style="height:900px;width:100%"></iframe>',
+  );
+  await page.evaluate(() => {
+    const frame = document.getElementById("app") as HTMLIFrameElement;
+    let stopped = false;
+    let secret = false;
+    Object.assign(window, { cancelledByApp: false });
+    const session = () => ({
+      id: "session_fixture",
+      status: stopped ? "idle" : secret ? "waitingforinput" : "active",
+      last_turn_status: stopped ? "cancelled" : "completed",
+      pending_approvals: [],
+      pending_questions:
+        stopped || !secret
+          ? []
+          : [
+              {
+                tool_call_id: "secret_call",
+                questions: [{ id: "secret", kind: "secret", question: "Private credential" }],
+              },
+            ],
+    });
+    const notify = () =>
+      frame.contentWindow?.postMessage(
+        {
+          jsonrpc: "2.0",
+          method: "ui/notifications/tool-result",
+          params: { structuredContent: { manifest: { name: "Private app" }, session: session() } },
+        },
+        "*",
+      );
+    Object.assign(window, {
+      showSecretFixture: () => {
+        secret = true;
+        notify();
+      },
+    });
+    addEventListener("message", (event) => {
+      if (event.source !== frame.contentWindow) return;
+      const m = event.data;
+      const post = (data: unknown) => frame.contentWindow?.postMessage(data, "*");
+      if (m.method === "ui/initialize") return post({ jsonrpc: "2.0", id: m.id, result: {} });
+      if (m.method === "ui/notifications/initialized")
+        return post({
+          jsonrpc: "2.0",
+          method: "ui/notifications/tool-result",
+          params: { structuredContent: { manifest: { name: "Private app" }, session: session() } },
+        });
+      if (m.method !== "tools/call") return;
+      const action = m.params.arguments.action;
+      if (action === "session.cancel") {
+        stopped = true;
+        Object.assign(window, { cancelledByApp: true });
+      }
+      const value =
+        action === "session.get"
+          ? session()
+          : action === "sessions.list"
+            ? { data: [session()] }
+            : action === "events.list"
+              ? { data: [] }
+              : {};
+      post({ jsonrpc: "2.0", id: m.id, result: { content: [], structuredContent: value } });
+    });
+  });
+  await page.locator("#app").evaluate((frame, html) => {
+    (frame as HTMLIFrameElement).srcdoc = html;
+  }, source);
+  const app = page.frameLocator("#app");
+  await expect(app.getByRole("status")).toHaveText("Agent working");
+  await expect(app.getByRole("button", { name: "Stop conversation", exact: true })).toBeEnabled();
+  await page.evaluate(() =>
+    (window as unknown as { showSecretFixture: () => void }).showSecretFixture(),
+  );
+  await expect(app.getByText(/This external app cannot collect secrets/)).toBeVisible();
+  await expect(app.getByRole("textbox", { name: "Private credential" })).toHaveCount(0);
+  await app.getByRole("button", { name: "Stop conversation", exact: true }).click();
+  await expect(app.getByRole("status")).toHaveText("cancelled");
+  await expect(app.getByRole("button", { name: "Stop conversation", exact: true })).toBeDisabled();
+  expect(
+    await page.evaluate(() => (window as unknown as { cancelledByApp: boolean }).cancelledByApp),
+  ).toBe(true);
 });

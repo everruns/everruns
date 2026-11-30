@@ -6,7 +6,6 @@ kind: feature
 significance: notable
 products: [platform, cloud]
 surfaces: [ui, agent]
-visual: "Work Chat showing a connected MCP App chart under its tool call, with a source label and an Expand app control."
 links:
   docs: [/features/applications/#connect-an-application-as-an-mcp-app]
 ---
@@ -22,6 +21,6 @@ ask before running tools that require confirmation. Suggested messages appear
 as drafts for review. Work Chat now declares question-card support so the
 runtime waits for an answer instead of silently using defaults.
 
-![A connected MCP App in Work Chat](consumer-app.png)
+![A connected MCP App in Work Chat](./consumer-app@2x.png)
 
 See [Applications](/features/applications/#connect-an-application-as-an-mcp-app).

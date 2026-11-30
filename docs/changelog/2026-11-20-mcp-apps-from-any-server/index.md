@@ -27,6 +27,6 @@ button. Turn it off, or keep it to the console, per server under
 
 ## Update 2026-11-29
 
-Interactive views also render in Application chats and Work Chat. The On setting
-includes these consumer surfaces; Console only keeps them in the management console. Publications can also expose
-their own [focused MCP App](/changelog/2026-11-29-publish-and-host-mcp-apps/).
+Application chats and Work Chat now show these views with **On**. **Console
+only** keeps them in management. Publications also expose a
+[focused MCP App](/changelog/2026-11-29-publish-and-host-mcp-apps/).
