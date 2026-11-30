@@ -74,7 +74,7 @@ Agent definitions and their configuration.
 | [`agents source connect`](#agents-source-connect) | Apply a reviewed GitHub package and enable continuous sync. |
 | [`agents source disconnect`](#agents-source-disconnect) | Disconnect GitHub source sync and restore local editing. |
 | [`agents source get`](#agents-source-get) | Show the Agent's continuous GitHub source binding and sync status. |
-| [`agents source preview`](#agents-source-preview) | Validate and compare a GitHub Agent package without changing the Agent. |
+| [`agents source preview`](#agents-source-preview) | Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there. |
 | [`agents source sync`](#agents-source-sync) | Queue an immediate check of this Agent's GitHub source. |
 | [`agents source accounts list`](#agents-source-accounts-list) | Show the caller's own GitHub sign-in and the organization's linked GitHub accounts that source sync can read through, with their repositories. |
 | [`agents source options get`](#agents-source-options-get) | Browse GitHub branches and Agent package paths. |
@@ -1408,7 +1408,7 @@ everruns agents scripts update --agent-id agent_01h9 --script-id scr_01h9 --body
 
 ## agents source connect
 
-Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.
+Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.
 
 ```bash
 everruns agents source connect [OPTIONS] --agent-digest <agent_digest> --agent-id <agent_id> --branch <branch> --commit <commit> --repository <repository>
@@ -1475,7 +1475,7 @@ everruns agents source get --agent-id agent_01h9
 
 ## agents source preview
 
-Validate and compare a GitHub Agent package without changing the Agent.
+Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.
 
 ```bash
 everruns agents source preview [OPTIONS] --agent-id <agent_id> --branch <branch> --repository <repository>

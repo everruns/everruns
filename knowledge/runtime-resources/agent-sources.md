@@ -71,6 +71,14 @@ attempts, while a GitHub request already in flight may still complete. Agent Fil
 
 ## Boundaries and success bar
 
+A first two-way sync can go from Everruns to GitHub. A location with no package
+yet (a folder absent from the branch, or a repository without commits) previews as
+`initial`; connecting commits the current package export there with a non-forced
+ref update (the contents API makes an empty repository's first commit), then binds
+to exactly what GitHub serves. Digest and generation are rechecked before the
+external write. A location that already holds anything is always read, never
+written, and pull mode refuses a location with nothing to pull.
+
 Two-way synchronization compares local authored changes and the selected package
 against their shared baseline. An unrelated repository commit is retained as the
 parent of an outbound change. Concurrent package changes pause with a visible
@@ -103,6 +111,7 @@ The [domain and reconciler](../../crates/server/src/domains/agents/source/mod.rs
 [GitHub materializer](../../crates/server/src/domains/agents/source/github.rs),
 [lease repository](../../crates/server/src/storage/repositories/agent_sources.rs),
 [outbound writer](../../crates/server/src/domains/agents/source/write.rs),
+[first sync](../../crates/server/src/domains/agents/source/initial.rs),
 [shared package editor](../../crates/core/src/agent_package/edit.rs),
 [inbound tests](../../crates/server/src/domains/agents/source/tests.rs) and
 [write regressions](../../crates/server/src/domains/agents/source/write_tests.rs) own exact shapes

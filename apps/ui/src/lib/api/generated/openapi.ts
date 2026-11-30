@@ -2468,7 +2468,7 @@ export interface paths {
     get: operations["get_agent_source"];
     /**
      * Connect continuous GitHub source sync
-     * @description Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.
+     * @description Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.
      */
     put: operations["connect_agent_source"];
     post?: never;
@@ -2533,7 +2533,7 @@ export interface paths {
     put?: never;
     /**
      * Preview Agent source changes
-     * @description Validate and compare a GitHub Agent package without changing the Agent.
+     * @description Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.
      */
     post: operations["preview_agent_source"];
     delete?: never;

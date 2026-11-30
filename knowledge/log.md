@@ -2,6 +2,7 @@
 
 ## 2026-11-29
 
+- [Agent sources](runtime-resources/agent-sources.md): a first two-way sync into a folder absent from the branch or an empty repository commits the current package there, then binds to what GitHub serves; occupied locations are only read.
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
 
 ## 2026-11-27

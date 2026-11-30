@@ -138,6 +138,12 @@ pub(crate) async fn package_with_skills(
     .await;
     get(
         remote,
+        "/repos/acme/agents/branches",
+        json!([{"name":"main"}]),
+    )
+    .await;
+    get(
+        remote,
         "/repos/acme/agents/git/ref/heads/main",
         json!({"object":{"sha":commit}}),
     )

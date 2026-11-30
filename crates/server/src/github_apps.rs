@@ -516,6 +516,9 @@ impl GitHubAppApi {
                 401 | 403 =>
                     "GitHub access failed or was rate limited. Check the connection and retry",
                 404 => "Repository, branch or source path was not found, or access was denied",
+                // GitHub answers Git reads in a repository without commits with 409.
+                409 =>
+                    "The GitHub repository is empty. Choose two-way sync to write the Agent there first",
                 _ => "GitHub could not serve the source. Retry the sync",
             });
         }
