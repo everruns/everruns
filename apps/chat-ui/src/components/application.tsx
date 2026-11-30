@@ -126,7 +126,7 @@ export function Application({ config }: { config: { name: string; description: s
                       <strong>{r.name}</strong>
                       <span>
                         {kind === "chat"
-                          ? t("Start a conversation")
+                          ? t("Start a chat")
                           : kind === "room"
                             ? t("Work with people and agents")
                             : r.writable
@@ -289,7 +289,7 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
         )}
         {messages.length === 0 && (
           <p className="application-empty">
-            {t("No messages yet. Start the conversation, or mention an agent using @handle.")}
+            {t("No messages yet. Post a message, or mention an agent using @handle.")}
           </p>
         )}
         {messages.map((m) => (

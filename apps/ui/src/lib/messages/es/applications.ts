@@ -4,6 +4,26 @@ export const messages: Readonly<Record<string, string>> = {
     "Conecta esta dirección en un host de MCP Apps. El acceso sigue la audiencia publicada.",
   "Copy MCP address": "Copiar dirección MCP",
 
+  "URL slug": "Slug de URL",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "Único dentro de esta organización. Se define una vez; la dirección predeterminada añade un sufijo aleatorio.",
+  "Default address": "Dirección predeterminada",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "Generada una sola vez para esta aplicación. Cambiar el nombre de la aplicación no cambia su dirección.",
+  "Previous addresses": "Direcciones anteriores",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "Estas direcciones siguen abriendo esta aplicación y respetan su configuración actual de audiencia y publicación.",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "Detiene el acceso público y mantiene reservadas las direcciones. Se conservan los recursos y el historial de chats.",
+  "Search applications": "Buscar aplicaciones",
+  "Application status": "Estado de la aplicación",
+  "No applications match your filters.": "Ninguna aplicación coincide con tus filtros.",
+  "{count} Chat": "{count} chat",
+  "{count} Chats": "{count} chats",
+  "{count} Room": "{count} sala",
+  "{count} Rooms": "{count} salas",
+  "{count} Memory": "{count} memoria",
+  "{count} Memories": "{count} memorias",
   "A separate application identity for anyone accepted by the identity provider.":
     "Una identidad independiente de la aplicación para cualquier persona aceptada por el proveedor de identidad.",
   "Add a resource": "Añadir un recurso",

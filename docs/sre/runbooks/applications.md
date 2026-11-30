@@ -77,8 +77,8 @@ Do not expose the browser's internal HTTP Service directly to users.
 ## Publish a workspace
 
 1. Open **Build → Applications**, create an Application, and choose its permanent
-   stable name. A name such as `content-studio` publishes at
-   `https://content-studio.work.example.com`.
+   organization-scoped URL slug. A slug such as `content-studio` receives a generated default address such as
+   `https://content-studio-a7f93c82d410.work.example.com`.
 2. Create or attach Chats, Rooms and Memory. A Chat can use any eligible Agent in
    the organization. Chat and Room bindings belong to one Application. Attaching
    an existing Room shares its history with the Application's audience.
@@ -104,7 +104,7 @@ do not preserve access after a policy change.
 Check the Application pod logs and OIDC callback configuration if sign-in fails.
 A missing or changed session encryption key invalidates browser sessions. Do not
 rotate it casually. Removing a resource stops its runtime access without deleting
-its underlying history. Archiving an Application stops access and retains its name.
+its underlying history. Archiving an Application stops access and reserves its addresses.
 
 ## Upgrade from the retired App aggregate
 
@@ -115,3 +115,20 @@ API, worker and browser images afterward. Do not perform a mixed-version rolling
 upgrade across this migration; old workers and servers reference the removed schema.
 A fresh `k8s up` installation has no old workloads to drain. The Application host
 itself supports rolling updates once all workloads are on the new schema.
+
+## Default-address migration
+
+Deploy the hostname-binding migration, server and browser host as a coordinated
+contract update, not a mixed-version rolling update. Back up PostgreSQL, drain and
+stop the old API instances, and pause their autoscalers before applying the
+migration. Start only the matching new API and browser images afterward. Older
+servers resolve the bare slug globally and cannot safely serve organization-scoped
+duplicates; their Application insert queries also lack the new default binding.
+The new browser host accepts generated labels up to 61 characters. A fresh
+`k8s up` installation has no old API instances to drain.
+
+The migration assigns a generated default address to existing Applications and
+retains each previous address as an alias. Aliases continue to require the same
+publication and audience admission; they are not redirects that transfer browser
+credentials. Existing signed-in browser sessions can keep using the previous
+address. The deployment's wildcard DNS and TLS setup is unchanged.

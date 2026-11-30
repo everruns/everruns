@@ -23,6 +23,7 @@ export type Application = ApplicationInput & {
   status: "draft" | "published" | "archived";
   version: number;
   public_url: string | null;
+  url_aliases?: string[];
   created_at: string;
   updated_at: string;
 };

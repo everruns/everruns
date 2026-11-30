@@ -21,9 +21,14 @@ This is a new aggregate, independent of the retired single-agent App.
 Organization owners and administrators manage Applications in Build, using the
 same organization settings permission as organization Memory. They create or attach Work Chats, Rooms and
 organization Memories, name and order their navigation entries, select an audience,
-and publish. A separate browser host serves the Application at its stable name under
+and publish. A separate browser host serves the Application at its generated stable address under
 the deployment's configured publication domain. Existing standalone Work Chat hosts
 continue to use their assigned random labels.
+
+The authoring list uses the shared page control strip and entity cards: searchable
+name, URL slug and description; publication-status filters; resource counts and
+audience; separate public-open and management actions. Public-open is available only
+for published Applications with an assigned URL.
 
 The optional launcher is available in both the compact navigation rail and the
 expanded sidebar. Navigation loads only the admitted launcher projection, without
@@ -51,19 +56,33 @@ an automation runtime ships. Published browser presentation follows the shared
 
 ## Ownership and publication
 
-Stable names are globally unique, immutable, and retained after archival. Broker and
-infrastructure labels, and the existing random Work Chat namespace, are reserved.
+URL slugs are immutable and unique only within their owning organization. The
+server assigns a default hostname once, combining the slug and an independent
+random suffix. Names and resource edits do not rotate that address. Host bindings
+are globally unique and separate from the Application identity and organization
+slug; creation retries collisions against both defaults and retained aliases.
+Existing pre-suffix addresses remain aliases, including for unpublished or archived
+Applications, and cannot be acquired by another Application. All bindings resolve
+only while their Application is published, with the same audience and credential
+checks. A random address reduces name collisions and guessing; it is not an access
+control boundary. Custom domains are a future feature, requiring verified domain
+ownership, TLS and explicit browser-auth admission; arbitrary CNAMEs are not admitted.
 Publication requires resources and a configured domain. Unpublishing stops runtime
-access. Archiving retains resource bindings, history and the name. Owners can restore an
+access. Archiving retains resource bindings, history and addresses. Owners can restore an
 archived Application as a draft before changing or republishing it. Configuration edits
 use optimistic versions; stale saves cannot overwrite someone else's edits.
 
 Configuration changes participate in the platform's revision history. Restoring a
 revision uses the current version guard and validates resource bindings again.
 Selected-field undo preserves the current audience and resources unless those
-fields were explicitly selected. The stable name, version token and publication
+fields were explicitly selected. The URL slug, version token and publication
 state cannot be restored from history; publication and archive restoration remain
 explicit lifecycle actions.
+
+The hostname-binding schema replaces the global slug contract. Upgrade with old
+API instances stopped: mixed versions could resolve a reused slug in the wrong
+organization. The [Applications runbook](../../docs/sre/runbooks/applications.md#default-address-migration)
+owns the coordinated migration and browser-host rollout procedure.
 
 A Chat or Room belongs to at most one Application. Attaching an existing resource is
 an explicit audience-sharing action. Every binding must resolve inside the owning

@@ -10,7 +10,7 @@ one stable address and sign-in. Each Chat keeps its own Agent and conversations.
 
 ## Create and publish
 
-Organization owners and administrators can author Applications. Open **Build → Applications**. Choose a display name and a permanent stable name,
+Organization owners and administrators can author Applications. Open **Build → Applications**. Choose a display name and an organization-scoped URL slug,
 such as `content-studio`. Add resources in the order people should see them:
 
 - **Chats:** create a Work Chat from an Agent, or attach an existing Work Chat.
@@ -19,8 +19,15 @@ such as `content-studio`. Add resources in the order people should see them:
 
 Give each resource a navigation label and path. Save the configuration, choose the
 audience, then publish. With the publication domain `work.example.com`, this example
-opens at `https://content-studio.work.example.com`. The stable name stays reserved
-even after archival.
+gets a generated default address such as
+`https://content-studio-a7f93c82d410.work.example.com`. Each organization can use
+`content-studio`; the random suffix keeps addresses distinct. The default address
+is assigned once and stays unchanged when you rename the Application.
+
+Settings shows **URL slug**, **Default address**, and any **Previous addresses**.
+Previously published addresses keep working as aliases with the same audience and
+publication policy. These addresses remain reserved after archival. Custom domains
+are not supported yet.
 
 ```mermaid
 flowchart LR
@@ -82,14 +89,14 @@ original content.
 
 Saving audience or resource changes applies to subsequent requests. Unpublishing
 stops access without deleting conversations, Room history or Memory. Archiving also
-retains the stable name. Enable **Show archived** in the list and choose **Restore**
+retains its addresses. Select **Archived** in the list and choose **Restore**
 to reopen an archived Application as an unpublished draft. Already admitted work and information a participant has
 read cannot be undone by revoking access.
 
 Configuration revisions can be restored through the platform's revision history.
 Restoring selected fields keeps the other current settings, including audience and
 resource access. Restore refuses stale edits and unavailable resources; it keeps
-the permanent name and current publication state.
+the URL slug, addresses and current publication state.
 
 Automations have a reserved configuration boundary for the future runtime; automation
 execution is not enabled.

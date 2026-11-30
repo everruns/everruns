@@ -106,7 +106,7 @@ pub struct ApplicationResource {
 pub struct ApplicationInput {
     /// Display name, between 1 and 120 characters after trimming.
     pub name: String,
-    /// Permanent hostname label, globally unique and reserved after archival.
+    /// Immutable URL slug, unique within the organization, independent of the generated address.
     pub slug: String,
     /// Overview text for participants, up to 2000 characters.
     #[serde(default)]
@@ -129,9 +129,9 @@ impl ApplicationInput {
                 "A name of 1–120 characters and description of at most 2000 characters are required",
             ));
         }
-        if !valid_slug(&self.slug) || reserved_slug(&self.slug) {
+        if !valid_slug(&self.slug) {
             return Err(CommandError::bad_request(
-                "Choose an available name of 3–48 lowercase letters, digits or hyphens, starting with a letter",
+                "Choose a URL slug of 3–48 lowercase letters, digits or hyphens, starting with a letter",
             ));
         }
         self.config.prepare()?;
@@ -166,11 +166,6 @@ pub fn valid_slug(s: &str) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
-fn reserved_slug(s: &str) -> bool {
-    ["login","auth","api","admin","www","app","applications","support","status","mail","id","console","assets"].contains(&s)
-        // Random Work Chat hostnames keep their existing namespace.
-        || super::super::agent_channels::record::work_chat::host_label_ok(s)
-}
 /// An organization-owned publication with a permanent name and versioned configuration.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Application {
@@ -178,7 +173,7 @@ pub struct Application {
     pub id: ApplicationId,
     /// Display name shown in the editor and published workspace.
     pub name: String,
-    /// Permanently reserved hostname label.
+    /// Organization-scoped URL slug; the generated public address is separate.
     pub slug: String,
     /// Participant-facing overview text.
     pub description: String,
@@ -192,12 +187,14 @@ pub struct Application {
     pub version: i64,
     /// Published hostname, or null when the deployment has no publication domain.
     pub public_url: Option<String>,
+    /// Previously assigned addresses retained for existing links.
+    pub url_aliases: Vec<String>,
     /// Time the Application and its stable name were created.
     pub created_at: DateTime<Utc>,
     /// Time of the latest configuration or publication change.
     pub updated_at: DateTime<Utc>,
 }
-pub fn public_url(slug: &str) -> Option<String> {
+pub fn public_url(host_label: &str) -> Option<String> {
     let domain = std::env::var("CHAT_DOMAIN").ok()?;
     if domain.is_empty()
         || domain.contains("..")
@@ -207,5 +204,5 @@ pub fn public_url(slug: &str) -> Option<String> {
     {
         return None;
     }
-    Some(format!("https://{slug}.{domain}"))
+    Some(format!("https://{host_label}.{domain}"))
 }

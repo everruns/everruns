@@ -298,7 +298,7 @@ async function main() {
         throw error;
       });
     await page
-      .waitForFunction(() => document.body.textContent?.includes("New conversation"), undefined, {
+      .waitForFunction(() => document.body.textContent?.includes("New chat"), undefined, {
         timeout: 120000,
       })
       .catch(async (error) => {

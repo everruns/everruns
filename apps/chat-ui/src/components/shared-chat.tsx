@@ -29,8 +29,7 @@ export function SharedChat({
         apiPath(`chat/shared/${encodeURIComponent(token)}${cursor ? `?before=${cursor}` : ""}`),
         { cache: "no-store" },
       );
-      if (!response.ok)
-        throw new Error("This shared conversation is unavailable or its link was revoked.");
+      if (!response.ok) throw new Error("This shared chat is unavailable or its link was revoked.");
       const page = await response.json();
       setTitle(page.title || name);
       setError("");
@@ -46,7 +45,7 @@ export function SharedChat({
       olderLoaded.current = false;
       setBefore(null);
       setEvents([]);
-      setError(error instanceof Error ? error.message : "Conversation unavailable");
+      setError(error instanceof Error ? error.message : "Chat unavailable");
     } finally {
       setLoading(false);
     }
@@ -88,7 +87,7 @@ export function SharedChat({
             </article>
           ),
         )}
-        {loading && <p role="status">{t("Loading conversation…")}</p>}
+        {loading && <p role="status">{t("Loading chat…")}</p>}
       </section>
       <footer>
         {t("Shared from {name} · Work Chat · Very large messages may be omitted", { name })}

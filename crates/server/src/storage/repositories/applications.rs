@@ -12,6 +12,7 @@ pub struct ApplicationRow {
     pub id: Uuid,
     pub org_id: i64,
     pub slug: String,
+    pub default_host_label: String,
     pub name: String,
     pub description: String,
     pub status: String,
@@ -34,10 +35,15 @@ impl Database {
                 .await?,
         )
     }
-    pub async fn application_by_slug(&self, slug: &str) -> anyhow::Result<Option<ApplicationRow>> {
+    pub async fn application_by_host(
+        &self,
+        host_label: &str,
+    ) -> anyhow::Result<Option<ApplicationRow>> {
+        // THREAT[TM-WEB-022]: organization-local slugs never select a runtime
+        // tenant. Defaults and aliases share one globally unique host registry.
         Ok(
-            sqlx::query_as("SELECT * FROM applications WHERE slug=$1 AND status='published'")
-                .bind(slug)
+            sqlx::query_as("SELECT a.* FROM applications a JOIN application_host_bindings h ON h.application_id=a.id WHERE h.host_label=$1 AND a.status='published'")
+                .bind(host_label)
                 .fetch_optional(&self.pool)
                 .await?,
         )
@@ -90,9 +96,12 @@ impl Database {
             .collect()
     }
     pub async fn application_view(&self, row: ApplicationRow) -> anyhow::Result<Application> {
+        let aliases: Vec<String> = sqlx::query_scalar("SELECT host_label FROM application_host_bindings WHERE application_id=$1 AND host_label<>$2 ORDER BY host_label")
+            .bind(row.id).bind(&row.default_host_label).fetch_all(&self.pool).await?;
         Ok(Application {
             id: ApplicationId::from_uuid(row.id),
-            public_url: public_url(&row.slug),
+            public_url: public_url(&row.default_host_label),
+            url_aliases: aliases.iter().filter_map(|host| public_url(host)).collect(),
             slug: row.slug,
             name: row.name,
             description: row.description,
@@ -152,7 +161,7 @@ impl Database {
             (Some(row), Some(v)) if row.version == v && row.status != "archived" => {
                 if row.slug != input.slug {
                     return Err(CommandError::bad_request(
-                        "An Application's stable name cannot be changed",
+                        "An Application's URL slug cannot be changed",
                     ));
                 }
             }
@@ -170,8 +179,27 @@ impl Database {
             ));
         }
         let row: ApplicationRow = if expected.is_none() {
-            sqlx::query_as("INSERT INTO applications (id,org_id,slug,name,description,config) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
-                .bind(id.uuid()).bind(org).bind(&input.slug).bind(&input.name).bind(&input.description).bind(serde_json::to_value(&input.config).map_err(anyhow::Error::from)?).fetch_one(&mut *tx).await.map_err(application_conflict)?
+            // A random suffix is per Application, never an org ID or a shared
+            // org namespace. Reserve against both defaults and retained aliases.
+            let mut host = None;
+            for _ in 0..8 {
+                let candidate = format!(
+                    "{}-{}",
+                    input.slug,
+                    &Uuid::new_v4().simple().to_string()[..12]
+                );
+                let inserted = sqlx::query("INSERT INTO application_host_bindings(host_label,application_id) VALUES($1,$2) ON CONFLICT(host_label) DO NOTHING")
+                    .bind(&candidate).bind(id.uuid()).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
+                if inserted.rows_affected() == 1 {
+                    host = Some(candidate);
+                    break;
+                }
+            }
+            let host = host.ok_or_else(|| {
+                CommandError::conflict("Could not assign an Application address; retry creation")
+            })?;
+            sqlx::query_as("INSERT INTO applications (id,org_id,slug,name,description,config,default_host_label) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *")
+                .bind(id.uuid()).bind(org).bind(&input.slug).bind(&input.name).bind(&input.description).bind(serde_json::to_value(&input.config).map_err(anyhow::Error::from)?).bind(host).fetch_one(&mut *tx).await.map_err(application_conflict)?
         } else {
             sqlx::query_as("UPDATE applications SET name=$3,description=$4,config=$5,version=version+1,updated_at=now() WHERE org_id=$1 AND id=$2 RETURNING *")
                 .bind(org).bind(id.uuid()).bind(&input.name).bind(&input.description).bind(serde_json::to_value(&input.config).map_err(anyhow::Error::from)?).fetch_one(&mut *tx).await.map_err(anyhow::Error::from)?
@@ -247,7 +275,9 @@ fn application_conflict(error: sqlx::Error) -> CommandError {
         .as_database_error()
         .is_some_and(|e| e.is_unique_violation())
     {
-        CommandError::conflict("This stable name or resource is already assigned to an Application")
+        CommandError::conflict(
+            "This URL slug or resource is already assigned to an Application in this organization",
+        )
     } else {
         anyhow::Error::from(error).into()
     }
