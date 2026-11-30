@@ -63,33 +63,24 @@ function latest(a?: string | null, b?: string | null): string | null {
 }
 
 /** Add stats of disjoint groups. */
-export function sumStats(
-  groups: Pick<AgentStatsGroup, "stats">[],
-): ResourceStats {
+export function sumStats(groups: Pick<AgentStatsGroup, "stats">[]): ResourceStats {
   const total = groups.reduce<ResourceStats>(
     (acc, { stats: s }) => ({
       session_count: acc.session_count + s.session_count,
       active_session_count: acc.active_session_count + s.active_session_count,
       idle_session_count: acc.idle_session_count + s.idle_session_count,
-      started_session_count:
-        acc.started_session_count + s.started_session_count,
+      started_session_count: acc.started_session_count + s.started_session_count,
       waiting_for_tool_results_session_count:
-        acc.waiting_for_tool_results_session_count +
-        s.waiting_for_tool_results_session_count,
+        acc.waiting_for_tool_results_session_count + s.waiting_for_tool_results_session_count,
       execution_count: acc.execution_count + s.execution_count,
-      total_session_duration_ms:
-        acc.total_session_duration_ms + s.total_session_duration_ms,
+      total_session_duration_ms: acc.total_session_duration_ms + s.total_session_duration_ms,
       avg_session_duration_ms: null,
       total_input_tokens: acc.total_input_tokens + s.total_input_tokens,
       total_output_tokens: acc.total_output_tokens + s.total_output_tokens,
-      total_cache_read_tokens:
-        acc.total_cache_read_tokens + s.total_cache_read_tokens,
-      total_cache_creation_tokens:
-        acc.total_cache_creation_tokens + s.total_cache_creation_tokens,
-      total_actual_cost_usd:
-        acc.total_actual_cost_usd + s.total_actual_cost_usd,
-      total_estimated_cost_usd:
-        acc.total_estimated_cost_usd + s.total_estimated_cost_usd,
+      total_cache_read_tokens: acc.total_cache_read_tokens + s.total_cache_read_tokens,
+      total_cache_creation_tokens: acc.total_cache_creation_tokens + s.total_cache_creation_tokens,
+      total_actual_cost_usd: acc.total_actual_cost_usd + s.total_actual_cost_usd,
+      total_estimated_cost_usd: acc.total_estimated_cost_usd + s.total_estimated_cost_usd,
       total_cost_usd: acc.total_cost_usd + s.total_cost_usd,
       first_session_at: earliest(acc.first_session_at, s.first_session_at),
       last_session_at: latest(acc.last_session_at, s.last_session_at),
@@ -98,9 +89,7 @@ export function sumStats(
     EMPTY_STATS,
   );
   total.avg_session_duration_ms =
-    total.session_count > 0
-      ? total.total_session_duration_ms / total.session_count
-      : null;
+    total.session_count > 0 ? total.total_session_duration_ms / total.session_count : null;
   return total;
 }
 
@@ -123,8 +112,7 @@ export function orderGroups(groups: AgentStatsGroup[]): AgentStatsGroup[] {
   const rank = (g: AgentStatsGroup) =>
     g.kind === "self" || g.kind === "direct" ? 0 : g.kind === "copies" ? 1 : 2;
   return [...groups].sort(
-    (a, b) =>
-      rank(a) - rank(b) || b.stats.total_cost_usd - a.stats.total_cost_usd,
+    (a, b) => rank(a) - rank(b) || b.stats.total_cost_usd - a.stats.total_cost_usd,
   );
 }
 
@@ -135,11 +123,7 @@ export function groupColors(groups: AgentStatsGroup[]): Map<string, string> {
   for (const g of groups) {
     if (g.kind === "self" || g.kind === "direct") colors.set(g.key, SELF_COLOR);
     else if (g.kind === "copies") colors.set(g.key, COPIES_COLOR);
-    else
-      colors.set(
-        g.key,
-        AGENT_COLORS[Math.min(next++, AGENT_COLORS.length - 1)],
-      );
+    else colors.set(g.key, AGENT_COLORS[Math.min(next++, AGENT_COLORS.length - 1)]);
   }
   return colors;
 }
@@ -149,9 +133,7 @@ export function splitOwn(groups: AgentStatsGroup[]): {
   own: ResourceStats;
   others: ResourceStats;
 } {
-  const own = groups.filter(
-    (g) => g.kind === "self" || g.kind === "copies" || g.kind === "direct",
-  );
+  const own = groups.filter((g) => g.kind === "self" || g.kind === "copies" || g.kind === "direct");
   const others = groups.filter((g) => !own.includes(g));
   return { own: sumStats(own), others: sumStats(others) };
 }
@@ -209,11 +191,7 @@ export function dailyRows(
     }
     rows.push(row);
     // Step by calendar day, not 24 h, so DST changes keep midnight.
-    t = new Date(
-      date.getFullYear(),
-      date.getMonth(),
-      date.getDate() + 1,
-    ).getTime();
+    t = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
   }
   return rows;
 }

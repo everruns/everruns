@@ -8,41 +8,19 @@ import {
   scopeOptions,
   sumStats,
 } from "@/components/stats/agent-stats-model";
-import type {
-  Agent,
-  AgentStatsBreakdown,
-  AgentStatsGroup,
-  ResourceStats,
-} from "@/lib/api/types";
+import type { Agent, AgentStatsBreakdown, AgentStatsGroup, ResourceStats } from "@/lib/api/types";
 
 jest.mock("next/link", () => ({
   __esModule: true,
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children: React.ReactNode;
-  }) => (
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...props}>
       {children}
     </a>
   ),
 }));
 jest.mock("@/components/charts/time-series-chart", () => ({
-  TimeSeriesChart: ({
-    ariaLabel,
-    series,
-  }: {
-    ariaLabel: string;
-    series: { key: string }[];
-  }) => (
-    <div
-      role="img"
-      aria-label={ariaLabel}
-      data-series={series.map((s) => s.key).join(",")}
-    />
+  TimeSeriesChart: ({ ariaLabel, series }: { ariaLabel: string; series: { key: string }[] }) => (
+    <div role="img" aria-label={ariaLabel} data-series={series.map((s) => s.key).join(",")} />
   ),
   ChartLegend: () => null,
 }));
@@ -54,9 +32,7 @@ function stats(over: Partial<ResourceStats>): ResourceStats {
   return { ...EMPTY_STATS, ...over };
 }
 
-function group(
-  over: Partial<AgentStatsGroup> & Pick<AgentStatsGroup, "key" | "kind">,
-) {
+function group(over: Partial<AgentStatsGroup> & Pick<AgentStatsGroup, "key" | "kind">) {
   return {
     agent_id: null,
     agent_name: null,
@@ -92,9 +68,7 @@ const dev = group({
   }),
 });
 
-function breakdown(
-  over: Partial<AgentStatsBreakdown> = {},
-): AgentStatsBreakdown {
+function breakdown(over: Partial<AgentStatsBreakdown> = {}): AgentStatsBreakdown {
   return {
     period: "30d",
     since: "2026-10-31T05:00:00Z",
@@ -230,9 +204,10 @@ describe("AgentStatsPanel", () => {
     expect(screen.getAllByText("$19.20").length).toBeGreaterThan(0);
     const table = within(screen.getByTestId("agent-stats-groups"));
     expect(table.getByText("This agent")).toBeInTheDocument();
-    expect(
-      table.getByRole("link", { name: "Everruns Developer" }),
-    ).toHaveAttribute("href", "/agents/agent_dev?tab=stats");
+    expect(table.getByRole("link", { name: "Everruns Developer" })).toHaveAttribute(
+      "href",
+      "/agents/agent_dev?tab=stats",
+    );
     expect(table.getByText("Team")).toBeInTheDocument();
     expect(table.getByText("74%")).toBeInTheDocument();
     expect(screen.getByTestId("agent-stats-handoffs")).toHaveTextContent("19");
@@ -242,9 +217,7 @@ describe("AgentStatsPanel", () => {
     renderPanel(breakdown());
     fireEvent.click(screen.getByRole("button", { name: "This agent only" }));
     expect(screen.queryByTestId("agent-stats-groups")).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("agent-stats-handoffs"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-stats-handoffs")).not.toBeInTheDocument();
     expect(screen.getByText("16")).toBeInTheDocument();
   });
 
@@ -268,15 +241,11 @@ describe("AgentStatsPanel", () => {
         handoffs: { finished: 0, not_finished: 0, open: 0 },
       }),
     );
-    expect(
-      screen.queryByRole("button", { name: "Whole runs" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Whole runs" })).not.toBeInTheDocument();
     const table = within(screen.getByTestId("agent-stats-groups"));
     expect(table.getByText("Parent agent")).toBeInTheDocument();
     expect(table.getByText("Its own runs")).toBeInTheDocument();
-    expect(
-      screen.getByText("23 from other agents · 2 own runs"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("23 from other agents · 2 own runs")).toBeInTheDocument();
   });
 
   it("keeps today's layout for an agent with no other agents", () => {
@@ -287,9 +256,7 @@ describe("AgentStatsPanel", () => {
       }),
     );
     expect(screen.queryByTestId("agent-stats-groups")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("img", { name: "Executions per day" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Executions per day" })).toBeInTheDocument();
   });
 
   it("changes the period", () => {

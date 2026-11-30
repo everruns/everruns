@@ -19,11 +19,9 @@ export const messages: Readonly<Record<string, string>> = {
   "Parent agent": "Батьківський агент",
   "Share of cost": "Частка вартості",
   Spawned: "Запущено",
-  "Started by people, triggers or the API":
-    "Запущено людьми, тригерами або через API",
+  "Started by people, triggers or the API": "Запущено людьми, тригерами або через API",
   "This agent": "Цей агент",
-  "This agent again, started inside its own runs":
-    "Цей самий агент, запущений у власних запусках",
+  "This agent again, started inside its own runs": "Цей самий агент, запущений у власних запусках",
   "This agent only": "Лише цей агент",
   "This agent plus the agents it handed work to, each session counted once.":
     "Цей агент і агенти, яким він передав роботу; кожна сесія врахована один раз.",
@@ -33,8 +31,7 @@ export const messages: Readonly<Record<string, string>> = {
   "Tokens per day": "Токенів за день",
   "Unknown agent": "Невідомий агент",
   "Which sessions": "Які сесії",
-  "Who started the runs this agent worked in.":
-    "Хто почав запуски, у яких працював цей агент.",
+  "Who started the runs this agent worked in.": "Хто почав запуски, у яких працював цей агент.",
   "Whole runs": "Цілі запуски",
   "Work this agent's runs handed to another session":
     "Робота, яку запуски цього агента передали іншій сесії",

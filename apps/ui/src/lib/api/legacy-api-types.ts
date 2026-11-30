@@ -1,22 +1,7 @@
-import type {
-  CompactionStatus,
-  ContextCompactedData,
-  LlmCompactionInfo,
-} from "./compaction-types";
-export type {
-  ContextCompactedData,
-  LlmCompactionInfo,
-} from "./compaction-types";
-import type {
-  EvalRunStatus,
-  EvalRunSummaryView,
-  RunSummary,
-} from "./eval-run-types";
-export type {
-  EvalRunStatus,
-  EvalRunSummaryView,
-  RunSummary,
-} from "./eval-run-types";
+import type { CompactionStatus, ContextCompactedData, LlmCompactionInfo } from "./compaction-types";
+export type { ContextCompactedData, LlmCompactionInfo } from "./compaction-types";
+import type { EvalRunStatus, EvalRunSummaryView, RunSummary } from "./eval-run-types";
+export type { EvalRunStatus, EvalRunSummaryView, RunSummary } from "./eval-run-types";
 export type {
   ArtifactSpec,
   CreateEvalCaseRequest,
@@ -81,11 +66,7 @@ export type {
   ConversationStarter,
 } from "./agent-types";
 import type { SlackChannelConfig } from "./slack-api-types";
-export type {
-  SlackChannelConfig,
-  SlackConnection,
-  SlackResponsePolicy,
-} from "./slack-api-types";
+export type { SlackChannelConfig, SlackConnection, SlackResponsePolicy } from "./slack-api-types";
 import type { DriverId } from "./provider-driver-types";
 import type {
   ChannelStatus,
@@ -94,19 +75,11 @@ import type {
   SessionSource,
 } from "./schema-types";
 
-export type {
-  CreateAgentRequest,
-  UpdateAgentRequest,
-} from "./agent-request-types";
+export type { CreateAgentRequest, UpdateAgentRequest } from "./agent-request-types";
 
 export type FindingSeverity = "warning" | "info" | "suggestion";
 
-export type FindingCategory =
-  | "structure"
-  | "completeness"
-  | "effectiveness"
-  | "safety"
-  | "cost";
+export type FindingCategory = "structure" | "completeness" | "effectiveness" | "safety" | "cost";
 
 export type FindingSource = "builtin" | "llm" | "health_check";
 
@@ -341,10 +314,7 @@ export type SessionBinding =
  * The bindings a messaging transport can offer — it keys off an inbound message.
  * Mirrors `ChannelType::allowed_bindings()` for Slack.
  */
-export type SessionStrategy = Extract<
-  SessionBinding,
-  "per_thread" | "per_channel" | "per_user"
->;
+export type SessionStrategy = Extract<SessionBinding, "per_thread" | "per_channel" | "per_user">;
 
 /**
  * The bindings a trigger or request/reply endpoint can offer — nothing is
@@ -1113,21 +1083,10 @@ export interface HealthResponse {
 export type WorkerStatus = "active" | "draining" | "stopped" | "stale";
 
 /** Workflow status */
-export type WorkflowStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
+export type WorkflowStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
 
 /** Task status in the queue */
-export type TaskStatus =
-  | "pending"
-  | "claimed"
-  | "completed"
-  | "failed"
-  | "dead"
-  | "cancelled";
+export type TaskStatus = "pending" | "claimed" | "completed" | "failed" | "dead" | "cancelled";
 
 /** Circuit breaker state */
 export type CircuitBreakerState = "closed" | "open" | "half_open";
@@ -1354,12 +1313,7 @@ export interface MetricsTimeSeriesResponse {
 export type ScheduleTargetType = "workflow" | "activity";
 
 /** Schedule execution status */
-export type ScheduleExecutionStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "skipped";
+export type ScheduleExecutionStatus = "pending" | "running" | "completed" | "failed" | "skipped";
 
 /** Schedule target configuration */
 export interface ScheduleTarget {
@@ -1574,19 +1528,10 @@ export interface EvalCaseResult {
   session_id?: string;
   target?: EvalTarget;
   target_snapshot?: EvalTarget;
-  status:
-    | "pending"
-    | "running"
-    | "passed"
-    | "failed"
-    | "errored"
-    | "timeout"
-    | "skipped";
+  status: "pending" | "running" | "passed" | "failed" | "errored" | "timeout" | "skipped";
   // Array form (named/attributed) is canonical; the legacy keyed-object form is
   // still accepted for older rows.
-  scores?:
-    | EvalScore[]
-    | Record<string, { pass: boolean; value: number; reason: string }>;
+  scores?: EvalScore[] | Record<string, { pass: boolean; value: number; reason: string }>;
   metadata?: EvalResultMetadata;
   turns?: number;
   latency_ms?: number;
@@ -1634,9 +1579,7 @@ export interface PublicEvalCaseResult {
   // Only label-only (external) targets are exposed publicly.
   target?: EvalTarget;
   status: EvalCaseResult["status"];
-  scores?:
-    | EvalScore[]
-    | Record<string, { pass: boolean; value: number; reason: string }>;
+  scores?: EvalScore[] | Record<string, { pass: boolean; value: number; reason: string }>;
   transcript?: EvalTranscript;
   metrics?: Record<string, number>;
   turns?: number;
@@ -2197,12 +2140,7 @@ export interface ImageUploadResponse {
 }
 
 /** Allowed image content types */
-export const ALLOWED_IMAGE_TYPES = [
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-] as const;
+export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 
 export type AllowedImageType = (typeof ALLOWED_IMAGE_TYPES)[number];
 
@@ -2229,10 +2167,7 @@ export interface FileUploadResponse {
 }
 
 /** Allowed attachment content types: PDFs, and zips the server unpacks */
-export const ALLOWED_FILE_TYPES = [
-  "application/pdf",
-  "application/zip",
-] as const;
+export const ALLOWED_FILE_TYPES = ["application/pdf", "application/zip"] as const;
 
 export type AllowedFileType = (typeof ALLOWED_FILE_TYPES)[number];
 
@@ -2251,12 +2186,7 @@ export type KnowledgeIndexStatus = "active" | "archived" | "deleted";
 
 export type KnowledgeIndexSourceType = "github" | "git";
 
-export type KnowledgeIndexSyncStatus =
-  | "idle"
-  | "pending"
-  | "syncing"
-  | "synced"
-  | "failed";
+export type KnowledgeIndexSyncStatus = "idle" | "pending" | "syncing" | "synced" | "failed";
 
 export interface KnowledgeIndex {
   id: string;
@@ -2339,12 +2269,7 @@ export interface Memory {
 
 export type MemorySourceType = "manual" | "github" | "git";
 
-export type MemorySyncStatus =
-  | "idle"
-  | "pending"
-  | "syncing"
-  | "synced"
-  | "failed";
+export type MemorySyncStatus = "idle" | "pending" | "syncing" | "synced" | "failed";
 
 export type MemorySource =
   | {
@@ -2590,10 +2515,7 @@ export interface CreateMessageRequest {
 }
 
 // Helper function to create a simple text message request
-export function createTextMessageRequest(
-  text: string,
-  controls?: Controls,
-): CreateMessageRequest {
+export function createTextMessageRequest(text: string, controls?: Controls): CreateMessageRequest {
   return {
     message: {
       role: "user",
@@ -2629,13 +2551,7 @@ export type PaymentRail = "mpp_tempo" | "x402_base";
 
 export type PaymentOwnerType = "user" | "virtual_user" | "organization";
 
-export type PaymentStatus =
-  | "active"
-  | "disabled"
-  | "pending"
-  | "succeeded"
-  | "failed"
-  | "released";
+export type PaymentStatus = "active" | "disabled" | "pending" | "succeeded" | "failed" | "released";
 
 export interface PaymentAccount {
   id: string;
@@ -3009,11 +2925,7 @@ export interface UpdateSessionScheduleRequest {
 // ============================================
 // Session Resource Registry types
 // ============================================
-export type SessionResourceStatus =
-  | "active"
-  | "completed"
-  | "failed"
-  | "released";
+export type SessionResourceStatus = "active" | "completed" | "failed" | "released";
 
 /** A resource registered in the session resource registry. */
 export interface SessionResourceEntry {

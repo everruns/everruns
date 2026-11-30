@@ -15,7 +15,7 @@ its own sessions on its Stats tab: $5, while its runs cost $19. The tab now open
 on **Whole runs**, the coordinator plus every agent that worked in a run it
 started, with each session counted once.
 
-![Stats tab of a coordinator on Whole runs, with a split bar under each total, the Agents in these runs table and daily cost stacked by agent](agent-stats@2x.png)
+![Stats tab of a coordinator on Whole runs, with a split bar under each total, the Agents in these runs table and daily cost stacked by agent](./agent-stats@2x.png)
 
 A bar under every number shows each agent's share, a table lists each agent's
 sessions, tokens and cost, and the daily chart splits executions, tokens or cost

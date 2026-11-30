@@ -19,8 +19,7 @@ export const messages: Readonly<Record<string, string>> = {
   "Parent agent": "Agent parent",
   "Share of cost": "Part du coût",
   Spawned: "Lancé",
-  "Started by people, triggers or the API":
-    "Lancées par des personnes, des déclencheurs ou l'API",
+  "Started by people, triggers or the API": "Lancées par des personnes, des déclencheurs ou l'API",
   "This agent": "Cet agent",
   "This agent again, started inside its own runs":
     "Ce même agent, lancé dans ses propres exécutions",

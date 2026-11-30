@@ -52,10 +52,7 @@ export const useCreateAgent = agentCrudHooks.useCreate;
 export const useDeleteAgent = agentCrudHooks.useDelete;
 export const useDestroyAgent = agentCrudHooks.useDestroy;
 
-export function useAgentStatsBreakdown(
-  agentId: string | undefined,
-  period: AgentStatsPeriod,
-) {
+export function useAgentStatsBreakdown(agentId: string | undefined, period: AgentStatsPeriod) {
   const { currentOrg, isLoading: orgLoading } = useOrg();
   const org = currentOrg?.public_id;
   // Days are cut in the viewer's own time zone, so "today" is their today.
@@ -116,8 +113,7 @@ export function useCreateAgentCredentialBinding(agentId: string) {
 export function useDeleteAgentCredentialBinding(agentId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (bindingId: string) =>
-      deleteAgentCredentialBinding(agentId, bindingId),
+    mutationFn: (bindingId: string) => deleteAgentCredentialBinding(agentId, bindingId),
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: ["agent", agentId, "credentials"],
@@ -231,9 +227,7 @@ export function useHealthCheckRun(agentId: string, runId: string | null) {
     enabled: !!runId,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return !status || status === "pending" || status === "running"
-        ? 3000
-        : false;
+      return !status || status === "pending" || status === "running" ? 3000 : false;
     },
   });
 }
@@ -242,9 +236,7 @@ export function useHealthCheckRun(agentId: string, runId: string | null) {
 /// the detail matters here: the switch changes whether every channel of this
 /// agent accepts traffic, and the Integrations tab reads channels through the
 /// apps cache, so that has to be refetched too.
-function useExposureMutation(
-  mutationFn: (agentId: string) => Promise<unknown>,
-) {
+function useExposureMutation(mutationFn: (agentId: string) => Promise<unknown>) {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -285,8 +277,7 @@ export function useAgentAvatar(agentId: string) {
     onSuccess: refresh,
   });
   const selectPreset = useMutation({
-    mutationFn: (presetId: string) =>
-      selectAgentAvatarPreset(agentId, presetId),
+    mutationFn: (presetId: string) => selectAgentAvatarPreset(agentId, presetId),
     onSuccess: refresh,
   });
   return { upload, remove, selectPreset };
@@ -301,11 +292,7 @@ export function useAvatarPresets(agentId: string, enabled: boolean) {
     staleTime: Infinity,
   });
   const current = useQuery({
-    queryKey: [
-      ...queryKeys.agents.detail(agentId),
-      currentOrg?.public_id,
-      "avatar-preset",
-    ],
+    queryKey: [...queryKeys.agents.detail(agentId), currentOrg?.public_id, "avatar-preset"],
     queryFn: () => getAvatarPresetSelection(agentId),
     enabled,
   });

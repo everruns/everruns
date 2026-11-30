@@ -21,8 +21,7 @@ export const messages: Readonly<Record<string, string>> = {
   Spawned: "派生",
   "Started by people, triggers or the API": "由用户、触发器或 API 发起",
   "This agent": "此智能体",
-  "This agent again, started inside its own runs":
-    "在自身运行中再次启动的此智能体",
+  "This agent again, started inside its own runs": "在自身运行中再次启动的此智能体",
   "This agent only": "仅此智能体",
   "This agent plus the agents it handed work to, each session counted once.":
     "此智能体及其交接工作的智能体，每个会话只计一次。",
@@ -34,8 +33,7 @@ export const messages: Readonly<Record<string, string>> = {
   "Which sessions": "哪些会话",
   "Who started the runs this agent worked in.": "谁发起了此智能体参与的运行。",
   "Whole runs": "完整运行",
-  "Work this agent's runs handed to another session":
-    "此智能体的运行交给其他会话的工作",
+  "Work this agent's runs handed to another session": "此智能体的运行交给其他会话的工作",
   actual: "实际",
   "by agent": "按智能体",
   "by who started the run": "按运行发起者",

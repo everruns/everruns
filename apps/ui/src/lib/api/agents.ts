@@ -27,11 +27,9 @@ import type {
   AgentMcpAttachment,
 } from "./types";
 
-export const agentsCrudApi = createCrudApi<
-  Agent,
-  CreateAgentRequest,
-  UpdateAgentRequest
->("/v1/platform/agents");
+export const agentsCrudApi = createCrudApi<Agent, CreateAgentRequest, UpdateAgentRequest>(
+  "/v1/platform/agents",
+);
 
 export const createAgent = agentsCrudApi.create;
 export const listAgents = agentsCrudApi.list;
@@ -68,10 +66,7 @@ function packageQuery(file?: File, target?: string): string {
   const params = new URLSearchParams();
   if (file) {
     const extension = file.name.split(".").pop();
-    if (
-      extension &&
-      ["md", "toml", "yaml", "yml", "json", "zip"].includes(extension)
-    )
+    if (extension && ["md", "toml", "yaml", "yml", "json", "zip"].includes(extension))
       params.set("format", extension);
   }
   if (target) params.set("target", target);
@@ -89,9 +84,7 @@ function packageRequest(input: AgentImport): {
     body,
     headers: withOrgHeader({
       "Content-Type":
-        body instanceof File && body.name.endsWith(".zip")
-          ? "application/zip"
-          : "text/plain",
+        body instanceof File && body.name.endsWith(".zip") ? "application/zip" : "text/plain",
     }),
   };
 }
@@ -119,18 +112,9 @@ export interface AgentPackagePreview {
   harness?: string;
   tags?: string[];
   capabilities: Record<string, unknown>;
-  files: Record<
-    string,
-    { bytes: number; is_readonly: boolean; sha256: string }
-  >;
-  mcpServers?: Record<
-    string,
-    { use?: string; type?: string; url?: string; command?: string }
-  >;
-  channels?: Record<
-    string,
-    { type: string; enabled: boolean; config: unknown }
-  >;
+  files: Record<string, { bytes: number; is_readonly: boolean; sha256: string }>;
+  mcpServers?: Record<string, { use?: string; type?: string; url?: string; command?: string }>;
+  channels?: Record<string, { type: string; enabled: boolean; config: unknown }>;
   max_iterations?: number;
   parallel_tool_calls?: boolean;
   max_output_tokens?: number;
@@ -178,10 +162,7 @@ export async function exportAgentPackage(
 }
 
 export async function copyAgent(agentId: string): Promise<Agent> {
-  const response = await api.post<Agent>(
-    `/v1/platform/agents/${agentId}/copy`,
-    {},
-  );
+  const response = await api.post<Agent>(`/v1/platform/agents/${agentId}/copy`, {});
   return response.data;
 }
 
@@ -197,19 +178,14 @@ export async function getAgentStatsBreakdown(
   return response.data;
 }
 
-export async function getAgentMcpAttachments(
-  agentId: string,
-): Promise<AgentMcpAttachment[]> {
+export async function getAgentMcpAttachments(agentId: string): Promise<AgentMcpAttachment[]> {
   const response = await api.get<AgentMcpAttachment[]>(
     `/v1/platform/agents/${encodeURIComponent(agentId)}/mcp-attachments`,
   );
   return response.data;
 }
 
-export async function revokeAgentMcpConnection(
-  agentId: string,
-  name: string,
-): Promise<void> {
+export async function revokeAgentMcpConnection(agentId: string, name: string): Promise<void> {
   await api.delete(
     `/v1/platform/agents/${encodeURIComponent(agentId)}/mcp-attachments/${encodeURIComponent(name)}/connection`,
   );
@@ -227,29 +203,17 @@ export async function checkAgentName(
   return response.data;
 }
 
-export async function previewAgent(
-  request: PreviewAgentRequest,
-): Promise<AgentPreviewResponse> {
-  const response = await api.post<AgentPreviewResponse>(
-    "/v1/platform/agents/preview",
-    request,
-  );
+export async function previewAgent(request: PreviewAgentRequest): Promise<AgentPreviewResponse> {
+  const response = await api.post<AgentPreviewResponse>("/v1/platform/agents/preview", request);
   return response.data;
 }
 
-export async function analyzeAgent(
-  request: PreviewAgentRequest,
-): Promise<AgentAnalysisResponse> {
-  const response = await api.post<AgentAnalysisResponse>(
-    "/v1/platform/agents/analyze",
-    request,
-  );
+export async function analyzeAgent(request: PreviewAgentRequest): Promise<AgentAnalysisResponse> {
+  const response = await api.post<AgentAnalysisResponse>("/v1/platform/agents/analyze", request);
   return response.data;
 }
 
-export async function triggerHealthCheck(
-  agentId: string,
-): Promise<HealthCheckRun> {
+export async function triggerHealthCheck(agentId: string): Promise<HealthCheckRun> {
   const response = await api.post<HealthCheckRun>(
     `/v1/platform/agents/${agentId}/health-checks`,
     {},
@@ -257,31 +221,22 @@ export async function triggerHealthCheck(
   return response.data;
 }
 
-export async function getHealthCheckRun(
-  agentId: string,
-  runId: string,
-): Promise<HealthCheckRun> {
+export async function getHealthCheckRun(agentId: string, runId: string): Promise<HealthCheckRun> {
   const response = await api.get<HealthCheckRun>(
     `/v1/platform/agents/${agentId}/health-checks/${runId}`,
   );
   return response.data;
 }
 
-export async function getLatestHealthCheckRun(
-  agentId: string,
-): Promise<LatestHealthCheckRun> {
+export async function getLatestHealthCheckRun(agentId: string): Promise<LatestHealthCheckRun> {
   const response = await api.get<LatestHealthCheckRun>(
     `/v1/platform/agents/${agentId}/health-checks/latest`,
   );
   return response.data;
 }
 
-export async function listHealthCheckRuns(
-  agentId: string,
-): Promise<HealthCheckRun[]> {
-  const response = await api.get<HealthCheckRun[]>(
-    `/v1/platform/agents/${agentId}/health-checks`,
-  );
+export async function listHealthCheckRuns(agentId: string): Promise<HealthCheckRun[]> {
+  const response = await api.get<HealthCheckRun[]>(`/v1/platform/agents/${agentId}/health-checks`);
   return response.data;
 }
 
@@ -300,9 +255,7 @@ export interface CreateAgentCredentialBindingRequest {
   description?: string;
 }
 
-export async function listAgentCredentials(
-  agentId: string,
-): Promise<AgentCredentialBinding[]> {
+export async function listAgentCredentials(agentId: string): Promise<AgentCredentialBinding[]> {
   const response = await api.get<{ data: AgentCredentialBinding[] }>(
     `/v1/platform/agents/${agentId}/credentials`,
   );
@@ -344,36 +297,26 @@ export async function deleteAgentCredentialBinding(
 /// touching the per-channel publish or per-trigger on/off state that resuming
 /// restores.
 export async function pauseAgent(agentId: string): Promise<Agent> {
-  const response = await api.post<Agent>(
-    `/v1/platform/agents/${agentId}/pause`,
-  );
+  const response = await api.post<Agent>(`/v1/platform/agents/${agentId}/pause`);
   return response.data;
 }
 
 export async function resumeAgent(agentId: string): Promise<Agent> {
-  const response = await api.post<Agent>(
-    `/v1/platform/agents/${agentId}/resume`,
-  );
+  const response = await api.post<Agent>(`/v1/platform/agents/${agentId}/resume`);
   return response.data;
 }
 
 /** Upload (or replace) an agent's avatar. The server crops it square and renders presets. */
-export async function uploadAgentAvatar(
-  agentId: string,
-  file: File,
-): Promise<AgentAvatar> {
+export async function uploadAgentAvatar(agentId: string, file: File): Promise<AgentAvatar> {
   const formData = new FormData();
   formData.append("file", file);
   // Raw fetch for FormData: the browser sets the multipart boundary.
-  const response = await fetch(
-    `${getApiBaseUrl()}/v1/platform/agents/${agentId}/avatar`,
-    {
-      method: "PUT",
-      body: formData,
-      credentials: "include",
-      headers: withOrgHeader(),
-    },
-  );
+  const response = await fetch(`${getApiBaseUrl()}/v1/platform/agents/${agentId}/avatar`, {
+    method: "PUT",
+    body: formData,
+    credentials: "include",
+    headers: withOrgHeader(),
+  });
   if (!response.ok) await throwApiError(response);
   return response.json();
 }
@@ -390,8 +333,7 @@ export function agentAvatarUrl(
 ): string {
   const preset = avatar.sizes.includes(size)
     ? size
-    : (avatar.sizes.find((s) => s >= size) ??
-      avatar.sizes[avatar.sizes.length - 1]);
+    : (avatar.sizes.find((s) => s >= size) ?? avatar.sizes[avatar.sizes.length - 1]);
   return `${getApiBaseUrl()}/v1/avatars/${avatar.id}/${shape}-${preset}.png`;
 }
 
@@ -401,14 +343,9 @@ export type { AvatarPreset } from "./schema-types";
 export async function listAvatarPresets(): Promise<AvatarPreset[]> {
   return (await api.get<AvatarPreset[]>("/v1/avatar-presets")).data;
 }
-export async function getAvatarPresetSelection(
-  agentId: string,
-): Promise<AvatarPresetSelection> {
-  return (
-    await api.get<AvatarPresetSelection>(
-      `/v1/platform/agents/${agentId}/avatar/preset`,
-    )
-  ).data;
+export async function getAvatarPresetSelection(agentId: string): Promise<AvatarPresetSelection> {
+  return (await api.get<AvatarPresetSelection>(`/v1/platform/agents/${agentId}/avatar/preset`))
+    .data;
 }
 export async function selectAgentAvatarPreset(
   agentId: string,
@@ -427,10 +364,7 @@ export function avatarPresetUrl(
   return `${getApiBaseUrl()}/v1/avatar-presets/${encodeURIComponent(preset.id)}/${shape}-256.png`;
 }
 
-export type {
-  AgentCostPlan,
-  CostPlanTask as AgentCostPlanTask,
-} from "./schema-types";
+export type { AgentCostPlan, CostPlanTask as AgentCostPlanTask } from "./schema-types";
 export async function planAgentCosts(
   agent: PreviewAgentRequest,
   guidance: string,
