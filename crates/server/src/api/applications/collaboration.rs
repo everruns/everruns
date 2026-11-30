@@ -580,10 +580,10 @@ pub async fn execute(
                 command.execute_idempotent(&ctx,Some(reference)).await.map_err(command_error)
             },internal).await?;
             let mut result = value(result.message)?;
-            result.as_object_mut().map(|r| {
+            if let Some(r) = result.as_object_mut() {
                 r.remove("session_id");
                 r.remove("url");
-            });
+            }
             Ok(result)
         }
         _ => super::collaboration_content::execute(state, app, &a, op, args).await,

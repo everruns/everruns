@@ -28,24 +28,6 @@ function config() {
 }
 createServer((request, response) => {
   const path = request.url?.split("?")[0] ?? "";
-  if (path === "/v1/application-hosts/studio") {
-    response.setHeader("Content-Type", "application/json");
-    response.end(
-      JSON.stringify({ application_id: "application_01933b5a000070008000000000000001" }),
-    );
-    return;
-  }
-  if (path === "/v1/applications/application_01933b5a000070008000000000000001/config") {
-    response.setHeader("Content-Type", "application/json");
-    response.end(
-      JSON.stringify({
-        name: "Studio",
-        description: "A shared place for people and agents.",
-        kind: "application",
-      }),
-    );
-    return;
-  }
   if (path.startsWith("/mode/")) {
     mode = path.split("/")[2];
     response.end("ok");
