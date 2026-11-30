@@ -74,7 +74,8 @@ the server answers; the server value wins.
 
   Floating and docked Chat are page-aware like Chat first: the conversation sees
   the page, drafts are marked on the page and saved or discarded with the page's
-  own buttons, and threads open in the page pane. Whether the card or column is
+  own buttons, and threads open inside the card or column (see
+  [Navigation rules](#navigation-rules)). Whether the card or column is
   open is kept per browser tab, not as a history step. The header switches
   between floating and docked (saving the preference), goes full screen, or
   hides Chat. Below 768 px both behave as full screen.
@@ -101,13 +102,13 @@ always mounted, so nothing animates open or closed.
   dragged (an invisible divider made Chat and the page read as one surface). Dragging resizes (chat at least 360 px, page at least
   480 px), double-click resets, arrow keys step it, and dragging the chat to the
   right edge goes full screen. The width is kept on the device.
-- **Main chat ▾** in the conversation header
+- **Main chat ▾** at the start of the conversation header
   ([`ChatSwitcher`](../../apps/ui/src/components/chat/chat-switcher.tsx))
-  switches between Main chat and side chats and starts a new side chat. The page
-  stays as it is: a new side chat is an empty draft in the same pane, not a trip
-  to full-screen `/chats/new`, and its first send carries the page context like
-  later sends. The chosen chat is kept for the browser tab's
-  session. Floating and docked Chat in Classic use the same switcher.
+  switches between Main chat and side chats and starts a new side chat. It is in
+  every placement, full screen included. The page stays as it is: a new side
+  chat is an empty draft in the same pane, not a trip to full-screen
+  `/chats/new`, and its first send carries the page context like later sends.
+  The chosen chat is kept for the browser tab's session.
 - Links in a reply open in the page pane; they never replace the conversation.
 - **Full screen** in the conversation header goes to `/chats` or `/chats/{id}`;
   **Show beside page** returns to the last page.
@@ -115,17 +116,14 @@ always mounted, so nothing animates open or closed.
 
 ### The URL describes the screen
 
-Every change is a real navigation, so the browser's back and forward buttons step
-through it. The page pane is the route. A thread opened beside the chat is the
-route `/threads/{id}`, rendered in the page pane with Back and a full-screen
-link. Full-screen chat is `/chats` or `/chats/{id}`. There is no remembered
-open/closed split, no `?chat=open` parameter and no in-memory "thread replaces
-page" state.
-
-Keys: in Chat first, Cmd/Ctrl-J focuses the composer and Cmd/Ctrl-Shift-J
-switches between full screen and the last page. In Classic, Cmd/Ctrl-J shows or
-hides floating or docked Chat (or toggles full-screen chat when that is the
-choice), and Cmd/Ctrl-Shift-J switches between full screen and the last page.
+The page pane is the route, so browser Back and Forward step through pages and
+full screen. Full-screen chat is `/chats` (Main chat) or `/chats/{chat}`, and a
+thread open inside it is `/chats/{chat}/threads/{thread}`. Beside a page the page
+owns the address: the chat and the thread open in Chat's place are kept per
+browser tab (`everruns.active-chat`, `everruns.open-thread`), with no
+`?chat=open` or `?thread=` parameter (decided 2026-11-11, kept 2026-11-29).
+`/threads/{id}` and `/chats/{thread}` are old addresses: they redirect to the
+thread's one address inside the chat that started it.
 
 An organization switch destroys the shell's state. The mounted conversation
 settles already-owned page tool requests even after the page changes: the same
@@ -153,21 +151,77 @@ the width of the page pane, not the browser viewport. Automatic transcript
 scrolling targets its own container rather than scrolling ancestors and moving
 the adjacent page.
 
+## Navigation rules
+
+Decided 2026-11-29 after every placement had grown its own navigation (a thread
+could open in four places, had three addresses, and Back meant something
+different in each). Wireflows: the chat navigation artifact in the project
+library. These rules are the contract; a change that breaks one changes this
+section first.
+
+1. **Chat stays where you put it.** Picking a chat, opening a thread, going back,
+   branching a reply, forking a recording, Continue in chat, a sidebar side chat
+   and the sidebar **+** never move Chat between placements. Beside a page they
+   open beside the page (and show a hidden floating or docked Chat); full screen
+   stays full screen. Only the placement buttons (Full screen, Show beside page,
+   Float/Dock, Hide) and Cmd/Ctrl-Shift-J move it. Classic with the full-screen
+   preference has no beside placement, so those open full screen.
+2. **One header everywhere.** The chat picker at the start; **Threads · N**, then
+   the placement buttons, at the end. Full screen has the picker too.
+3. **Threads open inside their chat, never in the page.** The hierarchy is
+   Chat › Threads › Thread and ‹ goes up one level, naming its target
+   (‹ Main chat, ‹ Threads). In wide full screen (at least 1280 px) Threads and
+   the open thread sit beside the chat, with expand and close. Everywhere else
+   (beside a page, floating, docked, narrow full screen) one level shows at a
+   time in Chat's own column or card; the chat stays mounted underneath so its
+   draft survives. Background work detail (`?task=` in full screen) follows the
+   same rule.
+4. **One list of threads.** Threads · N is the only list; transcript cards open
+   the same thread. The picker lists chats only.
+5. **One address per conversation.** See
+   [The URL describes the screen](#the-url-describes-the-screen). Cmd/Ctrl-Shift-J
+   and the placement buttons carry the open chat and thread both ways.
+6. **A thread never shows a picker or its own Threads button.** It keeps the
+   placement buttons.
+
+Keys, the same in every placement: **Cmd/Ctrl-J** shows Chat and focuses its
+composer, and hides Chat when the composer already has focus (floating and
+docked hide; full screen returns to the page). In Chat first, where Chat is
+always shown, it only focuses. **Cmd/Ctrl-Shift-J** switches full screen and the
+page.
+
+| From | Action | Result |
+|---|---|---|
+| Beside a page | Open a thread (Threads row or transcript card) | Thread replaces the chat in the same column/card; page and address unchanged |
+| Beside a page | ‹ Threads, then ‹ Main chat | Threads list, then the chat |
+| Beside a page | Full screen / Cmd-Shift-J with a thread open | `/chats/{chat}/threads/{thread}` |
+| Full screen, wide | Open a thread | `/chats/{chat}/threads/{thread}`, thread beside the chat |
+| Full screen, narrow | Open a thread | Same address, thread in the chat's place |
+| Full screen | Show beside page / Cmd-Shift-J with a thread open | Last page, same chat and thread beside it |
+| Full screen | Pick a chat or New side chat | `/chats/{chat}` or `/chats/new`, still full screen |
+| Beside a page | Pick a chat or New side chat | That chat or an empty draft beside the page; open thread closes |
+| Any | Branch a reply, fork a recording, Continue in chat | The new chat opens in the current placement |
+| Any | `/threads/{id}` or `/chats/{thread}` | Redirects to `/chats/{chat}/threads/{thread}` |
+
+Tests that hold these rules:
+[`chat-workspace.test.tsx`](../../apps/ui/src/__tests__/chat-workspace.test.tsx)
+(stacking, addresses, ‹ levels, redirect),
+[`chat-mode-shell.test.tsx`](../../apps/ui/src/__tests__/chat-mode-shell.test.tsx)
+(placement kept, thread carried both ways, keys),
+[`chat-switcher.test.tsx`](../../apps/ui/src/__tests__/chat-switcher.test.tsx)
+(chats only) and the browser history case in
+[`chat-page-coverage.spec.ts`](../../apps/ui/e2e/chat-page-coverage.spec.ts).
+
 ## Threads panel
 
-In full screen, **Threads · N** in the conversation header toggles a panel on
-the right of the chat. N counts threads that are not resolved. The panel opens
-by itself when the chat starts a new thread. Rows are grouped by what they need
-(Needs you, Working, Ready for review, Open, then Resolved collapsed); a
-coordinator thread is one row titled by its first assignment, with the current
-assignment and its latest status as the preview. Other background work the chat
-started keeps its `?task=` detail view.
-
-Opening a thread shows it in the panel next to the chat, with "← Threads" to go
-back and an expand button for full width; the chat stays on the left so the
-person can steer it. Beside a page, opening a thread navigates the page pane to
-`/threads/{id}`; Back returns to the page. Narrow screens use a drawer and open
-threads full screen.
+**Threads · N** in the conversation header opens the chat's threads (placement
+per rule 3). N counts threads that are not resolved. In wide full screen the
+panel opens by itself when the chat starts a new thread; elsewhere it would
+cover the chat, so it waits. Rows are grouped by what they need (Needs you,
+Working, Ready for review, Open, then Resolved collapsed); a coordinator thread
+is one row titled by its first assignment, with the current assignment and its
+latest status as the preview. Other background work the chat started keeps its
+detail view.
 
 The core **Settings → Chat** page uses the same guarded draft, saved review and
 Undo flow for its independent Chat model. That setting applies to Main chat and

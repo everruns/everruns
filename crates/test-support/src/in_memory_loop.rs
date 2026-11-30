@@ -676,6 +676,9 @@ impl InMemoryAgenticLoop {
                         .advance(
                             ActivityOutcome::Act(ActOutcome {
                                 blocked: act_result.blocked,
+                                soft_approval_requested: act_result.results.iter().any(|entry| {
+                                    entry.success && entry.tool_call.name == "request_approval"
+                                }),
                                 issue_count: act_result.error_count,
                                 waiting_for_tool_results: act_result.waiting_for_tool_results,
                                 waiting_for_url_elicitation: act_result.waiting_for_url_elicitation,

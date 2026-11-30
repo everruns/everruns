@@ -38,12 +38,17 @@ export interface ChatModeState {
   threadId?: string;
   /** Show this chat (Main chat when omitted) beside the current page. */
   openBeside?: (chatId?: string) => void;
+  /**
+   * Open a chat without moving Chat between placements: beside the page when
+   * Chat sits beside pages, otherwise full screen (knowledge/ui/chat-mode.md).
+   */
+  openChat?: (chatId: string) => void;
+  /** Start a new side chat in Chat's current placement. */
+  openNewChat?: () => void;
   /** Hide the page and show the conversation full screen. */
   showFullScreen?: () => void;
   /** Return from full-screen Chat to the last page, with Chat beside it. */
   showBesidePage?: () => void;
-  /** Open a thread in the page pane (`/threads/<id>`), beside the conversation. */
-  openThreadBeside?: (threadId: string) => void;
   actions: PageAction[];
   recordAction: (label: string) => void;
 }

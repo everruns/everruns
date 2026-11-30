@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useChatMode } from "@/components/chat-mode/chat-mode-context";
 import { GitBranch, Loader2, ThumbsDown, ThumbsUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -76,6 +77,7 @@ export function MessageReplyActions({
 }) {
   const { t } = useLocale();
   const router = useRouter();
+  const chatMode = useChatMode();
   // Every reply shares one cached request for the session's ratings.
   const { data: ratings } = useMessageFeedback(sessionId);
   const rating = ratings?.get(messageId);
@@ -92,7 +94,9 @@ export function MessageReplyActions({
     forkSession.mutate(
       { sessionId, request: { up_to_message_id: messageId } },
       {
-        onSuccess: (session) => router.push(`/chats/${session.id}`),
+        // A branch opens where Chat already is (knowledge/ui/chat-mode.md).
+        onSuccess: (session) =>
+          chatMode?.openChat ? chatMode.openChat(session.id) : router.push(`/chats/${session.id}`),
         onError: (error) =>
           setBranchError(error instanceof Error ? error.message : t("branch_chat_error")),
       },

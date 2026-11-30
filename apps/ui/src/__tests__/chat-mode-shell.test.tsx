@@ -45,15 +45,21 @@ jest.mock("next/dynamic", () => ({
   __esModule: true,
   default: () =>
     function ChatStub({
+      picker,
       extraActions,
       pageAware,
       newChat,
       onNewChatCreated,
+      openThreadId,
+      onOpenThreadChange,
     }: {
+      picker?: ReactNode;
       extraActions?: ReactNode;
       pageAware?: boolean;
       newChat?: number;
       onNewChatCreated?: (id: string) => void;
+      openThreadId?: string;
+      onOpenThreadChange?: (id: string | undefined) => void;
     }) {
       const [text, setText] = useState("");
       return (
@@ -61,8 +67,11 @@ jest.mock("next/dynamic", () => ({
           data-testid="workspace"
           data-page-aware={pageAware}
           data-new-chat={newChat || undefined}
+          data-open-thread={openThreadId}
         >
+          {picker}
           {extraActions}
+          <button onClick={() => onOpenThreadChange?.("thread_1")}>Open thread</button>
           {newChat ? (
             <button onClick={() => onNewChatCreated?.("side_new")}>Send first message</button>
           ) : null}
@@ -161,7 +170,7 @@ function ModeProbe() {
     <>
       <output aria-label="Active chat">{mode?.threadId}</output>
       <button onClick={() => mode?.openBeside?.("side_1")}>Open side chat</button>
-      <button onClick={() => mode?.openThreadBeside?.("thread_1")}>Open thread</button>
+      <button onClick={() => mode?.openChat?.("branch_1")}>Open branch</button>
       <button onClick={() => mode?.setOpen(true)}>Open chat</button>
     </>
   );
@@ -268,10 +277,40 @@ describe("chat-first layout", () => {
     expect(clampChatWidth(2000, 1440)).toBe(1440 - 480 - 56);
   });
 
-  it("opens a thread as a page route so the back button returns", () => {
+  it("opens a thread in Chat's place and carries it to full screen", () => {
     render(shell(<ModeProbe />));
     fireEvent.click(screen.getByText("Open thread"));
-    expect(mockPush).toHaveBeenLastCalledWith("/threads/thread_1");
+    // The page stays: the thread opens in the chat column, not the page pane.
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.getByTestId("workspace")).toHaveAttribute("data-open-thread", "thread_1");
+    expect(window.sessionStorage.getItem("everruns.open-thread")).toBe("thread_1");
+    fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    expect(mockPush).toHaveBeenLastCalledWith("/chats/session_chat/threads/thread_1");
+  });
+
+  it("brings the open thread and its chat back beside the page", () => {
+    mockPathname = "/chats/side_1/threads/thread_2";
+    render(shell(<ModeProbe />));
+    fireEvent.keyDown(window, { key: "j", ctrlKey: true, shiftKey: true });
+    expect(mockPush).toHaveBeenLastCalledWith("/home");
+    expect(window.sessionStorage.getItem("everruns.open-thread")).toBe("thread_2");
+    expect(window.sessionStorage.getItem("everruns.active-chat")).toBe("side_1");
+  });
+
+  it("opens a branch beside the page instead of full screen", () => {
+    render(shell(<ModeProbe />));
+    fireEvent.click(screen.getByText("Open branch"));
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Active chat")).toHaveTextContent("branch_1");
+  });
+
+  it("keeps full screen when picking another chat there", () => {
+    mockPathname = "/chats";
+    render(shell(<ModeProbe />));
+    fireEvent.click(screen.getByRole("button", { name: "Pick side chat" }));
+    expect(mockPush).toHaveBeenLastCalledWith("/chats/side_2");
+    fireEvent.click(screen.getByRole("button", { name: "New side chat" }));
+    expect(mockPush).toHaveBeenLastCalledWith("/chats/new");
   });
 
   it("switches the left pane to a side chat for the rest of the visit", () => {
@@ -441,6 +480,11 @@ describe("classic layout with floating or docked Chat", () => {
     fireEvent.keyDown(window, { key: "j", ctrlKey: true });
     expect(layout()).toHaveAttribute("data-layout", "classic-docked");
     expect(screen.getByRole("separator", { name: "Resize chat" })).toBeInTheDocument();
+    // Shown but focus elsewhere: ⌘J focuses the composer rather than hiding Chat.
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(window, { key: "j", ctrlKey: true });
+    expect(layout()).toHaveAttribute("data-layout", "classic-docked");
+    expect(screen.getByRole("textbox", { name: "Existing composer" })).toHaveFocus();
     fireEvent.keyDown(window, { key: "j", ctrlKey: true });
     expect(layout()).toHaveAttribute("data-layout", "classic");
     fireEvent.keyDown(window, { key: "j", ctrlKey: true, shiftKey: true });
@@ -473,7 +517,7 @@ describe("classic layout with floating or docked Chat", () => {
     );
     expect(screen.getByTestId("workspace")).toHaveAttribute("data-new-chat");
     expect(screen.getByRole("button", { name: "New side chat draft" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open thread" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open side chat" })).toBeInTheDocument();
     // The first send makes the created chat the active side chat.
     fireEvent.click(screen.getByRole("button", { name: "Send first message" }));
     expect(screen.getByTestId("workspace")).not.toHaveAttribute("data-new-chat");

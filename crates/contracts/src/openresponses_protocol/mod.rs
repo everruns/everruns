@@ -54,6 +54,7 @@ mod hosted_tools;
 mod input;
 mod non_streaming;
 mod refusal;
+mod request_projection;
 mod streaming;
 mod tool_changes;
 mod websocket;
@@ -587,11 +588,10 @@ impl OpenResponsesProtocolChatDriver {
                                 LlmContentPart::File { url, filename } => {
                                     Some(ResponsesContentPart::InputFile {
                                         r#type: "input_file".to_string(),
-                                        input_file: ResponsesInputFile {
-                                            file_data: Some(url.clone()),
-                                            file_url: None,
-                                            filename: filename.clone(),
-                                        },
+                                        input_file: ResponsesInputFile::from_source(
+                                            url,
+                                            filename.as_deref(),
+                                        ),
                                     })
                                 }
                                 LlmContentPart::Audio { .. }
@@ -642,11 +642,10 @@ impl OpenResponsesProtocolChatDriver {
                         LlmContentPart::File { url, filename } => {
                             Some(ResponsesContentPart::InputFile {
                                 r#type: "input_file".to_string(),
-                                input_file: ResponsesInputFile {
-                                    file_data: Some(url.clone()),
-                                    file_url: None,
-                                    filename: filename.clone(),
-                                },
+                                input_file: ResponsesInputFile::from_source(
+                                    url,
+                                    filename.as_deref(),
+                                ),
                             })
                         }
                         LlmContentPart::ProviderOpaque(_) => None,

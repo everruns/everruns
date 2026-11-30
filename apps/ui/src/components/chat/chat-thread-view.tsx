@@ -38,6 +38,7 @@ import { resolvePlatformChatIntro } from "@/lib/platform-chat-intro";
 
 function ThreadContent({
   threadId,
+  leading,
   extraActions,
   threadMode,
   coordinatorId,
@@ -46,6 +47,7 @@ function ThreadContent({
   notice,
 }: {
   threadId: string;
+  leading?: ReactNode;
   extraActions?: ReactNode;
   threadMode?: boolean;
   coordinatorId?: string;
@@ -125,6 +127,7 @@ function ThreadContent({
     <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col bg-background bg-brand-dots">
       <ChatThreadHeader
         session={session}
+        leading={leading}
         extraActions={extraActions}
         threadMode={threadMode}
         title={title}
@@ -163,6 +166,7 @@ function ThreadContent({
 
 export function ChatThreadView({
   threadId,
+  leading,
   extraActions,
   threadMode = false,
   coordinatorId,
@@ -171,6 +175,8 @@ export function ChatThreadView({
   notice,
 }: {
   threadId: string;
+  /** Header start: the chat picker on a chat, the way back on a thread. */
+  leading?: ReactNode;
   extraActions?: ReactNode;
   threadMode?: boolean;
   /** Validated personal Chat parent of a delegated child conversation. */
@@ -183,6 +189,7 @@ export function ChatThreadView({
     <SessionProvider key={threadId} sessionId={threadId} readOnlyWhenArchived={threadMode}>
       <ThreadContent
         threadId={threadId}
+        leading={leading}
         extraActions={extraActions}
         threadMode={threadMode}
         coordinatorId={coordinatorId}

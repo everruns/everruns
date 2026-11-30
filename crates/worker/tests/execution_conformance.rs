@@ -312,6 +312,7 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
             ActivityOutcome::Act(ActOutcome {
                 issue_count: 0,
                 blocked: true,
+                soft_approval_requested: false,
                 waiting_for_tool_results: false,
                 waiting_for_url_elicitation: false,
                 waiting_for_ask_user: false,
@@ -320,6 +321,7 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
             ActivityOutcome::Act(ActOutcome {
                 issue_count: 0,
                 blocked: true,
+                soft_approval_requested: false,
                 waiting_for_tool_results: false,
                 waiting_for_url_elicitation: false,
                 waiting_for_ask_user: false,
@@ -340,6 +342,7 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
             ActivityOutcome::Act(ActOutcome {
                 issue_count: 0,
                 blocked: false,
+                soft_approval_requested: false,
                 waiting_for_tool_results: true,
                 waiting_for_url_elicitation: false,
                 waiting_for_ask_user: false,
@@ -348,6 +351,7 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
             ActivityOutcome::Act(ActOutcome {
                 issue_count: 0,
                 blocked: false,
+                soft_approval_requested: false,
                 waiting_for_tool_results: true,
                 waiting_for_url_elicitation: false,
                 waiting_for_ask_user: false,
