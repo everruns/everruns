@@ -673,15 +673,45 @@ async fn application_room_dispatch_recovers_hosted_wakes_and_outgoing_posts() {
         delivered["data"][0]["message"]["text"],
         "@planner reviewed the request"
     );
-    // Exercise the real owner cascade with populated grants, receipts and an
-    // outbound row: these records must not prevent an organization purge.
+    // Erase the records that own collaboration metadata. This exercises the
+    // purge cascades with populated grants, deliveries, receipts and outbound
+    // work, without erasing the fixture's unrelated protected catalog.
     let mut tx = server.pool.begin().await.unwrap();
     sqlx::query("SET LOCAL app.session_purge='true'")
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("DELETE FROM organizations WHERE org_id=$1")
-        .bind(DEFAULT_ORG_ID)
+    sqlx::query("SELECT 1 FROM event_sequences WHERE session_id=$1 FOR UPDATE")
+        .bind(session)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM sessions WHERE id=$1")
+        .bind(session)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM room_messages WHERE room_id=$1")
+        .bind(
+            room["room_id"]
+                .as_str()
+                .unwrap()
+                .parse::<everruns_contracts::typed_id::RoomId>()
+                .unwrap()
+                .uuid(),
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM applications WHERE id=$1")
+        .bind(
+            app["id"]
+                .as_str()
+                .unwrap()
+                .parse::<ApplicationId>()
+                .unwrap()
+                .uuid(),
+        )
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -700,7 +730,7 @@ async fn application_room_dispatch_recovers_hosted_wakes_and_outgoing_posts() {
             .fetch_one(&server.pool)
             .await
             .unwrap();
-        assert_eq!(count, 0, "organization purge left rows: {query}");
+        assert_eq!(count, 0, "owner purge left rows: {query}");
     }
 }
 
