@@ -105,10 +105,10 @@
   ],
   "conversation": [
     "chats/[threadId]/page.tsx",
+    "chats/[threadId]/threads/[childId]/page.tsx",
     "chats/history/page.tsx",
     "chats/new/page.tsx",
-    "chats/page.tsx",
-    "threads/[threadId]/page.tsx"
+    "chats/page.tsx"
   ],
   "manual": [
     "agents/[agentId]/setup/page.tsx",
@@ -136,6 +136,7 @@
     "sessions/[sessionId]/transcript/page.tsx",
     "settings/page.tsx",
     "settings/providers/[providerId]/page.tsx",
-    "settings/providers/page.tsx"
+    "settings/providers/page.tsx",
+    "threads/[threadId]/page.tsx"
   ]
 }

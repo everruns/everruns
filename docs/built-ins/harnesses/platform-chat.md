@@ -40,7 +40,8 @@ device, browser and organization.
   **Floating** shows a card over the page that you can move by its grip and
   resize from its top-left corner; **Docked** puts Chat in a column on the right
   of the page with a divider you can drag. **Command-J** (**Ctrl-J** on Windows
-  and Linux) shows or hides Chat, and **Command-Shift-J** goes full screen.
+  and Linux) shows Chat and puts the cursor in its message box; press it again
+  there to hide Chat. **Command-Shift-J** goes full screen and back.
 - **Chat first** keeps the conversation on the left of every page, with
   navigation in a rail on the right edge. The rail's » opens the full sidebar,
   and system pages and Settings sit under one menu.
@@ -48,14 +49,20 @@ device, browser and organization.
 In Chat first, and with floating or docked Chat in Classic, the conversation
 can see the page next to it. Drag the visible divider
 between them to resize, or double-click it to reset. Links in Chat's replies open
-in the page pane, so the conversation stays put. **Main chat ▾** in the
-conversation header switches between Main chat and side chats; opening a thread
-shows it in the page pane, and the browser's Back button returns to the page.
+in the page pane, so the conversation stays put.
+
+Chat stays where you put it. **Main chat ▾** at the start of the conversation
+header, in every layout and full screen too, switches between Main chat and
+side chats. **Threads · N** lists the chat's threads. A thread opens inside its
+chat, never in place of your page: in Chat's own column or card, with
+**‹ Threads** and then **‹ Main chat** to go back up. Full screen on a wide
+screen shows the thread beside the chat instead, at its own address
+(`/chats/{chat}/threads/{thread}`) so you can link to it.
 
 **Full screen** in the conversation header (or **Command-Shift-J**) hides the
-page; **Show beside page** brings back the last page you were on. Nothing reloads
-when you switch, so streams and drafts survive. Command/Ctrl-J focuses the
-composer.
+page; **Show beside page** brings back the last page you were on. The open chat
+and thread come along both ways. Nothing reloads when you switch, so streams and
+drafts survive. In Chat first, Command/Ctrl-J puts the cursor in the message box.
 
 Each message shares the current page's identity with Chat. On an Agent page,
 Chat can read the live form, including unsaved instructions and configuration,

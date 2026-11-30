@@ -33,12 +33,15 @@ tags: [ui, test-case, agents, platform-chat]
    Press it again (or **Show beside page**): the Agent returns and the draft is still there.
    Command/Ctrl-J focuses the composer without leaving the page.
 6. Switch to a side chat with **Main chat ▾**: the page stays. Open a thread from the chat:
-   the page pane shows `/threads/{id}`. Browser Back returns to the Agent; Forward reopens
-   the thread.
+   it replaces the chat in the same column with **‹ Threads**; the Agent page and address
+   stay. **‹ Threads** then **‹ <chat>** return to the chat. With the thread open, press
+   **Full screen**: the address is `/chats/{chat}/threads/{thread}` and the thread sits
+   beside the chat; **Show beside page** brings the same chat and thread back beside the
+   Agent. Open an old `/threads/{id}` link: it lands on the thread's address inside its chat.
 7. With an Agent sheet (Network access or Branding) open, confirm the sheet and its backdrop
    stay inside the page pane and Chat remains interactive.
 8. Switch the profile menu's layout to **Classic**. The left sidebar returns with Main chat
-   and side chats; the rail and splitter are gone. Command/Ctrl-J toggles full-screen chat.
+   and side chats; the rail and splitter are gone. Command/Ctrl-J opens full-screen chat and, with the composer focused, returns to the page.
    Reload `/` in Classic: it lands on full-screen Main chat. The setting is the same on
    Profile → Appearance and after signing in on another device.
 9. In Classic, set **Chat in Classic** to **Floating** (Profile → Appearance or the profile
@@ -57,5 +60,6 @@ tags: [ui, test-case, agents, platform-chat]
 - The layout follows the person, not the organization; Classic is the default and a choice
   survives sign-out, other browsers and other devices.
 - No width transitions; nothing remounts when moving between layouts.
-- Every change is a browser history step except switching chats beside the page.
+- Every full-screen change is a browser history step. Beside a page the page owns history:
+  switching chats and opening threads there keep Chat in place without a history step.
 - Drawers affect only the page pane; hidden navigation does not retain keyboard focus.

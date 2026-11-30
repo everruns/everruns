@@ -58,7 +58,7 @@ than as a destination of its own.
 |---|---|
 | **Chats** | Where you talk: Main chat, then the Side chats group with its new-side-chat affordance. First, no section header. |
 | **Overview** | The org's [home](org-home.md), right under the chats with no section header. It carries a count of the items waiting on it. |
-| **Build** | Agents, Playground, and the organization-adopted Extractions console. |
+| **Build** | Agents, Applications, Playground, then the organization-adopted Extractions console. |
 | **Observability** | What ran: Sessions, Rooms, and Monitoring. |
 | **Blocks** | Everything agents are made from and run on. What agents use by name first (Harnesses, Capabilities, Skills, Plugins, Knowledge, Memory, Virtual Users), then the provider-backed pages (Models, Web search, Sandboxes), each with its own accounts tab. |
 | **Quality** | Evaluation and observation. |
@@ -67,6 +67,14 @@ Settings sits below the groups and is not one of them: it configures the workspa
 than being a thing the user works on. System (Health first, then the durable execution
 pages; formerly "Durable Execution") and Dev keep their existing policy and dev-mode
 gating and stay out of the groups for the same reason.
+
+Build stays expanded. Observability and Blocks start collapsed to keep the primary
+authoring destinations visible without scrolling. Their header buttons expand and
+collapse independently, expose their state to assistive technology, and retain the
+person's choice across page navigation in the mounted sidebar. Like System, they
+start closed even on a page inside the section; opening the group reveals the current
+page highlight. Collapse changes presentation only: the shared command search still
+finds every permitted destination.
 
 ## The hard cases, worked
 
@@ -129,9 +137,9 @@ See [source and binding policy](../../crates/server/src/domains/sessions/playgro
 organization. Each side chat is a new instance of the managed Agent, with
 separate history, workspace files and threads. Selecting one replaces the
 conversation; it never opens beside another chat. Every chat is a coordinator:
-its **Threads** panel on the right lists the threads it started, and a thread
-opens in that panel (or in the page pane, at `/threads/{id}`, when Chat sits
-beside a page). A thread uses its validated chat parent. In the default Chat
+**Threads · N** lists the threads it started, and a thread opens inside its
+chat, never in the page: beside the chat in wide full screen, otherwise in the
+chat's place (address `/chats/{chat}/threads/{thread}` in full screen). A thread uses its validated chat parent. In the default Chat
 first layout the conversation stays beside every app page, with navigation in a
 rail on the right; Classic keeps the left sidebar. `/chats` routes show the
 conversation full screen. See
