@@ -12398,6 +12398,11 @@ export interface components {
       id: string;
       /** @description Stable HTTP ingress identifier for trigger types that accept requests. */
       ingress_id?: string | null;
+      /**
+       * @description Name within the agent's package, when it has one.
+       * @example daily-report
+       */
+      name?: string | null;
       /** @description The kind of event that fires this trigger. */
       trigger_type: components["schemas"]["AgentTriggerType"];
       /**
@@ -15777,6 +15782,12 @@ export interface components {
        * @example Run the daily digest
        */
       message: string;
+      /**
+       * @description Name within the agent's package (lowercase letters, digits and
+       *     hyphens). GitHub source sync uses it as the trigger's key.
+       * @example daily-report
+       */
+      name?: string | null;
       /**
        * Format: int32
        * @description Optional per-ingress, per-IP webhook request limit.
@@ -24632,6 +24643,8 @@ export interface components {
       network_access?: components["schemas"]["NetworkAccessList"] | null;
       /** @description Whether independent tool calls may run concurrently. Omission keeps the host default. */
       parallel_tool_calls?: boolean | null;
+      /** @description What the destination organization must provide. */
+      requires?: components["schemas"]["Requirements"];
       /**
        * @description Platform-specific Sandbox policy. Other hosts must explicitly bind or
        *     reject it rather than silently discarding execution requirements.
@@ -24652,6 +24665,10 @@ export interface components {
       tags?: string[];
       /** @description Tool schemas whose executable implementations must be bound by the host. */
       tools?: components["schemas"]["ToolDefinition"][];
+      /** @description Named triggers: schedules and events that start the agent's work. */
+      triggers?: {
+        [key: string]: components["schemas"]["Trigger"];
+      };
     };
     /**
      * @description What a manual fire did.
@@ -29638,6 +29655,35 @@ export interface components {
        * @example Research Assistant
        */
       name: string;
+    };
+    /** @description An organization connection, matched by provider and name. */
+    RequiredConnection: {
+      /** @description Account name in the organization. */
+      name: string;
+      /** @description Connector, such as `daytona`. */
+      provider: string;
+    };
+    /** @description GitHub App access, as permission name to level (`read` or `write`). */
+    RequiredGitHub: {
+      permissions?: {
+        [key: string]: string;
+      };
+    };
+    /**
+     * @description What the destination organization must provide for the agent to run.
+     *     Hosts report each item as met or still to set up; nothing here is a
+     *     credential.
+     */
+    Requirements: {
+      /** @description Channels, by package name, that need credentials at the destination. */
+      channels?: string[];
+      /** @description Organization connections (accounts) the agent uses, such as a Sandbox provider. */
+      connections?: components["schemas"]["RequiredConnection"][];
+      github?: components["schemas"]["RequiredGitHub"] | null;
+      /** @description Model providers, by name, that the agent and its team use. */
+      providers?: string[];
+      /** @description Secret names the agent's MCP servers reference. */
+      secrets?: string[];
     };
     /** @description Response body for the `resolve_org` operation. */
     ResolveOrgResponse: {
@@ -36571,6 +36617,24 @@ export interface components {
       /** @description The tool name, if known. */
       tool_name?: string | null;
     };
+    /**
+     * @description Portable trigger intent: when the agent starts work on its own. Webhook
+     *     tokens, auth and the exact conversation a trigger posts to are host
+     *     bindings, like channel credentials.
+     */
+    Trigger: {
+      /** @description Package name of the channel the trigger runs in, when it posts to one. */
+      channel?: string | null;
+      /**
+       * @description Declarative trigger settings (cron, timezone, message, filters),
+       *     excluding credentials, resource IDs and destination addresses.
+       */
+      config?: unknown;
+      /** @description Whether the trigger fires. True by default. */
+      enabled?: boolean;
+      /** @description Trigger type: schedule, webhook, github or mcp_event. */
+      type: string;
+    };
     /** @description Result of running an Agent schedule channel immediately. */
     TriggerAgentChannelOutput: {
       /** @description Whether the invocation created a new session. */
@@ -37168,6 +37232,11 @@ export interface components {
        * @example Run the daily digest
        */
       message?: string | null;
+      /**
+       * @description Replacement name within the agent's package.
+       * @example daily-report
+       */
+      name?: string | null;
       /**
        * Format: int32
        * @description Replacement per-ingress, per-IP webhook request limit.

@@ -431,6 +431,10 @@
           ],
           "description": "Whether independent tool calls may run concurrently. Omission keeps the host default."
         },
+        "requires": {
+          "$ref": "#/definitions/Requirements",
+          "description": "What the destination organization must provide."
+        },
         "sandbox_policy": {
           "description": "Platform-specific Sandbox policy. Other hosts must explicitly bind or\nreject it rather than silently discarding execution requirements."
         },
@@ -478,6 +482,16 @@
             "$ref": "#/definitions/ToolDefinition"
           },
           "description": "Tool schemas whose executable implementations must be bound by the host."
+        },
+        "triggers": {
+          "type": "object",
+          "description": "Named triggers: schedules and events that start the agent's work.",
+          "additionalProperties": {
+            "$ref": "#/definitions/Trigger"
+          },
+          "propertyNames": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,
@@ -696,6 +710,87 @@
         "xhigh",
         "max"
       ]
+    },
+    "RequiredConnection": {
+      "type": "object",
+      "description": "An organization connection, matched by provider and name.",
+      "required": [
+        "provider",
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Account name in the organization."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Connector, such as `daytona`."
+        }
+      },
+      "additionalProperties": false
+    },
+    "RequiredGitHub": {
+      "type": "object",
+      "description": "GitHub App access, as permission name to level (`read` or `write`).",
+      "properties": {
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Requirements": {
+      "type": "object",
+      "description": "What the destination organization must provide for the agent to run.\nHosts report each item as met or still to set up; nothing here is a\ncredential.",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Channels, by package name, that need credentials at the destination."
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RequiredConnection"
+          },
+          "description": "Organization connections (accounts) the agent uses, such as a Sandbox provider."
+        },
+        "github": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/RequiredGitHub",
+              "description": "The GitHub App permissions the agent's capabilities need."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Model providers, by name, that the agent and its team use."
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Secret names the agent's MCP servers reference."
+        }
+      },
+      "additionalProperties": false
     },
     "ScopedMcpServer": {
       "type": "object",
@@ -1006,6 +1101,34 @@
           "description": "Tool supports detached background execution via `spawn_background`.\nWhen true, the tool may be executed asynchronously outside the current\nforeground tool call and report status back later."
         }
       }
+    },
+    "Trigger": {
+      "type": "object",
+      "description": "Portable trigger intent: when the agent starts work on its own. Webhook\ntokens, auth and the exact conversation a trigger posts to are host\nbindings, like channel credentials.",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Package name of the channel the trigger runs in, when it posts to one."
+        },
+        "config": {
+          "description": "Declarative trigger settings (cron, timezone, message, filters),\nexcluding credentials, resource IDs and destination addresses."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the trigger fires. True by default."
+        },
+        "type": {
+          "type": "string",
+          "description": "Trigger type: schedule, webhook, github or mcp_event."
+        }
+      },
+      "additionalProperties": false
     }
   }
 }
