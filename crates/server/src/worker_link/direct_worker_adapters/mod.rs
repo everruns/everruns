@@ -72,10 +72,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-struct DirectBudgetChecker {
-    budget_service: Arc<BudgetService>,
-    org_id: i64,
-    agent_id: Option<String>,
+pub(crate) struct DirectBudgetChecker {
+    pub(crate) budget_service: Arc<BudgetService>,
+    pub(crate) org_id: i64,
+    pub(crate) agent_id: Option<String>,
 }
 
 struct DirectProviderCredentialStore {

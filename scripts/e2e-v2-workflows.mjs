@@ -568,8 +568,22 @@ const rows = {
     }
     assert((cost?.model_calls ?? 0) > 0, `no usage reached the control plane: ${JSON.stringify(cost).slice(0, 300)}`);
 
+    // A budget of the session's own: as on v1, it is checked after the
+    // call that crosses it, so the first turn runs and the next is refused
+    // (the control plane holds the session on its shard).
     const capped = await session(await agent("spend-capped", "You are a helpful assistant. Keep answers short."));
-    await post("/budgets", { subject_type: "session", subject_id: capped, currency: "tokens", limit: 1 });
+    const budget = await post("/budgets", { subject_type: "session", subject_id: capped, currency: "tokens", limit: 1 });
+    // It may end either way: the budget can stop it after its first call.
+    await turnOf(capped, (await say(capped, "Say hello.")).id).catch(() => {});
+    let balance;
+    const spent = Date.now() + 60_000;
+    while (Date.now() < spent) {
+      balance = (await get(`/budgets/${budget.id}`)).balance;
+      if (balance <= 0) break;
+      await delay(2000);
+    }
+    assert(balance <= 0, `the session's budget was not debited: balance ${balance}`);
+    await delay(3000);
     const refused = await api(`/sessions/${capped}/messages`, "POST", {
       message: { role: "user", content: [{ type: "text", text: "Write a long poem." }] },
     }, { ok: false });
@@ -577,7 +591,7 @@ const rows = {
       const until = Date.now() + 120_000;
       let ended;
       while (!ended && Date.now() < until) {
-        ended = (await events(capped)).find((e) => e.type === "turn.failed" || e.type === "turn.completed");
+        ended = (await events(capped)).filter((e) => e.type === "turn.failed" || e.type === "turn.completed")[1];
         if (!ended) await delay(2000);
       }
       assert(ended, "the over-budget message neither failed nor finished in 120s");

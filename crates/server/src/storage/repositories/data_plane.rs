@@ -496,6 +496,66 @@ impl Database {
         .await?)
     }
 
+    /// `session_id`'s active spend hold (`dp_spend_holds`): the budget
+    /// reading its shard holds it with.
+    pub async fn dp_spend_hold(&self, session_id: &str) -> Result<Option<serde_json::Value>> {
+        Ok(sqlx::query_scalar(
+            "SELECT reading FROM dp_spend_holds WHERE session_id = $1 AND released_at IS NULL",
+        )
+        .bind(session_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Record `session_id`'s spend hold, or its release (`None`). Rows stay.
+    pub async fn dp_set_spend_hold(
+        &self,
+        org_id: i64,
+        session_id: &str,
+        reading: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        match reading {
+            Some(reading) => sqlx::query(
+                "INSERT INTO dp_spend_holds (session_id, org_id, reading) VALUES ($1, $2, $3)
+                 ON CONFLICT (session_id) DO UPDATE
+                   SET reading = excluded.reading, held_at = now(), released_at = NULL",
+            )
+            .bind(session_id)
+            .bind(org_id)
+            .bind(reading),
+            None => sqlx::query(
+                "UPDATE dp_spend_holds SET released_at = now()
+                 WHERE session_id = $1 AND released_at IS NULL",
+            )
+            .bind(session_id),
+        }
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Whether `org_id` has a live budget on anything but the org itself (a
+    /// session, an agent, a person...): the ones a shard cannot enforce.
+    pub async fn dp_has_own_budgets(&self, org_id: i64) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM budgets
+              WHERE org_id = $1 AND status != 'disabled' AND subject_type != 'org')",
+        )
+        .bind(org_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// The sessions of `org_id` held for their budgets now.
+    pub async fn dp_held_sessions(&self, org_id: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT session_id FROM dp_spend_holds WHERE org_id = $1 AND released_at IS NULL",
+        )
+        .bind(org_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn dp_set_feed_position(
         &self,
         source: &str,

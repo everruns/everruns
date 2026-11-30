@@ -251,6 +251,11 @@ async fn store(
                 c.input_tokens += *input_tokens as i64;
                 c.output_tokens += *output_tokens as i64;
                 c.cost_usd += *cost_micros as f64 / 1_000_000.0;
+                // The session's own budgets may stop it now
+                // (`spend_holds.rs`); never refuses the batch.
+                if let Err(error) = super::spend_holds::refresh(cp, org_id, session_id).await {
+                    tracing::warn!(org_id, session_id, %error, "spend hold not refreshed");
+                }
             }
         }
         Record::Session {

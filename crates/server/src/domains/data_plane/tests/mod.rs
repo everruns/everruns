@@ -1142,6 +1142,7 @@ mod memory;
 mod moves;
 mod org_settings;
 mod sandboxes;
+mod spend_holds;
 mod sqldb;
 mod subagents;
 mod task_webhooks;

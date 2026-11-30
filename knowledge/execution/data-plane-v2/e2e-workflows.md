@@ -56,7 +56,7 @@ a dispatch names.
 | 6 | MCP | an org MCP server and a person's own connection both serve a tool call | in the suite (`mcp`: a public server on the agent, Microsoft Learn; a person's own connection needs an OAuth account, later) |
 | 7 | Knowledge, memory, SQL | a knowledge page is read, a fact remembered across sessions, a session database queried | in the suite (`memory`: memory across sessions and SQL; `knowledge`: the bundled `everruns-docs` collection read through `/knowledge`) |
 | 8 | Approvals | a guarded tool waits, runs once approved; auto-approval skips the wait | in the suite (`approvals`) |
-| 9 | Spend | usage reaches the control plane; a session at zero balance is refused | in the suite (`spend`: a session token budget of 1) |
+| 9 | Spend | usage reaches the control plane; a session at zero balance is refused | in the suite (`spend`: a session token budget of 1; the first turn runs, the next is refused once the control plane holds the session) |
 | 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | in the suite (`slack`: signed Events API mentions start a v2 session bound to the thread, the agent answers, a thread reply reuses it; the post back to a real workspace, later) |
 | 11 | Moves | a v1 session moves to v2 and continues | to add |
 | 12 | Console | chat, the Threads panel and the Files tab render a v2 session | to add |
