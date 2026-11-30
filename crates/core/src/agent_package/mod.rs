@@ -52,7 +52,9 @@ pub const MAX_INITIAL_BYTES: usize = 5 * 1024 * 1024;
 /// Bundled agents per package.
 pub const MAX_MEMBERS: usize = 32;
 /// Folder that holds bundled agents, one folder or Markdown file each.
-pub const MEMBERS_DIR: &str = ".agents/agents";
+/// Decision: a visible top-level `team/`, not a dot folder, so a synced
+/// repository shows the team next to the lead agent's files.
+pub const MEMBERS_DIR: &str = "team";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -301,12 +303,12 @@ pub struct Manifest {
     )]
     pub sandbox_policy: Option<Value>,
     /// Other agents, by name, that this agent can hand work to. Agents bundled
-    /// under `.agents/agents/` are found without listing them here; an explicit
+    /// under `team/` are found without listing them here; an explicit
     /// empty list turns that discovery off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<String>>,
     /// Agents bundled with this one, each a complete definition. Folders and
-    /// archives keep them in `.agents/agents/<name>/`; text formats inline them.
+    /// archives keep them in `team/<name>/`; text formats inline them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(no_recursion))]
     pub agents: Vec<Manifest>,

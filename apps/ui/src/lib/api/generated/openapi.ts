@@ -24569,7 +24569,7 @@ export interface components {
     Manifest: {
       /**
        * @description Agents bundled with this one, each a complete definition. Folders and
-       *     archives keep them in `.agents/agents/<name>/`; text formats inline them.
+       *     archives keep them in `team/<name>/`; text formats inline them.
        */
       agents?: components["schemas"]["Manifest"][];
       avatar?: components["schemas"]["Avatar"] | null;
@@ -24610,7 +24610,7 @@ export interface components {
       };
       /**
        * @description Other agents, by name, that this agent can hand work to. Agents bundled
-       *     under `.agents/agents/` are found without listing them here; an explicit
+       *     under `team/` are found without listing them here; an explicit
        *     empty list turns that discovery off.
        */
       members?: string[] | null;

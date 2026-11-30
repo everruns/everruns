@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-11-30
+
+- [Agents using agents](runtime-resources/agents-using-agents.md): bundled team agents live in a
+  visible top-level `team/<name>/` folder instead of `.agents/agents/<name>/`, so a synced
+  repository shows the team beside the lead agent's files.
+
 ## 2026-11-29
 
 - [Unit-test quality](evaluation/unit-test-quality.md): isolate Slack mock-provider

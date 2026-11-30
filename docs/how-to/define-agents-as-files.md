@@ -67,19 +67,18 @@ TOML, YAML and JSON share one schema. Capability strings select default config;
 ## Agents it hands work to
 
 An agent can hand work to other agents. Put the agents it brings along under
-`.agents/agents/`, as a folder each (with its own `agent.toml`) or as one
+`team/`, as a folder each (with its own `agent.toml`) or as one
 Markdown file each. List agents that live elsewhere by name in `members`:
 
 ```text
 factory/
 ├── agent.toml
 ├── instructions.md
-└── .agents/
-    └── agents/
-        ├── implement/
-        │   ├── agent.toml
-        │   └── instructions.md
-        └── triage.md
+└── team/
+    ├── implement/
+    │   ├── agent.toml
+    │   └── instructions.md
+    └── triage.md
 ```
 
 ```toml
@@ -100,12 +99,12 @@ Reproduce the problem and write its scope.
 - Each agent is shown to the one handing it work by its `name` and
   `description`, so say in the description when to use it.
 - Agents nest one level, at most 32 per agent, with distinct names.
-- `members = []` turns off discovery of `.agents/agents/`.
+- `members = []` turns off discovery of `team/`.
 - In text formats, bundled agents are inlined under `agents`.
 
 On the Platform, import creates the bundled agents as **Created here** under
 this agent and links `members` to existing agents with those names. ZIP export
-bundles every direct team agent under `.agents/agents/`, including linked
+bundles every direct team agent under `team/`, including linked
 agents, so the ZIP can be imported into a fresh organization. These snapshots
 become created children there; credentials and GitHub connections are not copied.
 Text and GitHub source exports retain linked names. Agents with nested teams

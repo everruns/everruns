@@ -238,7 +238,7 @@
           "items": {
             "$ref": "#/definitions/Manifest"
           },
-          "description": "Agents bundled with this one, each a complete definition. Folders and\narchives keep them in `.agents/agents/<name>/`; text formats inline them."
+          "description": "Agents bundled with this one, each a complete definition. Folders and\narchives keep them in `team/<name>/`; text formats inline them."
         },
         "avatar": {
           "oneOf": [
@@ -379,7 +379,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Other agents, by name, that this agent can hand work to. Agents bundled\nunder `.agents/agents/` are found without listing them here; an explicit\nempty list turns that discovery off."
+          "description": "Other agents, by name, that this agent can hand work to. Agents bundled\nunder `team/` are found without listing them here; an explicit\nempty list turns that discovery off."
         },
         "model": {
           "oneOf": [

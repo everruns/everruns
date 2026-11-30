@@ -740,7 +740,7 @@ fn yaml_and_markdown_frontmatter_reject_excessive_nesting() {
 fn bundled_agents_load_from_folders_and_round_trip_through_zip_folder_and_text() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
-    std::fs::create_dir_all(dir.join(".agents/agents/implement/files")).unwrap();
+    std::fs::create_dir_all(dir.join("team/implement/files")).unwrap();
     std::fs::write(
         dir.join("agent.toml"),
         "schema_version = 1\nname = 'factory'\nmembers = ['everruns-review']\n",
@@ -748,22 +748,22 @@ fn bundled_agents_load_from_folders_and_round_trip_through_zip_folder_and_text()
     .unwrap();
     std::fs::write(dir.join("instructions.md"), "Run the factory.\n").unwrap();
     std::fs::write(
-        dir.join(".agents/agents/triage.md"),
+        dir.join("team/triage.md"),
         "---\nname: everruns-triage\ndescription: Scopes problems.\n---\nReproduce it.\n",
     )
     .unwrap();
     std::fs::write(
-        dir.join(".agents/agents/implement/agent.toml"),
+        dir.join("team/implement/agent.toml"),
         "schema_version = 1\nname = 'everruns-implement'\n",
     )
     .unwrap();
     std::fs::write(
-        dir.join(".agents/agents/implement/instructions.md"),
+        dir.join("team/implement/instructions.md"),
         "Implement it.\n",
     )
     .unwrap();
     std::fs::write(
-        dir.join(".agents/agents/implement/files/notes.md"),
+        dir.join("team/implement/files/notes.md"),
         "Branch per change.\n",
     )
     .unwrap();
@@ -789,8 +789,8 @@ fn bundled_agents_load_from_folders_and_round_trip_through_zip_folder_and_text()
     let zip = AgentPackage::from_zip(&package.to_zip().unwrap()).unwrap();
     assert!(package.diff(&zip).unwrap().is_empty());
     let entries = package.folder_entries().unwrap();
-    assert!(entries.contains_key(".agents/agents/everruns-implement/agent.toml"));
-    assert!(entries.contains_key(".agents/agents/everruns-implement/notes.md"));
+    assert!(entries.contains_key("team/everruns-implement/agent.toml"));
+    assert!(entries.contains_key("team/everruns-implement/notes.md"));
     let destination = tempfile::tempdir().unwrap();
     package.write_folder(destination.path()).unwrap();
     let written = AgentPackage::load(destination.path()).unwrap();
@@ -810,7 +810,7 @@ fn explicit_empty_members_turns_off_discovery() {
             b"schema_version = 1\nname = 'solo'\ninstructions = 'Work.'\nmembers = []\n".to_vec(),
         ),
         (
-            ".agents/agents/helper.md".to_string(),
+            "team/helper.md".to_string(),
             b"---\nname: helper\n---\nHelp.\n".to_vec(),
         ),
     ]);
@@ -829,7 +829,7 @@ fn bundled_agent_problems_are_reported_where_they_are() {
                     .into_bytes(),
             ),
             (
-                ".agents/agents/a.md".to_string(),
+                "team/a.md".to_string(),
                 b"---\nname: helper\n---\nHelp.\n".to_vec(),
             ),
         ])
@@ -842,15 +842,15 @@ fn bundled_agent_problems_are_reported_where_they_are() {
     // A bundled agent without instructions.
     let mut entries = base("");
     entries.insert(
-        ".agents/agents/b.md".into(),
+        "team/b.md".into(),
         b"---\nname: empty\n---\n".to_vec(),
     );
     let error = AgentPackage::from_entries(entries).unwrap_err().to_string();
-    assert!(error.contains(".agents/agents/b.md"), "{error}");
+    assert!(error.contains("team/b.md"), "{error}");
     // Nesting is one level.
     let mut entries = base("");
     entries.insert(
-        ".agents/agents/c/agent.toml".into(),
+        "team/c/agent.toml".into(),
         b"schema_version = 1\nname = 'nested'\ninstructions = 'N.'\nmembers = ['helper']\n"
             .to_vec(),
     );
@@ -886,7 +886,7 @@ fn portraits_survive_text_zip_folders_and_team_exports_without_becoming_workspac
     let entries = package.folder_entries().unwrap();
     assert_eq!(entries["avatar.png"], b"portrait bytes");
     assert_eq!(
-        entries[".agents/agents/helper/avatar.png"],
+        entries["team/helper/avatar.png"],
         b"portrait bytes"
     );
     let restored = AgentPackage::from_zip(&package.to_zip().unwrap()).unwrap();
@@ -1020,7 +1020,7 @@ fn github_team_portrait_edits_keep_the_child_folder_and_unrelated_assets() {
     ));
     let edited = AgentPackage::edit_entries(entries, "agent.toml", &package, &desired).unwrap();
     assert_eq!(
-        edited[".agents/agents/helper/avatar.png"],
+        edited["team/helper/avatar.png"],
         b"child portrait changed"
     );
     assert_eq!(edited["avatar.png"], b"portrait bytes");
@@ -1039,7 +1039,7 @@ fn github_single_markdown_team_members_keep_portrait_edits_self_contained() {
             b"name='lead'\ninstructions='Lead.'".to_vec(),
         ),
         (
-            ".agents/agents/helper.md".into(),
+            "team/helper.md".into(),
             b"---\nname: helper\n---\nHelp.".to_vec(),
         ),
     ]);
@@ -1050,7 +1050,7 @@ fn github_single_markdown_team_members_keep_portrait_edits_self_contained() {
     ));
     let edited = AgentPackage::edit_entries(entries, "agent.toml", &previous, &desired).unwrap();
     assert_eq!(edited.len(), 2);
-    assert!(String::from_utf8_lossy(&edited[".agents/agents/helper.md"]).contains("image_base64"));
+    assert!(String::from_utf8_lossy(&edited["team/helper.md"]).contains("image_base64"));
     assert!(
         desired
             .diff(&AgentPackage::from_entries(edited).unwrap())

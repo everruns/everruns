@@ -46,7 +46,7 @@ file discovery. Ambiguous automatic skill discovery requires an explicit choice.
 
 Disk loaders read declared roots and conventional companion assets. ZIP is the
 folder transport. Platform ZIP downloads bundle all direct team agents, including
-linked agents, under `.agents/agents/`. Import makes those snapshots created
+linked agents, under `team/`. Import makes those snapshots created
 children at the destination; it never copies service connections or grants. Text
 and continuous-source exports retain linked names. The existing one-level
 package limit still applies, and nested teams fail validation rather than being
