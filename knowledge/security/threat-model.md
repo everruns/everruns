@@ -2318,3 +2318,16 @@ no normal auth providers or management bridge. Its document nonce authenticates
 a transferred MessagePort, supporting inherited opaque origins without posting
 view data to a subsequently navigated frame. See the [contract](../integrations/published-mcp-apps.md)
 for evidence and source boundaries.
+
+## Discord channels
+
+| Threat | ID | Mitigation |
+| --- | --- | --- |
+| A forged dispatch or configurable socket endpoint obtains bot authority | TM-DISCORD-001 | Only in-process dispatches from the authenticated Gateway construct inbound drivers. Bot identity, guild and configured native channel are checked. HTTP paths and headers cannot enable trusted mode. Gateway TLS upgrades use the shared proxy-aware helper, fixed Discord destination, bounded frames and sanitized diagnostics. |
+| Provider credentials or acceptance ambiguity escape channel scope | TM-DISCORD-002 | Write-only tokens remain in encrypted server configuration and never enter worker requests, session metadata or delivery targets. Current live-channel resolution and host-scoped egress precede writes. Confirmed split parts commit before the next write; uncertain acceptance is retained without automatic resend. |
+| Reconnects or competing replicas duplicate admission | TM-DISCORD-003 | An expiring database owner fences each Gateway connection. Lost renewal closes the connection. Native message IDs deduplicate across fresh Gateway sessions through the shared host; pause/unpublish and config revision changes are checked again before admission. This does not claim a durable inbox or historical Gateway backfill. |
+| Untrusted agent output pages a Discord server | TM-DISCORD-004 | Channelkit emits an empty allowed-mentions policy for every reply. External actor names/IDs are attribution, never platform identity or authorization. Restrict bot membership to authorized users of the owning agent. |
+
+See [Discord channel ownership](../integrations/discord.md), the
+[bridge](../../crates/integrations/src/discord_channel.rs), and the
+[Gateway supervisor](../../crates/server/src/channels/discord/gateway.rs).

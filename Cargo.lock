@@ -1877,6 +1877,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "channelkit-discord"
+version = "0.1.0-alpha.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5848fb34d35cb439bf093d69ca8844eae49953a8343d743c3e649f71b083eea6"
+dependencies = [
+ "aws-lc-rs",
+ "channelkit",
+ "hex",
+ "serde_json",
+]
+
+[[package]]
 name = "channelkit-slack"
 version = "0.1.0-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4476,6 +4488,7 @@ dependencies = [
  "buffa",
  "bytes",
  "channelkit",
+ "channelkit-discord",
  "channelkit-slack",
  "chrono",
  "clap",
@@ -10811,7 +10824,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

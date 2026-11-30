@@ -16,6 +16,7 @@ import type { ChannelType } from "@/lib/api/types";
 
 const icons = {
   email: Mail,
+  discord: MessagesSquare,
   slack: SlackIcon,
   schedule: CalendarClock,
   webhook: Webhook,

@@ -181,7 +181,8 @@ pub(crate) fn row_to_ingress(
     let channel = IngressChannel {
         public_id: channel_public_id,
         internal_id: row.channel_id,
-        channel_type: ChannelType::from_str_opt(&row.channel_type).unwrap_or(ChannelType::Slack),
+        channel_type: ChannelType::from_str_opt(&row.channel_type)
+            .ok_or_else(|| anyhow::anyhow!("Unsupported channel type"))?,
         channel_config,
         auth,
         enabled: row.enabled,

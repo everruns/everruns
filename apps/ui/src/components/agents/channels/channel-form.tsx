@@ -80,8 +80,16 @@ import {
 import { FoldedSettings, FormSection } from "./form-section";
 
 import { EmailFields, type EmailConfig } from "./email-fields";
+import {
+  DiscordFields,
+  emptyDiscordConfig,
+  buildDiscordConfig,
+  isDiscordConfigValid,
+  type DiscordConfig,
+} from "./discord-fields";
 
 export const CHANNEL_FORM_KINDS: ChannelType[] = [
+  "discord",
   "email",
   "schedule",
   "api",
@@ -113,6 +121,7 @@ export function getDefaultChannelFormState(
 ): ChannelFormState {
   const base: ChannelFormState = {
     kind,
+    discord: { ...emptyDiscordConfig },
     email: { inbox_id: "", purpose: "", auto_dispatch: false, auto_reply: false },
     enabled: channel?.enabled ?? true,
     slackConnection: SocketMode.defaultSlackConnection(),
@@ -178,6 +187,16 @@ export function getDefaultChannelFormState(
   };
 
   if (!channel) return base;
+  if (channel.channel_type === "discord") {
+    return {
+      ...base,
+      discord: {
+        ...emptyDiscordConfig,
+        ...(channel.channel_config as DiscordConfig),
+        bot_token: "",
+      },
+    };
+  }
   if (channel.channel_type === "email")
     return { ...base, email: { ...base.email, ...(channel.channel_config as EmailConfig) } };
 
@@ -341,6 +360,8 @@ export function getDefaultChannelFormState(
 
 export function buildChannelConfig(state: ChannelFormState) {
   switch (state.kind) {
+    case "discord":
+      return buildDiscordConfig(state.discord);
     case "email":
       return state.email;
     case "schedule":
@@ -485,6 +506,7 @@ export function buildChannelConfig(state: ChannelFormState) {
 }
 
 export function isChannelFormValid(state: ChannelFormState): boolean {
+  if (state.kind === "discord") return isDiscordConfigValid(state.discord);
   if (!CHANNEL_FORM_KINDS.includes(state.kind)) return false;
   if (state.kind === "email") return !!state.email.inbox_id && !!state.email.purpose.trim();
   if (state.kind === "schedule") {
@@ -1196,6 +1218,12 @@ export function ChannelForm({
       )}
       {state.kind === "email" && (
         <EmailFields value={state.email} onChange={(email) => onChange({ ...state, email })} />
+      )}
+      {state.kind === "discord" && (
+        <DiscordFields
+          value={state.discord}
+          onChange={(discord) => onChange({ ...state, discord })}
+        />
       )}
       {state.kind === "work_chat" && <WorkChatSection state={state} onChange={onChange} />}
       {state.kind === "api" && (

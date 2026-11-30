@@ -212,6 +212,7 @@
         "help": "Supported channel types for app distribution.",
         "choices": [
           "email",
+          "discord",
           "slack",
           "ag_ui",
           "schedule",

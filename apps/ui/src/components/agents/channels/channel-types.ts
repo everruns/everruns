@@ -20,6 +20,12 @@ export interface ChannelTypeInfo {
 /// and keep their page.
 export const CHANNEL_TYPE_INFO: ChannelTypeInfo[] = [
   {
+    kind: "discord",
+    audience: "people",
+    summary: "People mention the agent in Discord. It replies in the same channel.",
+    needs: "Needs a Discord server and bot",
+  },
+  {
     kind: "email",
     audience: "people",
     summary: "People email the agent. It reads selected messages and replies in the same thread.",

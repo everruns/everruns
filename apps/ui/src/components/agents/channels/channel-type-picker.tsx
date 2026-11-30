@@ -140,6 +140,10 @@ export function ChannelNextSteps({ kind }: { kind: ChannelType }) {
       "Copy it from the channel page and send it to the people who should chat.",
     ],
     work_chat: ["Share the link", "Copy the chat site's address from the channel page."],
+    discord: [
+      "Talk in Discord",
+      "Mention the bot or reply to one of its messages. No public callback URL is needed.",
+    ],
     slack: ["Add it to Slack", "Approve the agent's Slack app, then mention it in a channel."],
     voice: ["Call it", "Use the call button on the channel page or the microphone in chat."],
     api: ["Make an agent key", "Create a key on the channel page and call the URL shown there."],
