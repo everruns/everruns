@@ -1,5 +1,5 @@
-// Protocol fixtures qualify the shipped external widget. The live Demos
-// walkthrough separately runs real gpt-6.2-sol Agents through the deployed API.
+// Protocol fixtures qualify the shipped external widget. Deployment
+// qualification separately exercises real Agents through the deployed API.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 const rendererUrl = process.env.PUBLISHED_VIEW_TEST_URL;
@@ -55,7 +55,7 @@ test("external app keeps choices through refresh, crosses hidden pages and resum
                           kind: "choice",
                           question: "Which city?",
                           options: [
-                            { label: "Porto" },
+                            { label: "Porto", default: true },
                             { label: "Lisbon" },
                             { label: "Barcelona" },
                           ],
@@ -161,6 +161,7 @@ test("external app keeps choices through refresh, crosses hidden pages and resum
     (frame as HTMLIFrameElement).srcdoc = html;
   }, source);
   const app = page.frameLocator("#app");
+  await expect(app.getByLabel("Porto", { exact: true })).toBeChecked();
   await app.getByLabel("Lisbon", { exact: true }).check();
   await app.getByRole("textbox", { name: "Message", exact: true }).fill("Keep this draft");
   await app.getByRole("button", { name: "Refresh", exact: true }).click();

@@ -392,6 +392,7 @@
               input.type = q.multi_select ? "checkbox" : "radio";
               input.name = q.id;
               input.value = option.label;
+              input.checked = option.default === true;
               label.append(
                 input,
                 document.createTextNode(
