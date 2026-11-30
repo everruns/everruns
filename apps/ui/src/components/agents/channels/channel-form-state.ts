@@ -8,6 +8,7 @@ import type {
   AgUiToolVisibility,
 } from "@/lib/api/types";
 import type { EmailConfig } from "./email-fields";
+import type { DiscordConfig } from "./discord-fields";
 import type { WorkChatMembership } from "./work-chat-fields";
 import type { VoiceFormState } from "./voice-fields";
 import type { ApiFormState } from "./api-fields";
@@ -15,6 +16,7 @@ import type { ApiFormState } from "./api-fields";
 export type ChannelFormState = {
   kind: ChannelType;
   email: EmailConfig;
+  discord: DiscordConfig;
   chatInterface: "single_with_threads" | "multi_chat";
   chatMembership: WorkChatMembership;
   chatViewPlacement: "none" | "panel" | "page";

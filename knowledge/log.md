@@ -10,6 +10,11 @@
   visible top-level `team/<name>/` folder instead of `.agents/agents/<name>/`, so a synced
   repository shows the team beside the lead agent's files.
 
+- Add [Discord channels](integrations/discord.md) on the shared host using
+  published Channelkit. Server-owned Gateway lifecycle and fenced ownership
+  preserve scope; text delivery retains confirmed parts without retrying
+  uncertain acceptance.
+
 ## 2026-11-29
 
 - [Unit-test quality](evaluation/unit-test-quality.md): isolate Slack mock-provider

@@ -691,7 +691,7 @@ export default defineConfig({
                   // by href.
                   items: [
                     { label: "Overview", slug: "integrations" },
-                    { label: "Messaging", items: [{ label: "Slack", slug: "integrations/slack" }] },
+                    { label: "Messaging", items: [{ label: "Slack", slug: "integrations/slack" }, { label: "Discord", slug: "integrations/discord" }] },
                     {
                       label: "Agent protocols",
                       items: [{ label: "AG-UI", slug: "integrations/ag-ui" }],

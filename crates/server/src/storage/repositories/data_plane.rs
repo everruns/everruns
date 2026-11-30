@@ -113,6 +113,18 @@ pub struct DpSessionSummary<'a> {
     pub last_activity_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// A feed record the control plane failed to store (`dp_feed_failures`).
+pub struct DpFeedFailure<'a> {
+    pub source: &'a str,
+    pub incarnation: i64,
+    pub index: i64,
+    pub ordinal: i64,
+    pub org_id: Option<i64>,
+    pub kind: &'a str,
+    pub session_id: Option<&'a str>,
+    pub error: &'a str,
+}
+
 /// The channel the dispatcher listens on; the payload is the org id.
 pub const DP_CONFIG_CHANNEL: &str = "dp_config";
 
@@ -442,6 +454,106 @@ impl Database {
                 .fetch_one(&self.pool)
                 .await?,
         )
+    }
+
+    /// Count one failure to store a feed record (`dp_feed_failures`); whether
+    /// it is parked now, so the feed moves past it. It parks once it has
+    /// failed `park_after_attempts` times over at least `park_after_secs`.
+    pub async fn dp_feed_record_failed(
+        &self,
+        failure: DpFeedFailure<'_>,
+        park_after_attempts: i32,
+        park_after_secs: f64,
+    ) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "INSERT INTO dp_feed_failures
+                (source, incarnation, record_index, record_ordinal, org_id, kind, session_id, error)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (source, incarnation, record_index, record_ordinal) DO UPDATE
+               SET attempts = dp_feed_failures.attempts + 1,
+                   error = excluded.error,
+                   last_failed_at = now(),
+                   parked_at = CASE
+                     WHEN dp_feed_failures.parked_at IS NULL
+                      AND dp_feed_failures.attempts + 1 >= $9
+                      AND now() - dp_feed_failures.first_failed_at >= make_interval(secs => $10)
+                     THEN now()
+                     ELSE dp_feed_failures.parked_at
+                   END
+             RETURNING parked_at IS NOT NULL",
+        )
+        .bind(failure.source)
+        .bind(failure.incarnation)
+        .bind(failure.index)
+        .bind(failure.ordinal)
+        .bind(failure.org_id)
+        .bind(failure.kind)
+        .bind(failure.session_id)
+        .bind(failure.error)
+        .bind(park_after_attempts)
+        .bind(park_after_secs)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// `session_id`'s active spend hold (`dp_spend_holds`): the budget
+    /// reading its shard holds it with.
+    pub async fn dp_spend_hold(&self, session_id: &str) -> Result<Option<serde_json::Value>> {
+        Ok(sqlx::query_scalar(
+            "SELECT reading FROM dp_spend_holds WHERE session_id = $1 AND released_at IS NULL",
+        )
+        .bind(session_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Record `session_id`'s spend hold, or its release (`None`). Rows stay.
+    pub async fn dp_set_spend_hold(
+        &self,
+        org_id: i64,
+        session_id: &str,
+        reading: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        match reading {
+            Some(reading) => sqlx::query(
+                "INSERT INTO dp_spend_holds (session_id, org_id, reading) VALUES ($1, $2, $3)
+                 ON CONFLICT (session_id) DO UPDATE
+                   SET reading = excluded.reading, held_at = now(), released_at = NULL",
+            )
+            .bind(session_id)
+            .bind(org_id)
+            .bind(reading),
+            None => sqlx::query(
+                "UPDATE dp_spend_holds SET released_at = now()
+                 WHERE session_id = $1 AND released_at IS NULL",
+            )
+            .bind(session_id),
+        }
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Whether `org_id` has a live budget on anything but the org itself (a
+    /// session, an agent, a person...): the ones a shard cannot enforce.
+    pub async fn dp_has_own_budgets(&self, org_id: i64) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM budgets
+              WHERE org_id = $1 AND status != 'disabled' AND subject_type != 'org')",
+        )
+        .bind(org_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// The sessions of `org_id` held for their budgets now.
+    pub async fn dp_held_sessions(&self, org_id: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT session_id FROM dp_spend_holds WHERE org_id = $1 AND released_at IS NULL",
+        )
+        .bind(org_id)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     pub async fn dp_set_feed_position(

@@ -395,9 +395,13 @@ impl BudgetService {
 
     /// Meter one usage a data plane reported on its feed (data plane v2,
     /// `domains::data_plane::feed`). Keyed to the attempt, so a replayed
-    /// feed never charges twice. The data plane's sessions are not platform
-    /// sessions: the usage counts against the org's policies only. The
-    /// cost is the data plane's, rated at the provider's price there.
+    /// feed never charges twice. A v2 session has its control plane record
+    /// (`POST /v1/platform/sessions`), so the usage counts against the
+    /// session's, its agent's and its person's policies too, as on v1;
+    /// `data_plane::spend_holds` then stops the session on its shard when
+    /// one of them says so. Org policies only when the record can't be
+    /// read. The cost is the data plane's, rated at the provider's price
+    /// there.
     /// Returns whether the usage was new.
     pub async fn meter_data_plane_usage(&self, usage: DataPlaneUsage<'_>) -> anyhow::Result<bool> {
         let total_tokens = (usage.input_tokens + usage.output_tokens + usage.cached_tokens) as i64;
@@ -442,7 +446,7 @@ impl BudgetService {
             // The unique source index: this attempt is already recorded.
             Err(_) => return Ok(false),
         };
-        let scope = BudgetScope {
+        let org_only = BudgetScope {
             session_subject_id: String::new(),
             agent_subject_id: None,
             user_subject_id: None,
@@ -458,6 +462,18 @@ impl BudgetService {
             unattended: false,
             eval_run_subject_id: None,
             monitoring: false,
+        };
+        // The data plane's agent id is its opaque Engine agent key: the
+        // session's record names the agent.
+        let scope = match self
+            .resolve_scope(usage.org_id, usage.session_id, None)
+            .await
+        {
+            Ok(scope) => scope,
+            Err(error) => {
+                error!(session_id = usage.session_id, %error, "data plane usage: org policies only");
+                org_only
+            }
         };
         let ctx = PostingContext {
             journal_id: journal.id,

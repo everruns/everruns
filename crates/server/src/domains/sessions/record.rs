@@ -125,6 +125,8 @@ pub enum SessionSource {
     Playground,
     /// Direct `POST /v1/platform/sessions` from the API, CLI, or an SDK.
     Api,
+    /// Discord Gateway ingress.
+    Discord,
     /// Slack channel ingress.
     Slack,
     /// Email inbox ingress.
@@ -155,6 +157,7 @@ impl SessionSource {
         SessionSource::Chat,
         SessionSource::Playground,
         SessionSource::Api,
+        SessionSource::Discord,
         SessionSource::Slack,
         SessionSource::Email,
         SessionSource::AgUi,
@@ -173,6 +176,7 @@ impl SessionSource {
             SessionSource::Chat => "chat",
             SessionSource::Playground => "playground",
             SessionSource::Api => "api",
+            SessionSource::Discord => "discord",
             SessionSource::Slack => "slack",
             SessionSource::Email => "email",
             SessionSource::AgUi => "ag_ui",

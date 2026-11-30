@@ -1,3 +1,4 @@
+import { messages as discord } from "./messages/uk/discord";
 import { messages as modelDefaults } from "./messages/uk/model-defaults";
 import { messages as onboardingModels } from "./messages/uk/onboarding-models";
 import type { SupportedLocale } from "./locale-registry";
@@ -95,6 +96,7 @@ export const uiMessages: Readonly<Record<string, string>> = Object.assign(
   costs,
   evals,
   evalCases,
+  discord,
   channelsAndTriggers,
   slackSocketMode,
   providerCredentials,

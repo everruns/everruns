@@ -18,8 +18,9 @@ Adopt Channelkit **below the existing channel host**, through a bridge in
 durability contracts. Use Channelkit's adapters directly; do not introduce its
 in-process `Channels` coordinator alongside `ChannelHost`.
 
-Slack is the first migration and the parity bar. Other providers follow one at a
-time. A2A, AG-UI, Poppy, voice, public chat and the Agent Execution API retain their
+Slack is the first migration and the parity bar. [Discord](discord.md) uses the
+same host for Gateway conversations; AgentMail powers [email inboxes](email.md).
+Providers qualify independently. A2A, AG-UI, Poppy, voice, public chat and the Agent Execution API retain their
 own protocol contracts.
 
 The bridge pins the published Rust `0.1.0-alpha.8` core and Slack packages, tagged

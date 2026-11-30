@@ -96,6 +96,20 @@ appears in the manifest.
 {{- end -}}
 
 {{/* Env entries that send tenant traffic through the egress proxy. */}}
+{{/* The deployment's utility model (values utilityLlm): every process that
+runs turns reads it, executors included, or auto-approval review has no
+reviewer on the data plane. */}}
+{{- define "everruns.utilityLlmEnv" -}}
+{{- $keys := .Values.utilityLlm.existingSecret | default (include "everruns.configSecretName" .) }}
+{{- range list "UTILITY_OPENROUTER_API_KEY" "UTILITY_OPENAI_API_KEY" }}
+- name: {{ . }}
+  valueFrom: { secretKeyRef: { name: {{ $keys }}, key: {{ . }}, optional: true } }
+{{- end }}
+{{- with .Values.utilityLlm.model }}
+- { name: UTILITY_LLM_MODEL, value: {{ . | quote }} }
+{{- end }}
+{{- end -}}
+
 {{- define "everruns.egressProxyEnv" -}}
 {{- if .Values.egressProxy.enabled }}
 - { name: EVERRUNS_EGRESS_PROXY_URL, value: {{ printf "http://%s:4750" (include "everruns.name" (list . "egress-proxy")) | quote }} }
@@ -329,6 +343,7 @@ capabilities and Memory there (INJECTED_CAPABILITIES_BASE_URL). */}}
 {{- with .Values.otel.endpoint }}
 - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
 {{- end }}
+{{ include "everruns.utilityLlmEnv" . }}
 {{- with .Values.dataPlane.extraEnv }}{{ toYaml . | nindent 0 }}{{ end }}
 {{- end -}}
 

@@ -82,6 +82,8 @@ export function channelShortName(kind: ChannelType): string {
       return "Public Chat";
     case "work_chat":
       return "Work Chat";
+    case "discord":
+      return "Discord";
     case "slack":
       return "Slack";
     case "webhook":

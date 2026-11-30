@@ -333,7 +333,8 @@ impl TestServer {
             everruns_server::domains::agent_channels::queries::channel_row_to_channel(
                 self.encryption.as_ref(),
                 endpoint,
-            ),
+            )
+            .expect("fixture channel type is supported"),
         )
         .expect("serialize fixture endpoint")
     }
@@ -390,7 +391,8 @@ impl TestServer {
             everruns_server::domains::agent_channels::queries::channel_row_to_channel(
                 self.encryption.as_ref(),
                 endpoint,
-            ),
+            )
+            .expect("fixture channel type is supported"),
         )
         .expect("serialize fixture endpoint")
     }

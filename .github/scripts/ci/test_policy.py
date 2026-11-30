@@ -164,6 +164,12 @@ class Policy(unittest.TestCase):
         self.assertEqual(focused.affected(packages,['Cargo.lock'],Path('/repo')),{'contract','driver','server','other'})
         self.assertEqual(focused.affected(packages,['crates/driver/src/deleted.rs'],Path('/repo')),{'driver','server'})
 
+    def test_discord_bridge_runs_offline_without_live_fixture_features(self):
+        command = next(focused.commands({'packages': ['everruns-integrations']}))
+        features = command[command.index('--features') + 1].split(',')
+        self.assertIn('everruns-integrations/discord-channel', features)
+        self.assertNotIn('everruns-integrations/discord-live-tests', features)
+
     def test_security_and_migration_changes_add_contracts(self):
         self.assertIn('auth_integration_test::',focused.risk_filters(['crates/server/src/auth/api_keys.rs']))
         self.assertIn('org_isolation_test::',focused.risk_filters(['crates/server/src/storage/runtime_identity/mod.rs']))

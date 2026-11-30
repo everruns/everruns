@@ -54,7 +54,7 @@ live-tests = []
 [dependencies]
 channelkit.workspace = true
 channelkit-slack.workspace = true
-everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "browserless"] }
+everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "discord-channel", "browserless"] }
 
 mimalloc.workspace = true
 axum.workspace = true

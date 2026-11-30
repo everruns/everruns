@@ -72,6 +72,9 @@ pub async fn answer(
         .dp_org(org_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("org {org_id} is not on a data plane"))?;
+    // Backstop: a held session whose budget changed out of band is
+    // released at least every grant period (`spend_holds.rs`).
+    super::spend_holds::refresh_org(cp, org_id).await;
     let cap = cap_micros(cp, org_id).await?;
     let answer = cp
         .db

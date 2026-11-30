@@ -326,6 +326,13 @@ Provider keys for the whole server go in `providerKeys` or in a Secret named by
 `providerKeys.existingSecret`. With `seedDefaultProviderKeys: true` they become
 the default organization's keys (not with `auth.mode: full`).
 
+The deployment's own model for internal calls, such as auto-approval review,
+chat titles and summaries, goes in `utilityLlm` (`openrouter` or `openai`, an
+optional `model`) or in a Secret named by `utilityLlm.existingSecret` holding
+`UTILITY_OPENROUTER_API_KEY` or `UTILITY_OPENAI_API_KEY`. The server, the
+workers and the data plane executors all read it. Without one those features
+stay off.
+
 ## Upgrade
 
 ```bash

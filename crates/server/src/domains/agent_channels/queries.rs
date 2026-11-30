@@ -219,7 +219,7 @@ pub fn channel_config_with_auth(
 pub fn channel_row_to_channel(
     encryption: Option<&Arc<EncryptionService>>,
     row: AgentChannelRow,
-) -> AgentChannel {
+) -> anyhow::Result<AgentChannel> {
     let public_id: AgentChannelId = row
         .public_id
         .parse()
@@ -239,18 +239,19 @@ pub fn channel_row_to_channel(
         legacy_auth.map(|value| Box::new(parse_legacy_channel_auth(value)))
     };
 
-    AgentChannel {
+    Ok(AgentChannel {
         public_id,
         internal_id: row.id,
         agent_id: None,
-        channel_type: ChannelType::from_str_opt(&row.channel_type).unwrap_or(ChannelType::Slack),
+        channel_type: ChannelType::from_str_opt(&row.channel_type)
+            .ok_or_else(|| anyhow::anyhow!("Unsupported channel type"))?,
         channel_config,
         auth,
         enabled: row.enabled,
         status: ChannelStatus::from(row.status.as_str()),
         created_at: row.created_at,
         updated_at: row.updated_at,
-    }
+    })
 }
 
 /// Update channel config with proper encryption handling.
@@ -374,7 +375,7 @@ mod tests {
             None,
         );
 
-        let channel = channel_row_to_channel(None, row);
+        let channel = channel_row_to_channel(None, row).unwrap();
         assert_eq!(
             channel.auth.map(|auth| auth.mode),
             Some(crate::domains::agent_channels::record::ChannelAuthMode::GoogleOidc)
@@ -391,7 +392,7 @@ mod tests {
             Some(b"not-an-encrypted-payload".to_vec()),
         );
 
-        let channel = channel_row_to_channel(Some(&encryption()), row);
+        let channel = channel_row_to_channel(Some(&encryption()), row).unwrap();
         assert_eq!(
             channel.auth.map(|auth| auth.mode),
             Some(crate::domains::agent_channels::record::ChannelAuthMode::HttpBasic)
@@ -408,7 +409,7 @@ mod tests {
             None,
         );
 
-        let channel = channel_row_to_channel(None, row);
+        let channel = channel_row_to_channel(None, row).unwrap();
         assert!(channel.channel_config.is_null());
         assert!(channel.auth.is_none());
         assert!(channel.ag_ui_config().is_none());
@@ -428,7 +429,7 @@ mod tests {
 
         let config = channel_config_with_auth(Some(&encryption), &row);
         assert_eq!(config["auth"]["mode"], "o_auth2_introspection");
-        let channel = channel_row_to_channel(Some(&encryption), row);
+        let channel = channel_row_to_channel(Some(&encryption), row).unwrap();
         let auth = serde_json::to_value(channel.auth.unwrap()).unwrap();
         assert_eq!(auth["mode"], "oauth2_introspection");
         assert_eq!(auth["provider"]["type"], "oauth2_introspection");

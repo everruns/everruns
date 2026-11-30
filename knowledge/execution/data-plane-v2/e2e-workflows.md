@@ -27,6 +27,12 @@ by dispatching it on main after it lands.
   GitHub runner, from one commit's images: main's own (a missing set is
   built by an amd64-only Docker Publish main snapshot), or any published tag
 a dispatch names.
+- **Or a Kubernetes install** (`E2E_K8S_NAMESPACE`), for runs off CI: the same
+  rows against an install of the chart that already exists (`everruns k8s up`
+  with the bundled PostgreSQL), reached through a port-forward. The script
+  never installs the chart, so a run tests exactly the install it is given.
+  The approvals row needs the utility model, which the chart's `utilityLlm`
+  gives the server, the workers and the executors alike. CI stays on Compose.
 - **A real model**, GPT-6 Luna through OpenRouter, from Doppler. Workflows
   depend on the model choosing tools, which a simulated model only pretends.
   The key reaches the server through startup seeding only.
@@ -41,7 +47,8 @@ a dispatch names.
 - A failed row gets one retry; both attempts are reported.
 - No skipped rows: a row that cannot run reports a failure.
 - The last row checks the database: the org is placed on the data plane and
-  the server's own `sessions` table is empty, so every row ran on v2.
+  every session record the server keeps has a data plane summary (channels
+  and triggers keep a record), so every row ran on v2.
 
 ## Rows
 
@@ -50,15 +57,15 @@ a dispatch names.
 | 1 | Chat | the reply streams deltas; `wait=true` returns it; cancel ends a turn as cancelled | in the suite |
 | 2 | Coding | the agent writes and edits files, runs bash, and the session's git diff lists the edit | in the suite (session files and the in-process shell; the repositories Changes panel needs a sandbox, later) |
 | 3 | Threads | `start_thread` runs a child that asks its parent with `ask_parent`, gets the answer, calls `finish`; the assignment succeeds | in the suite |
-| 4 | Spawned agents | the parent spawns another agent, which runs and reports back | to add |
-| 5 | Schedules and triggers | a schedule fires on time; a saved-script trigger runs | to add |
-| 6 | MCP | an org MCP server and a person's own connection both serve a tool call | to add |
-| 7 | Knowledge, memory, SQL | a knowledge page is read, a fact remembered across sessions, a session database queried | to add |
-| 8 | Approvals | a guarded tool waits, runs once approved; auto-approval skips the wait | to add |
-| 9 | Spend | usage reaches the control plane; a session at zero balance is refused | to add |
-| 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | to add |
-| 11 | Moves | a v1 session moves to v2 and continues | to add |
-| 12 | Console | chat, the Threads panel and the Files tab render a v2 session | to add |
+| 4 | Spawned agents | the parent spawns another agent, which runs and reports back | in the suite (`spawn`) |
+| 5 | Schedules and triggers | a schedule fires on time; a saved-script trigger runs | in the suite (`schedules`: a one-off schedule the agent creates; `scripts`: a manual fire of a trigger that runs a saved script, checked by the script's output) |
+| 6 | MCP | an org MCP server and a person's own connection both serve a tool call | in the suite (`mcp`: a public server on the agent, Microsoft Learn; a person's own connection needs an OAuth account, later) |
+| 7 | Knowledge, memory, SQL | a knowledge page is read, a fact remembered across sessions, a session database queried | in the suite (`memory`: memory across sessions and SQL; `knowledge`: the bundled `everruns-docs` collection read through `/knowledge`) |
+| 8 | Approvals | a guarded tool waits, runs once approved; auto-approval skips the wait | in the suite (`approvals`) |
+| 9 | Spend | usage reaches the control plane; a session at zero balance is refused | in the suite (`spend`: a session token budget of 1; the first turn runs, the next is refused once the control plane holds the session) |
+| 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | in the suite (`slack`: signed Events API mentions start a v2 session bound to the thread, the agent answers, a thread reply reuses it; the post back to a real workspace, later) |
+| 11 | Moves | a v1 session moves to v2 and continues | in the suite (`moves`, always first: the org goes back to v1 with `dataplane to-v1`, runs a v1 turn, `dataplane move` takes the session to v2 with its history, and its next turn runs there) |
+| 12 | Console | chat, the Threads panel and the Files tab render a v2 session | in the suite (`console`: Chromium signs in and opens the session's conversation, Files and Agents pages; the Threads panel inside chat, later) |
 
 Done means every row passes on main for a week; then the v1, v2 or hybrid
 decision.

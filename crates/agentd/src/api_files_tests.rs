@@ -323,6 +323,16 @@ async fn the_session_alias_and_the_preview_sandbox() {
     // A missing file is a 404, not a missing session.
     let (status, _) = shard.json(Method::GET, "/nope.md", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // The Console roots its Files tree at `/workspace` (the agent's alias
+    // for the root), as on the control plane.
+    let (status, root) = shard.json(Method::GET, "/workspace", None).await;
+    assert_eq!(status, StatusCode::OK, "{root}");
+    assert_eq!(names(&root), vec!["/out"]);
+    let (status, file) = shard
+        .json(Method::GET, "/workspace/out/report.html", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    assert_eq!(file["content"], html);
 }
 
 #[tokio::test(flavor = "multi_thread")]

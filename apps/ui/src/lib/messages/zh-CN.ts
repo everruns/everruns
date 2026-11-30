@@ -1,3 +1,4 @@
+import { messages as discord } from "./zh-CN/discord";
 import { messages as modelDefaults } from "./zh-CN/model-defaults";
 import { messages as onboardingModels } from "./zh-CN/onboarding-models";
 import { messages as applications } from "./zh-CN/applications";
@@ -89,6 +90,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   costs,
   evals,
   evalCases,
+  discord,
   channelsAndTriggers,
   slackSocketMode,
   providerCredentials,

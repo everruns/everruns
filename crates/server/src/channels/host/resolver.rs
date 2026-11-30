@@ -84,6 +84,11 @@ impl ServerChannelResolver {
         let mut delivery = DeliveryOptions::default();
         let mut slack = None;
         let kind = match scope.channel.channel_type {
+            ChannelType::Discord => {
+                delivery.stream = false;
+                delivery.agent_surface = false;
+                Kind::Discord
+            }
             ChannelType::Email => {
                 delivery.stream = false;
                 delivery.agent_surface = false;
@@ -137,6 +142,23 @@ impl ServerChannelResolver {
             scope: ChannelScope::new(scope.clone()),
         };
         Some(match kind {
+            Kind::Discord => {
+                let discord = serde_json::from_value::<
+                    everruns_integrations::discord_channel::DiscordConfig,
+                >(scope.channel.channel_config.clone())
+                .ok()?;
+                if !discord.validate() || discord.bot_token.is_empty() {
+                    return None;
+                }
+                ResolvedChannel::messaging(
+                    config,
+                    Arc::new(crate::channels::discord::DiscordHostDriver::new(
+                        self.db.clone(),
+                        self.encryption.clone(),
+                        scope.channel.internal_id,
+                    )),
+                )
+            }
             Kind::Email => {
                 let email = serde_json::from_value(scope.channel.channel_config.clone()).ok()?;
                 ResolvedChannel::messaging(
@@ -166,6 +188,7 @@ impl ServerChannelResolver {
 }
 
 enum Kind {
+    Discord,
     Email,
     Webhook(String),
     Streaming(&'static str),

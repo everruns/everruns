@@ -605,7 +605,7 @@ where
         // THREAT[TM-AGENT-007]: calls past the per-act cap fail without running.
         let (tool_calls, over_cap) = tool_scheduler::split_at_call_cap(server_tool_calls);
 
-        tracing::info!(
+        tracing::debug!(
             session_id = %context.session_id,
             turn_id = %context.turn_id,
             exec_id = %context.exec_id,
@@ -815,7 +815,7 @@ where
             );
         }
 
-        tracing::info!(
+        tracing::debug!(
             session_id = %context.session_id,
             turn_id = %context.turn_id,
             success_count = %success_count,

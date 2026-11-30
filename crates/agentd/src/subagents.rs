@@ -588,6 +588,19 @@ impl PlatformStore for ShardPlatformStore {
     }
 
     async fn get_session_by_id(&self, id: SessionId) -> Result<Option<ExecutionSession>> {
+        if id == self.parent {
+            // The parent itself (handoffs read it for its harness, agent,
+            // locale and whether it is a child): the record the control
+            // plane gave it, or a bare one.
+            let record = self
+                .port
+                .read(self.parent, |s| s.authority.execution.clone())
+                .await?;
+            let session = record
+                .and_then(|r| serde_json::from_value::<ExecutionSession>(r).ok())
+                .unwrap_or_else(|| SessionBuilder::new(HarnessId::new()).id(id).build());
+            return Ok(Some(session));
+        }
         if let Some(child) = self.children.lock().get(&id) {
             return Ok(Some(child.clone()));
         }

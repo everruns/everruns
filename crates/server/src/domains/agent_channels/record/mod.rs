@@ -74,6 +74,7 @@ impl From<&str> for ChannelStatus {
 #[serde(rename_all = "lowercase")]
 pub enum ChannelType {
     Email,
+    Discord,
     Slack,
     #[serde(rename = "ag_ui")]
     AgUi,
@@ -121,6 +122,7 @@ impl ChannelType {
         match self {
             // Messaging: keyed off the inbound message.
             ChannelType::Slack => &SessionBinding::MESSAGE_KEYED,
+            ChannelType::Discord => &[SessionBinding::Thread],
             ChannelType::Email => &[SessionBinding::Thread],
             // Nothing is listening on a thread; the exposure owns the session.
             ChannelType::Schedule | ChannelType::Webhook | ChannelType::A2a => {
@@ -148,6 +150,7 @@ impl std::fmt::Display for ChannelType {
         match self {
             ChannelType::Email => write!(f, "email"),
             ChannelType::Slack => write!(f, "slack"),
+            ChannelType::Discord => write!(f, "discord"),
             ChannelType::AgUi => write!(f, "ag_ui"),
             ChannelType::Schedule => write!(f, "schedule"),
             ChannelType::Webhook => write!(f, "webhook"),
@@ -167,6 +170,7 @@ impl ChannelType {
         match s {
             "email" => Some(ChannelType::Email),
             "slack" => Some(ChannelType::Slack),
+            "discord" => Some(ChannelType::Discord),
             "ag_ui" => Some(ChannelType::AgUi),
             "schedule" => Some(ChannelType::Schedule),
             "webhook" => Some(ChannelType::Webhook),
