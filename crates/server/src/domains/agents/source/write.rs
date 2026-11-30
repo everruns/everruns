@@ -344,8 +344,11 @@ pub(super) async fn sync(ctx: &Ctx, row: &AgentSourceRow, id: &str) -> Result<()
             if local_changed {
                 // Store the derived names this write publishes, so GitHub's
                 // next edit finds the same channels and triggers.
-                crate::domains::agents::package_triggers::adopt(ctx, &agent(ctx, id).await?)
-                    .await?;
+                let current = agent(ctx, id).await?;
+                futures::FutureExt::boxed(crate::domains::agents::package_triggers::adopt(
+                    ctx, &current,
+                ))
+                .await?;
                 return Ok(Some(local));
             }
             if remote_changed {
@@ -358,7 +361,14 @@ pub(super) async fn sync(ctx: &Ctx, row: &AgentSourceRow, id: &str) -> Result<()
                     surface: Some(crate::domains::change_history::ChangeSurface::Internal),
                     ..Default::default()
                 });
-                apply(&apply_ctx, &snapshot.package, id, row.agent_id, true).await?;
+                futures::FutureExt::boxed(apply(
+                    &apply_ctx,
+                    &snapshot.package,
+                    id,
+                    row.agent_id,
+                    true,
+                ))
+                .await?;
             }
             let local = packages::export_source(ctx, id, None).await?;
             let value = serde_json::to_value(&local.manifest)

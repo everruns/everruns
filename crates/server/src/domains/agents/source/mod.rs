@@ -416,7 +416,7 @@ async fn apply(
     uuid: Uuid,
     two_way: bool,
 ) -> Result<(), CommandError> {
-    let validation = validate(ctx, package, id).await?;
+    let validation = futures::FutureExt::boxed(validate(ctx, package, id)).await?;
     if validation["valid"] != true {
         return Err(CommandError::bad_request(format!(
             "Source package validation failed: {}",
@@ -891,7 +891,14 @@ async fn sync(ctx: &Ctx, row: &AgentSourceRow) -> Result<(), CommandError> {
             validate_connection(ctx, &access, row.configured_by).await?;
             if current.package_digest.as_deref() != Some(&package_digest) {
                 let two_way = current.mode == "two_way";
-                apply(&sync_ctx, &snapshot.package, &id, row.agent_id, two_way).await?;
+                futures::FutureExt::boxed(apply(
+                    &sync_ctx,
+                    &snapshot.package,
+                    &id,
+                    row.agent_id,
+                    two_way,
+                ))
+                .await?;
             }
             ctx.db
                 .finish_agent_source_sync(
