@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from urllib.parse import urlparse
 
 import httpx
 
@@ -76,14 +77,14 @@ try:
         session = identity.post(lab.idp_url+"/provision", headers={"X-Capacity-Secret":lab.fixture_secret},
             json={"subject":"editorial-alice","channel":app["id"]}).raise_for_status().json()
     manifest = lab.private_dir / "browser.json"
-    private_json(manifest, {"origin":"https://content-studio.capacity.localhost", "cookie":session["cookie"],
+    private_json(manifest, {"origin":app["public_url"], "cookie":session["cookie"],
                            "results":str(lab.results)})
     subprocess.run(["node", "e2e/applications.local.mjs", str(manifest)], cwd=ROOT/"apps/chat-ui", check=True)
     # Publication revocation applies through the same encrypted browser session.
     command("POST",path+"/status",{"version":app["version"],"status":"draft"})
     with httpx.Client(verify=str(lab.cert_path), trust_env=False) as consumer:
         denied=consumer.get(lab.edge+"/api/application/manifest",
-            headers={"Host":"content-studio.capacity.localhost","Cookie":session["cookie"]})
+            headers={"Host":urlparse(app["public_url"]).hostname,"Cookie":session["cookie"]})
         assert denied.status_code in (401,403,404), denied.status_code
     print("PASS: real Application publication, multi-chat sessions, Room post/reply, memory persistence, CSRF, unpublish revocation")
 finally:

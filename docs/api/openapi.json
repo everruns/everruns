@@ -22,7 +22,7 @@
           "applications"
         ],
         "summary": "Application host",
-        "description": "Resolve a published Application hostname.",
+        "description": "Resolve a published Application default hostname label or retained alias; organization-local slugs are not addresses.",
         "operationId": "application_host",
         "parameters": [
           {
@@ -11129,7 +11129,7 @@
           "applications"
         ],
         "summary": "Create Application",
-        "description": "Create an Application with a permanently reserved stable name.",
+        "description": "Create an Application with an organization-scoped URL slug and a generated stable address.",
         "operationId": "create_application",
         "responses": {
           "201": {
@@ -11271,7 +11271,7 @@
           "applications"
         ],
         "summary": "Publish, unpublish or archive an Application",
-        "description": "Publish, unpublish or archive an Application. Archiving retains its stable name.",
+        "description": "Publish, unpublish or archive an Application. Archiving retains its addresses.",
         "operationId": "set_application_status",
         "parameters": [
           {
@@ -43460,6 +43460,7 @@
           "config",
           "resources",
           "version",
+          "url_aliases",
           "created_at",
           "updated_at"
         ],
@@ -43501,7 +43502,7 @@
           },
           "slug": {
             "type": "string",
-            "description": "Permanently reserved hostname label."
+            "description": "Organization-scoped URL slug; the generated public address is separate."
           },
           "status": {
             "type": "string",
@@ -43511,6 +43512,13 @@
             "type": "string",
             "format": "date-time",
             "description": "Time of the latest configuration or publication change."
+          },
+          "url_aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Previously assigned addresses retained for existing links."
           },
           "version": {
             "type": "integer",

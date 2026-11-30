@@ -12,7 +12,7 @@ Published workspaces with Chats, Rooms, shared Memory and one audience.
 
 | Command | What it does |
 |---|---|
-| [`applications create`](#applications-create) | Create an Application with a permanently reserved stable name. |
+| [`applications create`](#applications-create) | Create an Application with an organization-scoped URL slug and a generated stable address. |
 | [`applications get`](#applications-get) | Get an Application's configuration and resources. |
 | [`applications list`](#applications-list) | List Applications in the current organization. |
 | [`applications status`](#applications-status) | Publish, unpublish or archive an Application. |
@@ -21,7 +21,7 @@ Published workspaces with Chats, Rooms, shared Memory and one audience.
 
 ## applications create
 
-Create an Application with a permanently reserved stable name.
+Create an Application with an organization-scoped URL slug and a generated stable address.
 
 ```bash
 everruns applications create [OPTIONS] --name <name> --slug <slug>
@@ -33,14 +33,14 @@ everruns applications create [OPTIONS] --name <name> --slug <slug>
 | `--description <DESCRIPTION>` | Overview text for participants, up to 2000 characters. |
 | `--name <NAME>` | Required. Display name, between 1 and 120 characters after trimming. |
 | `--resources <RESOURCES>` | Ordered resource bindings; at most 50, with unique paths and IDs. |
-| `--slug <SLUG>` | Required. Permanent hostname label, globally unique and reserved after archival. |
+| `--slug <SLUG>` | Required. Immutable URL slug, unique within the organization, independent of the generated address. |
 
 Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
 
 Example:
 
 ```bash
-# Reserve a workspace name for organization users
+# Create a workspace for organization users
 everruns applications create --name 'Content Studio' --slug content-studio --config '{"membership":"org_users"}' --reason 'Create the editorial workspace'
 ```
 
@@ -88,7 +88,7 @@ everruns applications list --include-archived
 
 ## applications status
 
-Publish, unpublish or archive an Application. Archiving retains its stable name.
+Publish, unpublish or archive an Application. Archiving retains its addresses.
 
 ```bash
 everruns applications status [OPTIONS] --application-id <application_id> --status <status> --version <version>
@@ -124,7 +124,7 @@ everruns applications update [OPTIONS] --application-id <application_id> --name 
 | `--description <DESCRIPTION>` | Overview text for participants, up to 2000 characters. |
 | `--name <NAME>` | Required. Display name, between 1 and 120 characters after trimming. |
 | `--resources <RESOURCES>` | Ordered resource bindings; at most 50, with unique paths and IDs. |
-| `--slug <SLUG>` | Required. Permanent hostname label, globally unique and reserved after archival. |
+| `--slug <SLUG>` | Required. Immutable URL slug, unique within the organization, independent of the generated address. |
 | `--version <VERSION>` | Required. Current version from the latest read; stale edits are rejected. |
 
 Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.

@@ -60,7 +60,7 @@ pub struct CreateApplication {
     #[serde(flatten)]
     pub input: ApplicationInput,
 }
-#[command(name="create_application",category="applications",summary="Create Application",description="Create an Application with a permanently reserved stable name.",method="POST",path="/v1/platform/applications",policy=APPLICATION_MANAGE,http=created,cli=CliRoute::new(&["applications"],"create").with_examples(&[CliExample::new("Reserve a workspace name for organization users","everruns applications create --name 'Content Studio' --slug content-studio --config '{\"membership\":\"org_users\"}' --reason 'Create the editorial workspace'")]))]
+#[command(name="create_application",category="applications",summary="Create Application",description="Create an Application with an organization-scoped URL slug and a generated stable address.",method="POST",path="/v1/platform/applications",policy=APPLICATION_MANAGE,http=created,cli=CliRoute::new(&["applications"],"create").with_examples(&[CliExample::new("Create a workspace for organization users","everruns applications create --name 'Content Studio' --slug content-studio --config '{\"membership\":\"org_users\"}' --reason 'Create the editorial workspace'")]))]
 impl Command for CreateApplication {
     type Output = Application;
     fn output_schema() -> serde_json::Value {
@@ -113,10 +113,10 @@ pub struct SetApplicationStatus {
     pub application_id: ApplicationId,
     /// Current version from the latest read.
     pub version: i64,
-    /// Publish, unpublish as a draft, or archive while retaining the stable name.
+    /// Publish, unpublish as a draft, or archive while retaining its addresses.
     pub status: ApplicationStatus,
 }
-#[command(name="set_application_status",category="applications",description="Publish, unpublish or archive an Application. Archiving retains its stable name.",method="POST",path="/v1/platform/applications/{application_id}/status",policy=APPLICATION_MANAGE,http=plain,cli=CliRoute::new(&["applications"],"status").with_examples(&[CliExample::new("Publish the saved workspace and its audience","everruns applications status --application-id application_01a213c3f773718e9d2b8c895eee5d36 --version 3 --status published --reason 'Open the workspace to its audience'")]))]
+#[command(name="set_application_status",category="applications",description="Publish, unpublish or archive an Application. Archiving retains its addresses.",method="POST",path="/v1/platform/applications/{application_id}/status",policy=APPLICATION_MANAGE,http=plain,cli=CliRoute::new(&["applications"],"status").with_examples(&[CliExample::new("Publish the saved workspace and its audience","everruns applications status --application-id application_01a213c3f773718e9d2b8c895eee5d36 --version 3 --status published --reason 'Open the workspace to its audience'")]))]
 impl Command for SetApplicationStatus {
     type Output = Application;
     fn output_schema() -> serde_json::Value {
@@ -134,7 +134,7 @@ impl Command for SetApplicationStatus {
                     "Add at least one Chat, Room or Memory before publishing",
                 ));
             }
-            if public_url(&app.slug).is_none() {
+            if app.public_url.is_none() {
                 return Err(CommandError::bad_request(
                     "Configure the deployment's CHAT_DOMAIN before publishing",
                 ));

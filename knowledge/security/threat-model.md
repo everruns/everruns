@@ -60,6 +60,12 @@ provider registration, secrets and ingress isolation are deployment prerequisite
 
 See [Applications](../integrations/applications.md). Application browser routes retain
 TM-WEB-022 Origin/host routing checks and the existing Work Chat broker protections.
+Organization-local URL slugs are not runtime routing keys. Globally unique host
+bindings resolve generated defaults and retained aliases to one Application;
+every binding follows its live publication and audience checks. Random suffixes
+reduce enumeration but grant no access. The namespace migration requires old API
+instances to stop before applying it, so a global-slug resolver cannot serve an
+organization-scoped duplicate. This preserves TM-TENANT-025 and TM-WEB-022.
 Attaching an existing Room or Memory intentionally shares its contents with the
 Application audience; the authoring interface explains this disclosure. Admission
 revocation stops new requests; it does not undo already admitted agent work or

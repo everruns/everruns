@@ -11,7 +11,7 @@ const source = readFileSync("../../crates/server/src/api/published_mcp/app.html"
   }),
 );
 
-test("external app keeps choices through refresh, crosses hidden pages and resumes the same conversation", async ({
+test("external app keeps choices through refresh, crosses hidden pages and resumes the same chat", async ({
   page,
 }) => {
   if (rendererUrl) {
@@ -222,7 +222,7 @@ test("external app keeps choices through refresh, crosses hidden pages and resum
   });
 });
 
-test("secret questions offer a private browser conversation and the external run can be stopped", async ({
+test("secret questions offer a private browser chat and the external run can be stopped", async ({
   page,
 }) => {
   await page.setContent(
@@ -296,15 +296,15 @@ test("secret questions offer a private browser conversation and the external run
   }, source);
   const app = page.frameLocator("#app");
   await expect(app.getByRole("status")).toHaveText("Agent working");
-  await expect(app.getByRole("button", { name: "Stop conversation", exact: true })).toBeEnabled();
+  await expect(app.getByRole("button", { name: "Stop chat", exact: true })).toBeEnabled();
   await page.evaluate(() =>
     (window as unknown as { showSecretFixture: () => void }).showSecretFixture(),
   );
   await expect(app.getByText(/This external app cannot collect secrets/)).toBeVisible();
   await expect(app.getByRole("textbox", { name: "Private credential" })).toHaveCount(0);
-  await app.getByRole("button", { name: "Stop conversation", exact: true }).click();
+  await app.getByRole("button", { name: "Stop chat", exact: true }).click();
   await expect(app.getByRole("status")).toHaveText("cancelled");
-  await expect(app.getByRole("button", { name: "Stop conversation", exact: true })).toBeDisabled();
+  await expect(app.getByRole("button", { name: "Stop chat", exact: true })).toBeDisabled();
   expect(
     await page.evaluate(() => (window as unknown as { cancelledByApp: boolean }).cancelledByApp),
   ).toBe(true);

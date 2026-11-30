@@ -49,15 +49,15 @@ test("SSE rejects an unbounded partial frame and cancels its reader", async () =
 test("a dropped live stream reconnects instead of showing the browser network error", () => {
   assert.equal(
     (streamFailure(new TypeError("network error")) as Error).message,
-    "Reconnecting to your conversation…",
+    "Reconnecting to your chat…",
   );
   assert.equal(
     (streamFailure(new TypeError("Failed to fetch")) as Error).message,
-    "Reconnecting to your conversation…",
+    "Reconnecting to your chat…",
   );
   assert.equal(
-    (streamFailure(new Error("Conversation update is too large")) as Error).message,
-    "Conversation update is too large",
+    (streamFailure(new Error("Chat update is too large")) as Error).message,
+    "Chat update is too large",
   );
 });
 test("consumer recovery keeps the original request key, separates login scopes, and retires on logout", () => {

@@ -55,6 +55,10 @@ spending limit is shared; it is an admission check, not a prepaid reservation.
 
 ## Browser host
 
+Consumer-facing labels use **Chat** and **Chats**, matching the main app: New chat,
+Main chat, Search chats and Chat actions. This terminology also applies when Work
+Chat is embedded in an Application; internal session and event names are unchanged.
+
 The optional standalone browser host in `apps/chat-ui` serves one channel per
 hostname. The deployment configures its domain and OIDC provider; no hosted
 vendor or cloud domain is hardcoded upstream. Each Work Chat is assigned a

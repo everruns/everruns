@@ -4,6 +4,26 @@ export const messages: Readonly<Record<string, string>> = {
     "Підключіть цю адресу в хості MCP Apps. Доступ визначається аудиторією публікації.",
   "Copy MCP address": "Скопіювати MCP-адресу",
 
+  "URL slug": "URL-ідентифікатор",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "Унікальний у цій організації. Задається один раз; до стандартної адреси додається випадковий суфікс.",
+  "Default address": "Стандартна адреса",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "Створюється один раз для цього застосунку. Перейменування застосунку не змінює його адресу.",
+  "Previous addresses": "Попередні адреси",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "Ці адреси й далі відкривають цей застосунок відповідно до поточних налаштувань аудиторії та публікації.",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "Припиняє публічний доступ і зберігає адреси зарезервованими. Ресурси та історія чатів зберігаються.",
+  "Search applications": "Пошук застосунків",
+  "Application status": "Статус застосунку",
+  "No applications match your filters.": "Жоден застосунок не відповідає вашим фільтрам.",
+  "{count} Chat": "Чати: {count}",
+  "{count} Chats": "Чати: {count}",
+  "{count} Room": "Кімнати: {count}",
+  "{count} Rooms": "Кімнати: {count}",
+  "{count} Memory": "Пам’ять: {count}",
+  "{count} Memories": "Пам’ять: {count}",
   "A separate application identity for anyone accepted by the identity provider.":
     "Окремий обліковий запис застосунку для кожного, кого приймає постачальник ідентифікації.",
   "Add a resource": "Додати ресурс",

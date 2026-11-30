@@ -389,12 +389,12 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                 new Error(
                   response.status === 401
                     ? "Sign in to continue"
-                    : "This conversation is no longer available",
+                    : "This chat is no longer available",
                 ),
               );
               return;
             }
-            throw new Error("Reconnecting to your conversation…");
+            throw new Error("Reconnecting to your chat…");
           }
           retryDelay = 1500;
           setError(null);
@@ -531,7 +531,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
       }
       if (!retryable(submission))
         throw new Error(
-          "This pending send is older than the retry window. Review the conversation before sending again.",
+          "This pending send is older than the retry window. Review the chat before sending again.",
         );
       if (!currentIntent()) return;
       await api(
@@ -693,20 +693,20 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
         </div>
         {config.interface_mode === "multi_chat" ? (
           <button className="primary" onClick={create}>
-            {t("＋ New conversation")}
+            {t("＋ New chat")}
           </button>
         ) : (
           <button className="primary" onClick={() => main && choose(main)}>
-            {t("Main conversation")}
+            {t("Main chat")}
           </button>
         )}
         <div className="section-label">
-          {config.interface_mode === "multi_chat" ? t("Conversations") : t("Threads")}
+          {config.interface_mode === "multi_chat" ? t("Chats") : t("Threads")}
         </div>
         <input
-          aria-label={t("Search conversations")}
+          aria-label={t("Search chats")}
           className="conversation-search"
-          placeholder={t("Search conversations…")}
+          placeholder={t("Search chats…")}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -715,15 +715,13 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             {archived ? t("Show active") : t("Show archived")}
           </button>
         )}
-        <nav aria-label={t("Conversations")}>
+        <nav aria-label={t("Chats")}>
           {config.interface_mode === "multi_chat"
             ? sessions
                 .filter(
                   (chat) =>
                     Boolean(chat.archived) === archived &&
-                    (chat.title ?? t("New conversation"))
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
+                    (chat.title ?? t("New chat")).toLowerCase().includes(search.toLowerCase()),
                 )
                 .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
                 .map((chat) => (
@@ -733,7 +731,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                     onClick={() => choose(chat.id)}
                   >
                     {chat.pinned ? "⌖ " : ""}
-                    {chat.title || t("New conversation")}
+                    {chat.title || t("New chat")}
                   </button>
                 ))
             : work
@@ -775,7 +773,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                 }
               }}
             >
-              {t("More conversations")}
+              {t("More chats")}
             </button>
           )}
         </nav>
@@ -825,7 +823,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
         <header>
           <button
             className="mobile-menu"
-            aria-label={t("Toggle conversations")}
+            aria-label={t("Toggle chats")}
             onClick={() => setSidebar(!sidebar)}
           >
             ☰
@@ -838,13 +836,13 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             {!embedded && <Appearance />}
             {selected && (
               <details className="conversation-menu">
-                <summary aria-label={t("Conversation actions")}>•••</summary>
+                <summary aria-label={t("Chat actions")}>•••</summary>
                 <div>
                   {(config.interface_mode === "multi_chat" || session?.parent_session_id) && (
                     <>
                       <button
                         onClick={() => {
-                          const title = prompt(t("Conversation title"), session?.title ?? "");
+                          const title = prompt(t("Chat title"), session?.title ?? "");
                           if (title !== null) void settings({ title });
                         }}
                       >
@@ -863,7 +861,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                       if (
                         !confirm(
                           t(
-                            "Share this conversation's messages and widgets, including future messages, with anyone who has the link? Workspace files stay private.",
+                            "Share this chat's messages and widgets, including future messages, with anyone who has the link? Workspace files stay private.",
                           ),
                         )
                       )
@@ -913,7 +911,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             )}
             <button
               aria-expanded={panel === "work"}
-              aria-label={agentView ? t("Conversation panel") : undefined}
+              aria-label={agentView ? t("Chat panel") : undefined}
               onClick={() => setPanel(panel === "work" ? null : "work")}
             >
               {agentView ? (
@@ -948,7 +946,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             )}
           </div>
         </header>
-        <section className="conversation" aria-label={t("Conversation")}>
+        <section className="conversation" aria-label={t("Chat")}>
           {!messages.length && (
             <div className="welcome">
               <AgentLogo src={config.logo} variant="welcome" />
@@ -1130,7 +1128,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
           )}
           {session?.archived && (
             <p className="notice">
-              {t("Archived conversation.")}{" "}
+              {t("Archived chat.")}{" "}
               <button onClick={() => settings({ archived: false })}>{t("Reopen")}</button>
             </p>
           )}

@@ -87,12 +87,12 @@ export function Customizations({ onBack }: { onBack: () => void }) {
   return (
     <main className="customizations">
       <header>
-        <button className="mobile-back" aria-label={t("Back to the conversation")} onClick={onBack}>
+        <button className="mobile-back" aria-label={t("Back to the chat")} onClick={onBack}>
           ←
         </button>
         <div>
           <strong>{t("Customizations")}</strong>
-          <small>{t("Plugins in your new conversations")}</small>
+          <small>{t("Plugins in your new chats")}</small>
         </div>
       </header>
       <div className="customizations-body">
@@ -135,7 +135,7 @@ export function Customizations({ onBack }: { onBack: () => void }) {
                           <input
                             type="checkbox"
                             role="switch"
-                            aria-label={t("{name} in new conversations", {
+                            aria-label={t("{name} in new chats", {
                               name: plugin.display_name ?? plugin.name,
                             })}
                             checked={plugin.enabled}

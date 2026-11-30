@@ -13,7 +13,7 @@ export interface paths {
     };
     /**
      * Application host
-     * @description Resolve a published Application hostname.
+     * @description Resolve a published Application default hostname label or retained alias; organization-local slugs are not addresses.
      */
     get: operations["application_host"];
     put?: never;
@@ -2778,7 +2778,7 @@ export interface paths {
     put?: never;
     /**
      * Create Application
-     * @description Create an Application with a permanently reserved stable name.
+     * @description Create an Application with an organization-scoped URL slug and a generated stable address.
      */
     post: operations["create_application"];
     delete?: never;
@@ -2839,7 +2839,7 @@ export interface paths {
     put?: never;
     /**
      * Publish, unpublish or archive an Application
-     * @description Publish, unpublish or archive an Application. Archiving retains its stable name.
+     * @description Publish, unpublish or archive an Application. Archiving retains its addresses.
      */
     post: operations["set_application_status"];
     delete?: never;
@@ -12489,7 +12489,7 @@ export interface components {
       public_url?: string | null;
       /** @description Ordered navigation entries and explicit shared-resource grants. */
       resources: components["schemas"]["ApplicationResource"][];
-      /** @description Permanently reserved hostname label. */
+      /** @description Organization-scoped URL slug; the generated public address is separate. */
       slug: string;
       /** @description Publication state: draft, published, or archived. */
       status: string;
@@ -12498,6 +12498,8 @@ export interface components {
        * @description Time of the latest configuration or publication change.
        */
       updated_at: string;
+      /** @description Previously assigned addresses retained for existing links. */
+      url_aliases: string[];
       /**
        * Format: int64
        * @description Optimistic concurrency version required for updates and status changes.

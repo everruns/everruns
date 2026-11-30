@@ -44,7 +44,9 @@ const events = [
     },
   },
 ];
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, request }) => {
+  await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  await request.get("http://127.0.0.1:9141/view/none");
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -66,7 +68,7 @@ test.beforeEach(async ({ page }) => {
     else if (path === "/api/sessions")
       data =
         route.request().method() === "POST"
-          ? { ...root, id: "session_new", title: "New conversation" }
+          ? { ...root, id: "session_new", title: "New chat" }
           : {
               data: [
                 root,
@@ -171,7 +173,7 @@ test("opens a published view without starting chat and includes it alongside thr
     await published.getByRole("button", { name: "Save for me" }).click();
     await expect(published.getByRole("button", { name: "Customize" })).toBeVisible();
     await page.getByRole("link", { name: "Chat", exact: true }).click();
-    await page.getByRole("button", { name: "Conversation panel" }).click();
+    await page.getByRole("button", { name: "Chat panel" }).click();
     await expect(
       page.getByRole("region", { name: "Repository sweep" }).getByText("Ready for review"),
     ).toBeVisible({ timeout: 20_000 });
@@ -203,7 +205,7 @@ test("multi-chat renders transcript, workspace and a new conversation", async ({
   await page.getByRole("button", { name: "Workspace", exact: true }).first().click();
   await expect(page.getByRole("button", { name: "▤ launch-brief.md" })).toBeVisible();
   await page.screenshot({ path: "../../work/work-chat-multi.png", fullPage: true });
-  await page.getByRole("button", { name: "New conversation" }).click();
+  await page.getByRole("button", { name: "New chat" }).click();
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
   const welcome = page.locator(".mark-logo");
   await expect(welcome).toHaveAttribute(
@@ -219,13 +221,13 @@ test("single chat keeps a main conversation and exposes agent threads", async ({
 }) => {
   await request.get("http://127.0.0.1:9141/mode/single_with_threads");
   await page.goto(origin);
-  await expect(page.getByRole("button", { name: "Main conversation" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Main chat" })).toBeVisible();
   await expect(
     page
-      .getByRole("navigation", { name: "Conversations" })
+      .getByRole("navigation", { name: "Chats" })
       .getByRole("button", { name: /Competitive research/ }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "New conversation" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
   await page.screenshot({ path: "../../work/work-chat-single.png", fullPage: true });
 });
 test("mobile preserves a usable composer and opens navigation", async ({ page, request }) => {
@@ -233,8 +235,8 @@ test("mobile preserves a usable composer and opens navigation", async ({ page, r
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
-  await page.getByRole("button", { name: "Toggle conversations" }).click();
-  await expect(page.getByRole("button", { name: "New conversation" })).toBeVisible();
+  await page.getByRole("button", { name: "Toggle chats" }).click();
+  await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
   await page.screenshot({ path: "../../work/work-chat-mobile.png", fullPage: true });
 });
 
@@ -678,7 +680,7 @@ test("publishes a usable read-only link when clipboard access is denied and can 
   );
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto(origin);
-  await page.getByLabel("Conversation actions").click();
+  await page.getByLabel("Chat actions").click();
   await page.getByRole("button", { name: "Share read-only link", exact: true }).click();
   await expect(
     page.getByText(`Read-only link: ${origin}/?share=${token}`, { exact: true }),

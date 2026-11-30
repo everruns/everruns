@@ -3771,7 +3771,7 @@
       "applications"
     ],
     "verb": "create",
-    "description": "Create an Application with a permanently reserved stable name.",
+    "description": "Create an Application with an organization-scoped URL slug and a generated stable address.",
     "method": "POST",
     "http_path": "/v1/platform/applications",
     "args": [
@@ -3808,12 +3808,12 @@
         "long": "slug",
         "kind": "string",
         "required": true,
-        "help": "Permanent hostname label, globally unique and reserved after archival."
+        "help": "Immutable URL slug, unique within the organization, independent of the generated address."
       }
     ],
     "examples": [
       {
-        "intent": "Reserve a workspace name for organization users",
+        "intent": "Create a workspace for organization users",
         "command": "everruns applications create --name 'Content Studio' --slug content-studio --config '{\"membership\":\"org_users\"}' --reason 'Create the editorial workspace'"
       }
     ],
@@ -3944,7 +3944,7 @@
       "applications"
     ],
     "verb": "status",
-    "description": "Publish, unpublish or archive an Application. Archiving retains its stable name.",
+    "description": "Publish, unpublish or archive an Application. Archiving retains its addresses.",
     "method": "POST",
     "http_path": "/v1/platform/applications/{application_id}/status",
     "args": [
@@ -4032,7 +4032,7 @@
         "long": "slug",
         "kind": "string",
         "required": true,
-        "help": "Permanent hostname label, globally unique and reserved after archival."
+        "help": "Immutable URL slug, unique within the organization, independent of the generated address."
       },
       {
         "field": "version",

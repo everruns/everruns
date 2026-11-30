@@ -15,6 +15,12 @@
 - [Navigation](ui/information-architecture.md): keep Build ordered Agents, Applications,
   Playground; start Blocks and Observability closed, with accessible independent
   toggles and unchanged command-search availability.
+- [Applications](integrations/applications.md#ownership-and-publication): scope URL slugs to organizations, assign random-suffixed stable default addresses, and retain previous addresses as publication-gated aliases. Keep worker and channel-ownership queries usable across the schema cutover. Custom domains remain a future feature.
+
+- [Applications](integrations/applications.md): align the authoring list with shared page controls and entity cards, including search, lifecycle filters, resource/audience details and separate open/edit actions.
+
+- [Work Chat](integrations/work-chat.md#browser-host): use Chat/Chats consistently in published browser navigation, actions, sharing, customizations and recovery messages, including Application placements and external MCP App controls.
+
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
 
 - [Published browser appearance](integrations/work-chat.md#appearance-and-interface-language): Applications and Work Chats share three themes, independent system/light/dark modes, host-local preferences and browser-driven interface localization.

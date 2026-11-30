@@ -87,7 +87,7 @@
     <header>
       <h1 id="title">Everruns App</h1>
       <button id="refresh">Refresh</button>
-      <button id="stop" disabled>Stop conversation</button>
+      <button id="stop" disabled>Stop chat</button>
     </header>
     <p id="description"></p>
     <button id="open-browser" hidden>Open published app in browser</button>
@@ -96,16 +96,16 @@
       <label
         >Chat
         <select id="chat"></select></label
-      ><button id="new">New conversation</button>
+      ><button id="new">New chat</button>
     </div>
     <label
-      >Conversation
+      >Saved chat
       <select id="sessions">
-        <option value="">Choose a conversation</option>
+        <option value="">Choose a chat</option>
       </select></label
     >
     <p id="status" role="status">Opening app…</p>
-    <div id="messages" aria-label="Conversation"></div>
+    <div id="messages" aria-label="Chat messages"></div>
     <div id="questions"></div>
     <div id="approvals"></div>
     <div id="view">
@@ -231,7 +231,7 @@
         const result = await action("sessions.list");
         const rows = result.data || result.sessions || result;
         const select = $("sessions");
-        select.replaceChildren(el("option", "Choose a conversation"));
+        select.replaceChildren(el("option", "Choose a chat"));
         select.firstChild.value = "";
         for (const row of Array.isArray(rows) ? rows : []) {
           const option = el("option", row.title || row.id.slice(-10));
@@ -276,7 +276,7 @@
         $("chat").value = chat || "";
         await listSessions();
         if (session) await refresh();
-        else $("status").textContent = "Start a conversation or open a saved one.";
+        else $("status").textContent = "Start a chat or open a saved one.";
         resize();
       }
       async function refresh() {
@@ -374,7 +374,7 @@
             $("questions").append(
               el(
                 "p",
-                "This external app cannot collect secrets. Stop this conversation and open the published app to start a private browser conversation.",
+                "This external app cannot collect secrets. Stop this chat and open the published app to start a private browser chat.",
               ),
             );
             continue;
@@ -524,7 +524,7 @@
         if (busy) return;
         setSession(null);
         $("draft").focus();
-        $("status").textContent = "Write a message to start a new conversation.";
+        $("status").textContent = "Write a message to start a new chat.";
       };
       $("composer").onsubmit = (event) => event.preventDefault();
       $("send").onclick = async (event) => {

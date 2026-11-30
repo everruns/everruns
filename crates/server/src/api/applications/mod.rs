@@ -85,7 +85,7 @@ pub fn routes(state: AppState) -> Router {
         )
         .with_state(state)
 }
-#[utoipa::path(get, operation_id="application_host",path="/v1/application-hosts/{slug}",description="Resolve a published Application hostname.",params(("slug" = String, Path)),responses((status=200,description="Success",body=serde_json::Value),(status=401,description="Sign-in required"),(status=403,description="Access denied"),(status=404,description="Unavailable")),tag="applications")]
+#[utoipa::path(get, operation_id="application_host",path="/v1/application-hosts/{slug}",description="Resolve a published Application default hostname label or retained alias; organization-local slugs are not addresses.",params(("slug" = String, Path)),responses((status=200,description="Success",body=serde_json::Value),(status=401,description="Sign-in required"),(status=403,description="Access denied"),(status=404,description="Unavailable")),tag="applications")]
 async fn application_host(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -93,7 +93,7 @@ async fn application_host(
     let row = state
         .rooms
         .db
-        .application_by_slug(&slug)
+        .application_by_host(&slug)
         .await
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;

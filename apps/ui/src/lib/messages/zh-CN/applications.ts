@@ -4,6 +4,26 @@ export const messages: Readonly<Record<string, string>> = {
     "在 MCP Apps 宿主中连接此地址。访问权限遵循已发布的受众设置。",
   "Copy MCP address": "复制 MCP 地址",
 
+  "URL slug": "URL 标识",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "在此组织内唯一。仅设置一次；默认地址会附加随机后缀。",
+  "Default address": "默认地址",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "为此应用生成一次。重命名应用不会改变其地址。",
+  "Previous addresses": "以前的地址",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "这些地址仍会打开此应用，并遵循其当前的受众和发布设置。",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "停止公开访问并保留地址。资源和聊天记录将保留。",
+  "Search applications": "搜索应用",
+  "Application status": "应用状态",
+  "No applications match your filters.": "没有符合筛选条件的应用。",
+  "{count} Chat": "{count} 个聊天",
+  "{count} Chats": "{count} 个聊天",
+  "{count} Room": "{count} 个房间",
+  "{count} Rooms": "{count} 个房间",
+  "{count} Memory": "{count} 个记忆库",
+  "{count} Memories": "{count} 个记忆库",
   "A separate application identity for anyone accepted by the identity provider.":
     "为身份提供商认可的每个人创建独立的应用身份。",
   "Add a resource": "添加一个资源",

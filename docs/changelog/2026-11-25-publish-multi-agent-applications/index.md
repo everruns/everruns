@@ -27,3 +27,8 @@ Self-hosted installations can enable the browser host with the new
 `everruns k8s up --applications-domain` options. See the
 [Kubernetes setup guide](/sre/runbooks/applications/) for identity, DNS, TLS and
 restricted database credentials. Automations remain reserved for the future runtime.
+
+## Update 2026-11-29
+
+Application slugs are now organization-scoped, with generated stable default addresses.
+[Existing addresses remain aliases](/changelog/2026-11-29-application-default-addresses/).
