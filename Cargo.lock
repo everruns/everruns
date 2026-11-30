@@ -4261,6 +4261,7 @@ dependencies = [
  "jsonwebtoken",
  "landlock",
  "libc",
+ "markkit",
  "moka",
  "opentelemetry",
  "opentelemetry-http",
@@ -5665,6 +5666,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "hayro-ccitt"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adbed896e99325bc312778bb9c9c289d795d51c12775c44dd5e4352f679c7e46"
+
+[[package]]
+name = "hayro-jbig2"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb5c7f3a4eb551c2bb7fa16e268f728d4bc2a5c9b090554b8dc0ee2503fb5840"
+dependencies = [
+ "hayro-ccitt",
+]
+
+[[package]]
+name = "hayro-jpeg2000"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e5e5f2b3de970707fc22fd956d8f44211602939d5e4588603afa919cb7b3740"
+
+[[package]]
+name = "hayro-syntax"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6ced8279487b029813f6cc05399099fa34df6fa23d8f7b0d41d972c49d5b30d"
+dependencies = [
+ "hayro-jbig2",
+ "hayro-jpeg2000",
+ "rustc-hash",
+ "smallvec",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7010,13 +7045,15 @@ checksum = "3e2e65a1a2e43cfcb47a895c4c8b10d1f4a61097f9f254f183aee60cad9c651d"
 [[package]]
 name = "markkit"
 version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d43fbeaef65c334d10c1ccabdffe0c0fdfe14759bdbd56048331016278a06da5"
+source = "git+https://github.com/everruns/markkit?rev=5d1aa7f982f0ba6e4a50ab804563a59058a519b6#5d1aa7f982f0ba6e4a50ab804563a59058a519b6"
 dependencies = [
  "calamine",
  "cfb",
  "ego-tree",
+ "hayro-syntax",
  "html5ever",
+ "miniz_oxide 0.9.1",
+ "pulldown-cmark",
  "quick-xml 0.42.0",
  "scraper",
  "serde",

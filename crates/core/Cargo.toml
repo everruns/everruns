@@ -24,6 +24,8 @@ categories = ["development-tools", "asynchronous"]
 exclude = ["testdata/", "src/ag_ui/spec/1.0/fixtures", "src/ag_ui/spec/1.0/conformance"]
 
 [dependencies]
+# Native document evidence belongs to builtins; minimal core stays parser-free.
+markkit = { git = "https://github.com/everruns/markkit", rev = "5d1aa7f982f0ba6e4a50ab804563a59058a519b6", version = "=0.3.3", optional = true, default-features = false, features = ["doclang"] }
 # Provider/LLM abstraction foundation (typed IDs, credential schema, user-facing
 # error taxonomy, capability identity, compact contracts, URL validation). Core
 # enables no concrete provider transport or provider-owned module re-exports.
@@ -119,7 +121,7 @@ ed25519-dalek = { version = "3", optional = true }
 # OTLP telemetry lives behind the explicit `otel` host feature.
 default = []
 engine = []
-builtins = ["dep:chrono-tz"]
+builtins = ["dep:chrono-tz", "dep:markkit"]
 ui-capabilities = ["builtins"]
 host = ["engine", "dep:zip", "dep:fs2", "dep:ignore", "dep:libc", "tokio/fs", "tokio/io-util"]
 execution-host = ["engine", "dep:zip"]

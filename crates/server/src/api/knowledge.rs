@@ -244,23 +244,40 @@ pub async fn get_knowledge_file_content(
         .map_err(|_| CommandError::forbidden("Knowledge permission required"))?;
     let service = KnowledgeService::from_ctx(&c);
     let collection = service.collection(c.org_id(), &key).await?;
+    if q.representation.as_deref() == Some("page") {
+        let bytes = service
+            .document_page(&collection, q.path.as_deref().unwrap_or("/"), &q)
+            .await?;
+        return Response::builder()
+            .header(header::CONTENT_TYPE, "image/png")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CACHE_CONTROL, "private, no-store")
+            .body(Body::from(bytes))
+            .map_err(|e| CommandError::internal(e.into()).into());
+    }
     let (v, bytes) = service
         .read_management_bytes(&collection, q.path.as_deref().unwrap_or("/"), &q)
         .await?;
     let offset = q.offset.unwrap_or(0);
-    let size = if q.extracted.unwrap_or(false) {
-        v.text_bytes as u64
-    } else {
-        v.size_bytes as u64
-    };
+    let (_, size, content_type) = crate::domains::knowledge::conversion::view(&v, &q)?;
+    let content_type = content_type.to_owned();
     if q.length.is_none() && q.offset.is_none() {
         let version_id = v.id;
         let extracted = q.extracted.unwrap_or(false);
         let path = q.path.unwrap_or_default();
-        let state = (service, collection, path, version_id, extracted, 0u64, size);
+        let state = (
+            service,
+            collection,
+            path,
+            version_id,
+            extracted,
+            q.representation.clone(),
+            0u64,
+            size,
+        );
         let stream = futures::stream::try_unfold(
             state,
-            |(service, c, path, version, extracted, offset, size)| async move {
+            |(service, c, path, version, extracted, representation, offset, size)| async move {
                 if offset >= size {
                     return Ok::<_, std::io::Error>(None);
                 }
@@ -275,6 +292,7 @@ pub async fn get_knowledge_file_content(
                         &PageQuery {
                             version: Some(version),
                             extracted: Some(extracted),
+                            representation: representation.clone(),
                             offset: Some(offset),
                             length: Some(crate::domains::knowledge::content::READ_LIMIT as u32),
                             ..Default::default()
@@ -288,19 +306,21 @@ pub async fn get_knowledge_file_content(
                 let next = offset + part.len() as u64;
                 Ok(Some((
                     axum::body::Bytes::from(part),
-                    (service, c, path, version, extracted, next, size),
+                    (
+                        service,
+                        c,
+                        path,
+                        version,
+                        extracted,
+                        representation,
+                        next,
+                        size,
+                    ),
                 )))
             },
         );
         return Response::builder()
-            .header(
-                header::CONTENT_TYPE,
-                if extracted {
-                    "text/plain; charset=utf-8"
-                } else {
-                    &v.mime_type
-                },
-            )
+            .header(header::CONTENT_TYPE, content_type.as_str())
             .header(header::CONTENT_LENGTH, size.to_string())
             .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
             .header(header::CONTENT_DISPOSITION, "attachment")
@@ -312,14 +332,7 @@ pub async fn get_knowledge_file_content(
     }
     Response::builder()
         .status(StatusCode::OK)
-        .header(
-            header::CONTENT_TYPE,
-            if q.extracted.unwrap_or(false) {
-                "text/plain; charset=utf-8"
-            } else {
-                &v.mime_type
-            },
-        )
+        .header(header::CONTENT_TYPE, content_type.as_str())
         .header("X-Knowledge-Version", v.id.to_string())
         .header("X-Knowledge-Size", size.to_string())
         .header("X-Next-Offset", (offset + bytes.len() as u64).to_string())

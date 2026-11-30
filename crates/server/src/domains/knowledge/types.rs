@@ -159,6 +159,10 @@ pub struct PageQuery {
     pub path: Option<String>,
     pub limit: Option<u32>,
     pub extracted: Option<bool>,
+    /// Named derived view: structured, doclang or page.
+    pub representation: Option<String>,
+    /// One-based source page for a page representation.
+    pub page: Option<u32>,
     pub version: Option<Uuid>,
     pub offset: Option<u64>,
     pub length: Option<u32>,

@@ -36,14 +36,23 @@ export interface FileSourceWrites {
 }
 
 export interface FileSource {
+  /** Optional immutable structured representation of a source document. */
+  document?(
+    path: string,
+    version?: string,
+  ): Promise<import("./document-preview").DocumentRepresentation>;
+  hasDocument?(path: string): boolean;
+  pageUrl?(path: string, page: number, version?: string): string | undefined;
   /** Cache key for this filesystem; undefined while its owner is still loading. */
   key: string | undefined;
   /** The folder the tree opens at. */
   root: string;
   list(path: string): Promise<FileInfo[]>;
-  read(path: string): Promise<SessionFile>;
+  /** Immutable revision, when this source versions its files. */
+  version?(path: string): string | undefined;
+  read(path: string, version?: string): Promise<SessionFile>;
   /** Raw bytes with their content type, for download and media playback. */
-  downloadUrl(path: string): string | undefined;
+  downloadUrl(path: string, version?: string): string | undefined;
   download?(path: string): Promise<Blob>;
   externalPreviewHref?: string;
   /** Sandboxed HTML preview endpoint, when the source has one. */

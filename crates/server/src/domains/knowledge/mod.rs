@@ -2,6 +2,7 @@
 pub mod catalog;
 pub mod commands;
 pub mod content;
+pub mod conversion;
 pub mod extraction;
 pub mod files;
 #[cfg(test)]

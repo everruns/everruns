@@ -103,7 +103,7 @@ impl KnowledgeService {
         if let Some((file, old)) = &previous
             && old.content_hash == stored.hash
             && old.mime_type == mime
-            && old.metadata["extractor"] == super::extraction::PROFILE
+            && old.metadata["extractor"] == super::extraction::profile()
             && old.metadata.get("user") == Some(&input.metadata)
             && file.indexable == indexable
             && file.readable == readable
@@ -137,11 +137,12 @@ impl KnowledgeService {
         let unchanged_content = previous.as_ref().filter(|(_, old)| {
             old.content_hash == stored.hash
                 && old.mime_type == mime
-                && old.metadata["extractor"] == super::extraction::PROFILE
+                && old.metadata["extractor"] == super::extraction::profile()
         });
         let (extracted, text_key, text_len) = if let Some((_, old)) = unchanged_content {
             (
                 super::extraction::Extracted {
+                    representation: None,
                     text: None,
                     metadata: old.metadata["document"].clone(),
                     warnings: serde_json::from_value(old.warnings.clone()).unwrap_or_default(),
@@ -150,6 +151,7 @@ impl KnowledgeService {
                         "over_budget" => "over_budget",
                         "failed" => "failed",
                         "partial" => "partial",
+                        "pending" => "pending",
                         _ => "unsupported",
                     },
                 },
@@ -157,12 +159,21 @@ impl KnowledgeService {
                 old.text_bytes as usize,
             )
         } else {
-            let extracted = if stored.bytes > EXTRACT_LIMIT as i64 {
+            let mut extracted = if stored.bytes > EXTRACT_LIMIT as i64 {
                 super::extraction::Extracted {
+                    representation: None,
                     text: None,
                     metadata: json!({}),
                     warnings: vec!["extraction_budget_exceeded_original_retained".into()],
                     status: "over_budget",
+                }
+            } else if super::conversion::enabled() && super::conversion::eligible(&p, &mime) {
+                super::extraction::Extracted {
+                    representation: None,
+                    text: None,
+                    metadata: json!({}),
+                    warnings: vec![],
+                    status: "pending",
                 }
             } else {
                 let name = p.clone();
@@ -182,6 +193,16 @@ impl KnowledgeService {
                 .await
                 .map_err(|_| CommandError::unavailable("Extraction interrupted"))?
             };
+            if let Some(representation) = extracted.representation.take() {
+                extracted.metadata["representation"] = super::conversion::store_representation(
+                    &store,
+                    c.org_id,
+                    version,
+                    representation,
+                )
+                .await
+                .map_err(CommandError::internal)?;
+            }
             let text_len = extracted.text.as_ref().map_or(0, |v| v.len());
             let text_key = if let Some(text) = &extracted.text {
                 Some(
@@ -195,7 +216,7 @@ impl KnowledgeService {
             };
             (extracted, text_key, text_len)
         };
-        let metadata = json!({"user":input.metadata,"document":extracted.metadata,"extractor":super::extraction::PROFILE});
+        let metadata = json!({"user":input.metadata,"document":extracted.metadata,"extractor":super::extraction::profile()});
         let file = previous
             .as_ref()
             .map(|(f, _)| f.id)
@@ -243,7 +264,9 @@ impl KnowledgeService {
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;
-        if c.indexing != "off" {
+        if extracted.status == "pending" {
+            sqlx::query("INSERT INTO knowledge_jobs(id,org_id,collection_id,file_id,version_id,kind,revision) VALUES($1,$2,$3,$4,$5,'convert',$6) ON CONFLICT DO NOTHING").bind(Uuid::now_v7()).bind(c.org_id).bind(c.id).bind(file).bind(version).bind(c.revision).execute(&mut *tx).await.map_err(db_error)?;
+        } else if c.indexing != "off" {
             sqlx::query("INSERT INTO knowledge_jobs(id,org_id,collection_id,file_id,version_id,kind,revision) VALUES($1,$2,$3,$4,$5,'index',$6) ON CONFLICT DO NOTHING").bind(Uuid::now_v7()).bind(c.org_id).bind(c.id).bind(file).bind(version).bind(c.revision).execute(&mut *tx).await.map_err(db_error)?;
         }
         tx.commit().await.map_err(db_error)?;
@@ -291,20 +314,7 @@ impl KnowledgeService {
                     .ok_or_else(|| CommandError::not_found("Knowledge version"))?,
             )
             .await?;
-        let extracted = q.extracted.unwrap_or(false);
-        let key = if extracted {
-            version
-                .text_key
-                .as_ref()
-                .ok_or_else(|| CommandError::bad_request("No text extraction; original retained"))?
-        } else {
-            &version.raw_key
-        };
-        let size = if extracted {
-            version.text_bytes as u64
-        } else {
-            version.size_bytes as u64
-        };
+        let (key, size, _) = super::conversion::view(&version, q)?;
         let bytes = Content::new(self.db.clone())
             .range(
                 key,

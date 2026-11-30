@@ -54177,6 +54177,10 @@ export interface operations {
         path?: string | null;
         limit?: number | null;
         extracted?: boolean | null;
+        /** @description Named derived view: structured, doclang or page. */
+        representation?: string | null;
+        /** @description One-based source page for a page representation. */
+        page?: number | null;
         version?: string | null;
         offset?: number | null;
         length?: number | null;
@@ -54375,6 +54379,10 @@ export interface operations {
         path?: string | null;
         limit?: number | null;
         extracted?: boolean | null;
+        /** @description Named derived view: structured, doclang or page. */
+        representation?: string | null;
+        /** @description One-based source page for a page representation. */
+        page?: number | null;
         version?: string | null;
         offset?: number | null;
         length?: number | null;
@@ -54491,6 +54499,10 @@ export interface operations {
         path?: string | null;
         limit?: number | null;
         extracted?: boolean | null;
+        /** @description Named derived view: structured, doclang or page. */
+        representation?: string | null;
+        /** @description One-based source page for a page representation. */
+        page?: number | null;
         version?: string | null;
         offset?: number | null;
         length?: number | null;
@@ -54527,6 +54539,10 @@ export interface operations {
         path?: string | null;
         limit?: number | null;
         extracted?: boolean | null;
+        /** @description Named derived view: structured, doclang or page. */
+        representation?: string | null;
+        /** @description One-based source page for a page representation. */
+        page?: number | null;
         version?: string | null;
         offset?: number | null;
         length?: number | null;

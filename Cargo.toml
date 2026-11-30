@@ -393,4 +393,6 @@ strip = false
 # SQLx 0.9.0 keeps an outdated SQLite links constraint even with SQLite disabled.
 # Backport the upstream bound change until a compatible release is available.
 [patch.crates-io]
+# Coordinated IR v3 support; use the same producer for transitive adapters.
+markkit = { git = "https://github.com/everruns/markkit", rev = "5d1aa7f982f0ba6e4a50ab804563a59058a519b6" }
 sqlx-sqlite = { path = "vendor/sqlx-sqlite" }

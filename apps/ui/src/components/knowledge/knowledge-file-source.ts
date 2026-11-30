@@ -39,6 +39,41 @@ async function fetchContent(url: string): Promise<Response> {
   return response;
 }
 
+// A historical link can name a much larger original than the current catalog
+// row. Enforce the preview budget on the selected response, including streams
+// without a Content-Length (or compressed responses).
+async function previewBytes(response: Response): Promise<ArrayBuffer | undefined> {
+  if (Number(response.headers.get("Content-Length")) > MAX_INLINE_ORIGINAL) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return undefined;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_INLINE_ORIGINAL) {
+        await reader.cancel();
+        return undefined;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes.buffer;
+}
+
 function toBase64(bytes: ArrayBuffer): string {
   let binary = "";
   const view = new Uint8Array(bytes);
@@ -83,14 +118,36 @@ export function knowledgeFileSource(
   canManage: boolean,
   /** Called after a folder lists, so a page can re-read `fileAt`. */
   onListed?: () => void,
+  pinnedVersion?: string,
 ): KnowledgeFileSource {
   const files = new Map<string, KnowledgeFile>();
   const id = collection?.id ?? "";
   const managed = collection?.sources?.find((source) => source.kind === "managed")?.id;
-  const writable = canManage && !!managed;
+  const writable = canManage && !!managed && !pinnedVersion;
 
   return {
-    key: collection && `knowledge:${collection.id}`,
+    key: collection && `knowledge:${collection.id}:${pinnedVersion ?? "current"}`,
+    hasDocument: (path) =>
+      !!(
+        files.get(path)?.version?.metadata as
+          | { document?: { representation?: unknown } }
+          | undefined
+      )?.document?.representation,
+    version: (path) => pinnedVersion ?? files.get(path)?.current_version,
+    async document(path, selectedVersion) {
+      const params = new URLSearchParams({ path, representation: "structured" });
+      const version = pinnedVersion ?? selectedVersion ?? files.get(path)?.current_version;
+      if (version) params.set("version", version);
+      return (
+        await fetchContent(`/api/v1/platform/knowledge/${id}/files/content?${params}`)
+      ).json();
+    },
+    pageUrl(path, page, selectedVersion) {
+      const params = new URLSearchParams({ path, representation: "page", page: String(page) });
+      const version = pinnedVersion ?? selectedVersion ?? files.get(path)?.current_version;
+      if (version) params.set("version", version);
+      return `/api/v1/platform/knowledge/${id}/files/content?${params}`;
+    },
     root: "/",
     fileAt: (path) => files.get(path),
     async list(path) {
@@ -119,7 +176,7 @@ export function knowledgeFileSource(
       onListed?.();
       return entries;
     },
-    async read(path): Promise<SessionFile> {
+    async read(path, selectedVersion): Promise<SessionFile> {
       const file = files.get(path);
       const info = entryInfo(
         id,
@@ -128,14 +185,15 @@ export function knowledgeFileSource(
         file?.version?.size_bytes ?? 0,
         file?.id,
       );
-      const version = file?.current_version;
+      const version = pinnedVersion ?? selectedVersion ?? file?.current_version;
       const size = file?.version?.size_bytes ?? 0;
       // Media and PDFs preview from their original bytes; everything else
       // shows the extracted text the agent reads.
       const media = getPreviewType(getFileExtension(path), "base64");
-      if (media !== "binary" && size <= MAX_INLINE_ORIGINAL) {
+      if (media !== "binary" && (version || size <= MAX_INLINE_ORIGINAL)) {
         const response = await fetchContent(knowledgeContentUrl(id, path, { version }));
-        return { ...info, content: toBase64(await response.arrayBuffer()), encoding: "base64" };
+        const bytes = await previewBytes(response);
+        return { ...info, content: bytes ? toBase64(bytes) : undefined, encoding: "base64" };
       }
       try {
         const response = await fetchContent(
@@ -147,9 +205,11 @@ export function knowledgeFileSource(
         return { ...info, content: undefined, encoding: "base64" };
       }
     },
-    downloadUrl: (path) =>
+    downloadUrl: (path, selectedVersion) =>
       collection
-        ? knowledgeContentUrl(id, path, { version: files.get(path)?.current_version })
+        ? knowledgeContentUrl(id, path, {
+            version: pinnedVersion ?? selectedVersion ?? files.get(path)?.current_version,
+          })
         : undefined,
     writes: writable
       ? {
@@ -165,14 +225,15 @@ export function useKnowledgeFileSource(
   collection: KnowledgeCollection | undefined,
   canManage: boolean,
   onListed?: () => void,
+  pinnedVersion?: string,
 ): KnowledgeFileSource {
   // Rebuild only when what the source depends on changes, not on every poll of
   // the collection (sync counts and jobs change while the tree stays put).
   const managed = collection?.sources?.find((source) => source.kind === "managed")?.id;
   const collectionId = collection?.id;
   return useMemo(
-    () => knowledgeFileSource(collection, canManage, onListed),
+    () => knowledgeFileSource(collection, canManage, onListed, pinnedVersion),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [collectionId, managed, canManage],
+    [collectionId, managed, canManage, pinnedVersion],
   );
 }

@@ -20538,6 +20538,32 @@
             }
           },
           {
+            "name": "representation",
+            "in": "query",
+            "description": "Named derived view: structured, doclang or page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "One-based source page for a page representation.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
             "name": "version",
             "in": "query",
             "required": false,
@@ -20910,6 +20936,32 @@
             }
           },
           {
+            "name": "representation",
+            "in": "query",
+            "description": "Named derived view: structured, doclang or page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "One-based source page for a page representation.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
             "name": "version",
             "in": "query",
             "required": false,
@@ -21173,6 +21225,32 @@
             }
           },
           {
+            "name": "representation",
+            "in": "query",
+            "description": "Named derived view: structured, doclang or page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "One-based source page for a page representation.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
             "name": "version",
             "in": "query",
             "required": false,
@@ -21304,6 +21382,32 @@
                 "boolean",
                 "null"
               ]
+            }
+          },
+          {
+            "name": "representation",
+            "in": "query",
+            "description": "Named derived view: structured, doclang or page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "One-based source page for a page representation.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
             }
           },
           {

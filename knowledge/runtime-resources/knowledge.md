@@ -49,8 +49,9 @@ file contents and current source progress.
 [Product documentation](../../docs/capabilities/knowledge.md) owns operational limits.
 
 The remaining sections describe contracts and extension directions, not a claim
-that every connector or extractor exists. PDF/OCR/transcription are outside
-Markkit's current supported formats; originals remain valid files. OKF metadata
+that every connector or extractor exists. Native-text PDF and DocLang conversion
+are supported; optional visual conversion uses a separately deployed service.
+Transcription remains outside the current scope; originals remain valid files. OKF metadata
 validation is paginated and lossless; complete authored-link linting and archive
 packaging are separate from retaining an OKF tree. Source refresh is explicit,
 versions have indefinite retention, and terabyte indexing throughput requires
@@ -119,6 +120,28 @@ extractor profile produces a new text view on normal subsequent ingestion or
 source refresh; original bytes and older versions remain intact. An extractor
 upgrade does not start a background rewrite by itself.
 
+## Structured representations and conversion
+
+Markkit IR v3 is the shared structured model, with native DocLang vocabulary plus
+authored Markkit semantics/provenance. DocLang is an exchange target, not a forced
+replacement for Markdown originals or typed Memory entries. Packed IR, exported
+DocLang and canonical text are stored beside immutable file versions. Search
+fragments follow document elements, with bounded windows for large elements;
+locators name the representation, element, page/bounds when supplied and exact
+text offsets. PDF bounds come from the source layout, never fabricated geometry.
+
+Optional deployment-owned conversion submits org-scoped jobs to Markkit's durable
+service. Polling checkpoints a remote job ID without exhausting retries. Completion
+recomputes text ranges locally and fences publication by collection revision,
+current source version and worker lease. It creates a new file version sharing the
+original bytes. Failure retains the original; pending input does not replace a
+previously published search projection. GPU inference is operationally separate
+from the platform and requires target-host qualification of its pinned stack.
+
+The [configuration guide](../../docs/how-to/document-conversion.md) owns settings;
+[Knowledge pages](../ui/knowledge-pages.md) owns viewer behavior. Typed extraction
+continues through its existing service, downstream from conversion.
+
 ## Optional indexing and explicit exclusions
 
 Offer three indexing choices: **off**, **lexical**, and **hybrid**. Lexical indexing
@@ -181,14 +204,14 @@ library. Fetch content through the source adapter, then pass bytes and MIME/name
 hints to Markkit with network fetching disabled in the extractor. Keep raw
 UTF-8 code and Markdown faithful rather than routing them through HTML conversion.
 
-At review time Markkit supports HTML, DOCX and spreadsheets; PDF remains an
-unsupported placeholder. Enable the required format features explicitly. Preserve
+Native ingestion supports HTML, DOCX, PPTX, spreadsheets, PDF and DocLang.
+Enable the required format features explicitly. Preserve
 its detected format, title, warnings and truncation statistics with the resulting
 representation. Run CPU-bound extraction off async executor threads and enforce
 input, archive expansion, cell, output and processing-time budgets.
 
-PDF, OCR, image understanding and audio/video transcription are explicit later
-extractor capabilities, preferably added through Markkit where appropriate.
+Visual PDFs and raster images use the optional separate conversion service
+described above. Audio/video transcription remains a future extractor capability.
 Unsupported originals remain mounted and discoverable by path/metadata. A preview
 or extracted text is never presented as the original, and extracted line numbers
 must not be reported as source page/slide/cell locations without a real mapping.

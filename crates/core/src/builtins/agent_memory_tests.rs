@@ -333,3 +333,26 @@ async fn tools_and_card_run_through_the_capability() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn recall_reads_doclang_evidence_as_content_without_metadata() {
+    let (fs, session) = session_with(&["agent"]).await;
+    fs.write_file(session, "/memory/agent/evidence/invoice.DCLG", r#"<doclang><text><custom><private_metadata>unrelated secretword</private_metadata></custom>The invoice total is 42 euros.</text></doclang>"#, "text").await.unwrap();
+    let config = AgentMemoryConfig::default();
+    let engine = MemoryEngine::new(&fs, session, &config);
+    let hits = engine
+        .recall(&RecallQuery {
+            text: "invoice total".into(),
+            include_files: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    let RecallHit::File { file, .. } = &hits[0] else {
+        panic!("expected evidence file")
+    };
+    assert!(file.excerpt.contains("42 euros"));
+    assert!(!file.excerpt.contains("<text>"));
+    assert!(!file.excerpt.contains("secretword"));
+}

@@ -25,3 +25,7 @@ Collections preserve frontmatter and annotations, update indexes incrementally, 
 
 Hosted deployments can persist Knowledge in S3 without moving existing inline
 workspace files or image bytes.
+
+## Update 2026-11-30
+
+[Structured document views](/changelog/2026-11-30-structured-documents/) add DocLang and PDF extraction, versioned element citations, and an optional conversion service for visual documents.

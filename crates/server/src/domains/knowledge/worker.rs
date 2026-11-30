@@ -12,13 +12,18 @@ impl KnowledgeService {
                 .await
             {
                 Ok(c) => c,
-                Err(e) if e.status() == axum::http::StatusCode::NOT_FOUND => return Ok(()),
+                Err(e) if e.status() == axum::http::StatusCode::NOT_FOUND => return Ok(true),
                 Err(e) => return Err(e.into()),
             };
             if c.revision != job.revision {
-                return Ok(());
+                return Ok(true);
             }
             match job.kind.as_str() {
+                "convert" => {
+                    if !self.convert_file(&c, &job).await? {
+                        return Ok(false);
+                    }
+                }
                 "index" => self.index_file(&c, &job).await?,
                 "source" => self.sync_source(&c, &job).await?,
                 "reindex" => {
@@ -29,19 +34,26 @@ impl KnowledgeService {
                             break;
                         }
                         for file in files {
-                            self.enqueue(&c, "index", None, Some(file.id), file.current_version)
-                                .await?;
+                            let pending:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM knowledge_versions WHERE org_id=$1 AND id=$2 AND extraction_status='pending')").bind(c.org_id).bind(file.current_version).fetch_one(self.db.tx_pool()).await?;
+                            self.enqueue(
+                                &c,
+                                if pending { "convert" } else { "index" },
+                                None,
+                                Some(file.id),
+                                file.current_version,
+                            )
+                            .await?;
                             after = file.path;
                         }
                         if !self.heartbeat(&job, &after).await? {
-                            return Ok(());
+                            return Ok(true);
                         }
                     }
                     self.publish_generation(&c).await?;
                 }
                 _ => {}
             };
-            anyhow::Ok(())
+            anyhow::Ok(true)
         };
         // Keep source fetches and slow embedding batches leased independently of
         // their progress checkpoints. Dropping the future fences publication;
@@ -58,7 +70,10 @@ impl KnowledgeService {
         };
         let result = tokio::select! { result = processing => result, result = renew => result };
         match result {
-            Ok(()) => {
+            Ok(false) => {
+                sqlx::query("UPDATE knowledge_jobs SET status='pending',attempts=GREATEST(attempts-1,0),available_at=now()+interval '2 seconds',lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='running'").bind(job.id).bind(token).execute(self.db.tx_pool()).await?;
+            }
+            Ok(true) => {
                 sqlx::query("UPDATE knowledge_jobs SET status='done',lease_until=NULL WHERE id=$1 AND lease_token=$2").bind(job.id).bind(token).execute(self.db.tx_pool()).await?;
             }
             Err(_) => {
@@ -67,7 +82,10 @@ impl KnowledgeService {
                 } else {
                     "failed"
                 };
-                sqlx::query("UPDATE knowledge_jobs SET status=$3,last_error='Knowledge processing failed; check source access, extraction or indexer configuration',available_at=now()+make_interval(secs=>$4),lease_until=NULL WHERE id=$1 AND lease_token=$2").bind(job.id).bind(token).bind(status).bind((2i32.pow(job.attempts.min(8) as u32)*5) as f64).execute(self.db.tx_pool()).await?;
+                let failed_update=sqlx::query("UPDATE knowledge_jobs SET status=$3,last_error='Knowledge processing failed; check source access, extraction or indexer configuration',available_at=now()+make_interval(secs=>$4),lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>now()").bind(job.id).bind(token).bind(status).bind((2i32.pow(job.attempts.min(8) as u32)*5) as f64).execute(self.db.tx_pool()).await?.rows_affected();
+                if failed_update == 1 && job.kind == "convert" && status == "failed" {
+                    sqlx::query("UPDATE knowledge_versions SET extraction_status='failed',warnings='[\"document_conversion_failed\"]'::jsonb WHERE org_id=$1 AND id=$2 AND extraction_status='pending'").bind(job.org_id).bind(job.version_id).execute(self.db.tx_pool()).await?;
+                }
                 if let Some(source) = job.source_id {
                     sqlx::query("UPDATE knowledge_sources SET sync_status='failed',last_error='Source sync failed; check the connection and source coordinates' WHERE org_id=$1 AND id=$2 AND EXISTS(SELECT 1 FROM knowledge_jobs j WHERE j.id=$3 AND j.lease_token=$4 AND j.status IN ('pending','failed'))").bind(job.org_id).bind(source).bind(job.id).bind(token).execute(self.db.tx_pool()).await?;
                 }
