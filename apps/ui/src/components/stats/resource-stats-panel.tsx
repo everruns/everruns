@@ -5,7 +5,12 @@ import { BarChart3, Clock, DollarSign, Play, Zap } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ResourceStats } from "@/lib/api/types";
-import { formatCompactNumber, formatCostUsd, formatDate, formatTokens } from "@/lib/formatting";
+import {
+  formatCompactNumber,
+  formatCostUsd,
+  formatDate,
+  formatTokens,
+} from "@/lib/formatting";
 
 interface ResourceStatsPanelProps {
   stats: ResourceStats | undefined;
@@ -13,7 +18,7 @@ interface ResourceStatsPanelProps {
   error: unknown;
 }
 
-function formatDuration(ms: number | null | undefined): string {
+export function formatStatsDuration(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return "0s";
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
@@ -21,7 +26,10 @@ function formatDuration(ms: number | null | undefined): string {
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
-  if (hours < 24) return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
+  if (hours < 24)
+    return remainingMinutes > 0
+      ? `${hours}h ${remainingMinutes}m`
+      : `${hours}h`;
   const days = Math.floor(hours / 24);
   const remainingHours = hours % 24;
   return remainingHours > 0 ? `${days}d ${remainingHours}h` : `${days}d`;
@@ -60,7 +68,11 @@ function StatCard({
   );
 }
 
-export function ResourceStatsPanel({ stats, isLoading, error }: ResourceStatsPanelProps) {
+export function ResourceStatsPanel({
+  stats,
+  isLoading,
+  error,
+}: ResourceStatsPanelProps) {
   const ui = useUiTranslations();
   const { displayLocale } = useLocale();
   if (isLoading) {
@@ -112,8 +124,8 @@ export function ResourceStatsPanel({ stats, isLoading, error }: ResourceStatsPan
         />
         <StatCard
           title={ui("Session Time")}
-          value={formatDuration(stats.total_session_duration_ms)}
-          detail={`Avg ${formatDuration(stats.avg_session_duration_ms)}`}
+          value={formatStatsDuration(stats.total_session_duration_ms)}
+          detail={`Avg ${formatStatsDuration(stats.avg_session_duration_ms)}`}
           icon={Clock}
         />
         <StatCard
@@ -148,17 +160,25 @@ export function ResourceStatsPanel({ stats, isLoading, error }: ResourceStatsPan
             </div>
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{ui("Active")}</span>
-              <span className="font-medium">{formatCompactNumber(stats.active_session_count)}</span>
+              <span className="font-medium">
+                {formatCompactNumber(stats.active_session_count)}
+              </span>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">{ui("Waiting for tools")}</span>
+              <span className="text-muted-foreground">
+                {ui("Waiting for tools")}
+              </span>
               <span className="font-medium">
-                {formatCompactNumber(stats.waiting_for_tool_results_session_count)}
+                {formatCompactNumber(
+                  stats.waiting_for_tool_results_session_count,
+                )}
               </span>
             </div>
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{ui("Idle")}</span>
-              <span className="font-medium">{formatCompactNumber(stats.idle_session_count)}</span>
+              <span className="font-medium">
+                {formatCompactNumber(stats.idle_session_count)}
+              </span>
             </div>
           </CardContent>
         </Card>
@@ -169,27 +189,50 @@ export function ResourceStatsPanel({ stats, isLoading, error }: ResourceStatsPan
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-muted-foreground">{ui("First session")}</span>
+              <span className="text-muted-foreground">
+                {ui("First session")}
+              </span>
               <span className="text-right font-medium">
-                {formatOptionalDate(stats.first_session_at, displayLocale, ui("Never"))}
+                {formatOptionalDate(
+                  stats.first_session_at,
+                  displayLocale,
+                  ui("Never"),
+                )}
               </span>
             </div>
             <div className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-muted-foreground">{ui("Latest session")}</span>
+              <span className="text-muted-foreground">
+                {ui("Latest session")}
+              </span>
               <span className="text-right font-medium">
-                {formatOptionalDate(stats.last_session_at, displayLocale, ui("Never"))}
+                {formatOptionalDate(
+                  stats.last_session_at,
+                  displayLocale,
+                  ui("Never"),
+                )}
               </span>
             </div>
             <div className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-muted-foreground">{ui("Latest execution")}</span>
+              <span className="text-muted-foreground">
+                {ui("Latest execution")}
+              </span>
               <span className="text-right font-medium">
-                {formatOptionalDate(stats.last_execution_at, displayLocale, ui("Never"))}
+                {formatOptionalDate(
+                  stats.last_execution_at,
+                  displayLocale,
+                  ui("Never"),
+                )}
               </span>
             </div>
             <div className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-muted-foreground">{ui("Cached tokens")}</span>
+              <span className="text-muted-foreground">
+                {ui("Cached tokens")}
+              </span>
               <span className="text-right font-medium">
-                {formatTokens(stats.total_cache_read_tokens + stats.total_cache_creation_tokens)}
+                {formatTokens(
+                  stats.total_cache_read_tokens +
+                    stats.total_cache_creation_tokens,
+                )}
               </span>
             </div>
           </CardContent>

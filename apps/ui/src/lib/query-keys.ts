@@ -17,16 +17,27 @@ export const queryKeys = {
     all: ["agents"] as const,
     list: (includeArchived = false) => ["agents", { includeArchived }] as const,
     detail: (agentId: string) => ["agent", agentId] as const,
-    stats: (org?: string, agentId?: string) => ["agent", org, agentId, "stats"] as const,
+    stats: (org?: string, agentId?: string) =>
+      ["agent", org, agentId, "stats"] as const,
+    statsBreakdown: (
+      org?: string,
+      agentId?: string,
+      period?: string,
+      timeZone?: string,
+    ) =>
+      ["agent", org, agentId, "stats", "breakdown", period, timeZone] as const,
     activity: () => ["agents", "activity"] as const,
-    mcpAttachments: (agentId?: string) => ["agent", agentId, "mcp-attachments"] as const,
-    viewSettings: (agentId: string) => ["agent", agentId, "view-settings"] as const,
+    mcpAttachments: (agentId?: string) =>
+      ["agent", agentId, "mcp-attachments"] as const,
+    viewSettings: (agentId: string) =>
+      ["agent", agentId, "view-settings"] as const,
   },
 
   agentChannels: {
     all: (agentId: string) => ["agent-channels", agentId] as const,
     list: (agentId: string) => ["agent-channels", agentId, "list"] as const,
-    detail: (agentId: string, channelId: string) => ["agent-channels", agentId, channelId] as const,
+    detail: (agentId: string, channelId: string) =>
+      ["agent-channels", agentId, channelId] as const,
     keys: (agentId: string, channelId: string) =>
       ["agent-channels", agentId, channelId, "keys"] as const,
   },
@@ -41,7 +52,8 @@ export const queryKeys = {
   agentGithub: {
     all: ["agent-github"] as const,
     status: (agentId: string) => ["agent-github", agentId, "status"] as const,
-    repositories: (identityId: string) => ["agent-github", identityId, "repositories"] as const,
+    repositories: (identityId: string) =>
+      ["agent-github", identityId, "repositories"] as const,
   },
 
   // Agent example queries
@@ -53,9 +65,11 @@ export const queryKeys = {
   // Harness queries
   harnesses: {
     all: ["harnesses"] as const,
-    list: (includeArchived = false) => ["harnesses", { includeArchived }] as const,
+    list: (includeArchived = false) =>
+      ["harnesses", { includeArchived }] as const,
     detail: (harnessId: string) => ["harness", harnessId] as const,
-    stats: (org?: string, harnessId?: string) => ["harness", org, harnessId, "stats"] as const,
+    stats: (org?: string, harnessId?: string) =>
+      ["harness", org, harnessId, "stats"] as const,
   },
 
   // Harness example queries
@@ -74,29 +88,54 @@ export const queryKeys = {
       offset?: number,
       limit?: number,
       includeArchived = false,
-    ) => ["sessions", org, agentId ?? "all", offset ?? 0, limit ?? 20, includeArchived] as const,
+    ) =>
+      [
+        "sessions",
+        org,
+        agentId ?? "all",
+        offset ?? 0,
+        limit ?? 20,
+        includeArchived,
+      ] as const,
     byAgent: (agentId: string) => ["sessions", "agent", agentId] as const,
     /**
      * The filtered operational list (EVE-853). `filters` is the serialized
      * filter set, so it stays under `["sessions"]` and a create/update
      * invalidation refreshes every filtered view at once.
      */
-    filtered: (org?: string, filters?: string, offset?: number, limit?: number) =>
-      ["sessions", "filtered", org, filters ?? "", offset ?? 0, limit ?? 20] as const,
+    filtered: (
+      org?: string,
+      filters?: string,
+      offset?: number,
+      limit?: number,
+    ) =>
+      [
+        "sessions",
+        "filtered",
+        org,
+        filters ?? "",
+        offset ?? 0,
+        limit ?? 20,
+      ] as const,
     /** Facet counts and masthead metrics for a filter set. */
-    facets: (org?: string, filters?: string) => ["sessions", "facets", org, filters ?? ""] as const,
-    detail: (org?: string, sessionId?: string) => ["session", org, sessionId] as const,
+    facets: (org?: string, filters?: string) =>
+      ["sessions", "facets", org, filters ?? ""] as const,
+    detail: (org?: string, sessionId?: string) =>
+      ["session", org, sessionId] as const,
     contextReport: (org?: string, sessionId?: string) =>
       ["session", org, sessionId, "context-report"] as const,
-    cost: (org?: string, sessionId?: string) => ["session", org, sessionId, "cost"] as const,
+    cost: (org?: string, sessionId?: string) =>
+      ["session", org, sessionId, "cost"] as const,
     approvalMode: (org?: string, sessionId?: string) =>
       ["session", org, sessionId, "approval-mode"] as const,
-    run: (org?: string, sessionId?: string) => ["session", org, sessionId, "run"] as const,
+    run: (org?: string, sessionId?: string) =>
+      ["session", org, sessionId, "run"] as const,
     work: (org?: string, sessionId?: string, turnId?: string) =>
       ["session", org, sessionId, "work", turnId ?? "latest"] as const,
     resolvedModel: (org?: string, sessionId?: string) =>
       ["session", org, sessionId, "resolved-model"] as const,
-    approvalEvents: (sessionId?: string) => ["session", sessionId, "approval-events"] as const,
+    approvalEvents: (sessionId?: string) =>
+      ["session", sessionId, "approval-events"] as const,
     approvalAudit: (org?: string, sessionId?: string) =>
       ["session", org, sessionId, "approval-audit"] as const,
     participants: (org?: string, sessionId?: string) =>
@@ -124,7 +163,8 @@ export const queryKeys = {
     all: ["providers"] as const,
     list: () => ["providers"] as const,
     detail: (providerId: string) => ["providers", providerId] as const,
-    models: (providerId: string) => ["providers", providerId, "models"] as const,
+    models: (providerId: string) =>
+      ["providers", providerId, "models"] as const,
   },
 
   // LLM Model queries
@@ -137,8 +177,10 @@ export const queryKeys = {
   // Session files queries
   sessionFiles: {
     all: ["session-files"] as const,
-    list: (sessionId: string, path?: string) => ["session-files", sessionId, path ?? "/"] as const,
-    detail: (sessionId: string, path: string) => ["session-file", sessionId, path] as const,
+    list: (sessionId: string, path?: string) =>
+      ["session-files", sessionId, path ?? "/"] as const,
+    detail: (sessionId: string, path: string) =>
+      ["session-file", sessionId, path] as const,
   },
 
   // User queries
@@ -167,7 +209,8 @@ export const queryKeys = {
   declarativeCapabilities: {
     all: ["declarative-capabilities"] as const,
     list: () => ["declarative-capabilities"] as const,
-    detail: (capabilityId: string) => ["declarative-capability", capabilityId] as const,
+    detail: (capabilityId: string) =>
+      ["declarative-capability", capabilityId] as const,
   },
 
   // Durable queries
@@ -190,7 +233,8 @@ export const queryKeys = {
   // MCP Server queries
   mcpServers: {
     all: ["mcp-servers"] as const,
-    list: (includeArchived = false) => ["mcp-servers", { includeArchived }] as const,
+    list: (includeArchived = false) =>
+      ["mcp-servers", { includeArchived }] as const,
     catalog: (org?: string) => ["mcp-servers", "catalog", org] as const,
     usage: (serverId: string) => ["mcp-server", serverId, "usage"] as const,
     tools: (serverId: string) => ["mcp-server", serverId, "tools"] as const,
@@ -202,9 +246,12 @@ export const queryKeys = {
     all: ["organizations"] as const,
     detail: (orgId: string) => ["organization", orgId] as const,
     members: (orgId: string) => ["organization", orgId, "members"] as const,
-    invitations: (orgId: string) => ["organization", orgId, "invitations"] as const,
-    egressAllowlist: (orgId: string) => ["organization", orgId, "egress-allowlist"] as const,
-    everrunsGithubApp: (orgId: string) => ["organization", orgId, "everruns-github-app"] as const,
+    invitations: (orgId: string) =>
+      ["organization", orgId, "invitations"] as const,
+    egressAllowlist: (orgId: string) =>
+      ["organization", orgId, "egress-allowlist"] as const,
+    everrunsGithubApp: (orgId: string) =>
+      ["organization", orgId, "everruns-github-app"] as const,
   },
 
   invitations: {
@@ -227,7 +274,8 @@ export const queryKeys = {
   // User MCP servers (servers a person adds for themselves)
   userMcpServers: {
     all: ["user-mcp-servers"] as const,
-    list: (org?: string, identityId = "me") => ["user-mcp-servers", org, identityId] as const,
+    list: (org?: string, identityId = "me") =>
+      ["user-mcp-servers", org, identityId] as const,
     tools: (org: string | undefined, identityId: string, serverId: string) =>
       ["user-mcp-servers", org, identityId, "tools", serverId] as const,
   },
@@ -271,7 +319,8 @@ export const queryKeys = {
   sessionTasks: {
     all: ["session-tasks"] as const,
     list: (sessionId: string) => ["session-tasks", sessionId] as const,
-    detail: (sessionId: string, taskId: string) => ["session-task", sessionId, taskId] as const,
+    detail: (sessionId: string, taskId: string) =>
+      ["session-task", sessionId, taskId] as const,
   },
 
   // Org-wide task queries (cross-session Work view — EVE-756)
@@ -307,7 +356,8 @@ export const queryKeys = {
     detail: (memoryId: string) => ["memory", memoryId] as const,
     stores: ["memory-stores"] as const,
     entries: (memoryId: string) => ["memory-entries", memoryId] as const,
-    history: (memoryId: string, path = "") => ["memory-history", memoryId, path] as const,
+    history: (memoryId: string, path = "") =>
+      ["memory-history", memoryId, path] as const,
   },
 
   // Knowledge Index queries — split list/detail roots to avoid prefix collision
@@ -317,7 +367,8 @@ export const queryKeys = {
     list: (includeArchived = false, search = "") =>
       ["knowledge-indexes", { includeArchived, search }] as const,
     detail: (indexId: string) => ["knowledge-index", indexId] as const,
-    documents: (indexId: string) => ["knowledge-index", indexId, "documents"] as const,
+    documents: (indexId: string) =>
+      ["knowledge-index", indexId, "documents"] as const,
   },
 
   // Eval queries
@@ -327,20 +378,23 @@ export const queryKeys = {
     detail: (evalId: string) => ["eval", evalId] as const,
     cases: (evalId: string) => ["eval", evalId, "cases"] as const,
     runs: (evalId: string) => ["eval", evalId, "runs"] as const,
-    runDetail: (evalId: string, runId: string) => ["eval", evalId, "run", runId] as const,
+    runDetail: (evalId: string, runId: string) =>
+      ["eval", evalId, "run", runId] as const,
     experiments: (evalId: string) => ["eval", evalId, "experiments"] as const,
     allExperiments: ["evals", "experiments"] as const,
     experimentDetail: (evalId: string, experimentId: string) =>
       ["eval", evalId, "experiment", experimentId] as const,
     proposals: (agentId: string) => ["evals", "proposals", agentId] as const,
     findingFix: (issueId: string) => ["evals", "finding-fix", issueId] as const,
-    findingActions: (issueId: string) => ["evals", "finding-actions", issueId] as const,
+    findingActions: (issueId: string) =>
+      ["evals", "finding-actions", issueId] as const,
   },
 
   // Observer queries
   observers: {
     all: ["observers"] as const,
-    list: (includeArchived = false) => ["observers", { includeArchived }] as const,
+    list: (includeArchived = false) =>
+      ["observers", { includeArchived }] as const,
     detail: (observerId: string) => ["observer", observerId] as const,
     scores: (observerId: string) => ["observer", observerId, "scores"] as const,
     summary: (days: number, agentId?: string) =>

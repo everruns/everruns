@@ -17,6 +17,7 @@ import { messages as tracing } from "./messages/uk/tracing";
 import { messages as healthFixers } from "./messages/uk/health-fixers";
 import { messages as backgroundLimits } from "./messages/uk/background-limits";
 import { messages as monitoringTimeline } from "./messages/uk/monitoring-timeline";
+import { messages as agentStats } from "./messages/uk/agent-stats";
 import { messages as orgHome } from "./messages/uk/org-home";
 import { messages as runRequests } from "./messages/uk/run-requests";
 import { messages as costs } from "./messages/uk/costs";
@@ -82,6 +83,7 @@ export const uiMessages: Readonly<Record<string, string>> = Object.assign(
   externalWorker,
   backgroundLimits,
   monitoringTimeline,
+  agentStats,
   orgHome,
   runRequests,
   costs,
@@ -98,12 +100,13 @@ export const uiMessages: Readonly<Record<string, string>> = Object.assign(
 );
 
 /** Product catalogs use null-prototype maps so hostile lookup keys fall back safely. */
-export const uiMessagesByLocale: Readonly<Record<string, Readonly<Record<string, string>>>> =
-  Object.assign(Object.create(null), qualityMonitoring, {
-    uk: uiMessages,
-    fr,
-    de,
-    es,
-    "zh-CN": zh,
-    "en-GB": Object.assign(Object.create(null), britishMessages),
-  });
+export const uiMessagesByLocale: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = Object.assign(Object.create(null), qualityMonitoring, {
+  uk: uiMessages,
+  fr,
+  de,
+  es,
+  "zh-CN": zh,
+  "en-GB": Object.assign(Object.create(null), britishMessages),
+});

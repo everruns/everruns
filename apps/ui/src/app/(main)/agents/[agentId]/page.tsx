@@ -2,7 +2,10 @@
 
 import { useOrganization } from "@/hooks/use-organizations";
 import { agentModelId, agentModelValue } from "@/lib/agent-model-role";
-import { useLocale as useDisplayLocale, useUiTranslations } from "@/providers/locale-provider";
+import {
+  useLocale as useDisplayLocale,
+  useUiTranslations,
+} from "@/providers/locale-provider";
 
 import { useChatPageFilters } from "@/components/chat-mode/page-view-state";
 
@@ -15,7 +18,10 @@ import {
 import { AgentSourcePanel } from "@/components/agents/agent-source";
 import { useAgentSource } from "@/hooks/use-agent-source";
 import { exportAgentPackage } from "@/lib/api/agents";
-import { AgentMembersTab, agentMembers } from "@/components/agents/agent-members-tab";
+import {
+  AgentMembersTab,
+  agentMembers,
+} from "@/components/agents/agent-members-tab";
 
 // Agent page: one layout for reading and editing an agent.
 //
@@ -54,7 +60,7 @@ import {
   useAgent,
   useAgentCredentials,
   useAgentMcpAttachments,
-  useAgentStats,
+  useAgentStatsBreakdown,
   useCapabilities,
   useCopyAgent,
   useDeleteAgent,
@@ -108,9 +114,15 @@ import {
   SectionTabs,
 } from "@/components/layout";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
-import { AgentChecks, applyByteSpanReplacement } from "@/components/agents/agent-checks";
+import {
+  AgentChecks,
+  applyByteSpanReplacement,
+} from "@/components/agents/agent-checks";
 import { agentFilesSectionVisible } from "@/components/agents/agent-files-visibility";
-import { AgentConfigColumn, type AgentMoreRow } from "@/components/agents/agent-config-column";
+import {
+  AgentConfigColumn,
+  type AgentMoreRow,
+} from "@/components/agents/agent-config-column";
 import { AgentCostEstimate } from "@/components/agents/agent-cost-estimate";
 import { agentPluginsSummary } from "@/components/agents/agent-plugins-section";
 import { useInstalledPlugins } from "@/hooks/use-plugins";
@@ -134,10 +146,17 @@ import {
   resolveAgentTab,
   type AgentTab,
 } from "@/components/agents/agent-tabs";
-import { BRANDING_FIELDS, useAgentDraft } from "@/components/agents/use-agent-draft";
-import { ResourceStatsPanel } from "@/components/stats/resource-stats-panel";
+import {
+  BRANDING_FIELDS,
+  useAgentDraft,
+} from "@/components/agents/use-agent-draft";
+import { AgentStatsPanel } from "@/components/stats/agent-stats-panel";
 import { normalizeNetworkAccess } from "@/components/network-access-editor";
-import type { LatestHealthCheckRun, ModelWithProvider } from "@/lib/api/types";
+import type {
+  AgentStatsPeriod,
+  LatestHealthCheckRun,
+  ModelWithProvider,
+} from "@/lib/api/types";
 import type { WebMcpToolDefinition } from "@/lib/webmcp/types";
 import {
   getDisplayName,
@@ -163,7 +182,11 @@ import {
 } from "@/components/chat-mode/chat-change-mark";
 
 /** Shown on the More row. Empty means the provider's own output limit. */
-function maxOutputTokensSummary(value: string, locale: string, providerDefault: string): string {
+function maxOutputTokensSummary(
+  value: string,
+  locale: string,
+  providerDefault: string,
+): string {
   const trimmed = value.trim();
   if (!trimmed) return providerDefault;
   if (!/^\d+$/.test(trimmed)) return trimmed;
@@ -175,11 +198,17 @@ function healthSummary(latest: LatestHealthCheckRun | undefined): string {
   if (!run) return "Not run";
   if (run.status === "pending" || run.status === "running") return "Running";
   if (run.status === "failed") return "Failed";
-  const result = run.summary ? `${run.summary.passed}/${run.summary.total} passed` : "Completed";
+  const result = run.summary
+    ? `${run.summary.passed}/${run.summary.total} passed`
+    : "Completed";
   return latest.config_changed ? `${result} · outdated` : result;
 }
 
-export default function AgentDetailPage({ params }: { params: Promise<{ agentId: string }> }) {
+export default function AgentDetailPage({
+  params,
+}: {
+  params: Promise<{ agentId: string }>;
+}) {
   const { agentId } = use(params);
   return (
     <AgentChatBoundary agentId={agentId}>
@@ -188,7 +217,11 @@ export default function AgentDetailPage({ params }: { params: Promise<{ agentId:
   );
 }
 
-function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }) {
+function AgentDetailContent({
+  params,
+}: {
+  params: Promise<{ agentId: string }>;
+}) {
   const { displayLocale } = useDisplayLocale();
   const count = (n: number, singular: string, plural?: string) =>
     `${n} ${pluralize(n, singular, plural, displayLocale)}`;
@@ -200,7 +233,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   const deepLink = resolveAgentTab(tabParam);
   const [activeTab, setActiveTab] = useState<AgentTab>(deepLink.tab);
   useChatPageFilters({ tab: activeTab });
-  const [openSection, setOpenSection] = useState<AgentSettingsSection | null>(deepLink.section);
+  const [openSection, setOpenSection] = useState<AgentSettingsSection | null>(
+    deepLink.section,
+  );
   // Follow the address bar when it changes without a click (refresh already
   // lands here; back/forward and a replaced query must too).
   const [tabParamSeen, setTabParamSeen] = useState<string | null>(tabParam);
@@ -208,11 +243,17 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     setTabParamSeen(tabParam);
     setActiveTab(deepLink.tab);
   }
-  const [editRequested, setEditRequested] = useState(() => searchParams.get("mode") === "edit");
+  const [editRequested, setEditRequested] = useState(
+    () => searchParams.get("mode") === "edit",
+  );
   // `?sync=github` reopens the Sync dialog after connecting GitHub in this tab
   // (the fallback when the browser blocks the connect popup).
-  const [sourceOpen, setSourceOpen] = useState(() => searchParams.get("sync") === "github");
-  const [confirmAction, setConfirmAction] = useState<"archive" | "delete" | null>(null);
+  const [sourceOpen, setSourceOpen] = useState(
+    () => searchParams.get("sync") === "github",
+  );
+  const [confirmAction, setConfirmAction] = useState<
+    "archive" | "delete" | null
+  >(null);
   // Optional "Reason for this change", sent with Save and with Archive/Delete.
   const [saveReason, setSaveReason] = useState("");
   const [confirmReason, setConfirmReason] = useState("");
@@ -222,28 +263,47 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     if (!deepLink.recordSheet) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete("tab");
-    router.replace(`/agents/${agentId}${entitySheetSearch(params, deepLink.recordSheet)}`, {
-      scroll: false,
-    });
+    router.replace(
+      `/agents/${agentId}${entitySheetSearch(params, deepLink.recordSheet)}`,
+      {
+        scroll: false,
+      },
+    );
   }, [agentId, deepLink.recordSheet, router, searchParams]);
 
   const observersEnabled = useFeatureFlag("observers");
   const evalsEnabled = useFeatureFlag("evals");
   const { data: agent, isLoading: agentLoading } = useAgent(agentId);
   const { data: parentAgent } = useAgent(
-    agent?.owner_agent_id !== agentId ? (agent?.owner_agent_id ?? undefined) : undefined,
+    agent?.owner_agent_id !== agentId
+      ? (agent?.owner_agent_id ?? undefined)
+      : undefined,
   );
   const sourceQuery = useAgentSource(agentId);
-  const sourceManaged = !!sourceQuery.data && sourceQuery.data.mode !== "two_way";
+  const sourceManaged =
+    !!sourceQuery.data && sourceQuery.data.mode !== "two_way";
   const { data: harnesses } = useHarnesses();
   const { data: installedPlugins } = useInstalledPlugins();
-  usePageTitle(agent ? getDisplayName(agent, displayLocale) : null, ui("Agent"));
+  usePageTitle(
+    agent ? getDisplayName(agent, displayLocale) : null,
+    ui("Agent"),
+  );
   const { data: allCapabilities } = useCapabilities({ includeRetired: true });
   const { data: models } = useModels();
-  const { data: stats, isLoading: statsLoading, error: statsError } = useAgentStats(agentId);
+  const [statsPeriod, setStatsPeriod] = useState<AgentStatsPeriod>("30d");
+  const {
+    data: statsBreakdown,
+    isLoading: statsLoading,
+    error: statsError,
+  } = useAgentStatsBreakdown(
+    activeTab === "stats" ? agentId : undefined,
+    statsPeriod,
+  );
   const { data: mcpAttachments } = useAgentMcpAttachments(agentId);
   const { data: credentials } = useAgentCredentials(agentId);
-  const { data: serviceAccount } = useVirtualUser(agent?.service_virtual_user_id || undefined);
+  const { data: serviceAccount } = useVirtualUser(
+    agent?.service_virtual_user_id || undefined,
+  );
   const { data: latestHealth } = useLatestHealthCheckRun(agentId);
   const {
     data: channels,
@@ -251,7 +311,8 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     refetch: refetchChannels,
   } = useAgentChannels(agentId);
   const { data: triggers } = useAgentTriggers(agentId);
-  const integrationCount = channels && triggers ? channels.length + triggers.length : undefined;
+  const integrationCount =
+    channels && triggers ? channels.length + triggers.length : undefined;
   const updateAgent = useUpdateAgent();
   const deleteAgent = useDeleteAgent();
   const destroyAgent = useDestroyAgent();
@@ -275,11 +336,16 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   // rejects definition edits, archive and delete, so the page never offers
   // them. Bindings (service account, triggers, credentials) stay editable.
   const builtIn = !!agent?.is_built_in;
-  const showViews = !!agent && !builtIn && !externalAgent.data?.endpoint && can("agent.view");
+  const showViews =
+    !!agent && !builtIn && !externalAgent.data?.endpoint && can("agent.view");
   const viewSettings = useAgentViewSettings(agentId, showViews);
   const statusReadOnly = isReadOnlyStatus(agent?.status);
   const readOnly =
-    builtIn || statusReadOnly || sourceManaged || sourceQuery.isLoading || sourceQuery.isError;
+    builtIn ||
+    statusReadOnly ||
+    sourceManaged ||
+    sourceQuery.isLoading ||
+    sourceQuery.isError;
   const editing = editRequested && !!agent && !readOnly;
   const [draftConflict, setDraftConflict] = useState(false);
   const previousAgentUpdate = useRef(agent?.updated_at);
@@ -318,16 +384,27 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
         },
         pageLoaded ? chatDraft.adapter : undefined,
       ),
-    [registerPage, agentId, pageRoute, pageLabel, editing, pageLoaded, chatDraft.adapter],
+    [
+      registerPage,
+      agentId,
+      pageRoute,
+      pageLabel,
+      editing,
+      pageLoaded,
+      chatDraft.adapter,
+    ],
   );
 
   const modelMap = useMemo(
-    () => new Map<string, ModelWithProvider>((models ?? []).map((m) => [m.id, m])),
+    () =>
+      new Map<string, ModelWithProvider>((models ?? []).map((m) => [m.id, m])),
     [models],
   );
   const { data: organization } = useOrganization();
   // A research-role agent shows the model the org research model resolves to.
-  const agentModel = agent ? agentModelId(agentModelValue(agent), organization) : "";
+  const agentModel = agent
+    ? agentModelId(agentModelValue(agent), organization)
+    : "";
   const defaultModel = agentModel ? modelMap.get(agentModel) : undefined;
 
   // Leaving the page with unsaved edits asks first.
@@ -356,7 +433,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
       setActiveTab(tab);
       const href = agentTabHref(agentId, tab, searchParams);
       const query = searchParams.toString();
-      const currentHref = query ? `/agents/${agentId}?${query}` : `/agents/${agentId}`;
+      const currentHref = query
+        ? `/agents/${agentId}?${query}`
+        : `/agents/${agentId}`;
       if (href !== currentHref) router.replace(href, { scroll: false });
     },
     [agentId, router, searchParams],
@@ -385,8 +464,10 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     const result = draft.buildRequest();
     if (!result.ok) {
       selectTab("agent");
-      if (BRANDING_FIELDS.some((field) => result.errors[field])) setOpenSection("branding");
-      else if (result.errors.max_output_tokens) setOpenSection("max_output_tokens");
+      if (BRANDING_FIELDS.some((field) => result.errors[field]))
+        setOpenSection("branding");
+      else if (result.errors.max_output_tokens)
+        setOpenSection("max_output_tokens");
       return;
     }
     try {
@@ -411,7 +492,8 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   const openPlaygroundTool = useMemo<WebMcpToolDefinition>(
     () => ({
       name: "everruns_open_playground",
-      description: "Open Playground with the agent displayed on this Everruns page selected.",
+      description:
+        "Open Playground with the agent displayed on this Everruns page selected.",
       inputSchema: {
         type: "object",
         properties: {},
@@ -425,7 +507,10 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
       execute: async () => {
         webmcp.assertBinding(webmcp.bindingToken);
         if (!agent || agent.id !== agentId || agent.status !== "active") {
-          throw new DOMException("The bound agent is no longer active", "AbortError");
+          throw new DOMException(
+            "The bound agent is no longer active",
+            "AbortError",
+          );
         }
         await webmcp.requestApproval({
           title: "Open this agent in Playground?",
@@ -466,7 +551,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
       } catch (error) {
-        setExportError(error instanceof Error ? error.message : "Export failed");
+        setExportError(
+          error instanceof Error ? error.message : "Export failed",
+        );
       } finally {
         setExporting(false);
       }
@@ -538,7 +625,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   // section can judge which plugins this agent can run.
   const inheritedRefs = (() => {
     const harnessId = draft.fields.harness_id || agent.harness_id;
-    const byId = new Map((harnesses ?? []).map((harness) => [harness.id, harness]));
+    const byId = new Map(
+      (harnesses ?? []).map((harness) => [harness.id, harness]),
+    );
     const harness = harnessId ? byId.get(harnessId) : undefined;
     if (!harness) return [];
     return resolveHarnessInheritance(harness, byId).chain.flatMap((link) =>
@@ -552,7 +641,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   const brandingParts = [
     ...(agent.avatar ? ["Avatar"] : []),
     draft.fields.description.trim() ? ui("Description") : ui("No description"),
-    ...(draft.starters.length > 0 ? [count(draft.starters.length, "starter")] : []),
+    ...(draft.starters.length > 0
+      ? [count(draft.starters.length, "starter")]
+      : []),
   ];
   // Keep an open Files sheet available if the draft drops the last file.
   const showFiles =
@@ -563,10 +654,13 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
       harnesses,
       catalog: allCapabilities,
     }) || openSection === "files";
-  const externalEndpoint = builtIn ? null : (externalAgent.data?.endpoint ?? null);
+  const externalEndpoint = builtIn
+    ? null
+    : (externalAgent.data?.endpoint ?? null);
   const isExternal = !!externalEndpoint;
   const showExternalRow =
-    !builtIn && (isExternal || (!!externalAgent.data?.available && can("agent.dangerous")));
+    !builtIn &&
+    (isExternal || (!!externalAgent.data?.available && can("agent.dangerous")));
   const allMoreRows: AgentMoreRow[] = [
     {
       id: "localization",
@@ -618,7 +712,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     {
       id: "files",
       label: ui("Files"),
-      summary: draft.files.length ? count(draft.files.length, "file") : ui("None"),
+      summary: draft.files.length
+        ? count(draft.files.length, "file")
+        : ui("None"),
     },
     {
       id: "network",
@@ -626,8 +722,12 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
       summary:
         network.allowed.length || network.blocked.length
           ? [
-              ...(network.allowed.length ? [`${network.allowed.length} allowed`] : []),
-              ...(network.blocked.length ? [`${network.blocked.length} blocked`] : []),
+              ...(network.allowed.length
+                ? [`${network.allowed.length} allowed`]
+                : []),
+              ...(network.blocked.length
+                ? [`${network.blocked.length} blocked`]
+                : []),
             ].join(" · ")
           : ui("Inherited"),
     },
@@ -667,7 +767,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
         ? formatTokens(agent.usage.input_tokens + agent.usage.output_tokens)
         : ui("None"),
     },
-    ...(!builtIn ? [{ id: "tracing", label: ui("Tracing"), summary: ui("Destinations") }] : []),
+    ...(!builtIn
+      ? [{ id: "tracing", label: ui("Tracing"), summary: ui("Destinations") }]
+      : []),
     {
       id: "health",
       label: ui("Health check"),
@@ -687,17 +789,28 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   // usage still mean something for an external agent.
   const moreRows = isExternal
     ? allMoreRows.filter((row) =>
-        ["localization", "branding", "service", "tracing", "usage", "external"].includes(row.id),
+        [
+          "localization",
+          "branding",
+          "service",
+          "tracing",
+          "usage",
+          "external",
+        ].includes(row.id),
       )
     : allMoreRows;
   // Preview and Team describe Everruns execution; an external agent has neither.
   const shownTab: AgentTab =
-    isExternal && (activeTab === "preview" || activeTab === "agents") ? "agent" : activeTab;
+    isExternal && (activeTab === "preview" || activeTab === "agents")
+      ? "agent"
+      : activeTab;
 
   const canArchive = canEdit;
-  const canDelete = !builtIn && agent.status === "archived" && can("agent.dangerous");
+  const canDelete =
+    !builtIn && agent.status === "archived" && can("agent.dangerous");
   const canManage = can("agent.manage");
-  const confirmError = confirmAction === "delete" ? destroyAgent.error : deleteAgent.error;
+  const confirmError =
+    confirmAction === "delete" ? destroyAgent.error : deleteAgent.error;
   const confirmPending = deleteAgent.isPending || destroyAgent.isPending;
   const slackRemovalForbidden =
     !!channels && hasManagedSlackApps(channels) && !can("agent.dangerous");
@@ -797,18 +910,29 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
             ]
           : []),
       ]}
-      archive={canArchive ? { onSelect: () => setConfirmAction("archive") } : undefined}
-      delete={canDelete ? { onSelect: () => setConfirmAction("delete") } : undefined}
+      archive={
+        canArchive ? { onSelect: () => setConfirmAction("archive") } : undefined
+      }
+      delete={
+        canDelete ? { onSelect: () => setConfirmAction("delete") } : undefined
+      }
     />
   );
 
   const actions = editing ? (
     <>
-      <Button onClick={handleSave} disabled={updateAgent.isPending || draftConflict}>
+      <Button
+        onClick={handleSave}
+        disabled={updateAgent.isPending || draftConflict}
+      >
         <Check className="size-4" />
         {updateAgent.isPending ? ui("Saving...") : ui("Save changes")}
       </Button>
-      <Button variant="outline" onClick={handleDiscard} disabled={updateAgent.isPending}>
+      <Button
+        variant="outline"
+        onClick={handleDiscard}
+        disabled={updateAgent.isPending}
+      >
         {ui("Discard")}
       </Button>
     </>
@@ -852,7 +976,10 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                         label: getDisplayName(parentAgent, displayLocale),
                         href: `/agents/${parentAgent.id}`,
                       },
-                      { label: ui("Team"), href: `/agents/${parentAgent.id}?tab=agents` },
+                      {
+                        label: ui("Team"),
+                        href: `/agents/${parentAgent.id}?tab=agents`,
+                      },
                     ]
                   : []),
                 { label: displayName },
@@ -862,10 +989,16 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
             <PageMasthead
               icon={<AgentAvatar avatar={agent.avatar} size={38} />}
               entityId={agent.id}
-              title={<span className={getEntityNameClassName(agent.status)}>{displayName}</span>}
+              title={
+                <span className={getEntityNameClassName(agent.status)}>
+                  {displayName}
+                </span>
+              }
               badges={
                 <>
-                  <span className="font-mono text-xs text-muted-foreground">{agent.name}</span>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {agent.name}
+                  </span>
                   {editing ? (
                     <Badge variant="accent">
                       <Pencil />
@@ -883,7 +1016,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                     </Badge>
                   )}
                   {builtIn && <Badge variant="outline">{ui("Built-in")}</Badge>}
-                  {isExternal && <Badge variant="outline">{ui("External agent")}</Badge>}
+                  {isExternal && (
+                    <Badge variant="outline">{ui("External agent")}</Badge>
+                  )}
                 </>
               }
               description={
@@ -896,24 +1031,35 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                         "Changes apply to new sessions only. Running sessions keep the current definition.",
                       )
                   : builtIn
-                    ? ui("Managed by Everruns and read-only. Copy it to make an editable version.")
+                    ? ui(
+                        "Managed by Everruns and read-only. Copy it to make an editable version.",
+                      )
                     : undefined
               }
               meta={
                 editing ? (
-                  <ManagerNotesHint entityRef={agent.id} kind="agent" enabled={canManage} />
+                  <ManagerNotesHint
+                    entityRef={agent.id}
+                    kind="agent"
+                    enabled={canManage}
+                  />
                 ) : undefined
               }
               actions={
                 <>
                   {!isExternal && (
                     <AgentCostEstimate
-                      modelId={agentModelId(draft.fields.default_model_id, organization)}
+                      modelId={agentModelId(
+                        draft.fields.default_model_id,
+                        organization,
+                      )}
                       maxOutputTokens={draft.fields.max_output_tokens}
                       previewRequest={{
                         system_prompt: draft.fields.system_prompt,
                         harness_id:
-                          draft.fields.harness_id || agent.effective_harness?.id || undefined,
+                          draft.fields.harness_id ||
+                          agent.effective_harness?.id ||
+                          undefined,
                         capabilities: draft.capabilities,
                         initial_files: draft.files,
                         tools: agent.tools ?? [],
@@ -927,7 +1073,10 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
             />
 
             {paused && !editing && (
-              <Notice variant="warning" icon={<PauseCircle className="size-4" />}>
+              <Notice
+                variant="warning"
+                icon={<PauseCircle className="size-4" />}
+              >
                 <NoticeTitle>{ui("This agent is paused")}</NoticeTitle>
                 <NoticeDescription>
                   {ui(
@@ -988,7 +1137,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                   }}
                   items={getAgentTabItems(sessionCount, integrationCount, ui, {
                     evals: evalsEnabled,
-                    agents: isExternal ? undefined : agentMembers(agent)?.length,
+                    agents: isExternal
+                      ? undefined
+                      : agentMembers(agent)?.length,
                     preview: !isExternal,
                   })}
                   className="border-x border-t bg-background px-2"
@@ -1010,7 +1161,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                         value={draft.fields.system_prompt}
                         editing={editing}
                         onEdit={canEdit ? startEdit : undefined}
-                        onChange={(value) => draft.setField("system_prompt", value)}
+                        onChange={(value) =>
+                          draft.setField("system_prompt", value)
+                        }
                         error={draft.errors.system_prompt}
                         checks={
                           editing ? (
@@ -1044,7 +1197,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                     readOnly={readOnly}
                     allCapabilities={allCapabilities ?? []}
                     defaultModel={defaultModel}
-                    researchModel={modelMap.get(organization?.effective_research_model_id ?? "")}
+                    researchModel={modelMap.get(
+                      organization?.effective_research_model_id ?? "",
+                    )}
                     onStartEdit={startEdit}
                     moreRows={moreRows}
                     external={isExternal}
@@ -1069,7 +1224,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                       tools={agent.tools ?? []}
                     />
                   )}
-                  {shownTab === "agents" && <AgentMembersTab agent={agent} canEdit={canEdit} />}
+                  {shownTab === "agents" && (
+                    <AgentMembersTab agent={agent} canEdit={canEdit} />
+                  )}
                   {shownTab === "integrations" && (
                     <AgentIntegrationsPanel
                       agent={agent}
@@ -1077,9 +1234,19 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                     />
                   )}
                   {shownTab === "stats" && (
-                    <ResourceStatsPanel stats={stats} isLoading={statsLoading} error={statsError} />
+                    <AgentStatsPanel
+                      agent={agent}
+                      agentName={getDisplayName(agent, displayLocale)}
+                      breakdown={statsBreakdown}
+                      isLoading={statsLoading}
+                      error={statsError}
+                      period={statsPeriod}
+                      onPeriodChange={setStatsPeriod}
+                    />
                   )}
-                  {shownTab === "evals" && evalsEnabled && <AgentEvalsTab agentId={agentId} />}
+                  {shownTab === "evals" && evalsEnabled && (
+                    <AgentEvalsTab agentId={agentId} />
+                  )}
                   {shownTab === "sessions" && (
                     <AgentSessionsPanel
                       agentId={agentId}
@@ -1095,13 +1262,20 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
             </PageFooter>
           </PageContainer>
           {draftConflict && (
-            <p role="alert" className="mx-6 border border-accent bg-card p-3 text-sm">
+            <p
+              role="alert"
+              className="mx-6 border border-accent bg-card p-3 text-sm"
+            >
               {ui(
                 "The saved agent changed while you were editing. Your unsaved draft is kept. Discard it to review the latest definition before saving.",
               )}
             </p>
           )}
-          <ChatChangesToast name={displayName} canUndo={canEdit} editing={editing} />
+          <ChatChangesToast
+            name={displayName}
+            canUndo={canEdit}
+            editing={editing}
+          />
           <ChatDraftChangesToast />
 
           {/* The menu (and its sheets) is hidden in edit mode; `?sheet=` links such
@@ -1152,7 +1326,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>
-                  {confirmAction === "delete" ? ui("Delete agent") : ui("Archive agent")}
+                  {confirmAction === "delete"
+                    ? ui("Delete agent")
+                    : ui("Archive agent")}
                 </DialogTitle>
                 <DialogDescription>
                   {confirmAction === "delete"
@@ -1166,7 +1342,10 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                       )}
                 </DialogDescription>
                 {confirmAction && channels && (
-                  <SlackRemovalNotice channels={channels} action={confirmAction} />
+                  <SlackRemovalNotice
+                    channels={channels}
+                    action={confirmAction}
+                  />
                 )}
                 {slackRemovalForbidden && (
                   <p className="text-sm text-muted-foreground">
@@ -1178,7 +1357,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                 {channels === undefined && (
                   <p className="text-sm text-muted-foreground">
                     {channelsError
-                      ? ui("Could not check Slack connections. Reload before continuing.")
+                      ? ui(
+                          "Could not check Slack connections. Reload before continuing.",
+                        )
                       : ui("Checking Slack connections…")}
                   </p>
                 )}
@@ -1207,9 +1388,15 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                   {ui("Cancel")}
                 </Button>
                 <Button
-                  variant={confirmAction === "delete" ? "destructive" : "default"}
+                  variant={
+                    confirmAction === "delete" ? "destructive" : "default"
+                  }
                   onClick={handleConfirm}
-                  disabled={confirmPending || channels === undefined || slackRemovalForbidden}
+                  disabled={
+                    confirmPending ||
+                    channels === undefined ||
+                    slackRemovalForbidden
+                  }
                 >
                   {confirmAction === "delete"
                     ? destroyAgent.isPending

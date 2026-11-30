@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Suspense } from "react";
 import AgentPage from "@/app/(main)/agents/[agentId]/page";
 import { LocaleProvider } from "@/providers/locale-provider";
@@ -17,7 +25,9 @@ jest.mock("@/components/chat-mode/chat-mode-context", () => ({
   usePageChatMode: () => mockChatMode,
 }));
 jest.mock("@/components/chat-mode/agent-chat-boundary", () => ({
-  AgentChatBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  AgentChatBoundary: ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+  ),
 }));
 
 let mockSourceManaged = false;
@@ -76,8 +86,16 @@ jest.mock("next/navigation", () => ({
 
 jest.mock("next/link", () => ({
   __esModule: true,
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <span data-href={typeof href === "string" ? href : JSON.stringify(href)}>{children}</span>
+  default: ({
+    children,
+    href,
+  }: {
+    children: React.ReactNode;
+    href: string;
+  }) => (
+    <span data-href={typeof href === "string" ? href : JSON.stringify(href)}>
+      {children}
+    </span>
   ),
 }));
 
@@ -85,7 +103,9 @@ jest.mock("@/components/markdown/markdown-message", () => ({
   MarkdownMessage: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="markdown">{children}</div>
   ),
-  InlineMarkdownMessage: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  InlineMarkdownMessage: ({ children }: { children: React.ReactNode }) => (
+    <span>{children}</span>
+  ),
 }));
 
 jest.mock("@/components/agents/agent-preview", () => ({
@@ -106,7 +126,11 @@ jest.mock("@/components/agents/agent-health-check", () => ({
   AgentHealthCheck: () => <div data-testid="agent-health-check" />,
 }));
 jest.mock("@/components/agents/sandbox-policy-editor", () => ({
-  SandboxPolicyEditor: ({ onChange }: { onChange: (value: Record<string, unknown>) => void }) => (
+  SandboxPolicyEditor: ({
+    onChange,
+  }: {
+    onChange: (value: Record<string, unknown>) => void;
+  }) => (
     <button
       type="button"
       onClick={() =>
@@ -125,8 +149,8 @@ jest.mock("@/components/agents/sandbox-policy-editor", () => ({
     </button>
   ),
 }));
-jest.mock("@/components/stats/resource-stats-panel", () => ({
-  ResourceStatsPanel: () => <div>agent stats</div>,
+jest.mock("@/components/stats/agent-stats-panel", () => ({
+  AgentStatsPanel: () => <div>agent stats</div>,
 }));
 jest.mock("@/components/initial-files-editor", () => ({
   InitialFilesEditor: () => <div data-testid="initial-files-editor" />,
@@ -146,24 +170,39 @@ jest.mock("@/components/agents/agent-checks", () => ({
       </button>
     </div>
   ),
-  applyByteSpanReplacement: (text: string, _start: number, end: number, replacement: string) =>
-    replacement + text.slice(end),
+  applyByteSpanReplacement: (
+    text: string,
+    _start: number,
+    end: number,
+    replacement: string,
+  ) => replacement + text.slice(end),
 }));
 jest.mock("@/components/agents/capability-selector", () => ({
   CapabilitySelector: ({
     onChange,
   }: {
-    onChange: (selected: Array<{ ref: string; config: Record<string, unknown> }>) => void;
+    onChange: (
+      selected: Array<{ ref: string; config: Record<string, unknown> }>,
+    ) => void;
   }) => (
     <div data-testid="capability-selector">
-      <button type="button" onClick={() => onChange([{ ref: "memory", config: {} }])}>
+      <button
+        type="button"
+        onClick={() => onChange([{ ref: "memory", config: {} }])}
+      >
         Select memory
       </button>
     </div>
   ),
 }));
 jest.mock("@/components/models/model-picker", () => ({
-  ModelPicker: ({ value, onChange }: { value?: string; onChange: (value: string) => void }) => (
+  ModelPicker: ({
+    value,
+    onChange,
+  }: {
+    value?: string;
+    onChange: (value: string) => void;
+  }) => (
     <input
       aria-label="Default model"
       value={value ?? ""}
@@ -245,7 +284,11 @@ jest.mock("@/hooks", () => ({
   usePauseAgent: () => ({ ...mutation(), mutate: mockPause }),
   useResumeAgent: () => ({ ...mutation(), mutate: mockResume }),
   useHarnesses: () => mockUseHarnesses(),
-  useAgentStats: () => ({ data: undefined, isLoading: false, error: null }),
+  useAgentStatsBreakdown: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+  }),
   useAgentMcpAttachments: () => ({
     data: [{ name: "github" }, { name: "linear" }],
   }),
@@ -310,7 +353,9 @@ jest.mock("@/hooks/use-plugins", () => ({
   useInstalledPlugins: () => ({ data: [], isLoading: false }),
 }));
 jest.mock("@/hooks/use-organizations", () => ({
-  useOrganization: () => ({ data: { id: "org_1", effective_research_model_id: null } }),
+  useOrganization: () => ({
+    data: { id: "org_1", effective_research_model_id: null },
+  }),
 }));
 jest.mock("@/hooks/use-agent-github", () => ({
   useAgentGitHub: () => ({
@@ -328,7 +373,8 @@ jest.mock("@/providers/feature-flags-provider", () => ({
 
 const mockViewSettings = jest.fn();
 jest.mock("@/hooks/use-agent-view-settings", () => ({
-  useAgentViewSettings: (agentId: string, enabled: boolean) => mockViewSettings(agentId, enabled),
+  useAgentViewSettings: (agentId: string, enabled: boolean) =>
+    mockViewSettings(agentId, enabled),
   useReplaceAgentView: () => ({ isPending: false }),
 }));
 
@@ -393,7 +439,9 @@ describe("Agent breadcrumbs", () => {
       isLoading: false,
     }));
     await renderPage();
-    const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    const breadcrumb = within(
+      screen.getByRole("navigation", { name: "Breadcrumb" }),
+    );
     expect(breadcrumb.getByText("Parent agent")).toHaveAttribute(
       "data-href",
       "/agents/agent-parent",
@@ -406,11 +454,16 @@ describe("Agent breadcrumbs", () => {
 
   it("keeps a usable breadcrumb when the parent is unavailable", async () => {
     mockUseAgent.mockImplementation((id) => ({
-      data: id === "agent-parent" ? undefined : { ...mockAgent, owner_agent_id: "agent-parent" },
+      data:
+        id === "agent-parent"
+          ? undefined
+          : { ...mockAgent, owner_agent_id: "agent-parent" },
       isLoading: false,
     }));
     await renderPage();
-    const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    const breadcrumb = within(
+      screen.getByRole("navigation", { name: "Breadcrumb" }),
+    );
     expect(breadcrumb.getByText(mockAgent.display_name!)).toBeInTheDocument();
     expect(breadcrumb.queryByText("Team")).not.toBeInTheDocument();
   });
@@ -419,40 +472,58 @@ describe("Agent breadcrumbs", () => {
 describe("Agent views", () => {
   it("offers view configuration without any feature opt-in", async () => {
     await renderPage();
-    const more = within(screen.getByRole("navigation", { name: "More settings" }));
+    const more = within(
+      screen.getByRole("navigation", { name: "More settings" }),
+    );
     expect(more.getByRole("button", { name: /^Views/ })).toBeInTheDocument();
     expect(mockViewSettings).toHaveBeenCalledWith("agent-1", true);
   });
 
   it("opens a settings sheet from the Views row after Sandbox", async () => {
     await renderPage();
-    const more = within(screen.getByRole("navigation", { name: "More settings" }));
+    const more = within(
+      screen.getByRole("navigation", { name: "More settings" }),
+    );
     const sandbox = more.getByRole("button", { name: /^Sandbox/ });
     const views = more.getByRole("button", { name: /^Views/ });
     const settings = more.getAllByRole("button");
     expect(settings[settings.indexOf(sandbox) + 1]).toBe(views);
-    expect(screen.queryByRole("tab", { name: "Views" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "Views" }),
+    ).not.toBeInTheDocument();
     expect(mockViewSettings).toHaveBeenCalledWith("agent-1", true);
 
     fireEvent.click(views);
     const sheet = within(await screen.findByRole("dialog", { name: "Views" }));
-    expect(sheet.getByRole("option", { name: "Generated UI (A2UI)" })).toBeInTheDocument();
-    expect(sheet.getByRole("option", { name: "Custom HTML" })).toBeInTheDocument();
+    expect(
+      sheet.getByRole("option", { name: "Generated UI (A2UI)" }),
+    ).toBeInTheDocument();
+    expect(
+      sheet.getByRole("option", { name: "Custom HTML" }),
+    ).toBeInTheDocument();
   });
 });
 
 describe("External agent", () => {
   it("hides the External agent row where the installation does not allow it", async () => {
     await renderPage();
-    const more = within(screen.getByRole("navigation", { name: "More settings" }));
-    expect(more.queryByRole("button", { name: /External agent/ })).not.toBeInTheDocument();
+    const more = within(
+      screen.getByRole("navigation", { name: "More settings" }),
+    );
+    expect(
+      more.queryByRole("button", { name: /External agent/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("offers setup as a More row, not a card above the tabs", async () => {
     mockExternal = { available: true, endpoint: null };
     await renderPage();
-    const more = within(screen.getByRole("navigation", { name: "More settings" }));
-    fireEvent.click(more.getByRole("button", { name: /External agent\s*Not connected/ }));
+    const more = within(
+      screen.getByRole("navigation", { name: "More settings" }),
+    );
+    fireEvent.click(
+      more.getByRole("button", { name: /External agent\s*Not connected/ }),
+    );
     expect(screen.getByText("external agent sheet")).toBeInTheDocument();
   });
 
@@ -468,7 +539,9 @@ describe("External agent", () => {
     };
     await renderPage();
     expect(screen.queryByTestId("markdown")).not.toBeInTheDocument();
-    expect(screen.getByText("https://orders.example.workers.dev/")).toBeInTheDocument();
+    expect(
+      screen.getByText("https://orders.example.workers.dev/"),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Harness")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Default model")).not.toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
@@ -477,9 +550,15 @@ describe("External agent", () => {
       "Stats",
       "Sessions3",
     ]);
-    const more = within(screen.getByRole("navigation", { name: "More settings" }));
-    expect(more.queryByRole("button", { name: /^MCP/ })).not.toBeInTheDocument();
-    expect(more.queryByRole("button", { name: /Sandbox/ })).not.toBeInTheDocument();
+    const more = within(
+      screen.getByRole("navigation", { name: "More settings" }),
+    );
+    expect(
+      more.queryByRole("button", { name: /^MCP/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      more.queryByRole("button", { name: /Sandbox/ }),
+    ).not.toBeInTheDocument();
     expect(more.getByRole("button", { name: /Branding/ })).toBeInTheDocument();
     expect(
       more.getByRole("button", {
@@ -504,9 +583,15 @@ describe("AgentPage layout", () => {
         );
         await params;
       });
-      const more = within(screen.getByRole("navigation", { name: "Більше налаштувань" }));
-      expect(more.getByRole("button", { name: /Локалізація/ })).toBeInTheDocument();
-      fireEvent.click(more.getByRole("button", { name: /Максимум вихідних токенів/ }));
+      const more = within(
+        screen.getByRole("navigation", { name: "Більше налаштувань" }),
+      );
+      expect(
+        more.getByRole("button", { name: /Локалізація/ }),
+      ).toBeInTheDocument();
+      fireEvent.click(
+        more.getByRole("button", { name: /Максимум вихідних токенів/ }),
+      );
       expect(
         await screen.findByRole("spinbutton", {
           name: "Максимум вихідних токенів",
@@ -544,52 +629,85 @@ describe("AgentPage layout", () => {
     });
     await renderPage();
 
-    expect(screen.getByRole("tab", { name: "Channels and triggers 5" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Channels and triggers 5" }),
+    ).toBeInTheDocument();
   });
 
-  it.each(["channels", "triggers"])("hides the total until %s have loaded", async (pending) => {
-    mockUseAgentChannels.mockReturnValue({
-      data: pending === "channels" ? undefined : [{}],
-    });
-    mockUseAgentTriggers.mockReturnValue({
-      data: pending === "triggers" ? undefined : [{}],
-    });
-    await renderPage();
+  it.each(["channels", "triggers"])(
+    "hides the total until %s have loaded",
+    async (pending) => {
+      mockUseAgentChannels.mockReturnValue({
+        data: pending === "channels" ? undefined : [{}],
+      });
+      mockUseAgentTriggers.mockReturnValue({
+        data: pending === "triggers" ? undefined : [{}],
+      });
+      await renderPage();
 
-    expect(screen.getByRole("tab", { name: "Channels and triggers" })).toBeInTheDocument();
-  });
+      expect(
+        screen.getByRole("tab", { name: "Channels and triggers" }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("makes the system prompt the page and lists secondary settings with their values", async () => {
     await renderPage();
 
-    expect(screen.getByRole("heading", { name: "Test Agent" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Test Agent" }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("markdown")).toHaveTextContent("You are helpful");
     expect(screen.getByText("3 words · ~4 tokens")).toBeInTheDocument();
-    const more = within(screen.getByRole("navigation", { name: "More settings" }));
-    expect(more.getByRole("button", { name: /MCP\s*2 attached/ })).toBeInTheDocument();
-    expect(more.getByRole("button", { name: /Credentials\s*None/ })).toBeInTheDocument();
+    const more = within(
+      screen.getByRole("navigation", { name: "More settings" }),
+    );
+    expect(
+      more.getByRole("button", { name: /MCP\s*2 attached/ }),
+    ).toBeInTheDocument();
+    expect(
+      more.getByRole("button", { name: /Credentials\s*None/ }),
+    ).toBeInTheDocument();
     expect(
       more.getByRole("button", { name: /Service account\s*On first use/ }),
     ).toBeInTheDocument();
-    expect(more.queryByRole("button", { name: /Files/ })).not.toBeInTheDocument();
-    expect(more.getByRole("button", { name: /Network access\s*Inherited/ })).toBeInTheDocument();
-    expect(more.getByRole("button", { name: /Sandbox\s*None/ })).toBeInTheDocument();
+    expect(
+      more.queryByRole("button", { name: /Files/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      more.getByRole("button", { name: /Network access\s*Inherited/ }),
+    ).toBeInTheDocument();
+    expect(
+      more.getByRole("button", { name: /Sandbox\s*None/ }),
+    ).toBeInTheDocument();
     expect(
       more.getByRole("button", {
         name: /Max output tokens\s*Provider default/,
       }),
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText("Max output tokens")).not.toBeInTheDocument();
-    expect(more.getByRole("button", { name: /Health check\s*Not run/ })).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Max output tokens"),
+    ).not.toBeInTheDocument();
+    expect(
+      more.getByRole("button", { name: /Health check\s*Not run/ }),
+    ).toBeInTheDocument();
     // Status badge in view mode, Test in Playground is the primary action.
     expect(screen.getByText("active")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Test in Playground/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Save changes/ })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Test in Playground/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Save changes/ }),
+    ).not.toBeInTheDocument();
     // Opening the sheet hides the page, so this stays last.
     fireEvent.click(more.getByRole("button", { name: /Service account/ }));
-    expect(screen.getByRole("heading", { name: "Service account" })).toBeInTheDocument();
     expect(
-      screen.getByText("Connections the agent uses for operations configured to act as a service."),
+      screen.getByRole("heading", { name: "Service account" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Connections the agent uses for operations configured to act as a service.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -606,7 +724,9 @@ describe("AgentPage layout", () => {
     });
     await renderPage();
 
-    expect(screen.getByRole("button", { name: /Files\s*None/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Files\s*None/ }),
+    ).toBeInTheDocument();
 
     cleanup();
     mockUseAgent.mockReturnValue({
@@ -626,7 +746,9 @@ describe("AgentPage layout", () => {
     });
     await renderPage();
 
-    expect(screen.getByRole("button", { name: /Files\s*1 file/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Files\s*1 file/ }),
+    ).toBeInTheDocument();
   });
 
   it("shows the fixed Bashkit sandbox inherited from the Harness", async () => {
@@ -660,7 +782,9 @@ describe("AgentPage layout", () => {
   it("opens Playground setup with the Agent preselected without creating a session", async () => {
     await renderPage();
 
-    expect(screen.queryByRole("button", { name: /^Dry run$/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Dry run$/ }),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Test in Playground/ }));
 
     expect(mockCreateSession).not.toHaveBeenCalled();
@@ -680,10 +804,9 @@ describe("AgentPage layout", () => {
     await renderPage();
 
     // The open sheet is modal, so the page behind it is hidden from the a11y tree.
-    expect(screen.getByRole("tab", { name: "Agent", hidden: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      screen.getByRole("tab", { name: "Agent", hidden: true }),
+    ).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("agent credentials")).toBeInTheDocument();
   });
 
@@ -692,7 +815,9 @@ describe("AgentPage layout", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^MCP\s/ }));
     expect(await screen.findByText("agent mcp")).toBeInTheDocument();
-    expect(screen.getByText("Changes here save immediately.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Changes here save immediately."),
+    ).toBeInTheDocument();
   });
 
   it("lists every session on the Sessions tab", async () => {
@@ -729,7 +854,9 @@ describe("AgentPage layout", () => {
 
     expect(screen.getAllByText(/^Conversation \d$/)).toHaveLength(7);
     expect(screen.getAllByText("Archived")).toHaveLength(6);
-    expect(screen.getByText("7 sessions · Includes archived sessions")).toBeInTheDocument();
+    expect(
+      screen.getByText("7 sessions · Includes archived sessions"),
+    ).toBeInTheDocument();
   });
 
   it("keeps archived history included when paging through sessions", async () => {
@@ -746,13 +873,17 @@ describe("AgentPage layout", () => {
       limit: 20,
       includeArchived: true,
     });
-    expect(screen.getByText("Showing 21-21 of 21 sessions")).toBeInTheDocument();
+    expect(
+      screen.getByText("Showing 21-21 of 21 sessions"),
+    ).toBeInTheDocument();
   });
 
   it("writes the selected tab into the URL so a refresh keeps it", async () => {
     await renderPage();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Channels and triggers 0" }));
+    fireEvent.click(
+      screen.getByRole("tab", { name: "Channels and triggers 0" }),
+    );
 
     expect(screen.getByText("agent integrations")).toBeInTheDocument();
     expect(replace).toHaveBeenCalledWith("/agents/agent-1?tab=integrations", {
@@ -765,7 +896,10 @@ describe("AgentPage layout", () => {
     await renderPage();
 
     expect(screen.getByText("agent stats")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Stats" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Stats" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("returns to the bare agent path from another tab and keeps other query params", async () => {
@@ -797,8 +931,12 @@ describe("AgentPage layout", () => {
     });
     await renderPage();
 
-    expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit prompt" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Edit/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit prompt" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Default model")).not.toBeInTheDocument();
     expect(screen.getByText("Organization default")).toBeInTheDocument();
   });
@@ -807,7 +945,9 @@ describe("AgentPage layout", () => {
     mockSourceManaged = true;
     mockSearchParams = new URLSearchParams("mode=edit");
     await renderPage();
-    expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Edit/ }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Editing")).not.toBeInTheDocument();
     expect(screen.getByText("Agent source")).toBeInTheDocument();
   });
@@ -821,12 +961,22 @@ describe("AgentPage layout", () => {
     await renderPage();
 
     expect(screen.getByText("Built-in")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Save changes/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit prompt" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Edit/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Save changes/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit prompt" }),
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    const items = (await screen.findAllByRole("menuitem")).map(
+      (item) => item.textContent,
+    );
     expect(items).toContain("Copy");
     expect(items).not.toContain("Archive agent");
     expect(items).not.toContain("Delete agent");
@@ -845,9 +995,13 @@ describe("AgentPage edit mode", () => {
         "Changes apply to new sessions only. Running sessions keep the current definition.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Instructions" })).toHaveValue("You are helpful");
+    expect(screen.getByRole("textbox", { name: "Instructions" })).toHaveValue(
+      "You are helpful",
+    );
     expect(screen.getByRole("button", { name: /Discard/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Test in Playground/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Test in Playground/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getByTestId("capability-selector")).toBeInTheDocument();
     expect(screen.getAllByRole("tablist")).toHaveLength(1);
   });
@@ -856,7 +1010,9 @@ describe("AgentPage edit mode", () => {
     mockSearchParams = new URLSearchParams("mode=edit");
     await renderPage();
 
-    expect(screen.getByRole("textbox", { name: "Instructions" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Instructions" }),
+    ).toBeInTheDocument();
   });
 
   it("enters edit mode when a config control changes and saves one request", async () => {
@@ -889,7 +1045,9 @@ describe("AgentPage edit mode", () => {
   it("sends a max output tokens ceiling and clears it back to the provider default", async () => {
     await renderPage();
     expect(
-      screen.queryByText("Lower this if the provider says it can only afford fewer tokens."),
+      screen.queryByText(
+        "Lower this if the provider says it can only afford fewer tokens.",
+      ),
     ).not.toBeInTheDocument();
 
     fireEvent.click(
@@ -901,7 +1059,9 @@ describe("AgentPage edit mode", () => {
       name: "Max output tokens",
     });
     expect(
-      within(dialog).getByText("Lower this if the provider says it can only afford fewer tokens."),
+      within(dialog).getByText(
+        "Lower this if the provider says it can only afford fewer tokens.",
+      ),
     ).toBeInTheDocument();
     const field = within(dialog).getByRole("spinbutton", {
       name: "Max output tokens",
@@ -912,7 +1072,9 @@ describe("AgentPage edit mode", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(
       screen.getByRole("button", {
-        name: new RegExp(`Max output tokens\\s*${escapeRegExp((4096).toLocaleString())}`),
+        name: new RegExp(
+          `Max output tokens\\s*${escapeRegExp((4096).toLocaleString())}`,
+        ),
       }),
     ).toBeInTheDocument();
     await save();
@@ -927,7 +1089,9 @@ describe("AgentPage edit mode", () => {
     await renderPage();
     fireEvent.click(
       screen.getByRole("button", {
-        name: new RegExp(`Max output tokens\\s*${escapeRegExp((2048).toLocaleString())}`),
+        name: new RegExp(
+          `Max output tokens\\s*${escapeRegExp((2048).toLocaleString())}`,
+        ),
       }),
     );
     const reopened = await screen.findByRole("dialog", {
@@ -949,9 +1113,12 @@ describe("AgentPage edit mode", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Max output tokens",
     });
-    fireEvent.change(within(dialog).getByRole("spinbutton", { name: "Max output tokens" }), {
-      target: { value: "0" },
-    });
+    fireEvent.change(
+      within(dialog).getByRole("spinbutton", { name: "Max output tokens" }),
+      {
+        target: { value: "0" },
+      },
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await save();
 
@@ -959,11 +1126,12 @@ describe("AgentPage edit mode", () => {
     const invalid = await screen.findByRole("dialog", {
       name: "Max output tokens",
     });
-    expect(within(invalid).getByRole("spinbutton", { name: "Max output tokens" })).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-    expect(within(invalid).getByText("Enter a whole number of at least 1")).toBeInTheDocument();
+    expect(
+      within(invalid).getByRole("spinbutton", { name: "Max output tokens" }),
+    ).toHaveAttribute("aria-invalid", "true");
+    expect(
+      within(invalid).getByText("Enter a whole number of at least 1"),
+    ).toBeInTheDocument();
   });
 
   it("feeds unsaved prompt text to the checks and applies their fixes", async () => {
@@ -973,9 +1141,13 @@ describe("AgentPage edit mode", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Instructions" }), {
       target: { value: "Draft prompt" },
     });
-    expect(screen.getByTestId("checks-prompt")).toHaveTextContent("Draft prompt");
+    expect(screen.getByTestId("checks-prompt")).toHaveTextContent(
+      "Draft prompt",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Apply check fix" }));
-    expect(screen.getByRole("textbox", { name: "Instructions" })).toHaveValue("Fixed prompt");
+    expect(screen.getByRole("textbox", { name: "Instructions" })).toHaveValue(
+      "Fixed prompt",
+    );
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
@@ -1024,8 +1196,12 @@ describe("AgentPage edit mode", () => {
     await save();
 
     expect(mockUpdate).toHaveBeenCalledTimes(1);
-    expect(mockUpdate.mock.calls[0][0].request.description).toBe("Updated description");
-    expect(mockUpdate.mock.calls[0][0].request).not.toHaveProperty("harness_id");
+    expect(mockUpdate.mock.calls[0][0].request.description).toBe(
+      "Updated description",
+    );
+    expect(mockUpdate.mock.calls[0][0].request).not.toHaveProperty(
+      "harness_id",
+    );
   });
 
   it("includes network access edited in its sheet", async () => {
@@ -1051,7 +1227,9 @@ describe("AgentPage edit mode", () => {
     await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: /Sandbox/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Add Daytona sandbox" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add Daytona sandbox" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await save();
 
@@ -1074,7 +1252,9 @@ describe("AgentPage edit mode", () => {
     });
     await renderPage();
 
-    expect(screen.getByRole("button", { name: /Network access\s*1 allowed/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Network access\s*1 allowed/ }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Network access/ }));
     fireEvent.change(await screen.findByLabelText("Allowed hosts"), {
       target: { value: "" },
@@ -1097,7 +1277,10 @@ describe("AgentPage edit mode", () => {
     await save();
 
     expect(mockUpdate).not.toHaveBeenCalled();
-    expect(await screen.findByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
+    expect(await screen.findByLabelText("Name")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
   });
 });
 
@@ -1105,7 +1288,9 @@ describe("AgentPage pause and GitHub", () => {
   it("links the GitHub row to the agent's GitHub page", async () => {
     await renderPage();
 
-    const more = within(screen.getByRole("navigation", { name: "More settings" }));
+    const more = within(
+      screen.getByRole("navigation", { name: "More settings" }),
+    );
     const row = more.getByText("GitHub").closest("[data-href]");
     expect(row).toHaveAttribute("data-href", "/agents/agent-1/github");
     expect(row).toHaveTextContent("reviewer[bot]");
@@ -1114,8 +1299,12 @@ describe("AgentPage pause and GitHub", () => {
   it("pauses from the header menu after confirming", async () => {
     await renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Pause agent" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Pause agent" }),
+    );
     await waitFor(() => expect(mockPause).toHaveBeenCalledWith("agent-1"));
   });
 
@@ -1137,8 +1326,12 @@ describe("AgentPage entity actions", () => {
   it("puts History and Manager notes in the menu, not Version history", async () => {
     await renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    const items = (await screen.findAllByRole("menuitem")).map(
+      (item) => item.textContent,
+    );
     expect(items).toEqual([
       "Sync with GitHub",
       "Pause agent",
@@ -1159,7 +1352,9 @@ describe("AgentPage entity actions", () => {
     mockSearchParams = new URLSearchParams("sheet=history");
     await renderPage();
 
-    expect(await screen.findByText("No changes recorded yet.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("No changes recorded yet."),
+    ).toBeInTheDocument();
   });
 
   it("sends retired ?tab=versions links to the History sheet", async () => {
@@ -1187,14 +1382,20 @@ describe("AgentPage entity actions", () => {
     mockArchive.mockResolvedValue(undefined);
     await renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive agent" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Archive agent" }),
+    );
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Reason for this change/), {
       target: { value: "replaced by v2" },
     });
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Archive agent" }));
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Archive agent" }),
+      );
     });
     expect(mockArchive).toHaveBeenCalledWith({
       id: "agent-1",
@@ -1202,34 +1403,41 @@ describe("AgentPage entity actions", () => {
     });
   });
 
-  it.each(["archive", "delete"] as const)("explains Slack removal before %s", async (action) => {
-    mockUseAgentChannels.mockReturnValue({
-      data: [
-        {
-          channel_type: "slack",
-          channel_config: { slack_app_provisioned: true },
-        },
-      ],
-    });
-    if (action === "delete") {
-      mockUseAgent.mockReturnValue({
-        data: { ...mockAgent, status: "archived" },
-        isLoading: false,
+  it.each(["archive", "delete"] as const)(
+    "explains Slack removal before %s",
+    async (action) => {
+      mockUseAgentChannels.mockReturnValue({
+        data: [
+          {
+            channel_type: "slack",
+            channel_config: { slack_app_provisioned: true },
+          },
+        ],
       });
-    }
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    fireEvent.click(
-      await screen.findByRole("menuitem", {
-        name: action === "archive" ? "Archive agent" : "Delete agent",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/removed from Slack/)).toBeInTheDocument();
-    if (action === "archive") {
-      expect(within(dialog).getByText(/reinstall/)).toBeInTheDocument();
-    }
-  });
+      if (action === "delete") {
+        mockUseAgent.mockReturnValue({
+          data: { ...mockAgent, status: "archived" },
+          isLoading: false,
+        });
+      }
+      await renderPage();
+      fireEvent.click(
+        screen.getByRole("button", { name: "More actions for Test Agent" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", {
+          name: action === "archive" ? "Archive agent" : "Delete agent",
+        }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText(/removed from Slack/),
+      ).toBeInTheDocument();
+      if (action === "archive") {
+        expect(within(dialog).getByText(/reinstall/)).toBeInTheDocument();
+      }
+    },
+  );
 
   it("explains manual Slack removal when archiving a manually configured connection", async () => {
     mockUseAgentChannels.mockReturnValue({
@@ -1241,25 +1449,41 @@ describe("AgentPage entity actions", () => {
       ],
     });
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive agent" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Archive agent" }),
+    );
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/remove.*manually.*Slack/i)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/remove.*manually.*Slack/i),
+    ).toBeInTheDocument();
   });
 
   it("waits for Slack connections before allowing archive", async () => {
     mockUseAgentChannels.mockReturnValue({ data: undefined });
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive agent" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Archive agent" }),
+    );
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Checking Slack connections…")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Archive agent" })).toBeDisabled();
+    expect(
+      within(dialog).getByText("Checking Slack connections…"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Archive agent" }),
+    ).toBeDisabled();
     expect(mockArchive).not.toHaveBeenCalled();
   });
 
   it("requires integration deletion permission before archiving managed Slack apps", async () => {
-    mockCan.mockImplementation((policy: string) => policy !== "agent.dangerous");
+    mockCan.mockImplementation(
+      (policy: string) => policy !== "agent.dangerous",
+    );
     mockUseAgentChannels.mockReturnValue({
       data: [
         {
@@ -1269,13 +1493,21 @@ describe("AgentPage entity actions", () => {
       ],
     });
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive agent" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Archive agent" }),
+    );
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText(/requires permission to delete Agent integrations/),
+      within(dialog).getByText(
+        /requires permission to delete Agent integrations/,
+      ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Archive agent" })).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Archive agent" }),
+    ).toBeDisabled();
     expect(mockArchive).not.toHaveBeenCalled();
   });
 
@@ -1305,7 +1537,9 @@ describe("AgentPage entity actions", () => {
       }),
     ).toThrow(/read-only/);
     expect(screen.getByText("Agent source")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit prompt" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit prompt" }),
+    ).not.toBeInTheDocument();
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
@@ -1335,7 +1569,9 @@ describe("AgentPage entity actions", () => {
         system_prompt: "Chat edit",
       });
     });
-    expect(adapter!.read(snapshot.binding).values.system_prompt).toBe("Chat edit");
+    expect(adapter!.read(snapshot.binding).values.system_prompt).toBe(
+      "Chat edit",
+    );
 
     expect(mockUpdate).not.toHaveBeenCalled();
   });
@@ -1429,42 +1665,60 @@ describe("AgentPage entity actions", () => {
         </Suspense>,
       );
     });
-    expect(screen.getByRole("textbox", { name: "Instructions" })).toHaveValue("My unsaved prompt");
+    expect(screen.getByRole("textbox", { name: "Instructions" })).toHaveValue(
+      "My unsaved prompt",
+    );
     expect(screen.getByRole("button", { name: /Save changes/ })).toBeDisabled();
     expect(screen.getByRole("alert")).toHaveTextContent("saved agent changed");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    expect(screen.getByTestId("markdown")).toHaveTextContent("Chat saved prompt");
+    expect(screen.getByTestId("markdown")).toHaveTextContent(
+      "Chat saved prompt",
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows the manager notes hint only in edit mode", async () => {
     mockManagerNotes = { content: "Keep it kid friendly.", revision: 2 };
     await renderPage();
-    expect(screen.queryByText("This agent has manager notes")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("This agent has manager notes"),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit prompt" }));
-    expect(screen.getByText("This agent has manager notes")).toBeInTheDocument();
+    expect(
+      screen.getByText("This agent has manager notes"),
+    ).toBeInTheDocument();
   });
 });
 
 describe("Agent source menu", () => {
   it("opens source setup from the overflow menu", async () => {
     await renderPage();
-    expect(screen.queryByRole("button", { name: "Sync with GitHub" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Sync with GitHub" }));
+    expect(
+      screen.queryByRole("button", { name: "Sync with GitHub" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "More actions for Test Agent" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Sync with GitHub" }),
+    );
     expect(screen.getByRole("dialog")).toHaveTextContent("Source setup");
   });
-  it.each(["loading", "error"])("disables connection while source lookup is %s", async (state) => {
-    mockSourceLoading = state === "loading";
-    mockSourceError = state === "error" ? new Error("Unavailable") : null;
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
-    expect(await screen.findByRole("menuitem", { name: "Sync with GitHub" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-  });
+  it.each(["loading", "error"])(
+    "disables connection while source lookup is %s",
+    async (state) => {
+      mockSourceLoading = state === "loading";
+      mockSourceError = state === "error" ? new Error("Unavailable") : null;
+      await renderPage();
+      fireEvent.click(
+        screen.getByRole("button", { name: "More actions for Test Agent" }),
+      );
+      expect(
+        await screen.findByRole("menuitem", { name: "Sync with GitHub" }),
+      ).toHaveAttribute("aria-disabled", "true");
+    },
+  );
   it.each(["reader", "built-in", "archived", "connected"])(
     "hides the connection action for %s Agents",
     async (state) => {
@@ -1481,9 +1735,13 @@ describe("Agent source menu", () => {
         });
       if (state === "connected") mockSourceManaged = true;
       await renderPage();
-      fireEvent.click(screen.getByRole("button", { name: "More actions for Test Agent" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "More actions for Test Agent" }),
+      );
       await screen.findByRole("menuitem", { name: "Copy" });
-      expect(screen.queryByRole("menuitem", { name: "Sync with GitHub" })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("menuitem", { name: "Sync with GitHub" }),
+      ).not.toBeInTheDocument();
     },
   );
 });

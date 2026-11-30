@@ -1,3 +1,4 @@
+pub mod agent_breakdown;
 mod list_by_tags;
 mod run;
 // PostgreSQL repository: Sessions (instance of agentic loop), Pinned Sessions

@@ -11,7 +11,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Session details": "Session details",
   "Continue in chat": "Continue in chat",
   "Opening chat…": "Opening chat…",
-  "Could not open Platform Chat. Try again.": "Could not open Platform Chat. Try again.",
+  "Could not open Platform Chat. Try again.":
+    "Could not open Platform Chat. Try again.",
   "Help me investigate this issue. Check its current state, explain the cause and suggest what to do next.":
     "Help me investigate this issue. Check its current state, explain the cause and suggest what to do next.",
 
@@ -64,7 +65,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Model window": "Model window",
   "Last recorded request; the next request may differ.":
     "Last recorded request; the next request may differ.",
-  "No recent model context measurement.": "No recent model context measurement.",
+  "No recent model context measurement.":
+    "No recent model context measurement.",
   "Checkpoint storage is unavailable.": "Checkpoint storage is unavailable.",
   "Checkpoint storage has not been reported by this host.":
     "Checkpoint storage has not been reported by this host.",
@@ -125,7 +127,8 @@ export const messages: Readonly<Record<string, string>> = {
   Expand: "Expand",
   "Loading page": "Loading page",
   "Changes affect only this estimate.": "Changes affect only this estimate.",
-  "This content could not be displayed.": "This content could not be displayed.",
+  "This content could not be displayed.":
+    "This content could not be displayed.",
   "The message could not be sent.": "The message could not be sent.",
   Discard: "Discard",
   "Recovery storage is unavailable. Keep this tab open and copy unsent text before leaving.":
@@ -147,9 +150,12 @@ export const messages: Readonly<Record<string, string>> = {
   "Agent is the solid anchor. Icons inherit color from their surface; official integration logos and conventional action glyphs retain their identity.":
     "Agent is the solid anchor. Icons inherit colour from their surface; official integration logos and conventional action glyphs retain their identity.",
   "All organizations": "All organisations",
-  "All organizations you are a member of.": "All organisations you are a member of.",
-  "All organizations · platform-only monitoring": "All organisations · platform-only monitoring",
-  "All service agents in this organization": "All service agents in this organisation",
+  "All organizations you are a member of.":
+    "All organisations you are a member of.",
+  "All organizations · platform-only monitoring":
+    "All organisations · platform-only monitoring",
+  "All service agents in this organization":
+    "All service agents in this organisation",
   "You need permission to view sessions in this organization.":
     "You need permission to view sessions in this organisation.",
   "An organization search account. Searches bill its key.":
@@ -203,7 +209,8 @@ export const messages: Readonly<Record<string, string>> = {
     "Domain components inherit Slate behaviour through shared primitives.",
   "Dropdown selector for LLM models with favorites shown first":
     "Dropdown selector for LLM models with favourites shown first",
-  "Export one from another organization:": "Export one from another organisation:",
+  "Export one from another organization:":
+    "Export one from another organisation:",
   "Failed to create organization:": "Failed to create organisation:",
   "Failed to load organization": "Failed to load organisation",
   Favorites: "Favourites",
@@ -215,14 +222,18 @@ export const messages: Readonly<Record<string, string>> = {
   "List view of all models with toggle buttons to add/remove favorites":
     "List view of all models with toggle buttons to add/remove favourites",
   Localization: "Localisation",
-  "Localized display names and descriptions.": "Localised display names and descriptions.",
+  "Localized display names and descriptions.":
+    "Localised display names and descriptions.",
   "MCP server presets your organization registers once, with their transport and authentication, so agents and people can add them by name.":
     "MCP server presets your organisation registers once, with their transport and authentication, so agents and people can add them by name.",
-  "Manage organization defaults and memberships": "Manage organisation defaults and memberships",
-  "Manage organization provider accounts": "Manage organisation provider accounts",
+  "Manage organization defaults and memberships":
+    "Manage organisation defaults and memberships",
+  "Manage organization provider accounts":
+    "Manage organisation provider accounts",
   "Manage your organization, team and preferences.":
     "Manage your organisation, team and preferences.",
-  "Monitor agent behavior and quality over time.": "Monitor agent behaviour and quality over time.",
+  "Monitor agent behavior and quality over time.":
+    "Monitor agent behaviour and quality over time.",
   "No Slack workspace is connected yet. Ask an organization administrator to connect one here.":
     "No Slack workspace is connected yet. Ask an organisation administrator to connect one here.",
   "No members have been added to this organization yet.":
@@ -233,7 +244,8 @@ export const messages: Readonly<Record<string, string>> = {
     "No providers are connected yet. Ask an organisation admin to connect one.",
   "Nothing to create. Comments appear under the Everruns App's name, shared with every agent that uses it. It works only on GitHub accounts an admin of your organization already connected:":
     "Nothing to create. Comments appear under the Everruns App's name, shared with every agent that uses it. It works only on GitHub accounts an admin of your organisation already connected:",
-  "Only organization admins change defaults.": "Only organisation admins change defaults.",
+  "Only organization admins change defaults.":
+    "Only organisation admins change defaults.",
   "Only organization admins change web search defaults.":
     "Only organisation admins change web search defaults.",
   "Only organization admins connect, rotate or delete providers. You can see what is connected and which models it serves.":
@@ -258,7 +270,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Organization not found": "Organisation not found",
   "Organization settings": "Organisation settings",
   "Organization setup": "Organisation setup",
-  "Organization small model (or session)": "Organisation small model (or session)",
+  "Organization small model (or session)":
+    "Organisation small model (or session)",
   Organizations: "Organisations",
   "Pending organization and integration issues, and the actions that restore them. Reading or snoozing a notification does not resolve an issue.":
     "Pending organisation and integration issues, and the actions that restore them. Reading or snoozing a notification does not resolve an issue.",
@@ -270,17 +283,21 @@ export const messages: Readonly<Record<string, string>> = {
   "Production combo variant: fast 0.7s wave bars with brand navy-to-gold color ramp. Toggle dark mode to compare both themes.":
     "Production combo variant: fast 0.7s wave bars with brand navy-to-gold colour ramp. Toggle dark mode to compare both themes.",
   "Remove from favorites": "Remove from favourites",
-  "Search names, roles, animals, colors…": "Search names, roles, animals, colours…",
-  "Search pages, resources, organizations": "Search pages, resources, organisations",
+  "Search names, roles, animals, colors…":
+    "Search names, roles, animals, colours…",
+  "Search pages, resources, organizations":
+    "Search pages, resources, organisations",
   "Search the web with one web_search tool. Choose the search provider per agent (organization default, Automatic, model provider search, a search account such as Brave Search, Parallel or Cloudflare Web Search, or free search); free search answers when the chosen provider cannot. Results carry titles, links, sites, dates and snippets so the agent can cite them.":
     "Search the web with one web_search tool. Choose the search provider per agent (organisation default, Automatic, model provider search, a search account such as Brave Search, Parallel or Cloudflare Web Search, or free search); free search answers when the chosen provider cannot. Results carry titles, links, sites, dates and snippets so the agent can cite them.",
   "Select Organization": "Select Organisation",
-  "Selected organization only · adoption feature": "Selected organisation only · adoption feature",
+  "Selected organization only · adoption feature":
+    "Selected organisation only · adoption feature",
   "Send as Authorization: Bearer <token> or X-Everruns-Webhook-Token.":
     "Send as Authorisation: Bearer <token> or X-Everruns-Webhook-Token.",
   "Slack stopped accepting the saved credential. Reconnect once for the organization, then add agents with one click.":
     "Slack stopped accepting the saved credential. Reconnect once for the organisation, then add agents with one click.",
-  "The blue color of the sky is caused by": "The blue colour of the sky is caused by",
+  "The blue color of the sky is caused by":
+    "The blue colour of the sky is caused by",
   "The model's provider runs these searches itself: {value0}{value1}, on that provider's account (or on your Everruns balance for the Everruns LLM provider). They do not pass through this organization's network allowlist. Turn off to keep every search on your own network path.":
     "The model's provider runs these searches itself: {value0}{value1}, on that provider's account (or on your Everruns balance for the Everruns LLM provider). They do not pass through this organisation's network allowlist. Turn off to keep every search on your own network path.",
   "The organization also blocks": "The organisation also blocks",
@@ -316,7 +333,8 @@ export const messages: Readonly<Record<string, string>> = {
     "Triggered runs have no user account; they use the organisation account.",
   "Unable to load Knowledge. Check your organization permissions.":
     "Unable to load Knowledge. Check your organisation permissions.",
-  "Unset follows the organization default.": "Unset follows the organisation default.",
+  "Unset follows the organization default.":
+    "Unset follows the organisation default.",
   "Use a saved decision model and its provider account. Unset uses the organization decision default, or the legacy TypeSafe connection.":
     "Use a saved decision model and its provider account. Unset uses the organisation decision default, or the legacy TypeSafe connection.",
   "Use requires an explicit organization access grant.":
@@ -344,7 +362,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Agents inherit these destinations unless they customize routing. Personal Chat is excluded.":
     "Agents inherit these destinations unless they customise routing. Personal Chat is excluded.",
   "Organization health": "Organisation health",
-  "Organization admins manage trace exports.": "Organisation admins manage trace exports.",
+  "Organization admins manage trace exports.":
+    "Organisation admins manage trace exports.",
   "Use organization defaults": "Use organisation defaults",
   "Add to organization defaults": "Add to organisation defaults",
   "Manage organization destinations": "Manage organisation destinations",
@@ -353,7 +372,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Select and save a named Organization provider account before building.":
     "Select and save a named Organisation provider account before building.",
   "Organization users": "Organisation users",
-  "Members of this organization can sign in.": "Members of this organisation can sign in.",
+  "Members of this organization can sign in.":
+    "Members of this organisation can sign in.",
   "Organization default image model": "Organisation default image model",
   Customize: "Customise",
   Personalization: "Personalisation",

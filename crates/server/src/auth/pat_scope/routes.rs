@@ -363,6 +363,11 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         Write,
     ),
     ("GET", "/v1/platform/agents/{agent_id}/stats", Read),
+    (
+        "GET",
+        "/v1/platform/agents/{agent_id}/stats/breakdown",
+        Read,
+    ),
     ("GET", "/v1/platform/agents/{agent_id}/triggers", Read),
     ("POST", "/v1/platform/agents/{agent_id}/triggers", Write),
     (
