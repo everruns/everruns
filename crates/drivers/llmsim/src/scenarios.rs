@@ -108,7 +108,12 @@ pub(crate) fn play(
         }
     };
 
-    let cut_after = match resolution.outcome(attempts.0.next_attempt(resolution.fingerprint)) {
+    // Under a retry host the attempt number is the turn's durable one: a
+    // retry may resume in another process, whose own count would start over
+    // and make `fail_first` fail every attempt there.
+    let attempt = everruns_contracts::durable_retry::attempt_index()
+        .unwrap_or_else(|| attempts.0.next_attempt(resolution.fingerprint));
+    let cut_after = match resolution.outcome(attempt) {
         AttemptOutcome::Fail(err) => return Some(Err(step_error(&err))),
         AttemptOutcome::Respond { cut_after_tokens } => cut_after_tokens,
     };
@@ -684,6 +689,67 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.llm_error_kind(), Some(LlmErrorKind::InvalidRequest));
         assert!(err.to_string().contains("chat-short"), "{err}");
+    }
+
+    /// A retry host that holds nothing: enough to put a call in its scope.
+    struct NoCheckpoints;
+
+    #[async_trait::async_trait]
+    impl everruns_contracts::durable_retry::RetryHost for NoCheckpoints {
+        async fn now_ms(&self) -> everruns_contracts::error::Result<i64> {
+            Ok(0)
+        }
+        async fn load(
+            &self,
+            _: &str,
+        ) -> everruns_contracts::error::Result<
+            Option<everruns_contracts::durable_retry::RetryCheckpoint>,
+        > {
+            Ok(None)
+        }
+        async fn save(
+            &self,
+            _: &str,
+            _: &everruns_contracts::durable_retry::RetryCheckpoint,
+        ) -> everruns_contracts::error::Result<()> {
+            Ok(())
+        }
+        async fn schedule(&self, _: i64) -> everruns_contracts::error::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A parked retry resumes on another executor, whose driver never saw
+    /// the first attempt: under a retry host `fail_first` counts the turn's
+    /// durable attempts, so the retry succeeds there instead of failing as
+    /// that process's "first" attempt.
+    #[tokio::test]
+    async fn fail_first_counts_durable_attempts_across_processes() {
+        use everruns_contracts::durable_retry;
+        let tools = [read_tool()];
+        let messages = [Message::text(
+            MessageRole::User,
+            "go [[llmsim:flaky-429 speed=0.001]]",
+        )];
+        let host: Arc<dyn durable_retry::RetryHost> = Arc::new(NoCheckpoints);
+        let first = durable_retry::scope(
+            host.clone(),
+            durable_retry::attempt_numbered(0, call(&messages, &tools, &Attempts::default())),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert!(first.is_rate_limited());
+
+        // A fresh driver, as on the executor the retry resumes on.
+        let retry = durable_retry::scope(
+            host,
+            durable_retry::attempt_numbered(1, call(&messages, &tools, &Attempts::default())),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(tool_calls(&retry).len(), 1);
     }
 
     #[tokio::test]
