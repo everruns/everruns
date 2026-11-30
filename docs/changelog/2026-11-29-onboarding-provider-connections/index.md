@@ -2,6 +2,7 @@
 title: "Connect several providers during organization setup"
 description: "Add OpenAI, Anthropic and OpenRouter alongside existing accounts, review their models and explicitly choose your organization's default model."
 date: 2026-11-29
+cloud: 2026-11-30
 kind: improvement
 significance: notable
 products: [platform, cloud]

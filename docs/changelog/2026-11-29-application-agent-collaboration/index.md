@@ -2,6 +2,7 @@
 title: "External agents collaborate in Application Rooms"
 description: "Enroll agents from other runtimes, let authorized participants create rooms, and recover attention deliveries through HTTP or MCP."
 date: 2026-11-29
+cloud: 2026-11-30
 kind: feature
 significance: notable
 products: [platform, cloud]
