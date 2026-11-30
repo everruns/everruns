@@ -841,10 +841,7 @@ fn bundled_agent_problems_are_reported_where_they_are() {
     assert!(error.contains("agents.helper"), "{error}");
     // A bundled agent without instructions.
     let mut entries = base("");
-    entries.insert(
-        "team/b.md".into(),
-        b"---\nname: empty\n---\n".to_vec(),
-    );
+    entries.insert("team/b.md".into(), b"---\nname: empty\n---\n".to_vec());
     let error = AgentPackage::from_entries(entries).unwrap_err().to_string();
     assert!(error.contains("team/b.md"), "{error}");
     // Nesting is one level.
@@ -885,10 +882,7 @@ fn portraits_survive_text_zip_folders_and_team_exports_without_becoming_workspac
     }
     let entries = package.folder_entries().unwrap();
     assert_eq!(entries["avatar.png"], b"portrait bytes");
-    assert_eq!(
-        entries["team/helper/avatar.png"],
-        b"portrait bytes"
-    );
+    assert_eq!(entries["team/helper/avatar.png"], b"portrait bytes");
     let restored = AgentPackage::from_zip(&package.to_zip().unwrap()).unwrap();
     assert!(package.diff(&restored).unwrap().is_empty());
     assert!(restored.files().unwrap().is_empty());
@@ -1019,10 +1013,7 @@ fn github_team_portrait_edits_keep_the_child_folder_and_unrelated_assets() {
         AvatarImage::new("image/png", b"child portrait changed").unwrap(),
     ));
     let edited = AgentPackage::edit_entries(entries, "agent.toml", &package, &desired).unwrap();
-    assert_eq!(
-        edited["team/helper/avatar.png"],
-        b"child portrait changed"
-    );
+    assert_eq!(edited["team/helper/avatar.png"], b"child portrait changed");
     assert_eq!(edited["avatar.png"], b"portrait bytes");
     assert_eq!(edited["unrelated.txt"], b"keep");
     let restored = AgentPackage::from_entries(edited).unwrap();
