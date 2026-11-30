@@ -150,7 +150,10 @@ pub(crate) struct NoopRunner;
 
 /// A provider fixture with real installation discovery, isolated to loopback.
 pub(crate) async fn mock_provider() -> wiremock::MockServer {
-    let server = wiremock::MockServer::start().await;
+    // Channelkit caches clients by origin. A pooled server reuses its address
+    // across test runtimes, including connections owned by a stopped runtime.
+    // Give each provider fixture its own server and connection-pool identity.
+    let server = wiremock::MockServer::builder().start().await;
     wiremock::Mock::given(wiremock::matchers::path("/auth.test"))
         .respond_with(
             wiremock::ResponseTemplate::new(200)

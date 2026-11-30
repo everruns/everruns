@@ -2,6 +2,10 @@
 
 ## 2026-11-29
 
+- [Unit-test quality](evaluation/unit-test-quality.md): isolate Slack mock-provider
+  origins across test runtimes; preserve protocol assertions and single-send
+  checks after reproducing intermittent transport failures in the delivery suite.
+
 - [CI build time](project/ci-build-time.md): extend the server compiler-memory
   bound to Clippy after repeated hosted runner shutdowns; retain all targets and
   features with bounded cold-build headroom.
