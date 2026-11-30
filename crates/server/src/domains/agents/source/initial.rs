@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 /// Where a source location starts: an existing package, or nothing yet.
 pub(super) enum Start {
-    Package(github::Snapshot),
+    Package(Box<github::Snapshot>),
     /// No package yet. `parent` is the branch head and its tree; None for an
     /// empty repository.
     Fresh {
@@ -56,9 +56,9 @@ pub(super) async fn locate(
             parent: Some((head, tree)),
         });
     }
-    Ok(Start::Package(
+    Ok(Start::Package(Box::new(
         github::snapshot(ctx, location, token).await?,
-    ))
+    )))
 }
 
 /// Write the Agent's current package to a location `locate` found fresh.

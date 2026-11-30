@@ -495,7 +495,7 @@ impl Command for PreviewAgentSource {
         let access = select_access(ctx, self.github_account, &self.req.repository).await?;
         let token = token(ctx, &access, None, &self.req.repository, "read").await?;
         let snapshot = match initial::locate(ctx, &self.req, &token).await? {
-            initial::Start::Package(snapshot) => snapshot,
+            initial::Start::Package(snapshot) => *snapshot,
             fresh @ initial::Start::Fresh { .. } => {
                 // Nothing to pull yet: two-way sync writes the Agent here first.
                 let local = write::local_package(ctx, &self.agent_id).await?;
@@ -582,7 +582,7 @@ impl Command for ConnectAgentSource {
             ));
         }
         let (snapshot, first) = match start {
-            initial::Start::Package(snapshot) => (snapshot, false),
+            initial::Start::Package(snapshot) => (*snapshot, false),
             initial::Start::Fresh { parent } => {
                 let Some(write_token) = write_token else {
                     return Err(CommandError::bad_request(
