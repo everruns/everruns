@@ -11,6 +11,7 @@ jest.mock("@/providers/org-provider", () => ({
 jest.mock("@/providers/locale-provider", () => ({ useUiTranslations: () => (s: string) => s }));
 jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: jest.fn().mockResolvedValue(undefined) }),
+  useQuery: () => ({ data: undefined }),
 }));
 jest.mock("@/lib/api/applications", () => ({ setApplicationStatus: jest.fn() }));
 jest.mock("@/components/applications/application-collaboration", () => ({
