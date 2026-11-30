@@ -2,6 +2,9 @@
 
 ## 2026-11-29
 
+- [Knowledge pages](ui/knowledge-pages.md): redirect the retired indexes entry point
+  before page rendering so old bookmarks reliably reach Knowledge.
+
 - [Localization](operations/localization.md#catalog-structure): type the interface
   locale-map constructor and keep Ukrainian monitoring copy inside its catalog;
   guard the registry shape and message-chunk coverage.
