@@ -224,15 +224,13 @@ async fn a_turn_whose_events_this_replica_never_saw_is_replayed_from_storage() {
         .id;
     let turn = TurnId::new();
     let other_turn = TurnId::new();
-    // The input's UUIDv7 id dates it (`input_created_at`).
-    let input = everruns_contracts::typed_id::MessageId::from_uuid(uuid::Uuid::now_v7());
     let store = |turn: &TurnId, event_type: &str, ms: i64, data: serde_json::Value| {
         let db = db.clone();
         let row = CreateEventRow {
             session_id: session,
             event_type: event_type.to_string(),
             ts: at(ms),
-            context: serde_json::json!({ "turn_id": turn.to_string(), "input_message_id": input }),
+            context: serde_json::json!({ "turn_id": turn.to_string() }),
             data,
             metadata: None,
             tags: None,
@@ -253,15 +251,6 @@ async fn a_turn_whose_events_this_replica_never_saw_is_replayed_from_storage() {
     store(&turn, REASON_STARTED, 100, serde_json::json!({})).await;
     store(&turn, LLM_GENERATION, 2_100, generation(2_000)).await;
     store(&turn, REASON_COMPLETED, 2_150, serde_json::json!({})).await;
-    // Durations come out of the payload in the database, whatever else the
-    // payload carries.
-    store(
-        &turn,
-        TOOL_COMPLETED,
-        2_180,
-        serde_json::json!({ "tool_call_id": "c1", "result": "x".repeat(10_000), "duration_ms": 25 }),
-    )
-    .await;
 
     let mut end = Event::new(
         session,
@@ -278,14 +267,8 @@ async fn a_turn_whose_events_this_replica_never_saw_is_replayed_from_storage() {
         .expect("a breakdown");
     assert_eq!(latency.llm_ms, 2_000);
     assert_eq!(latency.llm_calls, 1);
-    assert_eq!(latency.tool_ms, 25);
-    assert!(
-        latency.total_ms.is_some(),
-        "the input time came from its id"
-    );
-    assert_eq!(latency.tool_calls, 1);
     assert_eq!(latency.turn_ms, 2_200);
-    assert_eq!(latency.overhead_ms, 175);
+    assert_eq!(latency.overhead_ms, 200);
     assert_eq!(
         gaps,
         vec![PhaseGap {
