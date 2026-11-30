@@ -2579,6 +2579,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/agents/{agent_id}/stats/breakdown": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Agent stats split by agent */
+    get: operations["get_agent_stats_breakdown"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/agents/{agent_id}/tracing": {
     parameters: {
       query?: never;
@@ -11649,6 +11666,27 @@ export interface components {
        */
       view_url?: string | null;
     };
+    /** @description Hand-offs started inside this agent's runs, by outcome. */
+    AgentHandoffCounts: {
+      /**
+       * Format: int64
+       * @description Finished by the agent that took the work.
+       * @example 19
+       */
+      finished: number;
+      /**
+       * Format: int64
+       * @description Failed, cancelled or handed back.
+       * @example 2
+       */
+      not_finished: number;
+      /**
+       * Format: int64
+       * @description Still queued, running or waiting for input.
+       * @example 2
+       */
+      open: number;
+    };
     /** @enum {string} */
     AgentHarnessSource: "explicit" | "organization_default";
     /** @enum {string} */
@@ -12024,6 +12062,114 @@ export interface components {
        * @example synced
        */
       status: string;
+    };
+    /** @description The agent's stats split by agent. */
+    AgentStatsBreakdown: {
+      /**
+       * Format: date
+       * @description First day `runs_daily` and `started_by_daily` cover.
+       * @example 2026-10-31
+       */
+      daily_from: string;
+      /**
+       * Format: date
+       * @description Last day the daily series cover (today in `time_zone`).
+       * @example 2026-11-29
+       */
+      daily_to: string;
+      handoffs: components["schemas"]["AgentHandoffCounts"];
+      /**
+       * @description `7d`, `30d` or `all`.
+       * @example 30d
+       */
+      period: string;
+      /** @description Every session in runs this agent started, by the agent that ran it. */
+      runs: components["schemas"]["AgentStatsGroup"][];
+      runs_daily: components["schemas"]["AgentStatsDay"][];
+      /**
+       * Format: date-time
+       * @description Start of the period. `None` for all time.
+       */
+      since?: string | null;
+      /** @description This agent's own sessions, by who started their run. */
+      started_by: components["schemas"]["AgentStatsGroup"][];
+      started_by_daily: components["schemas"]["AgentStatsDay"][];
+      /**
+       * @description Time zone the days are cut in.
+       * @example America/Chicago
+       */
+      time_zone: string;
+    };
+    /** @description One group's activity on one day. */
+    AgentStatsDay: {
+      /**
+       * Format: double
+       * @description Cost that day in USD: actual where reported, else the estimate.
+       * @example 0.42
+       */
+      cost_usd: number;
+      /**
+       * Format: date
+       * @example 2026-11-29
+       */
+      day: string;
+      /**
+       * Format: int64
+       * @description Turns started that day.
+       * @example 12
+       */
+      executions: number;
+      /**
+       * @description The `AgentStatsGroup.key` this row belongs to.
+       * @example self
+       */
+      key: string;
+      /**
+       * Format: int64
+       * @description Sessions created that day.
+       * @example 2
+       */
+      sessions: number;
+      /**
+       * Format: int64
+       * @description Input, output and cache tokens used that day.
+       * @example 1204000
+       */
+      tokens: number;
+    };
+    /**
+     * @description One group of sessions: an agent in this agent's runs, or who started this
+     *     agent's sessions.
+     */
+    AgentStatsGroup: {
+      /**
+       * @description Public id of the other agent, for kind `agent`.
+       * @example agent_01933b5a00007000800000000000001
+       */
+      agent_id?: string | null;
+      /**
+       * @description Display name of the other agent, for kind `agent`.
+       * @example Everruns Developer
+       */
+      agent_name?: string | null;
+      /** @description The other agent is archived or deleted; its past work still counts. */
+      archived: boolean;
+      /** @description The other agent was created as part of this one (`owner_agent_id`). */
+      created_here: boolean;
+      /**
+       * @description Stable key that `daily` rows refer to: `self`, `copies`, `direct`,
+       *     `other`, or the agent's public id.
+       * @example agent_01933b5a00007000800000000000001
+       */
+      key: string;
+      /**
+       * @description `self` (this agent's first sessions of its runs), `copies` (this agent
+       *     again inside its own runs), `direct` (this agent's own runs, in
+       *     `started_by`), `agent` (another agent) or `other` (no agent).
+       * @example agent
+       */
+      kind: string;
+      stats: components["schemas"]["ResourceStats"];
     };
     /**
      * @description Agent lifecycle status.
@@ -46679,6 +46825,67 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ResourceStats"];
+        };
+      };
+      /** @description Agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_agent_stats_breakdown: {
+    parameters: {
+      query?: {
+        /**
+         * @description `7d`, `30d` (default) or `all`.
+         * @example 30d
+         */
+        period?: string;
+        /**
+         * @description IANA time zone the days are cut in. Defaults to UTC.
+         * @example America/Chicago
+         */
+        tz?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent ID (prefixed) or name */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Agent stats split by agent */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentStatsBreakdown"];
+        };
+      };
+      /** @description Unknown period or time zone */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
       /** @description Agent not found */

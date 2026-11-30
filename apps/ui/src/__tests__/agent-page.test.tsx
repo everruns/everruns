@@ -125,8 +125,8 @@ jest.mock("@/components/agents/sandbox-policy-editor", () => ({
     </button>
   ),
 }));
-jest.mock("@/components/stats/resource-stats-panel", () => ({
-  ResourceStatsPanel: () => <div>agent stats</div>,
+jest.mock("@/components/stats/agent-stats-panel", () => ({
+  AgentStatsPanel: () => <div>agent stats</div>,
 }));
 jest.mock("@/components/initial-files-editor", () => ({
   InitialFilesEditor: () => <div data-testid="initial-files-editor" />,
@@ -245,7 +245,11 @@ jest.mock("@/hooks", () => ({
   usePauseAgent: () => ({ ...mutation(), mutate: mockPause }),
   useResumeAgent: () => ({ ...mutation(), mutate: mockResume }),
   useHarnesses: () => mockUseHarnesses(),
-  useAgentStats: () => ({ data: undefined, isLoading: false, error: null }),
+  useAgentStatsBreakdown: () => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+  }),
   useAgentMcpAttachments: () => ({
     data: [{ name: "github" }, { name: "linear" }],
   }),
@@ -310,7 +314,9 @@ jest.mock("@/hooks/use-plugins", () => ({
   useInstalledPlugins: () => ({ data: [], isLoading: false }),
 }));
 jest.mock("@/hooks/use-organizations", () => ({
-  useOrganization: () => ({ data: { id: "org_1", effective_research_model_id: null } }),
+  useOrganization: () => ({
+    data: { id: "org_1", effective_research_model_id: null },
+  }),
 }));
 jest.mock("@/hooks/use-agent-github", () => ({
   useAgentGitHub: () => ({

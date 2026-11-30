@@ -19,7 +19,8 @@ import type {
   LatestHealthCheckRun,
   CreateAgentRequest,
   PreviewAgentRequest,
-  ResourceStats,
+  AgentStatsBreakdown,
+  AgentStatsPeriod,
   PaginatedResponse,
   UpdateAgentRequest,
   AgentCredentialBinding,
@@ -74,7 +75,10 @@ function packageQuery(file?: File, target?: string): string {
 
 export type AgentImport = string | { file: File; target?: string };
 
-function packageRequest(input: AgentImport): { body: BodyInit; headers: HeadersInit } {
+function packageRequest(input: AgentImport): {
+  body: BodyInit;
+  headers: HeadersInit;
+} {
   const body = typeof input === "string" ? input : input.file;
   return {
     body,
@@ -162,8 +166,15 @@ export async function copyAgent(agentId: string): Promise<Agent> {
   return response.data;
 }
 
-export async function getAgentStats(agentId: string): Promise<ResourceStats> {
-  const response = await api.get<ResourceStats>(`/v1/platform/agents/${agentId}/stats`);
+export async function getAgentStatsBreakdown(
+  agentId: string,
+  period: AgentStatsPeriod,
+  timeZone: string,
+): Promise<AgentStatsBreakdown> {
+  const params = new URLSearchParams({ period, tz: timeZone });
+  const response = await api.get<AgentStatsBreakdown>(
+    `/v1/platform/agents/${encodeURIComponent(agentId)}/stats/breakdown?${params}`,
+  );
   return response.data;
 }
 
@@ -360,6 +371,10 @@ export async function planAgentCosts(
   locale: string,
 ): Promise<AgentCostPlan> {
   return (
-    await api.post<AgentCostPlan>("/v1/platform/agents/cost-plan", { agent, guidance, locale })
+    await api.post<AgentCostPlan>("/v1/platform/agents/cost-plan", {
+      agent,
+      guidance,
+      locale,
+    })
   ).data;
 }
