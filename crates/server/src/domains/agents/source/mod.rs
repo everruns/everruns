@@ -890,7 +890,8 @@ async fn sync(ctx: &Ctx, row: &AgentSourceRow) -> Result<(), CommandError> {
             }
             validate_connection(ctx, &access, row.configured_by).await?;
             if current.package_digest.as_deref() != Some(&package_digest) {
-                apply(&sync_ctx, &snapshot.package, &id, row.agent_id, false).await?;
+                let two_way = current.mode == "two_way";
+                apply(&sync_ctx, &snapshot.package, &id, row.agent_id, two_way).await?;
             }
             ctx.db
                 .finish_agent_source_sync(

@@ -170,9 +170,11 @@ async fn two_way_source_writes_local_triggers_and_adopts_them_by_derived_name() 
     )
     .await;
     tick(&ctx, &id).await;
+    let row = binding(&ctx, &id).await.unwrap();
+    assert_eq!(row.status, "synced", "{:?}", row.error);
     let list = triggers(&ctx, &id).await;
     assert_eq!(list.len(), 1, "{list:?}");
-    assert_eq!(list[0]["name"], "webhook");
+    assert_eq!(list[0]["name"], "webhook", "{list:?}");
     assert_eq!(list[0]["config"]["message"], "Edited in GitHub");
 }
 

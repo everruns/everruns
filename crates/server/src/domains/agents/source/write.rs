@@ -342,6 +342,10 @@ pub(super) async fn sync(ctx: &Ctx, row: &AgentSourceRow, id: &str) -> Result<()
                 return Ok(None);
             }
             if local_changed {
+                // Store the derived names this write publishes, so GitHub's
+                // next edit finds the same channels and triggers.
+                crate::domains::agents::package_triggers::adopt(ctx, &agent(ctx, id).await?)
+                    .await?;
                 return Ok(Some(local));
             }
             if remote_changed {
