@@ -95,17 +95,26 @@ export function providerSupportsOAuth(providerType: string): boolean {
 // Browser-navigation URL that begins the provider's OAuth connect flow. This is
 // a server redirect (sets a state cookie), so it must hit the backend directly
 // rather than going through the API client.
-export function providerOAuthAuthorizeUrl(providerId: string): string {
-  return `${getBackendUrl()}/v1/platform/providers/${providerId}/oauth/authorize`;
+export type ProviderOAuthReturnTo = "setup";
+
+export function providerOAuthAuthorizeUrl(
+  providerId: string,
+  returnTo?: ProviderOAuthReturnTo,
+): string {
+  const url = `${getBackendUrl()}/v1/platform/providers/${providerId}/oauth/authorize`;
+  return returnTo ? `${url}?return_to=${returnTo}` : url;
 }
 
 // Begin the provider's OAuth connect flow from a click. A top-level navigation
 // cannot refresh an expired session cookie (only API calls retry after a
 // refresh), so touch the provider through the API client first: that renews the
 // session if needed, and the authorize redirect then carries a live cookie.
-export async function startProviderOAuth(providerId: string): Promise<void> {
+export async function startProviderOAuth(
+  providerId: string,
+  returnTo?: ProviderOAuthReturnTo,
+): Promise<void> {
   await getProvider(providerId);
-  window.location.assign(providerOAuthAuthorizeUrl(providerId));
+  window.location.assign(providerOAuthAuthorizeUrl(providerId, returnTo));
 }
 
 // Model CRUD

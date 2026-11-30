@@ -23,6 +23,19 @@ service. The provider record itself is described in
 
 ## Decisions
 
+- **Onboarding connections are additive.** Configure always offers independent
+  OpenAI, Anthropic and OpenRouter connections alongside existing accounts,
+  including host-managed providers. One connection never hides another. The
+  shared connect drawer validates credentials, discovers models and ends in
+  model review; OpenRouter browser sign-in returns to that organization's
+  Configure step and opens the new account's review. Cancelling keeps the other
+  connections and saved default. The combined picker identifies the account,
+  and Continue saves the chosen available chat model before completing setup.
+  Loading, discovery or save errors keep Configure open; Skip remains explicit.
+  Hosts can supply account availability and an explanation through the onboarding
+  model-availability context. A connected account may be unavailable for model
+  execution; it cannot satisfy Continue while another available account still can.
+  Core keeps host-specific account policy outside the shared setup flow.
 - **Providers moved out of Settings.** Connecting a provider, syncing it and
   choosing its models is one task, and a provider is something an org builds
   and maintains like an agent or MCP server, not a workspace preference.

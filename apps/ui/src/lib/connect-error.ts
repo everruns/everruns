@@ -26,7 +26,7 @@ export function connectErrorMessage(code: string | null | undefined): string {
   }
 }
 
-const CONNECT_RESULT_PARAMS = ["connect_error", "provider", "connected"];
+const CONNECT_RESULT_PARAMS = ["connect_error", "provider", "connected", "connected_provider"];
 
 /** Drop the connect result from the address bar, keeping every other param. */
 export function stripConnectResultParams(): void {

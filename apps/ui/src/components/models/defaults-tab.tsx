@@ -66,13 +66,17 @@ const AUTOMATIC = "automatic";
 export function modelDefaultProblem(
   id: string | null | undefined,
   models: ModelWithProvider[],
+  translate: (source: string, values?: Record<string, string>) => string = (source, values) =>
+    source.replace("{provider}", () => values?.provider ?? ""),
 ): string | null {
   if (!id) return null;
   const model = models.find((candidate) => candidate.id === id);
-  if (!model) return "This model no longer exists. Choose another.";
-  if (model.stale) return `${model.provider_name} no longer lists this model.`;
-  if (!model.enabled) return "This model is disabled. Enable it or choose another.";
-  if (!model.healthy) return `${model.provider_name} has no key or is disabled.`;
+  if (!model) return translate("This model no longer exists. Choose another.");
+  if (model.stale)
+    return translate("{provider} no longer lists this model.", { provider: model.provider_name });
+  if (!model.enabled) return translate("This model is disabled. Enable it or choose another.");
+  if (!model.healthy)
+    return translate("{provider} has no key or is disabled.", { provider: model.provider_name });
   return null;
 }
 
