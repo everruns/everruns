@@ -64,6 +64,7 @@ fn encryption() -> EncryptionService {
 
 fn session_input(owner_user_id: Option<Uuid>) -> CreateSessionRow {
     CreateSessionRow {
+        helper_model_binding: None,
         mcp_creator: None,
         playground_user_id: None,
         source: crate::domains::sessions::record::SessionSource::Api,

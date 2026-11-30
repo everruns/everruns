@@ -1,4 +1,5 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 import { useState } from "react";
 import { Streamdown } from "streamdown";
 export type FileContent = {
@@ -25,6 +26,7 @@ export function downloadFile(file: FileContent) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function CSV({ content }: { content: string }) {
+  const { t } = usePresentation();
   const [search, setSearch] = useState("");
   // Quoted commas, newlines and escaped quotes stay within their cells.
   const rows: string[][] = [];
@@ -54,8 +56,8 @@ function CSV({ content }: { content: string }) {
   return (
     <>
       <input
-        aria-label="Filter table"
-        placeholder="Filter rows…"
+        aria-label={t("Filter table")}
+        placeholder={t("Filter rows…")}
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
@@ -82,11 +84,12 @@ function CSV({ content }: { content: string }) {
           </tbody>
         </table>
       </div>
-      <small>Preview shows up to 1,000 rows. Download the complete file.</small>
+      <small>{t("Preview shows up to 1,000 rows. Download the complete file.")}</small>
     </>
   );
 }
 export function FilePreview({ file }: { file: FileContent }) {
+  const { t } = usePresentation();
   const extension = file.name.split(".").pop()?.toLowerCase();
   const image = {
     png: "image/png",
@@ -99,7 +102,7 @@ export function FilePreview({ file }: { file: FileContent }) {
     return image ? (
       <img className="file-image" src={`data:${image};base64,${file.content}`} alt={file.name} />
     ) : (
-      <p>Download this binary file to view it.</p>
+      <p>{t("Download this binary file to view it.")}</p>
     );
   if (extension === "md") return <Streamdown>{file.content ?? ""}</Streamdown>;
   if (extension === "csv") return <CSV content={file.content ?? ""} />;
@@ -107,7 +110,7 @@ export function FilePreview({ file }: { file: FileContent }) {
   if (extension === "html" || extension === "htm" || extension === "svg")
     return (
       <iframe
-        title={`Preview ${file.name}`}
+        title={t("Preview {name}", { name: file.name })}
         sandbox=""
         srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${file.content ?? ""}`}
       />

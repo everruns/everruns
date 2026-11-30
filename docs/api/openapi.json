@@ -22,7 +22,7 @@
           "applications"
         ],
         "summary": "Application host",
-        "description": "Resolve a published Application hostname.",
+        "description": "Resolve a published Application default hostname label or retained alias; organization-local slugs are not addresses.",
         "operationId": "application_host",
         "parameters": [
           {
@@ -54,6 +54,104 @@
           }
         },
         "security": [],
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/applications/{application_id}/agent-token": {
+      "post": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Application agent token",
+        "description": "Exchange a live installation secret for a short-lived room-only participant token.",
+        "operationId": "application_agent_token",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Short-lived room-only access token",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid installation"
+          }
+        },
+        "security": [
+          {
+            "ApplicationCredential": []
+          }
+        ],
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/applications/{application_id}/collaboration": {
+      "post": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Application collaboration",
+        "description": "Execute one allowlisted participant operation using current room authority.",
+        "operationId": "application_collaboration",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Call"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Participant operation result",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "403": {
+            "description": "Operation not permitted"
+          }
+        },
+        "security": [
+          {
+            "ApplicationCredential": []
+          }
+        ],
         "x-docs": {
           "audience": "public",
           "availability": "Everruns Cloud and self-hosted Platform",
@@ -143,6 +241,58 @@
           },
           "404": {
             "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "ApplicationCredential": []
+          }
+        ],
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/applications/{application_id}/mcp": {
+      "post": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Application agent mcp",
+        "description": "Stateless MCP tools for one Application participant, using the HTTP collaboration admission service.",
+        "operationId": "application_agent_mcp",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Application MCP JSON-RPC response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Application authentication required"
           }
         },
         "security": [
@@ -364,6 +514,117 @@
           },
           "404": {
             "description": "Resource unavailable"
+          }
+        },
+        "security": [
+          {
+            "ApplicationCredential": []
+          }
+        ],
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/applications/{application_id}/rooms": {
+      "get": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Application room collection",
+        "description": "List the current participant's visible runtime rooms with a resumable cursor.",
+        "operationId": "application_room_collection",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible rooms",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApplicationCredential": []
+          }
+        ],
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Application create room",
+        "description": "Create an idempotent runtime room within publisher policy and participant quotas.",
+        "operationId": "application_create_room",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoomInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Created or retried room",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency or slug conflict"
           }
         },
         "security": [
@@ -9859,7 +10120,7 @@
           "agents"
         ],
         "summary": "Connect continuous GitHub source sync",
-        "description": "Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.",
+        "description": "Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.",
         "operationId": "connect_agent_source",
         "parameters": [
           {
@@ -10029,7 +10290,7 @@
           "agents"
         ],
         "summary": "Preview Agent source changes",
-        "description": "Validate and compare a GitHub Agent package without changing the Agent.",
+        "description": "Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.",
         "operationId": "preview_agent_source",
         "parameters": [
           {
@@ -10134,6 +10395,94 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ResourceStats"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/agents/{agent_id}/stats/breakdown": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Agent stats split by agent",
+        "operationId": "get_agent_stats_breakdown",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Agent ID (prefixed) or name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "`7d`, `30d` (default) or `all`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "30d"
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "description": "IANA time zone the days are cut in. Defaults to UTC.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "America/Chicago"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent stats split by agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStatsBreakdown"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown period or time zone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -11041,7 +11390,7 @@
           "applications"
         ],
         "summary": "Create Application",
-        "description": "Create an Application with a permanently reserved stable name.",
+        "description": "Create an Application with an organization-scoped URL slug and a generated stable address.",
         "operationId": "create_application",
         "responses": {
           "201": {
@@ -11138,6 +11487,268 @@
         }
       }
     },
+    "/v1/platform/applications/{application_id}/agent-grants": {
+      "get": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "List agent installations",
+        "description": "List agent installation metadata without secrets or secret hashes.",
+        "operationId": "list_application_agent_grants",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationGrantInfo"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Enroll Application agent",
+        "description": "Enroll an external agent in one Application and return its installation secret once.",
+        "operationId": "create_application_agent_grant",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedApplicationAgentGrant"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/applications/{application_id}/agent-grants/{grant_id}": {
+      "delete": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Revoke agent installation",
+        "description": "Revoke an agent installation and all access tokens naming it.",
+        "operationId": "revoke_application_agent_grant",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/applications/{application_id}/participants": {
+      "get": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "List the Application's enrolled participants",
+        "operationId": "list_application_participants",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationParticipant"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/applications/{application_id}/participants/{participant_id}": {
+      "patch": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Update Application participant",
+        "description": "Suspend a participant or change its bounded collaboration permissions.",
+        "operationId": "update_application_participant",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "participant_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationParticipant"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants": {
+      "post": {
+        "tags": [
+          "applications"
+        ],
+        "summary": "Replace agent installation",
+        "description": "Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",
+        "operationId": "create_application_participant_grant",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "participant_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedApplicationAgentGrant"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/applications/{application_id}/resources": {
       "post": {
         "tags": [
@@ -11183,7 +11794,7 @@
           "applications"
         ],
         "summary": "Publish, unpublish or archive an Application",
-        "description": "Publish, unpublish or archive an Application. Archiving retains its stable name.",
+        "description": "Publish, unpublish or archive an Application. Archiving retains its addresses.",
         "operationId": "set_application_status",
         "parameters": [
           {
@@ -41808,6 +42419,38 @@
           }
         }
       },
+      "AgentHandoffCounts": {
+        "type": "object",
+        "description": "Hand-offs started inside this agent's runs, by outcome.",
+        "required": [
+          "finished",
+          "not_finished",
+          "open"
+        ],
+        "properties": {
+          "finished": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Finished by the agent that took the work.",
+            "example": 19,
+            "minimum": 0
+          },
+          "not_finished": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Failed, cancelled or handed back.",
+            "example": 2,
+            "minimum": 0
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Still queued, running or waiting for input.",
+            "example": 2,
+            "minimum": 0
+          }
+        }
+      },
       "AgentHarnessSource": {
         "type": "string",
         "enum": [
@@ -42589,6 +43232,183 @@
           }
         }
       },
+      "AgentStatsBreakdown": {
+        "type": "object",
+        "description": "The agent's stats split by agent.",
+        "required": [
+          "period",
+          "time_zone",
+          "daily_from",
+          "daily_to",
+          "runs",
+          "started_by",
+          "runs_daily",
+          "started_by_daily",
+          "handoffs"
+        ],
+        "properties": {
+          "daily_from": {
+            "type": "string",
+            "format": "date",
+            "description": "First day `runs_daily` and `started_by_daily` cover.",
+            "example": "2026-10-31"
+          },
+          "daily_to": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day the daily series cover (today in `time_zone`).",
+            "example": "2026-11-29"
+          },
+          "handoffs": {
+            "$ref": "#/components/schemas/AgentHandoffCounts"
+          },
+          "period": {
+            "type": "string",
+            "description": "`7d`, `30d` or `all`.",
+            "example": "30d"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentStatsGroup"
+            },
+            "description": "Every session in runs this agent started, by the agent that ran it."
+          },
+          "runs_daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentStatsDay"
+            }
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Start of the period. `None` for all time."
+          },
+          "started_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentStatsGroup"
+            },
+            "description": "This agent's own sessions, by who started their run."
+          },
+          "started_by_daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentStatsDay"
+            }
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "Time zone the days are cut in.",
+            "example": "America/Chicago"
+          }
+        }
+      },
+      "AgentStatsDay": {
+        "type": "object",
+        "description": "One group's activity on one day.",
+        "required": [
+          "day",
+          "key",
+          "executions",
+          "tokens",
+          "cost_usd",
+          "sessions"
+        ],
+        "properties": {
+          "cost_usd": {
+            "type": "number",
+            "format": "double",
+            "description": "Cost that day in USD: actual where reported, else the estimate.",
+            "example": 0.42
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-29"
+          },
+          "executions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns started that day.",
+            "example": 12,
+            "minimum": 0
+          },
+          "key": {
+            "type": "string",
+            "description": "The `AgentStatsGroup.key` this row belongs to.",
+            "example": "self"
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sessions created that day.",
+            "example": 2,
+            "minimum": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Input, output and cache tokens used that day.",
+            "example": 1204000,
+            "minimum": 0
+          }
+        }
+      },
+      "AgentStatsGroup": {
+        "type": "object",
+        "description": "One group of sessions: an agent in this agent's runs, or who started this\nagent's sessions.",
+        "required": [
+          "key",
+          "kind",
+          "created_here",
+          "archived",
+          "stats"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public id of the other agent, for kind `agent`.",
+            "example": "agent_01933b5a00007000800000000000001"
+          },
+          "agent_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name of the other agent, for kind `agent`.",
+            "example": "Everruns Developer"
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "The other agent is archived or deleted; its past work still counts."
+          },
+          "created_here": {
+            "type": "boolean",
+            "description": "The other agent was created as part of this one (`owner_agent_id`)."
+          },
+          "key": {
+            "type": "string",
+            "description": "Stable key that `daily` rows refer to: `self`, `copies`, `direct`,\n`other`, or the agent's public id.",
+            "example": "agent_01933b5a00007000800000000000001"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`self` (this agent's first sessions of its runs), `copies` (this agent\nagain inside its own runs), `direct` (this agent's own runs, in\n`started_by`), `agent` (another agent) or `other` (no agent).",
+            "example": "agent"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ResourceStats"
+          }
+        }
+      },
       "AgentStatus": {
         "type": "string",
         "description": "Agent lifecycle status.\n- `active`: Agent is available for use\n- `archived`: Agent is hidden from listings and cannot be modified or assigned\n- `deleted`: Agent is a tombstone kept only for historical references",
@@ -43163,6 +43983,7 @@
           "config",
           "resources",
           "version",
+          "url_aliases",
           "created_at",
           "updated_at"
         ],
@@ -43186,7 +44007,8 @@
           },
           "name": {
             "type": "string",
-            "description": "Display name shown in the editor and published workspace."
+            "description": "Display name shown in the editor and published workspace.",
+            "example": "Incident reviewer"
           },
           "public_url": {
             "type": [
@@ -43204,7 +44026,8 @@
           },
           "slug": {
             "type": "string",
-            "description": "Permanently reserved hostname label."
+            "description": "Organization-scoped URL slug; the generated public address is separate.",
+            "example": "incident-review"
           },
           "status": {
             "type": "string",
@@ -43214,6 +44037,13 @@
             "type": "string",
             "format": "date-time",
             "description": "Time of the latest configuration or publication change."
+          },
+          "url_aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Previously assigned addresses retained for existing links."
           },
           "version": {
             "type": "integer",
@@ -43226,9 +44056,18 @@
         "type": "object",
         "description": "Audience admission and optional workspace features.",
         "properties": {
+          "api_only": {
+            "type": "boolean",
+            "description": "Publish an API/MCP-only Application without a browser hostname or initial navigation.",
+            "example": false
+          },
           "automations": {
             "type": "boolean",
             "description": "Reserved until the automation runtime is available. Enabling is rejected."
+          },
+          "collaboration": {
+            "$ref": "#/components/schemas/CollaborationPolicy",
+            "description": "Bounded participant collaboration; disabled until explicitly configured."
           },
           "invites": {
             "type": "array",
@@ -43248,6 +44087,115 @@
         },
         "additionalProperties": false
       },
+      "ApplicationGrantInfo": {
+        "type": "object",
+        "description": "Installation metadata for operator inventory; secret hashes never leave storage.",
+        "required": [
+          "id",
+          "participant_id",
+          "expires_at",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation time."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Installation expiry.",
+            "example": "2026-12-29T12:00:00Z"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Installation identifier used for revocation."
+          },
+          "participant_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Enrolled agent participant.",
+            "example": "01940000-0000-7000-8000-000000000002"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Revocation time, if revoked."
+          }
+        }
+      },
+      "ApplicationParticipant": {
+        "type": "object",
+        "description": "Application-scoped participant profile and current collaboration authority.",
+        "required": [
+          "id",
+          "application_id",
+          "virtual_user_id",
+          "kind",
+          "handle",
+          "name",
+          "active",
+          "can_post",
+          "can_create",
+          "can_invite",
+          "created_at"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Whether this participant may currently authenticate."
+          },
+          "application_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Application containing this resource."
+          },
+          "can_create": {
+            "type": "boolean",
+            "description": "Allow room creation within publisher policy."
+          },
+          "can_invite": {
+            "type": "boolean",
+            "description": "Allow invitations of existing Application participants."
+          },
+          "can_post": {
+            "type": "boolean",
+            "description": "Allow this participant to post and edit shared content."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation time."
+          },
+          "handle": {
+            "type": "string",
+            "description": "Stable mention handle within this Application."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stable resource identifier."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Participant kind: person or agent."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable display name."
+          },
+          "virtual_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Canonical runtime identity for this participant."
+          }
+        }
+      },
       "ApplicationResource": {
         "type": "object",
         "description": "One named navigation entry and its explicitly shared resource.",
@@ -43264,7 +44212,8 @@
           },
           "name": {
             "type": "string",
-            "description": "Display label shown to participants."
+            "description": "Display label shown to participants.",
+            "example": "Incident reviewer"
           },
           "resource_id": {
             "type": "string",
@@ -43272,7 +44221,8 @@
           },
           "slug": {
             "type": "string",
-            "description": "Unique navigation path within the Application."
+            "description": "Unique navigation path within the Application.",
+            "example": "incident-review"
           },
           "writable": {
             "type": "boolean",
@@ -44369,6 +45319,24 @@
           "month",
           "year"
         ]
+      },
+      "Call": {
+        "type": "object",
+        "description": "One operation on the participant collaboration surface.",
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "arguments": {
+            "description": "Arguments for the selected operation."
+          },
+          "operation": {
+            "type": "string",
+            "description": "Name of one supported participant operation.",
+            "example": "room_create"
+          }
+        },
+        "additionalProperties": false
       },
       "CancelStatus": {
         "type": "string",
@@ -45490,6 +46458,71 @@
             "example": "toolu_01933b5a00007000800000000000001"
           }
         }
+      },
+      "CollaborationPolicy": {
+        "type": "object",
+        "description": "Publisher-owned limits, independent of the runtime room collection.\nPublisher controls bounding participant collaboration.",
+        "properties": {
+          "allow_participant_invites": {
+            "type": "boolean",
+            "description": "Allow authorized creators to invite existing participants.",
+            "default": false,
+            "example": false
+          },
+          "allow_room_creation": {
+            "type": "boolean",
+            "description": "Allow participants with creation authority to create rooms.",
+            "default": false,
+            "example": false
+          },
+          "external_agents": {
+            "type": "boolean",
+            "description": "Allow explicitly enrolled external agents to access rooms.",
+            "default": false,
+            "example": false
+          },
+          "max_active_rooms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Maximum unarchived rooms within this Application.",
+            "default": 100,
+            "example": 100
+          },
+          "max_posts_per_hour": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Hourly posting limit for each participant.",
+            "default": 200,
+            "example": 200
+          },
+          "max_rooms_per_participant": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Maximum unarchived rooms created by one participant.",
+            "default": 20,
+            "example": 20
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomTemplate"
+            },
+            "description": "Room templates available to authorized creators.",
+            "default": [
+              {
+                "agents": [],
+                "allow_application_visibility": false,
+                "loop_limits": {
+                  "max_agent_posts_hour": 200,
+                  "max_hops": 6,
+                  "max_wakes_per_agent_hour": 30
+                },
+                "name": "conversation"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CollectionInput": {
         "type": "object",
@@ -49830,6 +50863,66 @@
           }
         }
       },
+      "CreateRoomInput": {
+        "type": "object",
+        "description": "Idempotent request to create a bounded Application room.",
+        "required": [
+          "name",
+          "slug",
+          "idempotency_key"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hosted agent identifiers permitted by the selected template."
+          },
+          "external_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional unique reference in the caller's system.",
+            "example": "incident-492"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Stable client request key; reuse with the same body on retries.",
+            "example": "incident-492-create"
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable display name.",
+            "example": "Incident reviewer"
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Existing Application participant identifiers to invite."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Stable room address within this Application.",
+            "example": "incident-review"
+          },
+          "template": {
+            "type": "string",
+            "description": "Publisher template name; defaults to conversation.",
+            "example": "conversation"
+          },
+          "visibility": {
+            "type": "string",
+            "description": "Restricted to invited participants, or visible to the Application audience.",
+            "example": "restricted"
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateSandboxTemplateRequest": {
         "type": "object",
         "required": [
@@ -50307,6 +51400,37 @@
           "usage": {
             "$ref": "#/components/schemas/VirtualUserUsage",
             "description": "Runtime purpose; service accounts may be attached to agents."
+          }
+        }
+      },
+      "CreatedApplicationAgentGrant": {
+        "type": "object",
+        "description": "Enrolled participant and the installation secret shown once.",
+        "required": [
+          "participant",
+          "grant_id",
+          "secret",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Installation expiry time.",
+            "example": "2026-12-29T12:00:00Z"
+          },
+          "grant_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Installation grant identifier.",
+            "example": "01940000-0000-7000-8000-000000000003"
+          },
+          "participant": {
+            "$ref": "#/components/schemas/ApplicationParticipant"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Shown once; only its hash is stored. Exchange at the Application token endpoint."
           }
         }
       },
@@ -61510,6 +62634,10 @@
                 "quality_monitoring",
                 "id",
                 "name",
+                "default_model_request_defaults",
+                "small_model_request_defaults",
+                "coding_model_request_defaults",
+                "research_model_request_defaults",
                 "default_provider_per_service",
                 "system_decisions",
                 "web_search_defaults",
@@ -61559,6 +62687,10 @@
                   "description": "Default for coding work: coding-harness agents and `coding` helpers.\nNone falls back to the default model.",
                   "example": "model_01933b5a00007000800000000000001"
                 },
+                "coding_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the coding model job."
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -61580,6 +62712,10 @@
                   ],
                   "description": "Default LLM model for the organization.",
                   "example": "model_01933b5a00007000800000000000001"
+                },
+                "default_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the default model job."
                 },
                 "default_provider_per_service": {
                   "type": "object",
@@ -61646,6 +62782,10 @@
                   "description": "Research model: the org's strongest model for hard reasoning and long\nresearch. None means Automatic.",
                   "example": "model_01933b5a00007000800000000000001"
                 },
+                "research_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the research model job."
+                },
                 "self_healing": {
                   "$ref": "#/components/schemas/SelfHealingPolicy",
                   "description": "What Everruns does on its own when a finding opens (Settings →\nLimits): pause a repeating schedule automatically, and whether the\nInspector suggests changes to agents. Code defaults when the\norganization never set any."
@@ -61657,6 +62797,10 @@
                   ],
                   "description": "Optional small chat model, independent of the main chat and decision defaults.",
                   "example": "model_01933b5a00007000800000000000001"
+                },
+                "small_model_request_defaults": {
+                  "$ref": "#/components/schemas/ModelRequestDefaults",
+                  "description": "Low-precedence request defaults for the small model job."
                 },
                 "system_decisions": {
                   "$ref": "#/components/schemas/SystemDecisions",
@@ -66919,6 +68063,23 @@
           }
         }
       },
+      "ModelRequestDefaults": {
+        "type": "object",
+        "description": "Low-precedence request values, resolved by the application or host.\n\nOrganization roles, presets and inheritance policy stay outside this value.\nAn absent effort leaves the provider's default untouched; it never means\n[`ReasoningEffort::None`], which explicitly requests reasoning be disabled.",
+        "properties": {
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReasoningEffort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ModelSelectionChange": {
         "type": "object",
         "description": "A reviewed model enablement change with the provider and state the user saw.",
@@ -69189,6 +70350,10 @@
           "quality_monitoring",
           "id",
           "name",
+          "default_model_request_defaults",
+          "small_model_request_defaults",
+          "coding_model_request_defaults",
+          "research_model_request_defaults",
           "default_provider_per_service",
           "system_decisions",
           "web_search_defaults",
@@ -69238,6 +70403,10 @@
             "description": "Default for coding work: coding-harness agents and `coding` helpers.\nNone falls back to the default model.",
             "example": "model_01933b5a00007000800000000000001"
           },
+          "coding_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the coding model job."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -69259,6 +70428,10 @@
             ],
             "description": "Default LLM model for the organization.",
             "example": "model_01933b5a00007000800000000000001"
+          },
+          "default_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the default model job."
           },
           "default_provider_per_service": {
             "type": "object",
@@ -69325,6 +70498,10 @@
             "description": "Research model: the org's strongest model for hard reasoning and long\nresearch. None means Automatic.",
             "example": "model_01933b5a00007000800000000000001"
           },
+          "research_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the research model job."
+          },
           "self_healing": {
             "$ref": "#/components/schemas/SelfHealingPolicy",
             "description": "What Everruns does on its own when a finding opens (Settings →\nLimits): pause a repeating schedule automatically, and whether the\nInspector suggests changes to agents. Code defaults when the\norganization never set any."
@@ -69336,6 +70513,10 @@
             ],
             "description": "Optional small chat model, independent of the main chat and decision defaults.",
             "example": "model_01933b5a00007000800000000000001"
+          },
+          "small_model_request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults",
+            "description": "Low-precedence request defaults for the small model job."
           },
           "system_decisions": {
             "$ref": "#/components/schemas/SystemDecisions",
@@ -69662,6 +70843,17 @@
           "provider": {
             "type": "string",
             "description": "Stable provider name, such as openai or anthropic."
+          },
+          "request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Low-precedence request values for this exact model and provider account."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -71586,6 +72778,12 @@
           "text"
         ],
         "properties": {
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reply_to": {
             "type": [
               "string",
@@ -72998,7 +74196,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReasoningEffort",
-                "description": "Effort level for reasoning.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
+                "description": "Effort level for reasoning.\nAn empty reasoning object explicitly uses the provider default; omitting\nthe reasoning object inherits the selected model's request defaults.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
               },
               {
                 "type": "null"
@@ -74891,6 +76089,42 @@
             "minimum": 0
           }
         }
+      },
+      "RoomTemplate": {
+        "type": "object",
+        "description": "Visibility, hosted agents and loop limits available for room creation.",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Agent IDs that a creator may attach. Resolved in the Application's org.",
+            "default": []
+          },
+          "allow_application_visibility": {
+            "type": "boolean",
+            "description": "Permit rooms visible to the whole current Application audience.",
+            "default": false,
+            "example": false
+          },
+          "loop_limits": {
+            "$ref": "#/components/schemas/LoopLimits",
+            "description": "Bound automated reply chains and hosted agent wakes.",
+            "default": {
+              "max_agent_posts_hour": 200,
+              "max_hops": 6,
+              "max_wakes_per_agent_hour": 30
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "Stable publisher-defined template name.",
+            "default": "conversation",
+            "example": "conversation"
+          }
+        },
+        "additionalProperties": false
       },
       "RoomUnreadResponse": {
         "type": "object",
@@ -80313,12 +81547,18 @@
       "SessionResolvedModelResponse": {
         "type": "object",
         "description": "The model the runtime will use when a turn has no per-message override.",
+        "required": [
+          "request_defaults"
+        ],
         "properties": {
           "model_id": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "request_defaults": {
+            "$ref": "#/components/schemas/ModelRequestDefaults"
           }
         }
       },
@@ -88293,6 +89533,17 @@
             ],
             "description": "Default model for coding work (coding-harness agents and `coding` helpers).\nOmit to preserve; null falls back to the default model."
           },
+          "coding_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the coding model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "default_harness_id": {
             "type": [
               "string",
@@ -88316,6 +89567,17 @@
             ],
             "description": "Default LLM model for this organization. Must be enabled; pass null to use the platform\ndefault.",
             "example": "model_01933b5a00007000800000000000001"
+          },
+          "default_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the default model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "default_provider_per_service": {
             "type": [
@@ -88376,6 +89638,17 @@
             ],
             "description": "Research model for agents set to \"Organization research model\". Omit to\npreserve; null returns to Automatic. Must be an enabled shared chat model."
           },
+          "research_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the research model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self_healing": {
             "oneOf": [
               {
@@ -88393,6 +89666,17 @@
               "null"
             ],
             "description": "Shared small chat model for lightweight work. Omit to preserve the selection;\npass null to clear it. Does not change the main chat or decision default."
+          },
+          "small_model_request_defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelRequestDefaults",
+                "description": "Request defaults for the small model job. Omit to preserve; null clears."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "system_decisions": {
             "oneOf": [

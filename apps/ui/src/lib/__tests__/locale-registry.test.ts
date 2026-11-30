@@ -2,8 +2,27 @@ import {
   detectInterfaceLocale,
   getSupportedLocale,
   isSupportedLocale,
+  interfaceLocales,
 } from "@/lib/locale-registry";
 import { formatCountLabel, formatShortDate } from "@/lib/formatting";
+import { uiMessagesByLocale } from "@/lib/ui-messages";
+import { messages as qualityMonitoring } from "@/lib/messages/uk/quality-monitoring";
+
+describe("interface catalogs", () => {
+  it("keys the catalog map only by supported translated locales", () => {
+    expect(Object.keys(uiMessagesByLocale).sort()).toEqual(
+      Object.keys(interfaceLocales)
+        .filter((locale) => locale !== "en")
+        .sort(),
+    );
+  });
+
+  it("makes Ukrainian monitoring copy available through the Ukrainian catalog", () => {
+    for (const [source, translated] of Object.entries(qualityMonitoring)) {
+      expect(uiMessagesByLocale.uk[source]).toBe(translated);
+    }
+  });
+});
 
 describe("interface locale negotiation", () => {
   it.each([

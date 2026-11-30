@@ -51,11 +51,14 @@ pub(crate) async fn prepare_initial_model(
         .agent_revision(&org, &agent_ref)
         .await
         .map_err(|(_, error)| reply_of(error))?;
-    let model: everruns_contracts::model_spec::ModelSpec =
+    let binding: everruns_contracts::ModelBinding =
         serde_json::from_value(definition.package["model"].clone())
             .map_err(|_| reply_of(crate::providers::MODEL_NOT_CONFIGURED))?;
     handle
-        .set_model(everruns::Model::on(model.provider.as_str(), model.model))
+        .set_model_with_defaults(
+            everruns::Model::on(binding.spec.provider.as_str(), binding.spec.model),
+            binding.request_defaults,
+        )
         .await
         .map_err(reply_of)?;
     Ok(())

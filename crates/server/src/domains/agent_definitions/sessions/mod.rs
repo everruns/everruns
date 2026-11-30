@@ -217,7 +217,15 @@ async fn configuration(
         Some(model_id) => db
             .get_model_with_provider(session.org_id, model_id.uuid())
             .await?
-            .map(|row| ModelSpec::on(row.provider_name, row.model_id)),
+            .map(|row| {
+                let spec = ModelSpec::on(row.provider_name, row.model_id);
+                let defaults = session
+                    .helper_model_binding
+                    .as_ref()
+                    .and_then(|binding| binding.defaults_for(&spec))
+                    .unwrap_or_default();
+                everruns_contracts::ModelBinding::from(spec).with_request_defaults(defaults)
+            }),
         None => None,
     };
     let capabilities: Vec<CapabilityRef> = if session.capabilities.is_null() {

@@ -2,7 +2,55 @@
 
 ## 2026-11-29
 
+- [Unit-test quality](evaluation/unit-test-quality.md): isolate Slack mock-provider
+  origins across test runtimes; preserve protocol assertions and single-send
+  checks after reproducing intermittent transport failures in the delivery suite.
+
+- [CI build time](project/ci-build-time.md): extend the server compiler-memory
+  bound to Clippy after repeated hosted runner shutdowns; retain all targets and
+  features with bounded cold-build headroom.
+
+- [Data plane tests](execution/data-plane-v2/testing.md): bound cross-shard
+  completion checks by the child's event evidence, rather than assuming a settled
+  parent assignment makes that evidence immediately visible.
+
+- [Knowledge pages](ui/knowledge-pages.md): redirect the retired indexes entry point
+  before page rendering so old bookmarks reliably reach Knowledge.
+- [Model jobs](foundations/model-presets.md#reasoning-defaults): bind independent reasoning defaults to each organization job, carry them through Framework, worker and Engine execution, preserve explicit controls, and retain helper bindings across recovery.
+
+- [Localization](operations/localization.md#catalog-structure): type the interface
+  locale-map constructor and keep Ukrainian monitoring copy inside its catalog;
+  guard the registry shape and message-chunk coverage.
+- [Agent sources](runtime-resources/agent-sources.md): a first two-way sync into a folder absent from the branch or an empty repository commits the current package there, then binds to what GitHub serves; occupied locations are only read.
+- [Models and Providers](ui/models-and-providers.md): offer additive provider
+  connections throughout onboarding, review discovered models and explicitly save
+  the selected default before completing setup. Bind the
+  [provider OAuth return](foundations/providers.md#oauth-provider-connection) to
+  the signed organization and a bounded destination.
+
+- [Navigation](ui/information-architecture.md): keep Build ordered Agents, Applications,
+  Playground; start Blocks and Observability closed, with accessible independent
+  toggles and unchanged command-search availability.
+- [Applications](integrations/applications.md#ownership-and-publication): scope URL slugs to organizations, assign random-suffixed stable default addresses, and retain previous addresses as publication-gated aliases. Keep worker and channel-ownership queries usable across the schema cutover. Custom domains remain a future feature.
+
+- [Applications](integrations/applications.md): align the authoring list with shared page controls and entity cards, including search, lifecycle filters, resource/audience details and separate open/edit actions.
+
+- [Work Chat](integrations/work-chat.md#browser-host): use Chat/Chats consistently in published browser navigation, actions, sharing, customizations and recovery messages, including Application placements and external MCP App controls.
+
+- [Application collaboration](integrations/application-collaboration.md): Applications own runtime room collections, scoped external-agent installations and participants. HTTP/MCP share room admission; idempotent creation, versioned files and durable delivery support agents across runtimes. API-only publication needs no browser domain. Owner purges remove collaboration work while retaining shared rooms when only their creator is erased.
+
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
+
+- [Published browser appearance](integrations/work-chat.md#appearance-and-interface-language): Applications and Work Chats share three themes, independent system/light/dark modes, host-local preferences and browser-driven interface localization.
+
+- Record the maintainer-approved [Curve25519 security exception](security/security-testing.md):
+  update fixed releases immediately, retain only the unreachable stable-toolchain
+  legacy advisory, and guard its scope across all committed lockfiles.
+
+- [Native submission idempotency](framework/engine-durable-sessions.md): opaque,
+  session-scoped keys reuse transactional admission receipts. Concurrent and
+  restarted retries return the first insertion's identity and outcome without
+  storing the raw key in conversation history.
 
 ## 2026-11-27
 

@@ -54,6 +54,10 @@ struct DirectMockAdapters {
     session: ExecutionSession,
     load_failure: Option<&'static str>,
     reads: Arc<SourceReads>,
+    model_binding: Option<(
+        everruns_contracts::typed_id::ModelId,
+        everruns_contracts::ModelBinding,
+    )>,
 }
 
 #[derive(Default)]
@@ -72,6 +76,14 @@ struct WireMockAdapters {
 }
 
 impl DirectMockAdapters {
+    fn model_binding(
+        &self,
+    ) -> Option<(
+        everruns_contracts::typed_id::ModelId,
+        everruns_contracts::ModelBinding,
+    )> {
+        self.model_binding.clone()
+    }
     fn source_reads(&self) -> &SourceReads {
         &self.reads
     }
@@ -80,6 +92,14 @@ impl DirectMockAdapters {
     }
 }
 impl WireMockAdapters {
+    fn model_binding(
+        &self,
+    ) -> Option<(
+        everruns_contracts::typed_id::ModelId,
+        everruns_contracts::ModelBinding,
+    )> {
+        wire_round_trip(&self.inner.model_binding)
+    }
     fn source_reads(&self) -> &SourceReads {
         &self.inner.reads
     }
@@ -327,6 +347,7 @@ macro_rules! mock_worker_adapters {
                     session: ($session)(self),
                     messages: vec![],
                     model: None,
+                    model_binding: self.model_binding(),
                     mcp_tool_definitions: vec![],
                 })
             }
@@ -482,6 +503,7 @@ async fn direct_and_wire_adapters_project_the_same_snapshot() {
         session: session.clone(),
         load_failure: None,
         reads: Arc::default(),
+        model_binding: None,
     };
     let wire = WireMockAdapters {
         inner: direct.clone(),
@@ -515,6 +537,7 @@ async fn direct_and_wire_adapters_project_the_same_snapshot() {
             session: session.clone(),
             load_failure: None,
             reads: Arc::default(),
+            model_binding: None,
         },
     })
     .load_resolved_turn(DEFAULT_ORG_ID, session.id)
@@ -538,6 +561,7 @@ async fn worker_load_propagates_control_plane_projection_errors() {
         session: session.clone(),
         load_failure: Some("control-plane projection refused execution"),
         reads: Arc::default(),
+        model_binding: None,
     });
     let error = host
         .load_resolved_turn(DEFAULT_ORG_ID, session.id)
@@ -562,6 +586,7 @@ async fn worker_projection_fails_on_missing_views() {
         session: session.clone(),
         load_failure: None,
         reads: Arc::default(),
+        model_binding: None,
     });
     assert!(
         host.load_resolved_turn(DEFAULT_ORG_ID, session.id)
@@ -579,6 +604,7 @@ fn phase_fixture() -> DirectMockAdapters {
         session,
         load_failure: None,
         reads: Arc::default(),
+        model_binding: None,
     }
 }
 
@@ -724,4 +750,40 @@ async fn a_queued_phase_start_failure_still_ends_setup_memoizing() {
         4,
         "failed background emission cannot restore a setup cache"
     );
+}
+
+#[tokio::test]
+async fn direct_and_wire_execution_keep_the_bound_model_and_reasoning_together() {
+    use everruns_contracts::{
+        ModelBinding, ModelRequestDefaults, ModelSpec, ReasoningEffort, typed_id::ModelId,
+    };
+    let (harness, agent, session) = fixture_views();
+    let id = ModelId::new();
+    let binding = ModelBinding::from(ModelSpec::on("provider-account-id", "reasoning-model"))
+        .with_request_defaults(
+            ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::Low),
+        );
+    let direct = DirectMockAdapters {
+        harness,
+        agent,
+        session: session.clone(),
+        load_failure: None,
+        reads: Arc::default(),
+        model_binding: Some((id, binding.clone())),
+    };
+    let wire = WireMockAdapters {
+        inner: direct.clone(),
+    };
+    let direct = WorkerRuntimeHost::new(direct)
+        .load_resolved_turn(DEFAULT_ORG_ID, session.id)
+        .await
+        .unwrap();
+    let wire = WorkerRuntimeHost::new(wire)
+        .load_resolved_turn(DEFAULT_ORG_ID, session.id)
+        .await
+        .unwrap();
+    for snapshot in [direct.snapshot, wire.snapshot] {
+        assert_eq!(snapshot.default_model_id, Some(id));
+        assert_eq!(snapshot.model_binding, Some(binding.clone()));
+    }
 }

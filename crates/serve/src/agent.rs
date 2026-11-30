@@ -138,10 +138,10 @@ impl Agent {
             .model
             .as_ref()
             .map(|m| {
-                if m.provider.as_str() == "llmsim" {
+                if m.spec.provider.as_str() == "llmsim" {
                     "sim".into()
                 } else {
-                    format!("{}/{}", m.provider, m.model)
+                    format!("{}/{}", m.spec.provider, m.spec.model)
                 }
             })
             .unwrap_or_else(|| "sim".into());

@@ -6,7 +6,9 @@
   "exports": {
     ".": "./src/index.tsx",
     "./protocol": "./src/protocol.ts",
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./mcp-apps": "./src/mcp-apps.ts",
+    "./mcp-app-frame": "./src/mcp-app-frame.tsx"
   },
   "dependencies": {
     "@copilotkit/react-core": "1.83.0",

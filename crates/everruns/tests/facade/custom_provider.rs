@@ -114,6 +114,7 @@ async fn downstream_provider_needs_only_the_everruns_api() {
 #[derive(Clone, Default)]
 struct CapturingProtocol {
     system: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    efforts: std::sync::Arc<std::sync::Mutex<Vec<Option<everruns::ReasoningEffort>>>>,
 }
 
 #[async_trait]
@@ -122,7 +123,7 @@ impl ChatDriver for CapturingProtocol {
         &self,
         _endpoint: &ProviderEndpoint,
         messages: Vec<Message>,
-        _config: &LlmCallConfig,
+        config: &LlmCallConfig,
     ) -> Result<LlmResponseStream, AgentLoopError> {
         let system = messages
             .iter()
@@ -131,11 +132,86 @@ impl ChatDriver for CapturingProtocol {
             .collect::<Vec<_>>()
             .join("\n\n");
         self.system.lock().unwrap().push(system);
+        self.efforts.lock().unwrap().push(config.reasoning_effort);
         Ok(Box::pin(futures::stream::iter([
             Ok(LlmStreamEvent::TextDelta("ok".to_string())),
             Ok(LlmStreamEvent::Done(Box::default())),
         ])))
     }
+}
+
+#[tokio::test]
+async fn custom_provider_reasoning_defaults_survive_packages_and_yield_to_session_controls() {
+    use everruns::{AgentPackage, Model, ReasoningEffort};
+    let protocol = CapturingProtocol::default();
+    let agent = Agent::builder()
+        .instructions("Reply through the application provider.")
+        .provider(Provider::new("capture", protocol.clone()))
+        .model("custom-model")
+        .reasoning_effort(ReasoningEffort::Low)
+        .build()
+        .unwrap();
+    let zip = agent.to_package().unwrap().to_zip().unwrap();
+    let package = AgentPackage::from_zip(&zip).unwrap();
+    let restored = Agent::builder()
+        .provider(Provider::new("capture", protocol.clone()))
+        .package(&package)
+        .unwrap()
+        .build()
+        .unwrap();
+    let session = InMemoryEngine::new().create(restored);
+    session.run("use the model default binding").await.unwrap();
+    session
+        .set_reasoning_effort(Some(ReasoningEffort::High))
+        .await
+        .unwrap();
+    session.run("use the live override").await.unwrap();
+    session.set_reasoning_effort(None).await.unwrap();
+    session
+        .run("inherit the bound default again")
+        .await
+        .unwrap();
+    session
+        .set_model(Model::on("capture", "another-model"))
+        .await
+        .unwrap();
+    session
+        .run("do not carry the previous model's effort")
+        .await
+        .unwrap();
+    assert_eq!(
+        *protocol.efforts.lock().unwrap(),
+        vec![
+            Some(ReasoningEffort::Low),
+            Some(ReasoningEffort::High),
+            Some(ReasoningEffort::Low),
+            None,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn custom_provider_distinguishes_provider_default_from_reasoning_off() {
+    use everruns::ReasoningEffort;
+    let protocol = CapturingProtocol::default();
+    for effort in [None, Some(ReasoningEffort::None)] {
+        let agent = Agent::builder()
+            .instructions("Reply through the configured provider.")
+            .provider(Provider::new("capture", protocol.clone()))
+            .model("custom-model")
+            .reasoning_effort(effort)
+            .build()
+            .unwrap();
+        InMemoryEngine::new()
+            .create(agent)
+            .run("hello")
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        *protocol.efforts.lock().unwrap(),
+        vec![None, Some(ReasoningEffort::None)]
+    );
 }
 
 #[tokio::test]
@@ -179,4 +255,25 @@ fn facade_has_no_builtin_provider_dispatch() {
     assert!(!source.contains("DriverId"));
     assert!(!source.contains(concat!("is_", "openai")));
     assert!(!source.contains("provider_type =="));
+}
+
+#[test]
+fn a_framework_host_can_name_bound_defaults_without_private_dependencies() {
+    use everruns::hosting::{
+        SessionConfiguration,
+        services::{HostModelBinding, HostModelSpec},
+    };
+    use everruns::{ModelRequestDefaults, ReasoningEffort};
+    let binding = HostModelBinding::from(HostModelSpec::on("gateway", "assistant"))
+        .with_request_defaults(
+            ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::Low),
+        );
+    let config = SessionConfiguration {
+        model: Some(Some(binding)),
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_value(config).unwrap()["model"]["request_defaults"]["reasoning_effort"],
+        "low"
+    );
 }

@@ -5,10 +5,14 @@ export function liveStream(path: string): boolean {
   return path.endsWith("/sse");
 }
 
-export function proxyHeaders(
-  path: string,
-  contentType: string | null,
-): Record<string, string> {
+// Only consumer adapters are reachable from the published browser host.
+export function applicationConsumerPathAllowed(path: string): boolean {
+  return /^(manifest|collaboration|rooms|rooms\/[a-z][a-z0-9-]{1,46}[a-z0-9](?:\/messages|\/replies\/rmsg_[0-9a-f]{32})?|memory\/[a-z][a-z0-9-]{1,46}[a-z0-9])$/.test(
+    path,
+  );
+}
+
+export function proxyHeaders(path: string, contentType: string | null): Record<string, string> {
   if (liveStream(path)) {
     return {
       "Content-Type": contentType ?? "text/event-stream",

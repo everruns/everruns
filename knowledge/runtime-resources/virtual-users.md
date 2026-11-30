@@ -154,6 +154,10 @@ Use one canonical virtual user with several independently verified bindings:
   identity. Trusted application customer IDs also require an application realm.
 - An agent or endpoint binding selects a service virtual user for execution.
 
+Identity resolution participates in an enclosing command transaction: the virtual
+user and its verified binding must use the same connection and roll back together.
+External-agent enrollment relies on this to avoid orphan identities after a conflict.
+
 Multiple verified external bindings may resolve to one virtual user; never
 merge accounts automatically by email/name. Keep `ExternalActor` as ingress
 and historical provenance, then resolve it to the canonical virtual user.

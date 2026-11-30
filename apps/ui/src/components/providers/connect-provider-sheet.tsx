@@ -55,7 +55,7 @@ import {
   useSetModelsEnabled,
 } from "@/hooks/use-providers";
 import { ApiError } from "@/lib/api/client";
-import { providerOAuthAuthorizeUrl } from "@/lib/api/providers";
+import { providerOAuthAuthorizeUrl, type ProviderOAuthReturnTo } from "@/lib/api/providers";
 import { isDriverOffered } from "@/lib/api/provider-driver-types";
 import type { DriverId, Provider } from "@/lib/api/types";
 import { selectionChanges } from "@/lib/model-selection";
@@ -125,80 +125,87 @@ function connectMethod(driver: DriverId, supportsOAuth: boolean): string {
   return "API key";
 }
 
-type Step =
-  | { kind: "list" }
+export type ProviderConnectEntry =
   | { kind: "form"; driver: DriverId }
   | { kind: "models"; provider: Provider };
 
-export function ConnectProviderSheet({
-  open,
-  onOpenChange,
-  providers,
-  onConnected,
-}: {
+type Step = { kind: "list" } | ProviderConnectEntry;
+
+type ConnectProviderSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   providers: Provider[];
   /** Called once the sheet finishes, with a one-line summary for the page. */
   onConnected: (summary: string) => void;
-}) {
-  const ui = useUiTranslations();
-  const [step, setStep] = useState<Step>({ kind: "list" });
+  /** Start at a connection or resume model review after browser authorization. */
+  initialEntry?: ProviderConnectEntry;
+  oauthReturnTo?: ProviderOAuthReturnTo;
+};
 
-  // Each open starts at the driver list.
-  useEffect(() => {
-    if (open) setStep({ kind: "list" });
-  }, [open]);
+export function ConnectProviderSheet({ open, onOpenChange, ...flow }: ConnectProviderSheetProps) {
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange}>
+      {open && <ConnectProviderContent {...flow} onOpenChange={onOpenChange} />}
+    </Drawer>
+  );
+}
+
+function ConnectProviderContent({
+  onOpenChange,
+  providers,
+  onConnected,
+  initialEntry,
+  oauthReturnTo,
+}: Omit<ConnectProviderSheetProps, "open">) {
+  const ui = useUiTranslations();
+  // Mount once per open: no stale step flashes, and closing discards credentials.
+  const [step, setStep] = useState<Step>(initialEntry ?? { kind: "list" });
 
   const title =
     step.kind === "list"
-      ? "Connect provider"
+      ? ui("Connect provider")
       : step.kind === "form"
-        ? `Connect ${connectLabel(step.driver)}`
-        : `Choose ${step.provider.name} models`;
+        ? ui("Connect {name}", { name: connectLabel(step.driver) })
+        : ui("Choose {name} models", { name: step.provider.name });
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="sm:max-w-xl">
-        <DrawerHeader className="flex-row items-center gap-2 p-0 pr-8">
-          {step.kind === "form" && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={ui("Back")}
-              onClick={() => setStep({ kind: "list" })}
-            >
-              <ArrowLeft className="icon-sharp size-4" />
-            </Button>
-          )}
-          <DrawerTitle>{title}</DrawerTitle>
-        </DrawerHeader>
-        {open && step.kind === "list" && (
-          <DriverList
-            providers={providers}
-            onPick={(driver) => setStep({ kind: "form", driver })}
-          />
+    <DrawerContent className="sm:max-w-xl">
+      <DrawerHeader className="flex-row items-center gap-2 p-0 pr-8">
+        {step.kind === "form" && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={ui("Back")}
+            onClick={() => setStep({ kind: "list" })}
+          >
+            <ArrowLeft className="icon-sharp size-4" />
+          </Button>
         )}
-        {open && step.kind === "form" && (
-          <ConnectForm
-            key={step.driver}
-            driver={step.driver}
-            providers={providers}
-            onCancel={() => onOpenChange(false)}
-            onCreated={(provider) => setStep({ kind: "models", provider })}
-          />
-        )}
-        {open && step.kind === "models" && (
-          <ChooseModelsStep
-            provider={step.provider}
-            onDone={(summary) => {
-              onConnected(summary);
-              onOpenChange(false);
-            }}
-          />
-        )}
-      </DrawerContent>
-    </Drawer>
+        <DrawerTitle>{title}</DrawerTitle>
+      </DrawerHeader>
+      {step.kind === "list" && (
+        <DriverList providers={providers} onPick={(driver) => setStep({ kind: "form", driver })} />
+      )}
+      {step.kind === "form" && (
+        <ConnectForm
+          key={step.driver}
+          driver={step.driver}
+          providers={providers}
+          oauthReturnTo={oauthReturnTo}
+          onCancel={() => onOpenChange(false)}
+          onCreated={(provider) => setStep({ kind: "models", provider })}
+        />
+      )}
+      {step.kind === "models" && (
+        <ChooseModelsStep
+          provider={step.provider}
+          onDone={(summary) => {
+            onConnected(summary);
+            onOpenChange(false);
+          }}
+        />
+      )}
+    </DrawerContent>
   );
 }
 
@@ -264,11 +271,13 @@ function ConnectForm({
   providers,
   onCancel,
   onCreated,
+  oauthReturnTo,
 }: {
   driver: DriverId;
   providers: Provider[];
   onCancel: () => void;
   onCreated: (provider: Provider) => void;
+  oauthReturnTo?: ProviderOAuthReturnTo;
 }) {
   const ui = useUiTranslations();
   const createProvider = useCreateProvider();
@@ -357,7 +366,7 @@ function ConnectForm({
     setRedirecting(true);
     try {
       const provider = await create();
-      window.location.assign(providerOAuthAuthorizeUrl(provider.id));
+      window.location.assign(providerOAuthAuthorizeUrl(provider.id, oauthReturnTo));
     } catch (err) {
       setRedirecting(false);
       setError(errorText(err, `Could not start the ${label} sign-in. Please try again.`));

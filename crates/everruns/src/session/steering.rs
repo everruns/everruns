@@ -6,6 +6,44 @@ use super::{
 };
 
 impl Session {
+    /// Insert a submission at most once within this session.
+    ///
+    /// The first insertion wins: retries return its original message identity
+    /// and outcome, even if the supplied content or live configuration changed.
+    /// Receipt retention is owned by the hosting profile and lasts as long as
+    /// the admitted message. Durable profiles retain it across Engine restarts.
+    /// The key itself is never written to conversation history.
+    pub async fn send_idempotent(
+        &self,
+        key: &crate::IdempotencyKey,
+        input: impl Into<InputMessage>,
+    ) -> Result<SentMessage, RunError> {
+        self.inner
+            .execution
+            .ensure_cataloged()
+            .await
+            .map_err(|error| AgentLoopError::store(error.to_string()))?;
+        let message = key.message_id(self.session_id());
+        if let Some(admission) = self.admission(message).await? {
+            self.inner.execution.activate();
+            return Ok(SentMessage::admitted(self.clone(), admission));
+        }
+        match self.send_with_id(message, input).await {
+            Ok(sent) => Ok(sent),
+            Err(error) => {
+                // A competing submitter may have committed while we prepared
+                // the input. Its transactional receipt, never a local cache,
+                // decides the winner even when the payloads differ.
+                if let Some(admission) = self.admission(message).await? {
+                    self.inner.execution.activate();
+                    Ok(SentMessage::admitted(self.clone(), admission))
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+
     /// Explicitly redirect one identified running turn. Already running tools
     /// settle normally; tools still queued for dispatch return skipped results.
     /// If the target turn has ended, this input is an ordinary follow-up and

@@ -30,8 +30,8 @@ pub use diff::Change;
 
 use crate::{InitialFile, ScopedMcpServers, network_access::NetworkAccessList};
 use everruns_contracts::{
+    ModelBinding,
     capability::CapabilityRef,
-    model_spec::ModelSpec,
     tool_types::ToolDefinition,
     typed_id::{AgentId, HarnessId, ModelId},
 };
@@ -202,7 +202,7 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "model")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<PackageModel>))]
-    pub model: Option<ModelSpec>,
+    pub model: Option<ModelBinding>,
     /// Organization model the agent follows instead of `model`, such as
     /// `research` for the host's research model. Hosts without model roles
     /// use their default model.
@@ -323,10 +323,15 @@ fn strict_object(value: &Value, fields: &[&str], path: &str) -> std::result::Res
 }
 fn model<'de, D: serde::Deserializer<'de>>(
     d: D,
-) -> std::result::Result<Option<ModelSpec>, D::Error> {
+) -> std::result::Result<Option<ModelBinding>, D::Error> {
     let value = Option::<Value>::deserialize(d)?;
     if let Some(value) = &value {
-        strict_object(value, &["provider", "model"], "model").map_err(serde::de::Error::custom)?;
+        strict_object(value, &["provider", "model", "request_defaults"], "model")
+            .map_err(serde::de::Error::custom)?;
+        if let Some(defaults) = value.get("request_defaults") {
+            strict_object(defaults, &["reasoning_effort"], "model.request_defaults")
+                .map_err(serde::de::Error::custom)?;
+        }
     }
     serde_json::from_value(serde_json::json!(value)).map_err(serde::de::Error::custom)
 }
@@ -657,7 +662,7 @@ impl AgentPackage {
             fail("harness".into(), "must be an addressable name, not an ID");
         }
         if let Some(model) = &m.model
-            && (model.model.trim().is_empty() || model.provider.as_str().is_empty())
+            && (model.spec.model.trim().is_empty() || model.spec.provider.as_str().is_empty())
         {
             fail("model".into(), "provider and model must be non-empty");
         }
@@ -1170,6 +1175,8 @@ struct PackageModel {
     provider: String,
     /// Provider-native model name, rather than a platform model ID.
     model: String,
+    /// Low-precedence request values for this exact model and provider account.
+    request_defaults: Option<everruns_contracts::ModelRequestDefaults>,
 }
 /// A named capability or a named capability with host-validated configuration.
 #[cfg(feature = "openapi")]

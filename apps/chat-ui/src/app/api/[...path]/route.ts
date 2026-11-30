@@ -1,3 +1,4 @@
+import { buildViewCsp, withCsp, type McpAppView } from "@everruns/generative-ui/mcp-apps";
 import { channelOf, settings, safeMutation, bootstrap, runtimePath } from "../../../server/config";
 import { tokenFor, recoveryScope } from "../../../server/auth";
 import { liveStream, proxyHeaders } from "../../../server/proxy";
@@ -5,7 +6,7 @@ import { fetchUpstream } from "../../../server/upstream";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const allowed =
-  /^(sessions(?:\/[a-zA-Z0-9_-]+(?:\/(?:messages(?:\/[a-zA-Z0-9_-]+\/reactions\/(?!\.)[^/\s?#]{1,64})?|events|sse|cancel|question-answers|tool-approvals|files|work|settings|share|reactions))?)?|chat\/(?:main|config|view|plugins(?:\/[a-zA-Z0-9_-]+)?|shared\/[a-zA-Z0-9_-]+)|virtual-users\/me(?:\/connections(?:\/[a-zA-Z0-9_-]+(?:\/authorize)?)?)?)$/;
+  /^(sessions(?:\/[a-zA-Z0-9_-]+(?:\/(?:messages(?:\/[a-zA-Z0-9_-]+\/reactions\/(?!\.)[^/\s?#]{1,64})?|events|sse|cancel|question-answers|tool-approvals|mcp-apps\/[a-zA-Z0-9_-]+\/(?:view|tools-call|resources-read)|files|work|settings|share|reactions))?)?|chat\/(?:main|config|view|plugins(?:\/[a-zA-Z0-9_-]+)?|shared\/[a-zA-Z0-9_-]+)|virtual-users\/me(?:\/connections(?:\/[a-zA-Z0-9_-]+(?:\/authorize)?)?)?)$/;
 async function proxy(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   try {
     let segments = (await params).path;
@@ -126,6 +127,26 @@ async function proxy(request: Request, { params }: { params: Promise<{ path: str
       },
       request.method === "GET" && liveStream(path),
     );
+    if (
+      request.method === "GET" &&
+      /\/mcp-apps\/[a-zA-Z0-9_-]+\/view$/.test(path) &&
+      new URL(request.url).searchParams.get("document") === "1" &&
+      upstream.ok
+    ) {
+      const view = (await upstream.json()) as McpAppView;
+      // An opaque-origin document gets only its declared network origins.
+      // Credentials are used by this BFF and never passed into the widget.
+      const csp = buildViewCsp(view.policy);
+      return new Response(withCsp(view.html, csp), {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Content-Security-Policy": `${csp}; sandbox allow-scripts; frame-ancestors 'self'`,
+          "X-Frame-Options": "SAMEORIGIN",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    }
     return new Response(upstream.body, {
       status: upstream.status,
       headers: proxyHeaders(path, upstream.headers.get("content-type")),

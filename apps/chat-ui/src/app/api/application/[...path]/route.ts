@@ -1,14 +1,13 @@
 import { channelOf, runtimePath, settings, safeMutation } from "../../../../server/config";
 import { tokenFor } from "../../../../server/auth";
+import { applicationConsumerPathAllowed } from "../../../../server/proxy";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 // Only the Application manifest and its consumer adapters are reachable.
-const allowed =
-  /^(manifest|rooms\/[a-z][a-z0-9-]{1,46}[a-z0-9](?:\/messages|\/replies\/rmsg_[0-9a-f]{32})?|memory\/[a-z][a-z0-9-]{1,46}[a-z0-9])$/;
 async function proxy(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   try {
     const path = (await params).path.join("/");
-    if (!allowed.test(path)) return new Response("Not found", { status: 404 });
+    if (!applicationConsumerPathAllowed(path)) return new Response("Not found", { status: 404 });
     const target = await channelOf(request);
     if (!target.startsWith("application_")) return new Response("Not found", { status: 404 });
     if (request.method !== "GET" && !safeMutation(request))

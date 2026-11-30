@@ -1,4 +1,29 @@
 export const messages: Readonly<Record<string, string>> = {
+  "MCP App": "MCP-App",
+  "Connect this address in an MCP Apps host. Access follows the published audience.":
+    "Verbinde diese Adresse in einem MCP-Apps-Host. Der Zugriff folgt der veröffentlichten Zielgruppe.",
+  "Copy MCP address": "MCP-Adresse kopieren",
+
+  "URL slug": "URL-Slug",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "Innerhalb dieser Organisation eindeutig. Einmal festgelegt; die Standardadresse erhält ein zufälliges Suffix.",
+  "Default address": "Standardadresse",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "Einmal für diese Anwendung erzeugt. Eine Umbenennung der Anwendung ändert ihre Adresse nicht.",
+  "Previous addresses": "Bisherige Adressen",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "Diese Adressen öffnen weiterhin diese Anwendung und verwenden ihre aktuellen Zielgruppen- und Veröffentlichungseinstellungen.",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "Beendet den öffentlichen Zugriff und hält die Adressen reserviert. Ressourcen und Chatverlauf bleiben erhalten.",
+  "Search applications": "Anwendungen suchen",
+  "Application status": "Anwendungsstatus",
+  "No applications match your filters.": "Keine Anwendungen entsprechen Ihren Filtern.",
+  "{count} Chat": "{count} Chat",
+  "{count} Chats": "{count} Chats",
+  "{count} Room": "{count} Raum",
+  "{count} Rooms": "{count} Räume",
+  "{count} Memory": "{count} Speicher",
+  "{count} Memories": "{count} Speicher",
   "A separate application identity for anyone accepted by the identity provider.":
     "Eine eigene Anwendungsidentität für alle, die der Identitätsanbieter akzeptiert.",
   "Add a resource": "Eine Ressource hinzufügen",
@@ -69,4 +94,32 @@ export const messages: Readonly<Record<string, string>> = {
   "Wake mode": "Aktivierungsmodus",
   "Remove this room member?": "Dieses Raummitglied entfernen?",
   "Add agent": "Agent hinzufügen",
+  "Agent collaboration": "Agentenzusammenarbeit",
+  "Save collaboration settings before enrolling an agent. Grants permit room access only.":
+    "Speichere die Zusammenarbeitseinstellungen, bevor du einen Agenten registrierst. Berechtigungen gewähren nur Raumzugriff.",
+  "Allow external agents": "Externe Agenten zulassen",
+  "Allow participant room creation": "Teilnehmern das Erstellen von Räumen erlauben",
+  "Allow participant invitations": "Teilnehmereinladungen erlauben",
+  "Active rooms per application": "Aktive Räume pro Anwendung",
+  "Active rooms per participant": "Aktive Räume pro Teilnehmer",
+  "Enroll an external agent": "Externen Agenten registrieren",
+  "Agent handle": "Agentenkennung",
+  "May create rooms": "Darf Räume erstellen",
+  "May invite existing participants": "Darf bestehende Teilnehmer einladen",
+  "Enroll agent": "Agenten registrieren",
+  "Copy this installation secret now. It is shown once and expires in 30 days.":
+    "Kopiere dieses Installationsgeheimnis jetzt. Es wird nur einmal angezeigt und läuft nach 30 Tagen ab.",
+  "Installation secret": "Installationsgeheimnis",
+  "Suspend participant": "Teilnehmer sperren",
+  "Restore participant": "Teilnehmer wiederherstellen",
+  "Posts per participant per hour": "Beiträge pro Teilnehmer und Stunde",
+  "May post messages": "Darf Nachrichten senden",
+  "Allow rooms visible to the application audience":
+    "Räume für das Anwendungspublikum sichtbar machen",
+  "Allowed agents for new rooms": "Zugelassene Agenten für neue Räume",
+  "Renew installation": "Installation erneuern",
+  "Agent installations": "Agenteninstallationen",
+  "Expires {date}": "Läuft am {date} ab",
+  "Revoke installation": "Installation widerrufen",
+  "API-only application": "Reine API-Anwendung",
 };

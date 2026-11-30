@@ -1,3 +1,5 @@
+import { messages as modelDefaults } from "./fr/model-defaults";
+import { messages as onboardingModels } from "./fr/onboarding-models";
 import { messages as applications } from "./fr/applications";
 import { messages as email } from "./fr/email";
 import { messages as qualityMonitoring } from "./fr/quality-monitoring";
@@ -16,6 +18,7 @@ import { messages as tracing } from "./fr/tracing";
 import { messages as healthFixers } from "./fr/health-fixers";
 import { messages as backgroundLimits } from "./fr/background-limits";
 import { messages as monitoringTimeline } from "./fr/monitoring-timeline";
+import { messages as agentStats } from "./fr/agent-stats";
 import { messages as orgHome } from "./fr/org-home";
 import { messages as runRequests } from "./fr/run-requests";
 import { messages as costs } from "./fr/costs";
@@ -45,6 +48,8 @@ import { messages as catalog20 } from "./fr/semantic";
 import { messages as externalWorker } from "./fr/external-agent";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  onboardingModels,
+  modelDefaults,
   applications,
   qualityMonitoring,
   // First, so a translation another catalog already owns keeps its wording.
@@ -78,6 +83,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   agentCost,
   backgroundLimits,
   monitoringTimeline,
+  agentStats,
   orgHome,
   runRequests,
   costs,

@@ -10,7 +10,7 @@ import {
   triggerHealthCheck,
   copyAgent,
   exportAgent,
-  getAgentStats,
+  getAgentStatsBreakdown,
   importAgent,
   previewAgent,
   listAgentCredentials,
@@ -26,7 +26,12 @@ import {
   listAvatarPresets,
   getAvatarPresetSelection,
 } from "@/lib/api/agents";
-import type { CreateAgentRequest, PreviewAgentRequest, UpdateAgentRequest } from "@/lib/api/types";
+import type {
+  AgentStatsPeriod,
+  CreateAgentRequest,
+  PreviewAgentRequest,
+  UpdateAgentRequest,
+} from "@/lib/api/types";
 import type { CreateAgentCredentialBindingRequest } from "@/lib/api/agents";
 import { queryKeys } from "@/lib/query-keys";
 import { createCrudHooks } from "./create-crud-hooks";
@@ -47,14 +52,17 @@ export const useCreateAgent = agentCrudHooks.useCreate;
 export const useDeleteAgent = agentCrudHooks.useDelete;
 export const useDestroyAgent = agentCrudHooks.useDestroy;
 
-export function useAgentStats(agentId: string | undefined) {
+export function useAgentStatsBreakdown(agentId: string | undefined, period: AgentStatsPeriod) {
   const { currentOrg, isLoading: orgLoading } = useOrg();
   const org = currentOrg?.public_id;
+  // Days are cut in the viewer's own time zone, so "today" is their today.
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
   const query = useQuery({
-    queryKey: queryKeys.agents.stats(org, agentId),
-    queryFn: () => getAgentStats(agentId!),
+    queryKey: queryKeys.agents.statsBreakdown(org, agentId, period, timeZone),
+    queryFn: () => getAgentStatsBreakdown(agentId!, period, timeZone),
     enabled: !!org && !!agentId,
+    placeholderData: (previous) => previous,
   });
 
   return {
@@ -76,7 +84,9 @@ export function useRevokeAgentMcpConnection(agentId: string) {
   return useMutation({
     mutationFn: (name: string) => revokeAgentMcpConnection(agentId, name),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.agents.mcpAttachments(agentId) }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.agents.mcpAttachments(agentId),
+      }),
   });
 }
 
@@ -93,7 +103,10 @@ export function useCreateAgentCredentialBinding(agentId: string) {
   return useMutation({
     mutationFn: (request: CreateAgentCredentialBindingRequest) =>
       createAgentCredentialBinding(agentId, request),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["agent", agentId, "credentials"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["agent", agentId, "credentials"],
+      }),
   });
 }
 
@@ -101,7 +114,10 @@ export function useDeleteAgentCredentialBinding(agentId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (bindingId: string) => deleteAgentCredentialBinding(agentId, bindingId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["agent", agentId, "credentials"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["agent", agentId, "credentials"],
+      }),
   });
 }
 
@@ -111,19 +127,35 @@ export function useUpdateAgent() {
   return {
     ...mutation,
     mutate: (
-      variables: { agentId: string; request: UpdateAgentRequest; reason?: string },
+      variables: {
+        agentId: string;
+        request: UpdateAgentRequest;
+        reason?: string;
+      },
       options?: Parameters<typeof mutation.mutate>[1],
     ) =>
       mutation.mutate(
-        { id: variables.agentId, request: variables.request, reason: variables.reason },
+        {
+          id: variables.agentId,
+          request: variables.request,
+          reason: variables.reason,
+        },
         options,
       ),
     mutateAsync: (
-      variables: { agentId: string; request: UpdateAgentRequest; reason?: string },
+      variables: {
+        agentId: string;
+        request: UpdateAgentRequest;
+        reason?: string;
+      },
       options?: Parameters<typeof mutation.mutateAsync>[1],
     ) =>
       mutation.mutateAsync(
-        { id: variables.agentId, request: variables.request, reason: variables.reason },
+        {
+          id: variables.agentId,
+          request: variables.request,
+          reason: variables.reason,
+        },
         options,
       ),
   };
@@ -211,7 +243,9 @@ function useExposureMutation(mutationFn: (agentId: string) => Promise<unknown>) 
     mutationFn,
     onSuccess: (_result, agentId) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.agents.detail(agentId) });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.agents.detail(agentId),
+      });
       queryClient.invalidateQueries({ queryKey: queryKeys.apps.all });
     },
   });
@@ -230,7 +264,9 @@ export function useAgentAvatar(agentId: string) {
   const queryClient = useQueryClient();
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.agents.all });
-    queryClient.invalidateQueries({ queryKey: queryKeys.agents.detail(agentId) });
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.agents.detail(agentId),
+    });
   };
   const upload = useMutation({
     mutationFn: (file: File) => uploadAgentAvatar(agentId, file),

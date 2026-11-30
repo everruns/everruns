@@ -91,6 +91,11 @@ pub type ServiceProviderDefaults = std::collections::HashMap<ServiceKind, Provid
 pub struct OrganizationSettingsRow {
     pub org_id: i64,
     pub default_model_id: Option<ModelId>,
+    pub default_model_request_defaults: sqlx::types::Json<everruns_contracts::ModelRequestDefaults>,
+    pub small_model_request_defaults: sqlx::types::Json<everruns_contracts::ModelRequestDefaults>,
+    pub coding_model_request_defaults: sqlx::types::Json<everruns_contracts::ModelRequestDefaults>,
+    pub research_model_request_defaults:
+        sqlx::types::Json<everruns_contracts::ModelRequestDefaults>,
     pub small_model_id: Option<ModelId>,
     pub chat_model_id: Option<ModelId>,
     /// Explicit research model; `None` means Automatic.
@@ -111,6 +116,10 @@ pub struct OrganizationSettingsRow {
 #[derive(Debug, Clone, Default)]
 pub struct UpdateOrganizationSettings {
     pub default_model_id: UpdateField<ModelId>,
+    pub default_model_request_defaults: UpdateField<everruns_contracts::ModelRequestDefaults>,
+    pub small_model_request_defaults: UpdateField<everruns_contracts::ModelRequestDefaults>,
+    pub coding_model_request_defaults: UpdateField<everruns_contracts::ModelRequestDefaults>,
+    pub research_model_request_defaults: UpdateField<everruns_contracts::ModelRequestDefaults>,
     pub small_model_id: UpdateField<ModelId>,
     pub chat_model_id: UpdateField<ModelId>,
     pub research_model_id: UpdateField<ModelId>,

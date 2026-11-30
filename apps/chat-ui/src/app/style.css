@@ -1,6 +1,6 @@
 @import "streamdown/styles.css";
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #fafaf8;
   --surface: #f1f1ed;
   --text: #232625;
@@ -69,7 +69,7 @@ a {
   text-decoration: none;
 }
 .primary:hover {
-  background: #346453;
+  filter: brightness(0.92);
 }
 .app {
   display: flex;
@@ -458,17 +458,6 @@ h1 {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1e2220;
-    --surface: #252b27;
-    --text: #e8eae5;
-    --muted: #9ca79e;
-    --border: #3b433d;
-    --accent: #42755d;
-    --hover: #333f36;
-  }
 }
 @media (max-width: 1100px) {
   .sidebar {
@@ -1075,9 +1064,6 @@ main[hidden] {
   font-size: 22px;
   color: var(--accent);
 }
-.application-shell .app {
-  height: calc(100dvh - 73px);
-}
 .application-loading {
   padding: 40px;
 }
@@ -1261,7 +1247,235 @@ main[hidden] {
   .application-memory {
     padding: 20px;
   }
-  .application-shell .app {
-    height: calc(100dvh - 135px);
+}
+
+/* Slate palette and square geometry: apps/ui/src/app/design-system.css. */
+:root[data-theme="everruns"] {
+  --bg: #fafafa;
+  --surface: #f2f2f2;
+  --text: #1a1a1a;
+  --muted: #6b6b6b;
+  --border: #e0e0e0;
+  --accent: #0d1b36;
+  --on-accent: #fafafa;
+  --hover: #e9e9e9;
+  --focus: #9b791f;
+}
+:root[data-theme="everruns"].dark {
+  --bg: #11151b;
+  --surface: #161b23;
+  --text: #f2f2f2;
+  --muted: #a6a6a6;
+  --border: #272e3a;
+  --accent: #d4a43a;
+  --on-accent: #11151b;
+  --hover: #252c38;
+  --focus: #d4a43a;
+}
+:root[data-theme="everruns"]
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    .composer,
+    .user,
+    .signin,
+    .request,
+    .application-card,
+    .application-mark,
+    .plugin-rows,
+    .plugin-card,
+    .plugin-icon,
+    .widget-card,
+    .error,
+    .appearance-options
+  ) {
+  border-radius: 0;
+}
+:root[data-theme="everruns"] .composer {
+  box-shadow: none;
+}
+:root[data-theme="everruns"] .selected {
+  box-shadow: inset 3px 0 #d4a43a;
+}
+:root[data-theme="everruns"] .application-eyebrow {
+  letter-spacing: 0.09em;
+}
+:root[data-theme="chatgpt"] {
+  --bg: #fff;
+  --surface: #f9f9f9;
+  --text: #0d0d0d;
+  --muted: #676767;
+  --border: #dedede;
+  --accent: #0d0d0d;
+  --on-accent: #fff;
+  --hover: #ececec;
+}
+:root[data-theme="chatgpt"].dark {
+  --bg: #212121;
+  --surface: #171717;
+  --text: #ececec;
+  --muted: #b4b4b4;
+  --border: #424242;
+  --accent: #ececec;
+  --on-accent: #171717;
+  --hover: #303030;
+}
+:root[data-theme="chatgpt"] :is(.composer, .signin, .application-card, .plugin-card) {
+  border-radius: 24px;
+}
+:root[data-theme="chatgpt"] .user {
+  background: var(--hover);
+  border-radius: 24px;
+}
+:root[data-theme="chatgpt"] .sidebar {
+  border-right: 0;
+}
+:root[data-theme="chatgpt"] :is(.primary, .row) {
+  border-radius: 20px;
+}
+:root[data-theme="chatgpt"] .application-mark {
+  border-radius: 50%;
+}
+:focus-visible {
+  outline-color: var(--focus, var(--accent));
+}
+input,
+textarea,
+select {
+  color-scheme: inherit;
+}
+.appearance {
+  position: relative;
+  font-size: 12px;
+}
+.appearance summary {
+  cursor: pointer;
+  padding: 10px 8px;
+  white-space: nowrap;
+}
+.appearance-options {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  top: 100%;
+  width: 220px;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0002;
+}
+.appearance-options label {
+  display: grid;
+  gap: 6px;
+}
+.appearance-options select {
+  padding: 8px;
+  width: 100%;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.application-shell {
+  min-height: 100dvh;
+}
+.application-shell:has(> .app) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.application-header {
+  flex-shrink: 0;
+}
+.application-shell > .app {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+@media (max-width: 760px) {
+  .header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
+  .application-header {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .application-header .appearance {
+    margin-left: auto;
+  }
+}
+
+.mcp-app {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  overflow: hidden;
+}
+.mcp-app > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.mcp-app-fullscreen {
+  position: fixed;
+  inset: 1rem;
+  z-index: 80;
+  margin: 0;
+}
+.mcp-app-confirmation {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  z-index: 90;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  box-shadow: 0 1rem 3rem #0003;
+}
+
+.application-room-create {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  margin-bottom: 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.application-room-create h2,
+.application-room-create p {
+  margin: 0;
+}
+.application-room-create p {
+  color: var(--muted);
+}
+.application-room-create label {
+  display: grid;
+  gap: 6px;
+  max-width: 480px;
+}
+.application-room-create input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+.application-room-create button {
+  justify-self: start;
+}
+
+.application-author-kind {
+  color: var(--muted);
+  font-size: 12px;
 }

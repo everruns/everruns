@@ -819,12 +819,24 @@ impl EventService {
     /// (DESC = newest first; ASC = oldest first; the `around_id` window is
     /// always returned ASC regardless of the flag).
     pub async fn list_advanced(&self, params: &ListEventsParams) -> Result<Vec<Event>> {
+        Ok(self.list_advanced_page(params).await?.0)
+    }
+
+    /// A forward cursor must advance across private and unsupported events.
+    /// Compute it from stored rows before public projection drops any of them.
+    pub async fn list_advanced_page(
+        &self,
+        params: &ListEventsParams,
+    ) -> Result<(Vec<Event>, Option<i32>, bool)> {
         let rows = self.db.list_events_advanced(params).await?;
-        Ok(rows
+        let next_sequence = rows.last().map(|row| row.sequence);
+        let has_more = params.limit.is_some_and(|limit| rows.len() as i32 == limit);
+        let events = rows
             .into_iter()
             .map(Self::row_to_event)
             .filter(|e| !e.is_unsupported())
-            .collect())
+            .collect();
+        Ok((events, next_sequence, has_more))
     }
 
     /// Per-type event count summary (for debug snapshot tooling).
@@ -991,6 +1003,7 @@ mod tests {
 
     fn test_session_input(agent_id: AgentId) -> CreateSessionRow {
         CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,

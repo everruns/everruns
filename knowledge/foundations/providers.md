@@ -369,6 +369,15 @@ The capability is declared, not special-cased, mirroring services and credential
 
 **Security model.** The flow is CSRF-protected by an HttpOnly, `SameSite=Lax`, 10-minute state cookie bound to the provider id, org id, and the browser's PKCE verifier; the CSRF token also rides in the callback URL so it round-trips regardless of provider echo behavior. The callback re-checks `provider.manage` and validates the cookie before storing anything, so a forged callback cannot inject an attacker's credential. The token-exchange endpoint is driver-declared (not user input) and still passes SSRF validation as defense-in-depth.
 
+**Return destination.** Authorize accepts only the bounded setup destination,
+capturing the current resolved organization's public identity inside the signed
+pending state. Success and cancellation return to that Configure step; ordinary
+connections keep the Providers destination. Missing or invalid state falls back
+to Providers, never a browser-supplied URL. Success feedback names the connected
+account for model review, but the UI must confirm it against the current org's
+inventory; query parameters confer no authority. Existing connections and model
+defaults are unaffected by returning from sign-in.
+
 ## Providers vs Connections
 
 Two deliberately separate front doors over shared plumbing:

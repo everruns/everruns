@@ -33,7 +33,8 @@ stale_patterns=(
 )
 
 for pattern in "${stale_patterns[@]}"; do
-  if grep -RFn --include='*.md' "$pattern" "$ROOT/docs"; then
+  # A current Application is not the retired App aggregate. Match whole phrases.
+  if grep -RFnw --include='*.md' "$pattern" "$ROOT/docs"; then
     printf 'Public docs still instruct readers through the retired App flow: %s\n' "$pattern" >&2
     exit 1
   fi

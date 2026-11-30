@@ -268,7 +268,7 @@ async fn runtime_token_user(
             .db
             .application_for_channel(channel.internal_id)
             .await?
-            .is_some_and(|row| row.id == application.uuid() && row.org_id == account.org_id)
+            .is_some_and(|(id, org_id)| id == application.uuid() && org_id == account.org_id)
         {
             return Ok(None);
         }

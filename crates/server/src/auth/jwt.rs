@@ -111,6 +111,8 @@ pub struct RefreshTokenClaims {
 /// the `/oauth/authorize` confirmation form. See [`OAUTH_CONSENT_TOKEN_TYPE`].
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct OAuthConsentClaims {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
     /// Subject (user ID) the consent form was rendered for. The POST handler
     /// must confirm this equals the authenticated session user.
     pub sub: String,
@@ -347,10 +349,19 @@ impl JwtService {
     /// freshly-set cookie that did not reliably round-trip from real MCP-client
     /// browser contexts — see [`OAUTH_CONSENT_TOKEN_TYPE`].
     pub fn generate_oauth_consent_token(&self, user_id: Uuid) -> Result<String> {
+        self.generate_oauth_consent_token_for_resource(user_id, None)
+    }
+
+    pub fn generate_oauth_consent_token_for_resource(
+        &self,
+        user_id: Uuid,
+        resource: Option<String>,
+    ) -> Result<String> {
         let now = Utc::now();
         let exp = now + Duration::seconds(OAUTH_CONSENT_TOKEN_LIFETIME_SECS);
 
         let claims = OAuthConsentClaims {
+            resource,
             sub: user_id.to_string(),
             token_type: OAUTH_CONSENT_TOKEN_TYPE.to_string(),
             exp: exp.timestamp(),
@@ -712,6 +723,52 @@ pub struct ApplicationIdentityClaims {
     pub version: i64,
     pub subject: String,
     pub email: Option<String>,
+}
+
+/// Explicitly enrolled agents have room-only authority; these tokens are never
+/// accepted as platform, channel, or consumer self-service credentials.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplicationAgentClaims {
+    pub application_id: everruns_contracts::typed_id::ApplicationId,
+    pub participant_id: Uuid,
+    pub grant_id: Uuid,
+    pub token_type: String,
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
+}
+impl JwtService {
+    pub fn generate_application_agent_token(
+        &self,
+        application_id: everruns_contracts::typed_id::ApplicationId,
+        participant_id: Uuid,
+        grant_id: Uuid,
+    ) -> Result<String> {
+        let now = Utc::now().timestamp();
+        Ok(encode(
+            &Header::default(),
+            &ApplicationAgentClaims {
+                application_id,
+                participant_id,
+                grant_id,
+                token_type: "application_agent_access".into(),
+                aud: "everruns-application-agent".into(),
+                exp: now + 900,
+                iat: now,
+            },
+            &self.encoding_key,
+        )?)
+    }
+    pub fn validate_application_agent_token(&self, token: &str) -> Result<ApplicationAgentClaims> {
+        let mut validation = Validation::default();
+        validation.set_audience(&["everruns-application-agent"]);
+        let claims =
+            decode::<ApplicationAgentClaims>(token, &self.decoding_key, &validation)?.claims;
+        if claims.token_type != "application_agent_access" {
+            anyhow::bail!("Invalid agent credential");
+        }
+        Ok(claims)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

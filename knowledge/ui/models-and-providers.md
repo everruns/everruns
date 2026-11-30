@@ -11,6 +11,16 @@ tags:
 
 # Models and Providers
 
+## Reasoning per model job
+
+Defaults places a reasoning control directly under each Default, Small, Coding
+and Research model picker. It lists the current profile's supported levels and
+an explicit Model default option, separate from Off. Model changes reset that
+row's reasoning. Save stages and writes each model/default pair atomically;
+failed saves keep the draft. An unknown saved level stays visible and can be
+cleared. Small without a model defers to the session and offers no guessed
+levels. The built-in Chat's independent selection is unchanged.
+
 ## Purpose
 
 One page for everything that decides which models agents can use: the
@@ -23,6 +33,19 @@ service. The provider record itself is described in
 
 ## Decisions
 
+- **Onboarding connections are additive.** Configure always offers independent
+  OpenAI, Anthropic and OpenRouter connections alongside existing accounts,
+  including host-managed providers. One connection never hides another. The
+  shared connect drawer validates credentials, discovers models and ends in
+  model review; OpenRouter browser sign-in returns to that organization's
+  Configure step and opens the new account's review. Cancelling keeps the other
+  connections and saved default. The combined picker identifies the account,
+  and Continue saves the chosen available chat model before completing setup.
+  Loading, discovery or save errors keep Configure open; Skip remains explicit.
+  Hosts can supply account availability and an explanation through the onboarding
+  model-availability context. A connected account may be unavailable for model
+  execution; it cannot satisfy Continue while another available account still can.
+  Core keeps host-specific account policy outside the shared setup flow.
 - **Providers moved out of Settings.** Connecting a provider, syncing it and
   choosing its models is one task, and a provider is something an org builds
   and maintains like an agent or MCP server, not a workspace preference.

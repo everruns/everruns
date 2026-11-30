@@ -9,6 +9,7 @@ const customJestConfig = {
   setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
   testEnvironment: "jest-environment-jsdom",
   moduleNameMapper: {
+    "^@everruns/generative-ui/(mcp-apps|mcp-app-frame)$": "<rootDir>/generative-ui/src/$1",
     "^@/(.*)$": "<rootDir>/src/$1",
     "^streamdown$": "<rootDir>/node_modules/streamdown/dist/index.js",
     "^@pierre/words/(react|highlights|mermaid)$": "<rootDir>/src/test-mocks/pierre-words.tsx",

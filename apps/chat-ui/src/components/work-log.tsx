@@ -1,4 +1,6 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
+import { McpApp } from "./mcp-app";
 import { orderedEvents } from "./transcript";
 export type ChatEvent = {
   id?: string;
@@ -58,7 +60,18 @@ export function workForMessages(events: ChatEvent[]) {
   }
   return { logs, byUser, pending: current };
 }
-export function WorkLog({ events, running = false }: { events: ChatEvent[]; running?: boolean }) {
+export function WorkLog({
+  events,
+  running = false,
+  sessionId,
+  onDraft,
+}: {
+  events: ChatEvent[];
+  running?: boolean;
+  sessionId?: string;
+  onDraft?: (text: string) => void;
+}) {
+  const { t, locale } = usePresentation();
   const steps = new Map<string, { label: string; done: boolean; failed: boolean }>();
   for (const event of events) {
     const call = event.data.tool_call as { id?: string; name?: string } | undefined;
@@ -73,7 +86,7 @@ export function WorkLog({ events, running = false }: { events: ChatEvent[]; runn
             event.data.tool_name ??
             call?.name ??
             event.data.activity ??
-            "Tool activity",
+            t("Tool activity"),
         ),
       done: event.type === "tool.completed",
       failed: event.data.success === false,
@@ -81,18 +94,33 @@ export function WorkLog({ events, running = false }: { events: ChatEvent[]; runn
   }
   if (!steps.size && !running) return null;
   return (
-    <details className="activity">
-      <summary>
-        {running ? "Working" : "Worked"} · {steps.size} {steps.size === 1 ? "step" : "steps"}
-      </summary>
-      {[...steps.entries()].map(([id, step]) => (
-        <div key={id}>
-          <span aria-label={step.failed ? "Failed" : step.done ? "Completed" : "Running"}>
-            {step.failed ? "!" : step.done ? "✓" : "◌"}
-          </span>{" "}
-          {step.label}
-        </div>
-      ))}
-    </details>
+    <>
+      <details className="activity">
+        <summary>
+          {running ? t("Working") : t("Worked")} ·{" "}
+          {t("Steps: {count}", { count: new Intl.NumberFormat(locale).format(steps.size) })}
+        </summary>
+        {[...steps.entries()].map(([id, step]) => (
+          <div key={id}>
+            <span aria-label={step.failed ? t("Failed") : step.done ? t("Completed") : t("Running")}>
+              {step.failed ? "!" : step.done ? "✓" : "◌"}
+            </span>{" "}
+            {step.label}
+          </div>
+        ))}
+      </details>
+      {sessionId &&
+        onDraft &&
+        events
+          .filter((event) => event.type === "tool.completed" && event.id && event.data.details)
+          .map((event) => (
+            <McpApp
+              key={`${sessionId}:${event.id}`}
+              event={event}
+              sessionId={sessionId}
+              onDraft={onDraft}
+            />
+          ))}
+    </>
   );
 }

@@ -22,6 +22,7 @@ pub(super) fn test_harness_id() -> HarnessId {
 
 pub(super) fn test_session_input(agent_id: Option<AgentId>) -> CreateSessionRow {
     CreateSessionRow {
+        helper_model_binding: None,
         mcp_creator: None,
         playground_user_id: None,
         source: crate::domains::sessions::record::SessionSource::Api,
@@ -329,6 +330,7 @@ pub(super) async fn set_session_status_and_updated_at(
         .unwrap();
 }
 
+mod agent_breakdown;
 mod agent_scripts;
 mod part1;
 mod part2;

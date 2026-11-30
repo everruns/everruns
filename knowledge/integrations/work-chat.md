@@ -55,6 +55,10 @@ spending limit is shared; it is an admission check, not a prepaid reservation.
 
 ## Browser host
 
+Consumer-facing labels use **Chat** and **Chats**, matching the main app: New chat,
+Main chat, Search chats and Chat actions. This terminology also applies when Work
+Chat is embedded in an Application; internal session and event names are unchanged.
+
 The optional standalone browser host in `apps/chat-ui` serves one channel per
 hostname. The deployment configures its domain and OIDC provider; no hosted
 vendor or cloud domain is hardcoded upstream. Each Work Chat is assigned a
@@ -73,6 +77,26 @@ channel authority so changed auth and publication policy takes effect.
 The host's database role needs only the browser credential/admission table.
 It has no platform-management credentials. The backend-for-frontend allowlist
 reaches consumer execution and self-service routes only.
+
+## Appearance and interface language
+
+Published Applications and standalone Work Chats share browser-owned appearance
+preferences across their routes. The original design remains the default. Theme
+and color mode are independent; an explicit light or dark choice overrides the
+device, while system mode follows live device changes. Host-only preference
+cookies keep separate publication hosts independent and let the server and a
+pre-paint script avoid flashes during navigation. Appearance does not alter the
+publisher’s configuration or grant execution authority.
+
+Interface language follows supported browser preferences, seeded from the request
+for server rendering and refreshed from the browser on hydration and language
+changes. The console’s locale registry owns supported language matching. Regional
+variants remain available for dates and numbers. Only product-owned interface
+copy is translated; names, transcripts, files, agent output and execution locale
+remain independent. Missing translations fall back to the English source.
+
+Sources: [presentation](../../apps/chat-ui/src/presentation/),
+[browser checks](../../apps/chat-ui/e2e/presentation.spec.ts).
 
 ## Browser recovery
 
@@ -152,3 +176,10 @@ Source: [experience routes](../../crates/server/src/api/agent_api/work_chat/expe
 ## Application publication
 
 A Work Chat can also be attached to an [Application](applications.md), which owns its audience and public navigation alongside other Chats, Rooms and Memory. Application-owned Chats require Application admission; their standalone credentials are not an alternate entry point.
+
+## Publication-scoped MCP Apps
+
+Published Applications and Work Chat also expose a focused MCP App with their
+existing audience and consumer session checks. Their chats host connected widgets
+through the shared sandbox renderer. The [Published MCP Apps contract](../integrations/published-mcp-apps.md)
+owns transport, identity, presentation and qualification rules.

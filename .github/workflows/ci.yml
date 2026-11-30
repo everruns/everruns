@@ -1056,7 +1056,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 30
+    # The server library and test targets must not compete for runner memory.
+    # Retain all targets/features and allow for a serialized cold lint build.
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 1
 
     steps:
       - uses: actions/checkout@v7

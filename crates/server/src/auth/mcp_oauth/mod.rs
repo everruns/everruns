@@ -67,6 +67,7 @@ fn verify_pkce_s256(verifier: &str, challenge: &str) -> bool {
 
 mod grants;
 mod redirect_uri;
+pub(crate) mod resource;
 mod rotation;
 use redirect_uri::{
     is_loopback_http_uri, redirect_uri_matches, redirect_uri_registered, validate_redirect_uri,
@@ -142,6 +143,8 @@ pub struct OAuthAuthorizeConfirmForm {
     #[serde(default = "default_scope")]
     pub scope: String,
     pub csrf_token: String,
+    #[serde(default)]
+    pub resource: Option<String>,
 }
 
 fn default_scope() -> String {
@@ -158,6 +161,7 @@ pub struct OAuthTokenRequest {
     pub redirect_uri: Option<String>,
     pub code_verifier: Option<String>,
     pub refresh_token: Option<String>,
+    pub resource: Option<String>,
 }
 
 /// POST /oauth/token response
@@ -521,6 +525,8 @@ async fn oauth_authorize(
     }
 
     validate_scope(&query.scope)?;
+    resource::validate(&state.issuer_url, query.resource.as_deref())
+        .map_err(AuthError::unauthorized)?;
 
     // Look up client
     let client = state
@@ -553,13 +559,13 @@ async fn oauth_authorize(
     // "Missing CSRF cookie" 401 on confirm. See `generate_oauth_consent_token`.
     let csrf_token = state
         .jwt_service
-        .generate_oauth_consent_token(user.id)
+        .generate_oauth_consent_token_for_resource(user.id, query.resource.clone())
         .map_err(|e| {
             tracing::error!("Failed to mint OAuth consent token: {}", e);
             AuthError::unauthorized("Failed to start authorization")
         })?;
 
-    let confirm_page = render_authorize_confirm_page(
+    let mut confirm_page = render_authorize_confirm_page(
         &query,
         &client.client_name,
         &user,
@@ -567,6 +573,13 @@ async fn oauth_authorize(
         state.issuer_url.trim_end_matches('/'),
         switch_url,
     );
+    if let Some(resource) = query
+        .resource
+        .as_deref()
+        .filter(|r| *r != state.mcp_resource())
+    {
+        confirm_page = confirm_page.replace("Read and change data, run agents, and send messages across all organizations you can access. Runs can incur costs. This is not read-only access.", &format!("Use only the published experience at {} with its current audience permissions. Send messages, answer questions and run its app actions. Runs can incur costs.", escape_html(resource)));
+    }
     audit::emit(
         state.db.clone(),
         user.organizations
@@ -634,9 +647,14 @@ async fn oauth_authorize_confirm(
         code_challenge_method: form.code_challenge_method,
         state: form.state,
         scope: form.scope,
-        resource: None,
+        resource: form.resource.filter(|r| !r.is_empty()),
     };
 
+    resource::validate(&state.issuer_url, query.resource.as_deref())
+        .map_err(AuthError::unauthorized)?;
+    if consent.resource != query.resource {
+        return Err(AuthError::unauthorized("Consent resource mismatch"));
+    }
     validate_authorize_client(&state, &query).await?;
     grants::approve(&state, &query.client_id, user.id).await?;
     let redirect_url = issue_authorization_code(&state, &query, &user, ip).await?;
@@ -695,7 +713,7 @@ async fn issue_authorization_code(
             redirect_uri: query.redirect_uri.clone(),
             code_challenge: query.code_challenge.clone(),
             code_challenge_method: query.code_challenge_method.clone(),
-            scope: default_scope(),
+            scope: resource::stored_scope(query.resource.as_deref(), &state.mcp_resource()),
             expires_at,
         })
         .await
@@ -1026,6 +1044,7 @@ button {
         <input type="hidden" name="state" value="{state}">
         <input type="hidden" name="scope" value="{scope}">
         <input type="hidden" name="csrf_token" value="{csrf_token}">
+        <input type="hidden" name="resource" value="{resource}">
         <div class="actions">
           <button type="submit">Authorize client</button>
           <a class="cancel" href="{cancel_url}">Cancel</a>
@@ -1044,6 +1063,7 @@ button {
         redirect_uri = escape_html(&query.redirect_uri),
         redirect_host = escape_html(&redirect_host),
         redirect_notice = redirect_notice,
+        resource = escape_html(query.resource.as_deref().unwrap_or("")),
         scope_chips = scope_chips,
         response_type = escape_html(&query.response_type),
         code_challenge = escape_html(&query.code_challenge),
@@ -1221,6 +1241,8 @@ async fn handle_authorization_code_grant(
         });
     }
 
+    resource::check_token_resource(&state.issuer_url, req.resource.as_deref(), &auth_code.scope)?;
+
     // Validate redirect_uri matches
     if !redirect_uri_matches(&auth_code.redirect_uri, redirect_uri) {
         return Err(OAuthErrorResponse {
@@ -1276,7 +1298,12 @@ async fn handle_authorization_code_grant(
 
     // The approval this code was issued under; rejected once revoked.
     let grant = grants::live_grant(state, client_id, auth_code.user_id, None).await?;
-    let access_token = grants::mint_access_token(state, &user, &grant)?;
+    let access_token = grants::mint_access_token(
+        state,
+        &user,
+        &grant,
+        &resource::audience(&auth_code.scope, &state.mcp_resource()),
+    )?;
 
     // Generate refresh token
     let refresh_token_raw = generate_random_hex();
@@ -1289,7 +1316,7 @@ async fn handle_authorization_code_grant(
             client_id: client_id.to_string(),
             user_id: auth_code.user_id,
             org_id: auth_code.org_id,
-            scope: default_scope(),
+            scope: auth_code.scope.clone(),
             expires_at: Utc::now() + Duration::seconds(MCP_REFRESH_TOKEN_LIFETIME_SECS),
             grant_id: grant.id,
             family_id: None,
@@ -1388,6 +1415,12 @@ async fn handle_refresh_token_grant(
         });
     }
 
+    resource::check_token_resource(
+        &state.issuer_url,
+        req.resource.as_deref(),
+        &stored_token.scope,
+    )?;
+
     // Fetch user
     let user = state
         .db
@@ -1403,7 +1436,12 @@ async fn handle_refresh_token_grant(
         })?;
 
     let grant = grants::live_grant(state, client_id, user.id, stored_token.grant_id).await?;
-    let access_token = grants::mint_access_token(state, &user, &grant)?;
+    let access_token = grants::mint_access_token(
+        state,
+        &user,
+        &grant,
+        &resource::audience(&stored_token.scope, &state.mcp_resource()),
+    )?;
 
     // Generate new refresh token (rotation)
     let new_refresh_token = generate_random_hex();
@@ -1426,7 +1464,7 @@ async fn handle_refresh_token_grant(
             client_id: client_id.to_string(),
             user_id: stored_token.user_id,
             org_id: stored_token.org_id,
-            scope: default_scope(),
+            scope: stored_token.scope.clone(),
             expires_at: Utc::now() + Duration::seconds(MCP_REFRESH_TOKEN_LIFETIME_SECS),
             grant_id: grant.id,
             family_id: Some(consumed_token.family()),

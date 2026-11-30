@@ -10,6 +10,10 @@ const mockCreateProvider = jest.fn();
 const mockSetModelsEnabled = jest.fn();
 const mockReview = jest.fn();
 const mockCheckCredentials = jest.fn();
+const mockAuthorizeUrl = jest.fn(
+  (id: string, returnTo?: string) =>
+    `/api/v1/platform/providers/${id}/oauth/authorize${returnTo ? "?return_to=" + returnTo : ""}`,
+);
 let mockModels: ModelWithProvider[] = [];
 let mockChatGptEnabled = false;
 
@@ -56,7 +60,7 @@ jest.mock("@/hooks/use-providers", () => ({
 jest.mock("@/lib/api/providers", () => ({
   checkProviderCredentials: (...args: unknown[]) => mockCheckCredentials(...args),
   providerSupportsOAuth: (driver: string) => driver === "openrouter",
-  providerOAuthAuthorizeUrl: (id: string) => `/api/v1/platform/providers/${id}/oauth/authorize`,
+  providerOAuthAuthorizeUrl: (id: string, returnTo?: string) => mockAuthorizeUrl(id, returnTo),
 }));
 
 const provider = (overrides: Partial<Provider>): Provider =>
@@ -204,6 +208,38 @@ describe("ConnectProviderSheet", () => {
         credentials: undefined,
       }),
     );
+  });
+
+  it("opens an onboarding connection directly and preserves its OAuth return target", async () => {
+    render(
+      <ConnectProviderSheet
+        open
+        providers={[]}
+        initialEntry={{ kind: "form", driver: "openrouter" }}
+        oauthReturnTo="setup"
+        onOpenChange={jest.fn()}
+        onConnected={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Connect OpenRouter" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Continue to OpenRouter/ }));
+    await waitFor(() => expect(mockAuthorizeUrl).toHaveBeenCalledWith("provider-new", "setup"));
+  });
+
+  it("opens an already authorized provider directly at model review", async () => {
+    mockModels = [model({ id: "new-model" })];
+    render(
+      <ConnectProviderSheet
+        open
+        providers={[]}
+        initialEntry={{ kind: "models", provider: provider({ id: "provider-new" }) }}
+        onOpenChange={jest.fn()}
+        onConnected={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Choose Anthropic models" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+    expect(mockCreateProvider).not.toHaveBeenCalled();
   });
 
   it("connects a sign-in driver with a pasted key when that option is chosen", async () => {

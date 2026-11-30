@@ -271,6 +271,7 @@ pub fn routes(state: AppState) -> Router {
                 .delete(delete_agent),
         )
         .route("/v1/platform/agents/{agent_id}/stats", get(get_agent_stats))
+        .merge(super::agent_stats::routes())
         .command::<crate::domains::agents::DestroyAgent>()
         .command::<crate::domains::agents::DraftAgent>()
         .command::<crate::domains::agents::cost_plan::PlanAgentCosts>()

@@ -2048,7 +2048,7 @@
   {
     "category": "agents",
     "cli": "agents source connect",
-    "description": "Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.",
+    "description": "Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.",
     "input_schema": {
       "$defs": {
         "ConnectSourceRequest": {
@@ -4132,16 +4132,25 @@
   {
     "category": "applications",
     "cli": "applications create",
-    "description": "Create an Application with a permanently reserved stable name.",
+    "description": "Create an Application with an organization-scoped URL slug and a generated stable address.",
     "input_schema": {
       "$defs": {
         "ApplicationConfig": {
           "additionalProperties": false,
           "description": "Audience admission and optional workspace features.",
           "properties": {
+            "api_only": {
+              "description": "Publish an API/MCP-only Application without a browser hostname or initial navigation.",
+              "example": false,
+              "type": "boolean"
+            },
             "automations": {
               "description": "Reserved until the automation runtime is available. Enabling is rejected.",
               "type": "boolean"
+            },
+            "collaboration": {
+              "$ref": "#/$defs/CollaborationPolicy",
+              "description": "Bounded participant collaboration; disabled until explicitly configured."
             },
             "invites": {
               "description": "Verified email addresses admitted when membership is invites.",
@@ -4175,6 +4184,7 @@
             },
             "name": {
               "description": "Display name, between 1 and 120 characters after trimming.",
+              "example": "Incident reviewer",
               "type": "string"
             },
             "resources": {
@@ -4185,7 +4195,8 @@
               "type": "array"
             },
             "slug": {
-              "description": "Permanent hostname label, globally unique and reserved after archival.",
+              "description": "Immutable URL slug, unique within the organization, independent of the generated address.",
+              "example": "incident-review",
               "type": "string"
             }
           },
@@ -4205,6 +4216,7 @@
             },
             "name": {
               "description": "Display label shown to participants.",
+              "example": "Incident reviewer",
               "type": "string"
             },
             "resource_id": {
@@ -4213,6 +4225,7 @@
             },
             "slug": {
               "description": "Unique navigation path within the Application.",
+              "example": "incident-review",
               "type": "string"
             },
             "writable": {
@@ -4237,6 +4250,133 @@
           ],
           "type": "string"
         },
+        "CollaborationPolicy": {
+          "additionalProperties": false,
+          "description": "Publisher-owned limits, independent of the runtime room collection.\nPublisher controls bounding participant collaboration.",
+          "properties": {
+            "allow_participant_invites": {
+              "default": false,
+              "description": "Allow authorized creators to invite existing participants.",
+              "example": false,
+              "type": "boolean"
+            },
+            "allow_room_creation": {
+              "default": false,
+              "description": "Allow participants with creation authority to create rooms.",
+              "example": false,
+              "type": "boolean"
+            },
+            "external_agents": {
+              "default": false,
+              "description": "Allow explicitly enrolled external agents to access rooms.",
+              "example": false,
+              "type": "boolean"
+            },
+            "max_active_rooms": {
+              "default": 100,
+              "description": "Maximum unarchived rooms within this Application.",
+              "example": 100,
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_posts_per_hour": {
+              "default": 200,
+              "description": "Hourly posting limit for each participant.",
+              "example": 200,
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_rooms_per_participant": {
+              "default": 20,
+              "description": "Maximum unarchived rooms created by one participant.",
+              "example": 20,
+              "format": "int64",
+              "type": "integer"
+            },
+            "templates": {
+              "default": [
+                {
+                  "agents": [],
+                  "allow_application_visibility": false,
+                  "loop_limits": {
+                    "max_agent_posts_hour": 200,
+                    "max_hops": 6,
+                    "max_wakes_per_agent_hour": 30
+                  },
+                  "name": "conversation"
+                }
+              ],
+              "description": "Room templates available to authorized creators.",
+              "items": {
+                "$ref": "#/$defs/RoomTemplate"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "LoopLimits": {
+          "description": "Loop limits in force in one room.",
+          "properties": {
+            "max_agent_posts_hour": {
+              "description": "Agent posts in one room per hour.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_hops": {
+              "description": "Agent posts in a row before agents stop being woken.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "max_wakes_per_agent_hour": {
+              "description": "Wakes of one agent in one room per hour.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "max_hops",
+            "max_wakes_per_agent_hour",
+            "max_agent_posts_hour"
+          ],
+          "type": "object"
+        },
+        "RoomTemplate": {
+          "additionalProperties": false,
+          "description": "Visibility, hosted agents and loop limits available for room creation.",
+          "properties": {
+            "agents": {
+              "default": [],
+              "description": "Agent IDs that a creator may attach. Resolved in the Application's org.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "allow_application_visibility": {
+              "default": false,
+              "description": "Permit rooms visible to the whole current Application audience.",
+              "example": false,
+              "type": "boolean"
+            },
+            "loop_limits": {
+              "$ref": "#/$defs/LoopLimits",
+              "default": {
+                "max_agent_posts_hour": 200,
+                "max_hops": 6,
+                "max_wakes_per_agent_hour": 30
+              },
+              "description": "Bound automated reply chains and hosted agent wakes."
+            },
+            "name": {
+              "default": "conversation",
+              "description": "Stable publisher-defined template name.",
+              "example": "conversation",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "WorkChatMembership": {
           "description": "Who may sign in. Further modes, such as a publisher-chosen identity\nprovider, are additional variants.",
           "enum": [
@@ -4257,6 +4397,120 @@
     "name": "create_application",
     "output_shape": "object",
     "path": "/v1/platform/applications",
+    "positional_arg": null,
+    "read_only": false
+  },
+  {
+    "category": "applications",
+    "cli": "applications agent-grants create",
+    "description": "Enroll an external agent in one Application and return its installation secret once.",
+    "input_schema": {
+      "$defs": {
+        "applicationId": {
+          "description": "Prefixed identifier with 'application' prefix",
+          "example": "application_01933b5a000070008000000000000001",
+          "pattern": "^application_[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Explicit enrollment and bounded authority for an external agent.",
+      "properties": {
+        "application_id": {
+          "$ref": "#/$defs/applicationId",
+          "description": "Application containing this resource."
+        },
+        "can_create": {
+          "description": "Allow room creation within publisher policy.",
+          "example": true,
+          "type": "boolean"
+        },
+        "can_invite": {
+          "description": "Allow invitations of existing Application participants.",
+          "example": false,
+          "type": "boolean"
+        },
+        "can_post": {
+          "description": "Allow this participant to post and edit shared content.",
+          "example": true,
+          "type": "boolean"
+        },
+        "expires_in_days": {
+          "description": "Installation grant lifetime, at most 90 days. Access tokens last 15 minutes.",
+          "example": 30,
+          "format": "int64",
+          "type": "integer"
+        },
+        "handle": {
+          "description": "Stable mention handle within this Application.",
+          "example": "reviewer",
+          "maxLength": 40,
+          "minLength": 3,
+          "type": "string"
+        },
+        "name": {
+          "description": "Human-readable display name.",
+          "example": "Incident reviewer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "application_id",
+        "name",
+        "handle"
+      ],
+      "type": "object"
+    },
+    "method": "POST",
+    "name": "create_application_agent_grant",
+    "output_shape": "object",
+    "path": "/v1/platform/applications/{application_id}/agent-grants",
+    "positional_arg": null,
+    "read_only": false
+  },
+  {
+    "category": "applications",
+    "cli": "applications participants agent-grants create",
+    "description": "Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",
+    "input_schema": {
+      "$defs": {
+        "applicationId": {
+          "description": "Prefixed identifier with 'application' prefix",
+          "example": "application_01933b5a000070008000000000000001",
+          "pattern": "^application_[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Issue a replacement installation while preserving the agent's identity and rooms.",
+      "properties": {
+        "application_id": {
+          "$ref": "#/$defs/applicationId",
+          "description": "Application containing the participant."
+        },
+        "expires_in_days": {
+          "description": "Lifetime in days, between 1 and 90; defaults to 30.",
+          "example": 30,
+          "format": "int64",
+          "type": "integer"
+        },
+        "participant_id": {
+          "description": "Existing external agent participant.",
+          "example": "01940000-0000-7000-8000-000000000002",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "application_id",
+        "participant_id"
+      ],
+      "type": "object"
+    },
+    "method": "POST",
+    "name": "create_application_participant_grant",
+    "output_shape": "object",
+    "path": "/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",
     "positional_arg": null,
     "read_only": false
   },
@@ -7297,7 +7551,7 @@
               "oneOf": [
                 {
                   "$ref": "#/$defs/ReasoningEffort",
-                  "description": "Effort level for reasoning.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
+                  "description": "Effort level for reasoning.\nAn empty reasoning object explicitly uses the provider default; omitting\nthe reasoning object inherits the selected model's request defaults.\n\nTyped rather than free-form: the effort taxonomy is closed, and each\ndriver previously re-parsed the string with its own case handling, which\nlet `minimal` silently mean \"no reasoning\" on budget-based models."
                 },
                 {
                   "type": "null"
@@ -16494,6 +16748,70 @@
   },
   {
     "category": "applications",
+    "cli": "applications agent-grants list",
+    "description": "List agent installation metadata without secrets or secret hashes.",
+    "input_schema": {
+      "$defs": {
+        "applicationId": {
+          "description": "Prefixed identifier with 'application' prefix",
+          "example": "application_01933b5a000070008000000000000001",
+          "pattern": "^application_[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "description": "List installation metadata for this Application.",
+      "properties": {
+        "application_id": {
+          "$ref": "#/$defs/applicationId",
+          "description": "Application to inspect."
+        }
+      },
+      "required": [
+        "application_id"
+      ],
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "list_application_agent_grants",
+    "output_shape": "array",
+    "path": "/v1/platform/applications/{application_id}/agent-grants",
+    "positional_arg": null,
+    "read_only": true
+  },
+  {
+    "category": "applications",
+    "cli": "applications participants list",
+    "description": "List the Application's enrolled participants.",
+    "input_schema": {
+      "$defs": {
+        "applicationId": {
+          "description": "Prefixed identifier with 'application' prefix",
+          "example": "application_01933b5a000070008000000000000001",
+          "pattern": "^application_[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "description": "List enrolled participants within one Application.",
+      "properties": {
+        "application_id": {
+          "$ref": "#/$defs/applicationId",
+          "description": "Application containing this resource."
+        }
+      },
+      "required": [
+        "application_id"
+      ],
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "list_application_participants",
+    "output_shape": "array",
+    "path": "/v1/platform/applications/{application_id}/participants",
+    "positional_arg": null,
+    "read_only": true
+  },
+  {
+    "category": "applications",
     "cli": "applications list",
     "description": "List Applications in the current organization.",
     "input_schema": {
@@ -21257,7 +21575,7 @@
   {
     "category": "agents",
     "cli": "agents source preview",
-    "description": "Validate and compare a GitHub Agent package without changing the Agent.",
+    "description": "Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.",
     "input_schema": {
       "$defs": {
         "SourceGitHubAccount": {
@@ -22622,6 +22940,45 @@
     "read_only": false
   },
   {
+    "category": "applications",
+    "cli": "applications agent-grants revoke",
+    "description": "Revoke an agent installation and all access tokens naming it.",
+    "input_schema": {
+      "$defs": {
+        "applicationId": {
+          "description": "Prefixed identifier with 'application' prefix",
+          "example": "application_01933b5a000070008000000000000001",
+          "pattern": "^application_[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "description": "Revoke one installation immediately.",
+      "properties": {
+        "application_id": {
+          "$ref": "#/$defs/applicationId",
+          "description": "Application containing this resource."
+        },
+        "grant_id": {
+          "description": "Installation grant identifier.",
+          "example": "01940000-0000-7000-8000-000000000003",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "application_id",
+        "grant_id"
+      ],
+      "type": "object"
+    },
+    "method": "DELETE",
+    "name": "revoke_application_agent_grant",
+    "output_shape": "unknown",
+    "path": "/v1/platform/applications/{application_id}/agent-grants/{grant_id}",
+    "positional_arg": null,
+    "read_only": false
+  },
+  {
     "category": "evals",
     "cli": "evals runs share revoke",
     "description": "Revoke all share links for an eval run.",
@@ -23070,7 +23427,7 @@
   {
     "category": "applications",
     "cli": "applications status",
-    "description": "Publish, unpublish or archive an Application. Archiving retains its stable name.",
+    "description": "Publish, unpublish or archive an Application. Archiving retains its addresses.",
     "input_schema": {
       "$defs": {
         "ApplicationStatus": {
@@ -23095,7 +23452,7 @@
         },
         "status": {
           "$ref": "#/$defs/ApplicationStatus",
-          "description": "Publish, unpublish as a draft, or archive while retaining the stable name."
+          "description": "Publish, unpublish as a draft, or archive while retaining its addresses."
         },
         "version": {
           "description": "Current version from the latest read.",
@@ -26309,9 +26666,18 @@
           "additionalProperties": false,
           "description": "Audience admission and optional workspace features.",
           "properties": {
+            "api_only": {
+              "description": "Publish an API/MCP-only Application without a browser hostname or initial navigation.",
+              "example": false,
+              "type": "boolean"
+            },
             "automations": {
               "description": "Reserved until the automation runtime is available. Enabling is rejected.",
               "type": "boolean"
+            },
+            "collaboration": {
+              "$ref": "#/$defs/CollaborationPolicy",
+              "description": "Bounded participant collaboration; disabled until explicitly configured."
             },
             "invites": {
               "description": "Verified email addresses admitted when membership is invites.",
@@ -26345,6 +26711,7 @@
             },
             "name": {
               "description": "Display name, between 1 and 120 characters after trimming.",
+              "example": "Incident reviewer",
               "type": "string"
             },
             "resources": {
@@ -26355,7 +26722,8 @@
               "type": "array"
             },
             "slug": {
-              "description": "Permanent hostname label, globally unique and reserved after archival.",
+              "description": "Immutable URL slug, unique within the organization, independent of the generated address.",
+              "example": "incident-review",
               "type": "string"
             }
           },
@@ -26375,6 +26743,7 @@
             },
             "name": {
               "description": "Display label shown to participants.",
+              "example": "Incident reviewer",
               "type": "string"
             },
             "resource_id": {
@@ -26383,6 +26752,7 @@
             },
             "slug": {
               "description": "Unique navigation path within the Application.",
+              "example": "incident-review",
               "type": "string"
             },
             "writable": {
@@ -26406,6 +26776,133 @@
             "memory"
           ],
           "type": "string"
+        },
+        "CollaborationPolicy": {
+          "additionalProperties": false,
+          "description": "Publisher-owned limits, independent of the runtime room collection.\nPublisher controls bounding participant collaboration.",
+          "properties": {
+            "allow_participant_invites": {
+              "default": false,
+              "description": "Allow authorized creators to invite existing participants.",
+              "example": false,
+              "type": "boolean"
+            },
+            "allow_room_creation": {
+              "default": false,
+              "description": "Allow participants with creation authority to create rooms.",
+              "example": false,
+              "type": "boolean"
+            },
+            "external_agents": {
+              "default": false,
+              "description": "Allow explicitly enrolled external agents to access rooms.",
+              "example": false,
+              "type": "boolean"
+            },
+            "max_active_rooms": {
+              "default": 100,
+              "description": "Maximum unarchived rooms within this Application.",
+              "example": 100,
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_posts_per_hour": {
+              "default": 200,
+              "description": "Hourly posting limit for each participant.",
+              "example": 200,
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_rooms_per_participant": {
+              "default": 20,
+              "description": "Maximum unarchived rooms created by one participant.",
+              "example": 20,
+              "format": "int64",
+              "type": "integer"
+            },
+            "templates": {
+              "default": [
+                {
+                  "agents": [],
+                  "allow_application_visibility": false,
+                  "loop_limits": {
+                    "max_agent_posts_hour": 200,
+                    "max_hops": 6,
+                    "max_wakes_per_agent_hour": 30
+                  },
+                  "name": "conversation"
+                }
+              ],
+              "description": "Room templates available to authorized creators.",
+              "items": {
+                "$ref": "#/$defs/RoomTemplate"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "LoopLimits": {
+          "description": "Loop limits in force in one room.",
+          "properties": {
+            "max_agent_posts_hour": {
+              "description": "Agent posts in one room per hour.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_hops": {
+              "description": "Agent posts in a row before agents stop being woken.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "max_wakes_per_agent_hour": {
+              "description": "Wakes of one agent in one room per hour.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "max_hops",
+            "max_wakes_per_agent_hour",
+            "max_agent_posts_hour"
+          ],
+          "type": "object"
+        },
+        "RoomTemplate": {
+          "additionalProperties": false,
+          "description": "Visibility, hosted agents and loop limits available for room creation.",
+          "properties": {
+            "agents": {
+              "default": [],
+              "description": "Agent IDs that a creator may attach. Resolved in the Application's org.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "allow_application_visibility": {
+              "default": false,
+              "description": "Permit rooms visible to the whole current Application audience.",
+              "example": false,
+              "type": "boolean"
+            },
+            "loop_limits": {
+              "$ref": "#/$defs/LoopLimits",
+              "default": {
+                "max_agent_posts_hour": 200,
+                "max_hops": 6,
+                "max_wakes_per_agent_hour": 30
+              },
+              "description": "Bound automated reply chains and hosted agent wakes."
+            },
+            "name": {
+              "default": "conversation",
+              "description": "Stable publisher-defined template name.",
+              "example": "conversation",
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
         "WorkChatMembership": {
           "description": "Who may sign in. Further modes, such as a publisher-chosen identity\nprovider, are additional variants.",
@@ -26451,6 +26948,69 @@
     "name": "update_application",
     "output_shape": "object",
     "path": "/v1/platform/applications/{application_id}",
+    "positional_arg": null,
+    "read_only": false
+  },
+  {
+    "category": "applications",
+    "cli": "applications participants update",
+    "description": "Suspend a participant or change its bounded collaboration permissions.",
+    "input_schema": {
+      "$defs": {
+        "applicationId": {
+          "description": "Prefixed identifier with 'application' prefix",
+          "example": "application_01933b5a000070008000000000000001",
+          "pattern": "^application_[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Set a participant's suspension state and bounded permissions.",
+      "properties": {
+        "active": {
+          "description": "Whether this participant may currently authenticate.",
+          "example": true,
+          "type": "boolean"
+        },
+        "application_id": {
+          "$ref": "#/$defs/applicationId",
+          "description": "Application containing this resource."
+        },
+        "can_create": {
+          "description": "Allow room creation within publisher policy.",
+          "example": true,
+          "type": "boolean"
+        },
+        "can_invite": {
+          "description": "Allow invitations of existing Application participants.",
+          "example": false,
+          "type": "boolean"
+        },
+        "can_post": {
+          "description": "Allow this participant to post and edit shared content.",
+          "example": true,
+          "type": "boolean"
+        },
+        "participant_id": {
+          "description": "Stable enrolled participant identifier.",
+          "example": "01940000-0000-7000-8000-000000000002",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "application_id",
+        "participant_id",
+        "active",
+        "can_create",
+        "can_invite"
+      ],
+      "type": "object"
+    },
+    "method": "PATCH",
+    "name": "update_application_participant",
+    "output_shape": "object",
+    "path": "/v1/platform/applications/{application_id}/participants/{participant_id}",
     "positional_arg": null,
     "read_only": false
   },
@@ -29957,6 +30517,23 @@
           },
           "type": "object"
         },
+        "ModelRequestDefaults": {
+          "additionalProperties": false,
+          "description": "Low-precedence request values, resolved by the application or host.\n\nOrganization roles, presets and inheritance policy stay outside this value.\nAn absent effort leaves the provider's default untouched; it never means\n[`ReasoningEffort::None`], which explicitly requests reasoning be disabled.",
+          "properties": {
+            "reasoning_effort": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ReasoningEffort"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
         "OrgToolApprovalPolicy": {
           "additionalProperties": false,
           "description": "An organization's approval policy. Empty means no limits.",
@@ -30034,6 +30611,19 @@
             }
           },
           "type": "object"
+        },
+        "ReasoningEffort": {
+          "description": "Reasoning effort level for models that support it",
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "type": "string"
         },
         "SearchFallbackMode": {
           "description": "What happens when a provider cannot answer.",
@@ -30163,6 +30753,17 @@
                 "null"
               ]
             },
+            "coding_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the coding model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "default_harness_id": {
               "description": "Default harness to preselect in the UI for new sessions.\nMutually exclusive with `default_harness_name`.",
               "example": "harness_01933b5a000070008000000000000602",
@@ -30185,6 +30786,17 @@
               "type": [
                 "string",
                 "null"
+              ]
+            },
+            "default_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the default model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "default_provider_per_service": {
@@ -30246,6 +30858,17 @@
                 "null"
               ]
             },
+            "research_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the research model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "self_healing": {
               "oneOf": [
                 {
@@ -30262,6 +30885,17 @@
               "type": [
                 "string",
                 "null"
+              ]
+            },
+            "small_model_request_defaults": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModelRequestDefaults",
+                  "description": "Request defaults for the small model job. Omit to preserve; null clears."
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "system_decisions": {

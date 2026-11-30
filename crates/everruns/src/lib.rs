@@ -477,6 +477,7 @@ pub use everruns_core::{
 pub use everruns_contracts::message::{LlmMessage, LlmMessageContent, LlmMessageRole};
 // Reasoning is part of the public surface: `ReasoningConfig` above carries a
 // `ReasoningEffort`, and the artifact types appear on assistant messages.
+pub use everruns_contracts::ModelRequestDefaults;
 pub use everruns_contracts::model::ReasoningEffort;
 // Model identity and capability metadata: what a picker renders next to an id,
 // and what an application checks before selecting one.
@@ -510,6 +511,7 @@ pub use everruns_contracts::driver_registry::{
 pub use everruns_contracts::provider::DriverId;
 pub use everruns_contracts::tool_types::{ToolCall, ToolDefinition};
 pub use everruns_contracts::typed_id::{MessageId, SessionId, TurnId, WorkspaceId};
+pub use everruns_contracts::{IdempotencyKey, InvalidIdempotencyKey};
 
 // --- Deterministic in-process LLM simulator -----------------------------
 // `LlmSimConfig::scripted` takes `SimTurn`s, so the turn, tool-call, and
@@ -564,15 +566,15 @@ pub mod prelude {
         CompletionError, Decision, Decisions, DecisionsError, Engine, Environment, EventFilter,
         EventListener, EventStream, EventStreamError, FunctionTool, Harness, HarnessBuildError,
         HarnessBuilder, HistoryCursor, HistoryCursorParseError, HistoryError, HistoryPage,
-        HistoryPages, HistoryQuery, HookFailure, HookPoint, InMemoryEngine, InitialFile,
-        IntoCapability, IntoHookResult, IntoTool, IntoToolResult, McpServer, Model, ObserverReport,
-        ObserverStats, PluginError, ResumeError, RunError, RunOptions, SendDisposition,
-        SentMessage, Session, SessionContext, SessionEnvironmentError, SessionEvent,
-        SessionEventKind, SessionId, SessionMessage, Tool, ToolCallContext, ToolEndContext,
-        ToolInfo, ToolResponse, ToolStartContext, Turn, TurnHandle, TurnStartContext, Workspace,
-        WorkspaceBackend, WorkspaceBackendId, WorkspaceDiff, WorkspaceError, WorkspaceHead,
-        WorkspaceHeadAccess, WorkspaceHeadId, WorkspaceId, WorkspacePolicy, WorkspacePolicyBuilder,
-        WorkspacePolicyError,
+        HistoryPages, HistoryQuery, HookFailure, HookPoint, IdempotencyKey, InMemoryEngine,
+        InitialFile, IntoCapability, IntoHookResult, IntoTool, IntoToolResult, McpServer, Model,
+        ObserverReport, ObserverStats, PluginError, ResumeError, RunError, RunOptions,
+        SendDisposition, SentMessage, Session, SessionContext, SessionEnvironmentError,
+        SessionEvent, SessionEventKind, SessionId, SessionMessage, Tool, ToolCallContext,
+        ToolEndContext, ToolInfo, ToolResponse, ToolStartContext, Turn, TurnHandle,
+        TurnStartContext, Workspace, WorkspaceBackend, WorkspaceBackendId, WorkspaceDiff,
+        WorkspaceError, WorkspaceHead, WorkspaceHeadAccess, WorkspaceHeadId, WorkspaceId,
+        WorkspacePolicy, WorkspacePolicyBuilder, WorkspacePolicyError,
     };
     #[cfg(feature = "builtins")]
     pub use crate::{

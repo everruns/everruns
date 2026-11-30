@@ -61,6 +61,20 @@ impl AgentBuilder {
         self
     }
 
+    /// Set a low-precedence reasoning effort for this agent's selected model.
+    ///
+    /// Message and live session controls override this value. Passing `None`
+    /// leaves the provider default untouched, including when importing a package
+    /// with another default. Unknown custom providers validate their own models.
+    pub fn reasoning_effort(mut self, effort: impl Into<Option<crate::ReasoningEffort>>) -> Self {
+        let mut defaults = everruns_contracts::ModelRequestDefaults::default();
+        if let Some(effort) = effort.into() {
+            defaults = defaults.with_reasoning_effort(effort);
+        }
+        self.request_defaults = Some(defaults);
+        self
+    }
+
     /// Configure the service provider used by the selected live model.
     ///
     /// Accepts a raw [`Provider`] or a provider convenience such as
@@ -634,6 +648,16 @@ impl AgentBuilder {
                 Some(provider),
             )
         };
+        let request_defaults = self
+            .request_defaults
+            .or_else(|| {
+                self.package_manifest
+                    .as_ref()?
+                    .model
+                    .as_ref()?
+                    .defaults_for(&model)
+            })
+            .unwrap_or_default();
         let name = self.name.unwrap_or_else(|| "agent".to_string());
 
         // Function tools retain their own public entrypoint. Privately they are
@@ -883,6 +907,7 @@ impl AgentBuilder {
             name,
             instructions,
             model,
+            request_defaults,
             provider,
             capabilities,
             capability_implementations,

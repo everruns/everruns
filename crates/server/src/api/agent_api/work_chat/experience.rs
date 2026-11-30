@@ -36,10 +36,7 @@ pub(in crate::api::agent_api) fn controls(
         model_id: Option<ModelId>,
         reasoning: Option<everruns_contracts::runtime::ReasoningConfig>,
     }
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let controls: Controls = serde_json::from_value(value)
+    let controls: Controls = serde_json::from_value(value.unwrap_or_else(|| json!({})))
         .map_err(|_| error(StatusCode::BAD_REQUEST, "Invalid chat controls"))?;
     if controls.model_id.is_some() {
         return Err(error(
@@ -49,6 +46,12 @@ pub(in crate::api::agent_api) fn controls(
     }
     Ok(Some(everruns_contracts::runtime::Controls {
         reasoning: controls.reasoning,
+        // Host capability, not caller authority. Cover existing conversations
+        // as well as sessions created after question-card support shipped.
+        hints: Some(std::collections::HashMap::from([(
+            "ask_user".into(),
+            json!(true),
+        )])),
         ..Default::default()
     }))
 }

@@ -865,6 +865,7 @@ impl ServerAppBuilder {
         crate::channels::slack::socket_mode::spawn(&mut supervisor, slack_state.clone());
         let channel_recovery = slack_state.channels.clone();
         let channel_states = channels::ChannelStates::build(channels::ChannelDeps {
+            command_service: commands_state.command_service.clone(),
             session_service: sessions_state.session_service.clone(),
             db: db.clone(),
             encryption: encryption.clone(),
@@ -935,6 +936,7 @@ impl ServerAppBuilder {
             message_service: messages_state.message_service.clone(),
             relevance: Some(relevance.clone()),
         };
+        background::spawn_application_room_dispatch(&mut supervisor, &rooms_state);
         let mut agent_triggers_state = api::agent_triggers::AppState::new(
             db.clone(),
             encryption.clone(),
@@ -1060,6 +1062,12 @@ impl ServerAppBuilder {
             None => mcp_endpoint_state,
         };
         let api_state = api::state::ApiState::from_mcp(&mcp_endpoint_state);
+        let (application_state, published_mcp_state) = channels::publication_states(
+            &channel_states,
+            rooms_state.clone(),
+            auth_state.clone(),
+            self.channel_auth_verifier.clone(),
+        );
         let (channel_api_routes, channel_root_routes) = channel_states.into_routes(&api_state);
         let agent_source_ctx = api::mcp_endpoint::domain_context(
             everruns_core::Caller::internal(0),
@@ -1109,12 +1117,7 @@ impl ServerAppBuilder {
             .merge(api::harness_examples::routes(harness_examples_state))
             .merge(api::harnesses::routes(harnesses_state))
             .merge(api::sessions::routes(sessions_state))
-            .merge(api::applications::routes(api::applications::AppState {
-                rooms: rooms_state.clone(),
-                auth: auth_state.clone(),
-                oidc: api::applications::deployment_oidc(),
-                verifier: self.channel_auth_verifier.clone().unwrap_or_default(),
-            }))
+            .merge(api::applications::routes(application_state))
             .merge(api::rooms::routes(rooms_state))
             .merge(api::messages::routes(messages_state))
             .merge(crate::channels::voice::routes(voice_state))
@@ -1251,12 +1254,10 @@ impl ServerAppBuilder {
             auth_state.clone(),
             auth_config.base_url.clone(),
         );
-        let mut root_routes = Router::new()
-            .merge(api::mcp_endpoint::routes(
-                mcp_endpoint_state.with_app_router(app_router),
-            ))
-            .merge(api::mcp_elicitation::routes(mcp_elicitation_state))
-            .merge(channel_root_routes);
+        let mut root_routes =
+            channels::mcp_routes(mcp_endpoint_state, published_mcp_state, app_router)
+                .merge(api::mcp_elicitation::routes(mcp_elicitation_state))
+                .merge(channel_root_routes);
 
         if let Some(public_routes) = auth_backend.public_routes() {
             root_routes = root_routes.merge(public_routes);

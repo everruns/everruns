@@ -329,7 +329,7 @@ impl ShardPlatformStore {
         parent: &Parent,
         helper: &everruns_core::helper_models::SpawnHelperModel,
     ) -> Result<Option<serde_json::Value>> {
-        use everruns_contracts::runtime::helper_models::{HelperCatalog, resolve_helper_model};
+        use everruns_contracts::runtime::helper_models::{HelperCatalog, resolve_helper_binding};
         use everruns_core::helper_models::HelperModelTarget;
         if helper.target == HelperModelTarget::Same {
             return Ok(parent.definition.get("model").cloned());
@@ -355,18 +355,15 @@ impl ShardPlatformStore {
             .iter()
             .find(|model| Some(model.provider.as_str()) == provider)
             .map(|model| model.provider_type.clone());
-        Ok(resolve_helper_model(
+        resolve_helper_binding(
             &catalog,
             &helper.target,
             preset.as_deref(),
             provider_type.as_deref(),
         )
-        .map(|model| {
-            serde_json::json!({
-                "provider": model.provider,
-                "model": model.model,
-            })
-        }))
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| AgentLoopError::config(format!("Invalid helper model binding: {error}")))
     }
 
     /// What a child of the parent's own agent runs, and its agent key.

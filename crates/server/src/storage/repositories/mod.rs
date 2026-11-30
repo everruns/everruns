@@ -4,6 +4,10 @@
 // re-exported here, so callers name them as `crate::storage::*`.
 
 mod agent_activity;
+pub use sessions::agent_breakdown::{
+    AgentBreakdownDayRow, AgentBreakdownGroupRow, AgentBreakdownNameRow, AgentBreakdownScope,
+    AgentHandoffCountsRow,
+};
 pub use sessions::failures::{AgentFailureTotals, FailedSessionRow};
 mod agent_channels;
 pub use agent_channels::conversion::{
@@ -24,7 +28,9 @@ mod agent_triggers;
 pub use agent_triggers::rows::*;
 mod agent_sources;
 pub use agent_sources::AgentSourceRow;
+mod application_collaboration;
 mod applications;
+pub use application_collaboration::*;
 pub use applications::ApplicationRow;
 mod agents;
 pub use agents::rows::*;

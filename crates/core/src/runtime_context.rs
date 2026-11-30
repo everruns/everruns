@@ -61,6 +61,8 @@ pub struct TurnContextRequest {
 /// endpoint configuration are captured only inside the opaque driver.
 #[derive(Clone)]
 pub struct ResolvedModelExecution {
+    /// Low-precedence values resolved for this exact provider/model selection.
+    pub request_defaults: everruns_contracts::ModelRequestDefaults,
     /// Provider model name.
     pub model: String,
     /// Open provider account identity.
@@ -77,6 +79,7 @@ pub struct ResolvedModelExecution {
 impl std::fmt::Debug for ResolvedModelExecution {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ResolvedModelExecution")
+            .field("request_defaults", &self.request_defaults)
             .field("model", &self.model)
             .field("provider", &self.provider)
             .field("provider_type", &self.provider_type)
@@ -485,6 +488,7 @@ mod tests {
             driver: Arc::new(CredentialCapturingDriver {
                 _secret: secret.into(),
             }),
+            request_defaults: everruns_contracts::ModelRequestDefaults::default(),
             provider_managed_reduction_option: None,
         };
 
@@ -536,6 +540,7 @@ mod tests {
                         driver: Arc::new(CredentialCapturingDriver {
                             _secret: String::new(),
                         }),
+                        request_defaults: everruns_contracts::ModelRequestDefaults::default(),
                         provider_managed_reduction_option: None,
                     },
                     resolved_model_id: None,

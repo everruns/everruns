@@ -61,6 +61,8 @@ pub mod execution_api;
 pub mod execution_phase;
 pub mod form_elicitation_types;
 pub mod hosted_mcp;
+pub mod idempotency;
+pub use idempotency::{IdempotencyKey, InvalidIdempotencyKey};
 #[cfg(feature = "http")]
 pub mod http_transport;
 mod llm_call_config_builder;
@@ -75,6 +77,7 @@ pub mod message;
 pub mod message_origin;
 pub mod message_reactions;
 pub mod model;
+pub mod model_binding;
 pub mod model_discovery;
 pub mod model_profiles;
 pub mod model_spec;
@@ -168,6 +171,7 @@ pub use model::{
     CostTier, Modality, ModelCost, ModelLimits, ModelModalities, ModelProfile, ModelVendor,
     ReasoningEffort, ReasoningEffortConfig, ReasoningEffortValue,
 };
+pub use model_binding::{ModelBinding, ModelRequestDefaults};
 pub use model_discovery::{
     DiscoveredProviderModel, ModelSearchMatch, ModelSearchResult, RankedDiscoveredModels,
     discover_provider_models, enrich_with_profiles, match_models, normalize_and_enrich,

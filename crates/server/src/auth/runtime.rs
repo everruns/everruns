@@ -39,6 +39,14 @@ impl RuntimeAccount {
         }
         // THREAT[TM-AUTHZ-029]: Publication/version/audience revocation applies on every call.
         if let Some(application) = &claims.application {
+            if db
+                .application_participant_for_user(application.id, id)
+                .await
+                .map_err(|_| AuthError::internal("Participant unavailable"))?
+                .is_some_and(|p| !p.active)
+            {
+                return Err(AuthError::unauthorized("Application participation revoked"));
+            }
             let row = db
                 .application(claims.org_id, application.id)
                 .await

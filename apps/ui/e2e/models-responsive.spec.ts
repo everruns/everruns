@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+test.use({ deviceScaleFactor: 2 });
+
 const DEFAULT_ORG_ID = "org_00000000000000000000000000000001";
 
 const providers = [
@@ -17,9 +19,9 @@ const providers = [
 
 const models = [
   {
-    id: "model-gpt-5-6-luna",
-    model_id: "gpt-5.6-luna",
-    display_name: "GPT-5.6 Luna",
+    id: "model-gpt-6-2-sol",
+    model_id: "gpt-6.2-sol",
+    display_name: "GPT-6.2 Sol",
     provider_id: "provider-openai",
     provider_name: "OpenAI",
     provider_type: "openai",
@@ -28,10 +30,20 @@ const models = [
     enabled: true,
     capabilities: ["chat", "function_calling", "vision"],
     profile: {
-      name: "GPT-5.6 Luna",
-      family: "gpt-5.6-luna",
+      name: "GPT-6.2 Sol",
+      family: "gpt-6.2-sol",
       release_date: "2026-07-09",
       reasoning: true,
+      reasoning_effort: {
+        values: [
+          { value: "low", name: "Low" },
+          { value: "medium", name: "Medium" },
+          { value: "high", name: "High" },
+          { value: "xhigh", name: "Extra High" },
+          { value: "max", name: "Max" },
+        ],
+        default: "low",
+      },
       tool_call: true,
       attachment: true,
       structured_output: true,
@@ -42,6 +54,21 @@ const models = [
 ];
 
 async function mockAppApi(page: Page) {
+  let organization = {
+    id: DEFAULT_ORG_ID,
+    name: "Default",
+    onboarding_completed_at: "2026-11-01T00:00:00Z",
+    default_model_id: models[0].id,
+    small_model_id: models[0].id,
+    coding_model_id: models[0].id,
+    research_model_id: models[0].id,
+    default_model_request_defaults: { reasoning_effort: "low" },
+    small_model_request_defaults: { reasoning_effort: "low" },
+    coding_model_request_defaults: { reasoning_effort: "low" },
+    research_model_request_defaults: { reasoning_effort: "low" },
+    default_harness_id: null,
+    base_harness_id: null,
+  };
   await page.route("**/api/v1/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     let json: unknown;
@@ -62,6 +89,8 @@ async function mockAppApi(page: Page) {
         email_verified: true,
         organizations: [{ public_id: DEFAULT_ORG_ID, name: "Default", role: "owner" }],
       };
+    } else if (pathname.startsWith("/api/v1/platform/history/")) {
+      json = [];
     } else if (pathname.endsWith("/feature-flags")) {
       json = {
         evals: false,
@@ -79,13 +108,10 @@ async function mockAppApi(page: Page) {
     } else if (pathname === "/api/v1/platform/models") {
       json = { data: models, has_more: false, total: models.length };
     } else if (/^\/api\/v1\/platform\/orgs\/[^/]+$/.test(pathname)) {
-      json = {
-        id: DEFAULT_ORG_ID,
-        name: "Default",
-        default_model_id: models[0].id,
-        default_harness_id: null,
-        base_harness_id: null,
-      };
+      if (route.request().method() === "PATCH") {
+        organization = { ...organization, ...route.request().postDataJSON() };
+      }
+      json = organization;
     } else {
       json = { data: [], has_more: false, total: 0 };
     }
@@ -135,6 +161,71 @@ test.describe("Models responsive layout", () => {
         await page.evaluate(() => document.documentElement.clientWidth),
       );
     });
+  }
+
+  for (const width of [390, 1440]) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`saves model reasoning independently at ${width}px in ${colorScheme}`, async ({
+        page,
+        context,
+        baseURL,
+      }) => {
+        await context.addCookies([
+          {
+            name: "everruns_theme",
+            value: colorScheme,
+            domain: new URL(baseURL!).hostname,
+            path: "/",
+          },
+        ]);
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("/models/defaults");
+        const efforts = {
+          Default: "medium",
+          Small: "low",
+          Coding: "high",
+          Research: "high",
+        } as const;
+        for (const label of Object.keys(efforts) as (keyof typeof efforts)[]) {
+          const effort = page.getByRole("combobox", { name: `${label} model · Reasoning` });
+          await expect(effort).toHaveValue("low");
+          await expect(effort.locator('option[value="none"]')).toHaveCount(0);
+          await effort.selectOption(efforts[label]);
+        }
+        const request = page.waitForRequest(
+          (request) =>
+            request.method() === "PATCH" && request.url().endsWith(`/orgs/${DEFAULT_ORG_ID}`),
+        );
+        await page.getByRole("button", { name: "Save model defaults", exact: true }).click();
+        const body = (await request).postDataJSON();
+        for (const label of Object.keys(efforts) as (keyof typeof efforts)[]) {
+          const role = label.toLowerCase();
+          expect(body).toMatchObject({
+            [`${role}_model_id`]: models[0].id,
+            [`${role}_model_request_defaults`]: { reasoning_effort: efforts[label] },
+          });
+        }
+        expect(body).not.toHaveProperty("chat_model_id");
+        await page.reload();
+        for (const label of Object.keys(efforts) as (keyof typeof efforts)[]) {
+          await expect(
+            page.getByRole("combobox", { name: `${label} model · Reasoning` }),
+          ).toHaveValue(efforts[label]);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+        const screenshotPath = `/tmp/model-defaults-${width}-${colorScheme}@2x.png`;
+        await page.getByRole("region", { name: "Chat", exact: true }).screenshot({
+          path: screenshotPath,
+          fullPage: true,
+        });
+        await test.info().attach(`model-defaults-${width}-${colorScheme}@2x`, {
+          path: screenshotPath,
+          contentType: "image/png",
+        });
+      });
+    }
   }
 
   test("filters providers in the toolbar without discarding other URL state", async ({ page }) => {

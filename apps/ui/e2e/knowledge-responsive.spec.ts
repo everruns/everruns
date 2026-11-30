@@ -125,7 +125,11 @@ test.describe("Knowledge responsive collections", () => {
     });
   }
 
-  test("redirects the retired indexes page to Knowledge", async ({ page }) => {
+  test("redirects the retired indexes page to Knowledge", async ({ page, request }) => {
+    const response = await request.get("/knowledge-indexes", { maxRedirects: 0 });
+    expect(response.status()).toBe(308);
+    expect(response.headers().location).toBe("/knowledge");
+
     await page.goto("/knowledge-indexes");
     await expect(page).toHaveURL(/\/knowledge$/);
     await expect(page.getByRole("link", { name: /Bashkit Knowledge/ })).toBeVisible();

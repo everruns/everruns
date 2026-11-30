@@ -193,19 +193,29 @@ async fn a_thread_on_another_shard_finishes_its_parents_assignment() {
     };
     assert_eq!(task["kind"], "assignment", "{task}");
     assert_eq!(task["links"]["child_session_id"], thread.as_str());
-    let finished = fleet
-        .events(&thread)
-        .await
-        .into_iter()
-        .filter(|e| e["type"] == "tool.completed")
-        .map(|e| e["data"].to_string())
-        .collect::<Vec<_>>();
-    assert!(
-        finished
+    // `finish` settles the parent before its tool result is recorded on the
+    // child's shard. Parent task state does not fence the child's event stream.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let finished = fleet
+            .events(&thread)
+            .await
+            .into_iter()
+            .filter(|e| e["type"] == "tool.completed")
+            .map(|e| e["data"].to_string())
+            .collect::<Vec<_>>();
+        if finished
             .iter()
-            .any(|d| d.contains("finish") && !d.contains("not found")),
-        "the thread called finish: {finished:?}"
-    );
+            .any(|d| d.contains("finish") && !d.contains("not found"))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the thread called finish: {finished:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let (parent_shard, thread_shard) = (
         shard_of(&fleet, &parent).await,
         shard_of(&fleet, &thread).await,

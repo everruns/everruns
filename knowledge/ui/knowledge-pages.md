@@ -35,6 +35,10 @@ dialogs from the masthead instead of expanding forms inline. Git sources need no
 Accounts: private GitHub repositories read through a service identity's GitHub
 connection, chosen when the source is connected.
 
+The retired `/knowledge-indexes` entry point redirects before page rendering.
+Following an old bookmark must not depend on the application shell finishing
+hydration; the destination keeps the normal Knowledge access checks.
+
 ### A collection is a filesystem first
 
 `/knowledge/{id}` has Files (default), Search, Sources and Settings tabs. Files is the
