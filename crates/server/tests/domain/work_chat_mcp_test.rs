@@ -57,11 +57,22 @@ async fn work_chat_mcp_widgets_recheck_caller_channel_and_publication() {
     ] {
         server.db.create_event(everruns_server::storage::CreateEventRow{session_id:session,event_type:"tool.started".into(),ts:chrono::Utc::now(),context,data:json!({"tool_call":{"id":"widget","name":"mcp_missing__chart","arguments":arguments}}),metadata:None,tags:None}).await.unwrap();
     }
-    let event=server.db.create_event(everruns_server::storage::CreateEventRow{
-        session_id:session,event_type:"tool.completed".into(),ts:chrono::Utc::now(),context:json!({}),
-        data:json!({"tool_call_id":"widget","success":true,"details":{"secret":"CANARY","mcp_app":{"server":"missing","tool":"chart","resource_uri":"ui://chart","structured_content":{"label":"Public chart"}}}}),
-        metadata:None,tags:None,
-    }).await.unwrap();
+    let completed = everruns_core::events::ToolCompletedData::success(
+        "widget".into(), "mcp_missing__chart".into(), vec![], None,
+    ).with_details(Some(json!({"secret":"CANARY","mcp_app":{"server":"missing","tool":"chart","resource_uri":"ui://chart","structured_content":{"label":"Public chart"}}})));
+    let event = server
+        .db
+        .create_event(everruns_server::storage::CreateEventRow {
+            session_id: session,
+            event_type: "tool.completed".into(),
+            ts: chrono::Utc::now(),
+            context: json!({}),
+            data: serde_json::to_value(completed).unwrap(),
+            metadata: None,
+            tags: None,
+        })
+        .await
+        .unwrap();
     assert_eq!(
         server
             .db
