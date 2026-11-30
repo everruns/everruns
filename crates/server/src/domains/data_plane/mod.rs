@@ -54,6 +54,7 @@ pub mod sandboxes;
 pub mod session_plane;
 pub mod session_records;
 pub mod sessions;
+pub mod spend_holds;
 pub mod subagents;
 pub mod task_webhooks;
 pub mod tokens;

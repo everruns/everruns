@@ -338,7 +338,7 @@ pub fn hosted_capability_registry() -> everruns_core::capabilities::CapabilityRe
 }
 
 /// Unified collection retrieval and browsing capability.
-pub use knowledge::KnowledgeCapability;
+pub use knowledge::{KNOWLEDGE_PROMPT, KnowledgeCapability};
 
 #[cfg(test)]
 mod tests {

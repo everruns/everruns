@@ -98,6 +98,12 @@ pub const ACTIVATE: SessionCommand = command(
     "activate",
     "open a moved session to messages once it is imported",
 );
+/// Hold the session's provider calls for its own budgets (a session's,
+/// agent's or person's), or release them: the control plane's reading.
+pub const SPEND_HOLD: SessionCommand = command(
+    "spend-hold",
+    "hold or release the session's provider calls for its own budgets",
+);
 
 /// Event rows in a sequence range, by type or message.
 pub const EVENTS: SessionCommand = read("events", "event rows in a range, by type or message");
@@ -134,6 +140,7 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     FS,
     SQLDB,
     ACTIVATE,
+    SPEND_HOLD,
     EVENTS,
     LOG,
     TRACE,

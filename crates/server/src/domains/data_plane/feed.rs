@@ -8,7 +8,9 @@
 //!   hold: usage is journaled once per `attempt_id` (the journal's unique
 //!   source index), and a session summary never replaces a newer version.
 //! - The acknowledgement names the last record stored. A record that fails
-//!   to store ends the batch there, so the data plane sends it again.
+//!   to store ends the batch there, so the data plane sends it again; one
+//!   that keeps failing for minutes is parked and the feed moves past it
+//!   ([`park`]).
 //! - A batch from an older incarnation of a shard than one already heard
 //!   (a node of a shard that was rebuilt, still running somewhere) is
 //!   stored, and flagged: its usage was really spent and is journaled once
@@ -80,8 +82,9 @@ pub async fn ingest(
         if std::time::Instant::now() >= deadline {
             break;
         }
-        if let Err(error) = store(cp, budgets, listeners, &batch, record, &mut counters).await {
-            tracing::warn!(source = %batch.source, index = record.index, %error, "feed record not stored");
+        if let Err(error) = store(cp, budgets, listeners, &batch, record, &mut counters).await
+            && !park(cp, &batch, record, &error).await
+        {
             break;
         }
         through = (record.index, record.ordinal);
@@ -112,6 +115,76 @@ pub async fn ingest(
         incarnation: batch.incarnation,
         stored_through: through,
     })
+}
+
+/// Failures, and the minimum time between the first and the last, before a
+/// record is parked (see [`park`]). The time outlasts the longest a record
+/// is held back on purpose (a subagent waits up to
+/// [`super::subagents::PARENT_WAIT_MS`] for its parent), plus five minutes
+/// for a deploy or a database failover; a record that still fails is
+/// failing on its own content.
+const PARK_AFTER_ATTEMPTS: i32 = 10;
+const PARK_AFTER: std::time::Duration =
+    std::time::Duration::from_millis(super::subagents::PARENT_WAIT_MS as u64 + 5 * 60 * 1000);
+
+/// Count a failure to store `record`; whether it is parked, so the feed
+/// moves past it.
+///
+/// Decision: a record that cannot be stored would hold up every record
+/// behind it on its shard's feed, which is how one subagent naming a
+/// session-local harness stopped a whole shard's usage and summaries. After
+/// [`PARK_AFTER_ATTEMPTS`] failures over at least [`PARK_AFTER`], it is
+/// parked in `dp_feed_failures` (kept, with its error) and the feed goes on.
+/// A failure that cannot itself be recorded (the database is down) parks
+/// nothing, so an outage never skips records.
+async fn park(
+    cp: &ControlPlane,
+    batch: &FeedBatch,
+    record: &FeedRecord,
+    error: &anyhow::Error,
+) -> bool {
+    let message = format!("{error:#}");
+    let failure = crate::storage::DpFeedFailure {
+        source: &batch.source,
+        incarnation: batch.incarnation as i64,
+        index: record.index as i64,
+        ordinal: record.ordinal as i64,
+        org_id: org_internal(&record.org_id),
+        kind: record.record.kind(),
+        session_id: record.record.session_id(),
+        error: &message,
+    };
+    match cp
+        .db
+        .dp_feed_record_failed(failure, PARK_AFTER_ATTEMPTS, PARK_AFTER.as_secs_f64())
+        .await
+    {
+        Ok(true) => {
+            tracing::error!(
+                source = %batch.source,
+                index = record.index,
+                ordinal = record.ordinal,
+                kind = record.record.kind(),
+                error = %message,
+                "feed record parked after repeated failures; the feed moves past it"
+            );
+            true
+        }
+        Ok(false) => {
+            tracing::warn!(source = %batch.source, index = record.index, error = %message, "feed record not stored");
+            false
+        }
+        Err(recording) => {
+            tracing::warn!(
+                source = %batch.source,
+                index = record.index,
+                error = %message,
+                %recording,
+                "feed record not stored, and its failure not recorded"
+            );
+            false
+        }
+    }
 }
 
 fn at(ms: i64) -> chrono::DateTime<Utc> {
@@ -178,6 +251,11 @@ async fn store(
                 c.input_tokens += *input_tokens as i64;
                 c.output_tokens += *output_tokens as i64;
                 c.cost_usd += *cost_micros as f64 / 1_000_000.0;
+                // The session's own budgets may stop it now
+                // (`spend_holds.rs`); never refuses the batch.
+                if let Err(error) = super::spend_holds::refresh(cp, org_id, session_id).await {
+                    tracing::warn!(org_id, session_id, %error, "spend hold not refreshed");
+                }
             }
         }
         Record::Session {

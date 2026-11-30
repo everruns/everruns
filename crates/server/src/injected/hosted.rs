@@ -288,6 +288,121 @@ pub mod plugins {
     }
 }
 
+/// Knowledge's tools (`search_knowledge`, `browse_knowledge`) over the
+/// collections attached to the session, answered here as a v1 worker's
+/// `worker_knowledge` command answers them. Its read-only `/knowledge`
+/// files reach the data plane through the Memory files server
+/// (`data_plane::memory`).
+///
+/// Decision: automatic context (evidence added to a turn's input) stays
+/// off on a data plane: the control plane records each retrieval against
+/// the turn's input message, which lives in the shard.
+pub mod knowledge {
+    use super::*;
+    use crate::domains::data_plane::calls::KNOWLEDGE;
+    use everruns_capabilities::capabilities::{KNOWLEDGE_PROMPT, KnowledgeCapability};
+    use everruns_contracts::knowledge::{
+        KnowledgeCatalog, KnowledgeCatalogQuery, KnowledgeQuery, KnowledgeResults,
+        KnowledgeRuntime, KnowledgeRuntimeExt,
+    };
+
+    struct Runtime {
+        calls: Calls,
+        org: OrgId,
+    }
+
+    impl Runtime {
+        async fn call<T: serde::de::DeserializeOwned>(
+            &self,
+            what: &str,
+            params: Value,
+        ) -> everruns_contracts::error::Result<T> {
+            let failed = |message: String| {
+                tracing::warn!(%message, "{what} failed");
+                everruns_contracts::error::AgentLoopError::tool(format!(
+                    "{what} is unavailable right now"
+                ))
+            };
+            match self.calls.answer(self.org, KNOWLEDGE, params).await {
+                Ok(Answer::Value(value)) => {
+                    serde_json::from_value(value).map_err(|e| failed(e.to_string()))
+                }
+                Ok(Answer::Error { message, .. }) => Err(failed(message)),
+                Err(error) => Err(failed(error.to_string())),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl KnowledgeRuntime for Runtime {
+        async fn search(
+            &self,
+            session: SessionId,
+            query: KnowledgeQuery,
+        ) -> everruns_contracts::error::Result<KnowledgeResults> {
+            self.call(
+                "Knowledge search",
+                serde_json::json!({"session_id": session, "operation": "search", "query": query}),
+            )
+            .await
+        }
+
+        async fn files(
+            &self,
+            session: SessionId,
+            query: KnowledgeCatalogQuery,
+        ) -> everruns_contracts::error::Result<KnowledgeCatalog> {
+            self.call(
+                "Knowledge browsing",
+                serde_json::json!({"session_id": session, "operation": "files", "catalog": query}),
+            )
+            .await
+        }
+
+        async fn automatic_context(
+            &self,
+            session: SessionId,
+            input: everruns_contracts::typed_id::MessageId,
+            query: String,
+        ) -> everruns_contracts::error::Result<Option<String>> {
+            self.call(
+                "Knowledge context",
+                serde_json::json!({"session_id": session, "operation": "automatic", "input_id": input, "query": {"query": query}}),
+            )
+            .await
+        }
+    }
+
+    pub fn service(
+        base_url: &str,
+        configs: Arc<dyn SessionCapabilityConfig>,
+        calls: Calls,
+    ) -> HostedService {
+        let capability: Arc<dyn Capability> = Arc::new(KnowledgeCapability);
+        let mut service = HostedService::new(
+            capability.clone(),
+            base_url,
+            configs,
+            Arc::new(move |context, _, org, _| {
+                context.with_extension(Arc::new(KnowledgeRuntimeExt(Arc::new(Runtime {
+                    calls: calls.clone(),
+                    org,
+                }))))
+            }),
+        );
+        // Its prompt comes with the session's config on v1; the files it
+        // names need the session's file tools.
+        let definition = &mut service.definition.capability;
+        definition.system_prompt = Some(KNOWLEDGE_PROMPT.to_string());
+        definition.dependencies = capability
+            .dependencies()
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        service
+    }
+}
+
 /// Slack's tools, acting as the bot of the endpoint the session came
 /// through (its token stays here). Slack's model view stays on the data
 /// plane (`SlackModelViewCapability`), added beside it by [`super::attach`].

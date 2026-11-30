@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           have() {
-            for image in everruns-server everruns-worker everruns-ui agentd; do
+            for image in everruns-server everruns-worker everruns-ui everruns-admin agentd; do
               docker manifest inspect "ghcr.io/everruns/$image:$1" >/dev/null 2>&1 || return 1
             done
           }
@@ -106,6 +106,16 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
+
+      # The console row drives Chromium through apps/ui's Playwright. pnpm
+      # comes through Node's corepack (no third-party action upstream of the
+      # vault token), and no package install script runs.
+      - name: Install the Console row's browser
+        working-directory: apps/ui
+        timeout-minutes: 20
+        run: |
+          corepack pnpm@10.33.0 install --frozen-lockfile --ignore-scripts
+          corepack pnpm@10.33.0 exec playwright install --with-deps chromium
 
       - name: Install Doppler CLI
         id: doppler_install

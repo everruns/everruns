@@ -21,7 +21,7 @@ monty = ["everruns-capabilities/monty", "everruns/monty"]
 
 [dependencies]
 libc = "0.2"
-everruns = { workspace = true, features = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs", "mcp", "sql-database"] }
+everruns = { workspace = true, features = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs", "mcp", "sql-database", "utility-llm"] }
 everruns-core = { workspace = true, features = ["host", "direct-egress", "session-token"] }
 everruns-contracts = { workspace = true, features = ["dataplane-seal"] }
 # Managed sandboxes (step 11.3): the `session_sandbox` capability and the
