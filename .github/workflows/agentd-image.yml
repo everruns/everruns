@@ -11,6 +11,9 @@
 # - Binaries compile inside the bookworm image the runtime base matches,
 #   with the release profile's link-time settings the drill uses
 #   (agentd-drill.yml), which keep a 4-core runner inside its memory.
+# - amd64 by default, for the EKS node pools. arm64 on request, tagged
+#   <sha>-arm64, for local kind clusters on Apple silicon: verifier pods copy
+#   the binaries out of it instead of compiling them for every run.
 name: Shard Image
 
 on:
@@ -20,6 +23,12 @@ on:
         description: 'Commit or branch to build (default: the dispatching ref)'
         required: false
         type: string
+      arch:
+        description: 'CPU architecture: amd64 (EKS) or arm64 (local kind on Apple silicon)'
+        required: false
+        default: amd64
+        type: choice
+        options: [amd64, arm64]
   pull_request:
     paths:
       - 'docker/Dockerfile.agentd'
@@ -35,7 +44,7 @@ permissions:
 jobs:
   build:
     name: Build shard image
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
     container:
       image: rust:1.100.0-slim-bookworm
@@ -85,7 +94,7 @@ jobs:
   image:
     name: Build and push image
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -118,9 +127,9 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile.agentd
-          platforms: linux/amd64
+          platforms: linux/${{ inputs.arch || 'amd64' }}
           push: ${{ github.event_name == 'workflow_dispatch' }}
-          tags: ghcr.io/${{ github.repository_owner }}/agentd:${{ needs.build.outputs.sha }}
+          tags: ghcr.io/${{ github.repository_owner }}/agentd:${{ needs.build.outputs.sha }}${{ inputs.arch == 'arm64' && '-arm64' || '' }}
           labels: org.opencontainers.image.revision=${{ needs.build.outputs.sha }}
 
       - name: Summarize
@@ -129,9 +138,10 @@ jobs:
           SHA: ${{ needs.build.outputs.sha }}
           DIGEST: ${{ steps.push.outputs.digest }}
           OWNER: ${{ github.repository_owner }}
+          SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
         run: |
           {
             echo "### Shard image"
             echo
-            echo "\`ghcr.io/${OWNER}/agentd:${SHA}@${DIGEST}\`"
+            echo "\`ghcr.io/${OWNER}/agentd:${SHA}${SUFFIX}@${DIGEST}\`"
           } >> "$GITHUB_STEP_SUMMARY"
