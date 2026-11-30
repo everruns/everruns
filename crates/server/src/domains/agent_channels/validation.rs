@@ -998,7 +998,8 @@ mod tests {
     fn discord_secret_preservation_and_scope_validation() {
         let existing = json!({"bot_token":"test-only"});
         let mut next = json!({"application_id":"10", "guild_id":"20", "bot_user_id":"30",
-            "channel_id":"40", "public_key":"00".repeat(32), "bot_token_configured":true});
+            "channel_id":"40", "public_key":"00".repeat(32), "bot_token_configured":true,
+            "package_name":"discord-support"});
         merge_preserved_secret_fields(ChannelType::Discord, &mut next, &existing);
         assert_eq!(next["bot_token"], "test-only");
         assert!(next.get("bot_token_configured").is_none());

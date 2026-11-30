@@ -20,7 +20,6 @@ use crate::channelkit_bridge::{EgressTransport, delivery_outcome};
 
 /// Public IDs plus a write-only bot credential. Never Debug the token.
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct DiscordConfig {
     pub application_id: String,
     pub guild_id: String,
