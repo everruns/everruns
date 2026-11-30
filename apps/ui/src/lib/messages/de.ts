@@ -1,3 +1,4 @@
+import { messages as onboardingModels } from "./de/onboarding-models";
 import { messages as applications } from "./de/applications";
 import { messages as email } from "./de/email";
 import { messages as qualityMonitoring } from "./de/quality-monitoring";
@@ -46,6 +47,7 @@ import { messages as catalog20 } from "./de/semantic";
 import { messages as externalWorker } from "./de/external-agent";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  onboardingModels,
   applications,
   qualityMonitoring,
   // First, so a translation another catalog already owns keeps its wording.

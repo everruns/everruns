@@ -77,6 +77,19 @@ describe("ProviderCredentialsSheet", () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
+  it("keeps an existing provider's onboarding return target when signing in again", () => {
+    render(
+      <ProviderCredentialsSheet
+        provider={provider({})}
+        open
+        onOpenChange={jest.fn()}
+        oauthReturnTo="setup"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Continue to OpenRouter/ }));
+    expect(mockStartOAuth).toHaveBeenCalledWith("provider-1", "setup");
+  });
+
   it("saves a pasted key once the live check passes", async () => {
     const onSaved = jest.fn();
     const onOpenChange = jest.fn();
