@@ -630,16 +630,18 @@ impl Database {
         .await?)
     }
 
-    /// One turn's events of the given types, oldest first: from the turn's
-    /// `turn.started` (found through the partial turns index, newest first, so
-    /// usually the first row it reads) to the end of the session.
-    pub async fn list_turn_events(
+    /// One turn's events of the given types, oldest first, as timings only:
+    /// from the turn's `turn.started` (found through the partial turns index,
+    /// newest first, so usually the first row it reads) to the end of the
+    /// session, with the few scalars the turn latency summary needs extracted
+    /// in the database instead of the payloads.
+    pub async fn list_turn_timings(
         &self,
         session_id: SessionId,
         turn_id: &str,
         event_types: &[String],
-    ) -> Result<Vec<EventRow>> {
-        Ok(sqlx::query_as::<_, EventRow>(sql!(
+    ) -> Result<Vec<TurnTimingRow>> {
+        Ok(sqlx::query_as::<_, TurnTimingRow>(
             r#"
             WITH started AS (
                 SELECT sequence FROM events
@@ -649,15 +651,22 @@ impl Database {
                 ORDER BY sequence DESC
                 LIMIT 1
             )
-            SELECT {EventRow}
+            SELECT event_type, ts,
+                   context->>'input_message_id' AS input_message_id,
+                   CASE WHEN event_type = 'llm.generation'
+                        THEN (data->'metadata'->>'duration_ms')::bigint END AS llm_duration_ms,
+                   CASE WHEN event_type = 'llm.generation'
+                        THEN (data->'metadata'->>'time_to_first_token_ms')::bigint END AS ttft_ms,
+                   CASE WHEN event_type = 'tool.completed'
+                        THEN (data->>'duration_ms')::bigint END AS tool_duration_ms
             FROM events
             WHERE session_id = $1
               AND sequence >= (SELECT sequence FROM started)
               AND event_type = ANY($3)
               AND context->>'turn_id' = $2
             ORDER BY sequence ASC
-            "#
-        ))
+            "#,
+        )
         .bind(session_id.uuid())
         .bind(turn_id)
         .bind(event_types)
