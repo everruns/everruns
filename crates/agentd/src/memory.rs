@@ -21,6 +21,11 @@
 //!   workspace, not one mount. A shell's `grep` reads the files instead.
 //! - A session whose create brought no files server (a standalone shard)
 //!   has no Memory.
+//! - Knowledge's roots ([`KNOWLEDGE_MOUNTS`]) come the same way, from the
+//!   same server, read-only: a session whose capabilities include Knowledge
+//!   gets them with its create. They are plain file mounts, at both
+//!   spellings (`/knowledge`, `/workspace/knowledge`), not Memory: nothing
+//!   dreams over them.
 
 use std::sync::Arc;
 
@@ -70,11 +75,16 @@ pub const MOUNTS: &[&str] = &[
     "/application/memory",
 ];
 
-/// Whether the control plane may give a session `mount`: one of [`MOUNTS`],
+/// Knowledge's read-only roots (`data_plane::memory` in the server).
+pub const KNOWLEDGE_MOUNTS: &[&str] = &["/knowledge", "/knowledge-text"];
+
+/// Whether the control plane may give a session `mount`: one of [`MOUNTS`]
+/// or [`KNOWLEDGE_MOUNTS`],
 /// or a memory store (`/memory/org`, `/memory/team`, `/memory/parent`, a
 /// named memory) from the session's Memory capability.
 pub fn allowed_mount(mount: &str) -> bool {
     MOUNTS.contains(&mount)
+        || KNOWLEDGE_MOUNTS.contains(&mount)
         || mount.strip_prefix("/memory/").is_some_and(|label| {
             everruns_contracts::runtime::memory::MemoryStoreKey::parse(label).is_ok()
         })
@@ -97,11 +107,22 @@ pub(crate) fn attach(
         return backends;
     };
     for mount in memory.mounts.iter().filter(|m| allowed_mount(m)) {
+        let read_only = KNOWLEDGE_MOUNTS.contains(&mount.as_str());
         let backend: Arc<dyn SessionFileSystem> = Arc::new(ShardMemory {
             server: server.clone(),
             session,
             mount: mount.clone(),
+            read_only,
         });
+        if read_only {
+            backends
+                .file_mounts
+                .push((format!("/workspace{mount}"), backend.clone(), "/".into()));
+            backends
+                .file_mounts
+                .push((mount.clone(), backend, "/".into()));
+            continue;
+        }
         backends.memory_mounts.push((
             mount.clone(),
             backend,
@@ -121,6 +142,8 @@ struct ShardMemory {
     session: SessionId,
     /// Where it hangs (`/memory/user`).
     mount: String,
+    /// Knowledge: every change is refused here, before any call.
+    read_only: bool,
 }
 
 impl ShardMemory {
@@ -160,6 +183,9 @@ impl ShardMemory {
             return Err(AgentLoopError::tool(
                 "a session's tools reach only its own Memory",
             ));
+        }
+        if self.read_only && !matches!(op, "read" | "list" | "stat") {
+            return Err(AgentLoopError::tool(format!("{} is read only", self.mount)));
         }
         let mut params = json!({ "path": self.outer(path) });
         if let (Some(params), Value::Object(args)) = (params.as_object_mut(), args) {

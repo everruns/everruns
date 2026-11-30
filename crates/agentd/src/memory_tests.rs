@@ -112,7 +112,9 @@ mod files_server {
                 .push((who.clone(), op.to_string(), params.clone()));
             let path = params["path"].as_str().unwrap().to_string();
             anyhow::ensure!(
-                path.starts_with("/memory/user") || path.starts_with("/application/memory/"),
+                path.starts_with("/memory/user")
+                    || path.starts_with("/application/memory/")
+                    || path.starts_with("/knowledge/"),
                 "{path} is not in this session's Memory"
             );
             let key = (who, path.clone());
@@ -403,6 +405,50 @@ mod files_server {
             .unwrap_err();
         assert!(error.to_string().contains("only its own Memory"), "{error}");
         assert!(files.asked.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn knowledge_is_read_only_files_at_both_spellings() {
+        let (files, _cp, executor) = setup();
+        let session = SessionId::new();
+        executor.sessions.lock().insert(session, ORG.into());
+        let material: Arc<dyn OrgMaterial> = executor.clone();
+        let weak: Weak<dyn OrgMaterial> = Arc::downgrade(&material);
+        let backends = super::super::attach(
+            everruns_core::host::HostBackends::in_memory(),
+            Some(&weak),
+            session,
+            &super::super::SessionMemory {
+                mounts: vec!["/knowledge".into(), "/knowledge-text".into()],
+                server: Some(URL.into()),
+            },
+        );
+        // Plain files, not Memory: nothing dreams over them.
+        assert!(backends.memory_mounts.is_empty());
+        assert_eq!(backends.file_mounts.len(), 4);
+        let mut fs = MountFs::new(Arc::new(InMemorySessionFileStore::new()));
+        for (point, backend, root) in backends.file_mounts {
+            fs = fs.with_mount(point, backend, root);
+        }
+        files.tree.lock().insert(
+            (
+                format!("{}@{ORG}", session.uuid()),
+                "/knowledge/index.md".into(),
+            ),
+            "the catalog".into(),
+        );
+        for path in ["/knowledge/index.md", "/workspace/knowledge/index.md"] {
+            let read = fs.read_file(session, path).await.unwrap().expect(path);
+            assert_eq!(read.content.as_deref(), Some("the catalog"));
+        }
+        // Refused here, before any call reaches the control plane.
+        let asked = files.asked.lock().len();
+        let error = fs
+            .write_file(session, "/knowledge/notes.md", "x", "text")
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("read only"), "{error}");
+        assert_eq!(files.asked.lock().len(), asked);
     }
 
     #[test]

@@ -414,14 +414,16 @@ const rows = {
       "spawn-helper",
       "You are the archivist. Whatever you are asked, answer in one sentence that contains the word lighthouse.",
     );
+    // spawn_agent knows an agent by its own name (or id); there is no alias.
+    const helperName = `e2e-spawn-helper-${runId}-${agents}`;
     const parent = await session(
       await agent(
         "spawn",
         [
-          "You delegate. When the person asks for the archivist, call spawn_agent with agent \"archivist\" and the person's question as the brief.",
+          `You delegate. When the person asks for the archivist, call spawn_agent with agent "${helperName}" and the person's question as the brief.`,
           "Then reply with the archivist's answer, word for word.",
         ].join(" "),
-        [{ ref: "spawn_agents", config: { self: false, agents: [{ agent_id: helper, name: "archivist" }] } }],
+        [{ ref: "spawn_agents", config: { self: false, agents: [{ agent_id: helper }] } }],
       ),
     );
     const asked = await say(parent, "Ask the archivist what guides ships at night.");
