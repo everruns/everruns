@@ -117,18 +117,18 @@ export const defaultOverviewNavigation: NavigationItem[] = [
 
 export const defaultBuildNavigation: NavigationItem[] = [
   {
-    name: "Applications",
-    description: "Publish chats, rooms and memory for a shared audience.",
-    href: "/applications",
-    icon: PanelsTopLeft,
-    keywords: ["application", "publish", "audience", "work chat"],
-  },
-  {
     name: "Agents",
     description: "Build and configure your AI assistants.",
     href: "/agents",
     icon: AgentIcon,
     keywords: ["bot", "assistant"],
+  },
+  {
+    name: "Applications",
+    description: "Publish chats, rooms and memory for a shared audience.",
+    href: "/applications",
+    icon: PanelsTopLeft,
+    keywords: ["application", "publish", "audience", "work chat"],
   },
   {
     name: "Playground",
@@ -338,8 +338,8 @@ export const defaultNavigationSections: NavigationSection[] = [
   { id: "chats", items: defaultChatsNavigation },
   { id: "overview", items: defaultOverviewNavigation },
   { label: "Build", items: defaultBuildNavigation },
-  { label: "Observability", items: defaultActivityNavigation },
-  { label: "Blocks", items: defaultBlocksNavigation },
+  { label: "Observability", items: defaultActivityNavigation, defaultCollapsed: true },
+  { label: "Blocks", items: defaultBlocksNavigation, defaultCollapsed: true },
   { label: "Quality", items: defaultQualityNavigation },
   { items: defaultBottomNavigation },
   { label: "System", items: defaultDurableNavigation, defaultCollapsed: true },

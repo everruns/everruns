@@ -29,3 +29,9 @@ page keeps its URL. See [UI](/features/ui/) for the full list.
 ## Update 2026-11-20
 
 **Activity** is now called **Observability**. It still holds Sessions, Rooms and Monitoring.
+
+## Update 2026-11-29
+
+**Build** now lists Agents, Applications, then Playground, followed by Extractions
+when adopted. **Observability** and **Blocks** start collapsed. Select either
+heading to expand or collapse it; all available pages remain searchable with Cmd-K.

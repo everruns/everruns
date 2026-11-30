@@ -203,6 +203,27 @@ describe("Sidebar", () => {
     });
   });
 
+  it.each([
+    ["Blocks", "Harnesses", "/harnesses"],
+    ["Observability", "Sessions", "/sessions/session-1/trace"],
+  ])("starts %s closed on its own routes and lets the user toggle it", (label, item, path) => {
+    mockPathname.mockReturnValue(path);
+    render(<Sidebar />);
+    const toggle = screen.getByRole("button", { name: label });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: item })).not.toBeInTheDocument();
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: item })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: item })).not.toBeInTheDocument();
+    for (const name of ["Agents", "Applications", "Playground"]) {
+      expect(screen.getByRole("link", { name })).toBeInTheDocument();
+    }
+  });
+
   it("lists side chats under Main chat for every organization", () => {
     mockThreads.mockReturnValue([{ id: "side_1", title: "Side conversation" }]);
     render(<Sidebar />);
@@ -427,6 +448,8 @@ describe("Sidebar", () => {
 
     expect(screen.queryByText("Evals")).not.toBeInTheDocument();
     expect(screen.queryByText("Skills")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Blocks" }));
+    expect(screen.queryByText("Skills")).not.toBeInTheDocument();
     // Memory needs no flag since memory v2.
     expect(screen.getByRole("link", { name: "Memory" })).toHaveAttribute("href", "/memory");
     expect(screen.getByRole("link", { name: "Knowledge" })).toHaveAttribute("href", "/knowledge");
@@ -465,6 +488,8 @@ describe("Sidebar", () => {
     mockPathname.mockReturnValue("/harnesses");
     render(<Sidebar />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Blocks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Observability" }));
     const harnesses = screen.getByRole("link", { name: "Harnesses" });
     const sessions = screen.getByRole("link", { name: "Sessions" });
     expect(harnesses.className).not.toMatch(/transition/);
@@ -480,6 +505,7 @@ describe("Sidebar", () => {
 
     expect(screen.getAllByRole("status")[0]).toHaveTextContent("Loading page");
     expect(screen.getByRole("link", { name: /^Agents/ })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "Blocks" }));
     expect(screen.getByRole("link", { name: /^Harnesses/ })).not.toHaveAttribute("aria-current");
   });
 
@@ -503,6 +529,7 @@ describe("Sidebar", () => {
   it("prefetches only the intended link on hover or keyboard focus", () => {
     render(<Sidebar />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Observability" }));
     fireEvent.mouseEnter(screen.getByRole("link", { name: "Sessions" }));
     expect(mockPrefetch).toHaveBeenCalledTimes(1);
     expect(mockPrefetch).toHaveBeenLastCalledWith("/sessions");
@@ -568,6 +595,7 @@ describe("Sidebar", () => {
   it("links Sandboxes as one Blocks entry", () => {
     mockPathname.mockReturnValue("/sandboxes/templates/template-1");
     render(<Sidebar />);
+    fireEvent.click(screen.getByRole("button", { name: "Blocks" }));
     expect(screen.getByRole("link", { name: "Sandboxes" })).toHaveAttribute("href", "/sandboxes");
     expect(screen.queryByRole("link", { name: "Fleet" })).not.toBeInTheDocument();
   });
@@ -612,6 +640,7 @@ describe("Sidebar", () => {
   it("hides System navigation items by default (collapsed)", () => {
     render(<Sidebar />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Observability" }));
     expect(screen.getByRole("link", { name: "Monitoring" })).toHaveAttribute("href", "/monitoring");
     expect(document.querySelector('a[href="/durable"]')).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Health" })).not.toBeInTheDocument();
@@ -625,6 +654,7 @@ describe("Sidebar", () => {
 
     const toggle = screen.getByRole("button", { name: /^system$/i });
     fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Observability" }));
 
     expect(screen.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/system/health");
     expect(
@@ -650,7 +680,7 @@ describe("Sidebar", () => {
     mockPathname.mockReturnValue("/durable/workers");
     render(<Sidebar />);
 
-    // The collapsed durable section opens itself on one of its pages.
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
     const workersLink = screen.getByRole("link", { name: /workers/i });
     expect(workersLink).toHaveClass("border-l-primary");
     expect(workersLink).toHaveClass("bg-primary/5");
@@ -706,6 +736,7 @@ describe("Sidebar with config", () => {
     render(<Sidebar config={{ extraSections: extra }} />);
 
     // Default items still present
+    fireEvent.click(screen.getByRole("button", { name: "Observability" }));
     expect(screen.getByText("Sessions")).toBeInTheDocument();
     expect(screen.getByText("Build")).toBeInTheDocument();
     // Extra section appended
