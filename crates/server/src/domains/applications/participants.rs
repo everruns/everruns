@@ -20,7 +20,7 @@ pub struct CreateApplicationAgentGrant {
     #[schema(example = "Incident reviewer")]
     pub name: String,
     /// Stable mention handle within this Application.
-    #[schema(example = "reviewer")]
+    #[schema(example = "reviewer", min_length = 3, max_length = 40)]
     pub handle: String,
     /// Allow this participant to post and edit shared content.
     #[serde(default = "can_post")]
@@ -76,6 +76,7 @@ impl Command for CreateApplicationAgentGrant {
             ));
         }
         if !valid_slug(&self.handle)
+            || self.handle.len() > 40
             || self.name.trim().is_empty()
             || self.name.chars().count() > 120
             || !(1..=90).contains(&self.expires_in_days)

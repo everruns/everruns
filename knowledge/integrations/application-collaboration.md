@@ -63,6 +63,12 @@ clients. Replacement preserves identity, room membership and permissions.
 Enrollment, permission changes and revocation write payload-free access audit entries
 in the mutation transaction.
 
+Purging a runtime identity removes its participant and installations while retaining
+shared rooms for the remaining audience; organization operators retain management authority.
+Organization purges remove collaboration state and queued work through the existing
+owner cascades. Erasing an operator or installation alone preserves applicable audit
+entries without retaining the erased reference.
+
 Installations permit room operations only. They do not authenticate platform MCP,
 management APIs, Work Chat sessions or connection setup. Browser tokens retain their
 configuration-version and audience checks. Suspension also blocks a person's existing

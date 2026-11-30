@@ -217,7 +217,8 @@ export function ApplicationCollaboration({
             {ui("Agent handle")}
             <Input
               required
-              pattern="[a-z][a-z0-9-]{1,46}[a-z0-9]"
+              pattern="[a-z][a-z0-9-]{1,38}[a-z0-9]"
+              maxLength={40}
               value={handle}
               onChange={(e) => setHandle(e.target.value)}
             />

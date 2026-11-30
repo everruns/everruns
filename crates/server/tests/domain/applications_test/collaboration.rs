@@ -69,6 +69,34 @@ async fn collaboration_status(
 }
 
 #[tokio::test]
+async fn enrolled_agent_handles_fit_room_membership_bounds() {
+    let server = TestServer::in_memory().await;
+    let app = collaboration_fixture(&server).await;
+    server
+        .post(
+            &format!(
+                "/v1/platform/applications/{}/agent-grants",
+                app["id"].as_str().unwrap()
+            ),
+            json!({"name":"Too long","handle":"a".repeat(41)}),
+        )
+        .await
+        .assert_status(StatusCode::BAD_REQUEST);
+    let handle = "a".repeat(40);
+    let grant = agent_grant(&server, &app, &handle, true).await;
+    let token = agent_access(&server, &app, &grant).await;
+    let room = operation(
+        &server,
+        &app,
+        &token,
+        "room_create",
+        json!({"name":"Boundary","slug":"boundary","idempotency_key":"boundary"}),
+    )
+    .await;
+    assert_eq!(room["members"][0]["handle"], handle);
+}
+
+#[tokio::test]
 async fn agent_installation_is_scoped_revocable_and_not_a_management_credential() {
     let server = TestServer::in_memory().await;
     let app = collaboration_fixture(&server).await;
@@ -412,6 +440,53 @@ async fn agents_collaborate_with_durable_deliveries_and_revision_checked_files()
         pending["data"][0]["message"]["id"], message["id"],
         "deliveries use the same reply IDs as room messages"
     );
+    let creator: uuid::Uuid = alice["participant"]["virtual_user_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    sqlx::query("DELETE FROM virtual_users WHERE id=$1")
+        .bind(creator)
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    let creator: Option<uuid::Uuid> =
+        sqlx::query_scalar("SELECT creator_id FROM application_rooms WHERE room_id=$1")
+            .bind(
+                room["room_id"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<everruns_contracts::typed_id::RoomId>()
+                    .unwrap()
+                    .uuid(),
+            )
+            .fetch_one(&server.pool)
+            .await
+            .unwrap();
+    assert!(
+        creator.is_none(),
+        "a shared room survives its creator's purge"
+    );
+    assert_eq!(
+        operation(
+            &server,
+            &app,
+            &b,
+            "room_read_file",
+            json!({"slug":"launch","path":"/plan.md"})
+        )
+        .await["content"],
+        "Reviewed plan"
+    );
+    collaboration_status(
+        &server,
+        &app,
+        &a,
+        "whoami",
+        json!({}),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -598,6 +673,35 @@ async fn application_room_dispatch_recovers_hosted_wakes_and_outgoing_posts() {
         delivered["data"][0]["message"]["text"],
         "@planner reviewed the request"
     );
+    // Exercise the real owner cascade with populated grants, receipts and an
+    // outbound row: these records must not prevent an organization purge.
+    let mut tx = server.pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL app.session_purge='true'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM organizations WHERE org_id=$1")
+        .bind(DEFAULT_ORG_ID)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for table in [
+        "application_participants",
+        "application_agent_grants",
+        "application_access_audit",
+        "application_rooms",
+        "application_deliveries",
+        "application_room_wakes",
+        "application_room_wake_receipts",
+        "application_room_outbound",
+    ] {
+        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&server.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0, "{table} must follow its organization's purge");
+    }
 }
 
 #[tokio::test]
