@@ -230,6 +230,19 @@ pub async fn prepare(operation: &str) -> Result<Option<AgentLoopError>> {
         ));
     }
     let now = host.now_ms().await?;
+    // How long past its scheduled wake this resume ran: time the retry spent
+    // waiting on us (a late wake, a queue, a move), not on the provider.
+    tracing::debug!(
+        target: "everruns_contracts::durable_retry",
+        operation,
+        attempts = checkpoint.attempts,
+        now_ms = now,
+        wake_at_ms = checkpoint.wake_at_ms,
+        late_ms = now.saturating_sub(checkpoint.wake_at_ms),
+        expires_at_ms = checkpoint.expires_at_ms,
+        started_at_ms = checkpoint.started_at_ms,
+        "provider retry resume"
+    );
     if now >= checkpoint.expires_at_ms {
         let mut retry = metadata(&checkpoint);
         retry.total_retry_elapsed =
@@ -300,6 +313,17 @@ async fn retain_retry(
     let remaining = state.expires_at_ms.saturating_sub(now).max(0) as u64;
     let config = &state.policy;
     if state.attempts >= config.max_retries || remaining == 0 {
+        tracing::info!(
+            target: "everruns_contracts::durable_retry",
+            operation,
+            attempts = state.attempts,
+            max_retries = config.max_retries,
+            now_ms = now,
+            started_at_ms = state.started_at_ms,
+            expires_at_ms = state.expires_at_ms,
+            remaining_ms = remaining,
+            "provider retry not taken: retries or window used up"
+        );
         return Ok(error.with_retry_metadata(&metadata(&state)));
     }
     let backoff = config.calculate_backoff(state.attempts);
@@ -311,6 +335,17 @@ async fn retain_retry(
         .unwrap_or(backoff);
     let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX).max(1);
     if wait_ms >= remaining {
+        tracing::info!(
+            target: "everruns_contracts::durable_retry",
+            operation,
+            attempts = state.attempts,
+            max_retries = config.max_retries,
+            now_ms = now,
+            expires_at_ms = state.expires_at_ms,
+            remaining_ms = remaining,
+            wait_ms,
+            "provider retry not taken: the wait does not fit the window"
+        );
         return Ok(error.with_retry_metadata(&metadata(&state)));
     }
     state.attempts += 1;
@@ -319,6 +354,16 @@ async fn retain_retry(
     }
     state.total_wait_ms = state.total_wait_ms.saturating_add(wait_ms);
     state.wake_at_ms = now.saturating_add(i64::try_from(wait_ms).unwrap_or(i64::MAX));
+    tracing::debug!(
+        target: "everruns_contracts::durable_retry",
+        operation,
+        attempts = state.attempts,
+        now_ms = now,
+        wake_at_ms = state.wake_at_ms,
+        wait_ms,
+        expires_at_ms = state.expires_at_ms,
+        "provider retry parked"
+    );
     boundary.await?;
     host.save(operation, &state).await?;
     host.schedule(state.wake_at_ms).await?;
