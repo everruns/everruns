@@ -77,9 +77,15 @@ agents upsert	--capabilities --communication --completion-check --context-revisi
 agents validate	--remote <file>!
 agents view get	--agent-id! --context-revision --reason
 agents view replace	--agent-id! --context-revision --reason --revision! --view!
+applications agent-grants create	--application-id! --can-create --can-invite --can-post --context-revision --expires-in-days --handle! --name! --reason
+applications agent-grants list	--application-id! --context-revision --reason
+applications agent-grants revoke	--application-id! --context-revision --grant-id! --reason
 applications create	--config --context-revision --description --name! --reason --resources --slug!
 applications get	--application-id! --context-revision --reason
 applications list	--context-revision --include-archived --reason
+applications participants agent-grants create	--application-id! --context-revision --expires-in-days --participant-id! --reason
+applications participants list	--application-id! --context-revision --reason
+applications participants update	--active! --application-id! --can-create! --can-invite! --can-post --context-revision --participant-id! --reason
 applications resources create	--agent-id --application-id! --context-revision --kind! --name! --reason --slug! --version!
 applications status	--application-id! --context-revision --reason --status! --version!
 applications update	--application-id! --config --context-revision --description --name! --reason --resources --slug! --version!

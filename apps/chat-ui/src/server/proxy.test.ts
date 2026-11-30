@@ -1,6 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { liveStream, proxyHeaders } from "./proxy";
+import { liveStream, proxyHeaders, applicationConsumerPathAllowed } from "./proxy";
+
+test("Application collaboration stays inside consumer adapters", () => {
+  for (const path of ["manifest", "rooms", "collaboration", "rooms/review/messages"])
+    assert.equal(applicationConsumerPathAllowed(path), true, path);
+  for (const path of [
+    "platform/commands",
+    "agent-token",
+    "agent-grants",
+    "rooms/../platform",
+    "collaboration/execute",
+    "mcp",
+  ])
+    assert.equal(applicationConsumerPathAllowed(path), false, path);
+});
 
 test("a live session stream is not treated as a short request", () => {
   assert.equal(liveStream("sessions/session_1/sse"), true);

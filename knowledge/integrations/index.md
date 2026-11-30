@@ -1,5 +1,7 @@
 # MCP, integrations, and Applications
 
+* [Application Collaboration](application-collaboration.md) - Runtime rooms, participants, agent grants, and durable attention delivery.
+
 * [Slack Response Policy](slack-response-policy.md) - Decide whether an agent should participate before starting a turn.
 
 * [MCP (Model Context Protocol) Specification](mcp.md) - MCP server endpoint, OAuth 2.1 authentication, protocol, security.

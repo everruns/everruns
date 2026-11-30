@@ -936,6 +936,7 @@ impl ServerAppBuilder {
             message_service: messages_state.message_service.clone(),
             relevance: Some(relevance.clone()),
         };
+        background::spawn_application_room_dispatch(&mut supervisor, &rooms_state);
         let mut agent_triggers_state = api::agent_triggers::AppState::new(
             db.clone(),
             encryption.clone(),

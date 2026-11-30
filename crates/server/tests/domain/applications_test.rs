@@ -6,6 +6,8 @@ use everruns_core::DEFAULT_ORG_ID;
 use everruns_server::domains::applications::ApplicationInput;
 use serde_json::{Value, json};
 
+mod collaboration;
+
 async fn chat(server: &TestServer) -> String {
     let agent:Value=server.post("/v1/platform/agents",json!({"name":format!("app-agent-{}",uuid::Uuid::new_v4().simple()),"system_prompt":"Help"})).await.assert_success().json();
     let agent = agent["id"].as_str().unwrap();
@@ -463,7 +465,7 @@ async fn application_rooms_and_memory_enforce_resource_access_and_attribution() 
         None,
     )
     .await
-    .assert_status(StatusCode::FORBIDDEN);
+    .assert_status(StatusCode::NOT_FOUND);
 }
 #[test]
 fn application_configuration_rejects_unsafe_names_and_unimplemented_automation() {

@@ -24,6 +24,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/applications/{application_id}/agent-token": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Application agent token
+     * @description Exchange a live installation secret for a short-lived room-only participant token.
+     */
+    post: operations["application_agent_token"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/applications/{application_id}/collaboration": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Application collaboration
+     * @description Execute one allowlisted participant operation using current room authority.
+     */
+    post: operations["application_collaboration"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/applications/{application_id}/config": {
     parameters: {
       query?: never;
@@ -64,6 +104,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/applications/{application_id}/mcp": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Application agent mcp
+     * @description Stateless MCP tools for one Application participant, using the HTTP collaboration admission service.
+     */
+    post: operations["application_agent_mcp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/applications/{application_id}/memory/{slug}": {
     parameters: {
       query?: never;
@@ -87,6 +147,30 @@ export interface paths {
      * @description Delete a file or empty directory when the bound Memory grants write access.
      */
     delete: operations["application_delete_memory"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/applications/{application_id}/rooms": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Application room collection
+     * @description List the current participant's visible runtime rooms with a resumable cursor.
+     */
+    get: operations["application_room_collection"];
+    put?: never;
+    /**
+     * Application create room
+     * @description Create an idempotent runtime room within publisher policy and participant quotas.
+     */
+    post: operations["application_create_room"];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -2806,6 +2890,107 @@ export interface paths {
      * @description Update an Application and its resource bindings, checking its version.
      */
     patch: operations["update_application"];
+    trace?: never;
+  };
+  "/v1/platform/applications/{application_id}/agent-grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List agent installations
+     * @description List agent installation metadata without secrets or secret hashes.
+     */
+    get: operations["list_application_agent_grants"];
+    put?: never;
+    /**
+     * Enroll Application agent
+     * @description Enroll an external agent in one Application and return its installation secret once.
+     */
+    post: operations["create_application_agent_grant"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/applications/{application_id}/agent-grants/{grant_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Revoke agent installation
+     * @description Revoke an agent installation and all access tokens naming it.
+     */
+    delete: operations["revoke_application_agent_grant"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/applications/{application_id}/participants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the Application's enrolled participants */
+    get: operations["list_application_participants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/applications/{application_id}/participants/{participant_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update Application participant
+     * @description Suspend a participant or change its bounded collaboration permissions.
+     */
+    patch: operations["update_application_participant"];
+    trace?: never;
+  };
+  "/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Replace agent installation
+     * @description Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.
+     */
+    post: operations["create_application_participant_grant"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/v1/platform/applications/{application_id}/resources": {
@@ -12483,13 +12668,19 @@ export interface components {
       description: string;
       /** @description Stable public Application identifier. */
       id: components["schemas"]["applicationId"];
-      /** @description Display name shown in the editor and published workspace. */
+      /**
+       * @description Display name shown in the editor and published workspace.
+       * @example Incident reviewer
+       */
       name: string;
       /** @description Published hostname, or null when the deployment has no publication domain. */
       public_url?: string | null;
       /** @description Ordered navigation entries and explicit shared-resource grants. */
       resources: components["schemas"]["ApplicationResource"][];
-      /** @description Organization-scoped URL slug; the generated public address is separate. */
+      /**
+       * @description Organization-scoped URL slug; the generated public address is separate.
+       * @example incident-review
+       */
       slug: string;
       /** @description Publication state: draft, published, or archived. */
       status: string;
@@ -12508,8 +12699,15 @@ export interface components {
     };
     /** @description Audience admission and optional workspace features. */
     ApplicationConfig: {
+      /**
+       * @description Publish an API/MCP-only Application without a browser hostname or initial navigation.
+       * @example false
+       */
+      api_only?: boolean;
       /** @description Reserved until the automation runtime is available. Enabling is rejected. */
       automations?: boolean;
+      /** @description Bounded participant collaboration; disabled until explicitly configured. */
+      collaboration?: components["schemas"]["CollaborationPolicy"];
       /** @description Verified email addresses admitted when membership is invites. */
       invites?: string[];
       /** @description Who may sign in: organization members by default, invited people, or anyone. */
@@ -12517,15 +12715,88 @@ export interface components {
       /** @description Show a launcher for published Applications in the organization sidebar. */
       show_in_sidebar?: boolean;
     };
+    /** @description Installation metadata for operator inventory; secret hashes never leave storage. */
+    ApplicationGrantInfo: {
+      /**
+       * Format: date-time
+       * @description Creation time.
+       */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description Installation expiry.
+       * @example 2026-12-29T12:00:00Z
+       */
+      expires_at: string;
+      /**
+       * Format: uuid
+       * @description Installation identifier used for revocation.
+       */
+      id: string;
+      /**
+       * Format: uuid
+       * @description Enrolled agent participant.
+       * @example 01940000-0000-7000-8000-000000000002
+       */
+      participant_id: string;
+      /**
+       * Format: date-time
+       * @description Revocation time, if revoked.
+       */
+      revoked_at?: string | null;
+    };
+    /** @description Application-scoped participant profile and current collaboration authority. */
+    ApplicationParticipant: {
+      /** @description Whether this participant may currently authenticate. */
+      active: boolean;
+      /**
+       * Format: uuid
+       * @description Application containing this resource.
+       */
+      application_id: string;
+      /** @description Allow room creation within publisher policy. */
+      can_create: boolean;
+      /** @description Allow invitations of existing Application participants. */
+      can_invite: boolean;
+      /** @description Allow this participant to post and edit shared content. */
+      can_post: boolean;
+      /**
+       * Format: date-time
+       * @description Creation time.
+       */
+      created_at: string;
+      /** @description Stable mention handle within this Application. */
+      handle: string;
+      /**
+       * Format: uuid
+       * @description Stable resource identifier.
+       */
+      id: string;
+      /** @description Participant kind: person or agent. */
+      kind: string;
+      /** @description Human-readable display name. */
+      name: string;
+      /**
+       * Format: uuid
+       * @description Canonical runtime identity for this participant.
+       */
+      virtual_user_id: string;
+    };
     /** @description One named navigation entry and its explicitly shared resource. */
     ApplicationResource: {
       /** @description The existing resource type exposed by this navigation entry. */
       kind: components["schemas"]["ApplicationResourceKind"];
-      /** @description Display label shown to participants. */
+      /**
+       * @description Display label shown to participants.
+       * @example Incident reviewer
+       */
       name: string;
       /** @description Public ID of a Chat channel, Room, or organization Memory. */
       resource_id: string;
-      /** @description Unique navigation path within the Application. */
+      /**
+       * @description Unique navigation path within the Application.
+       * @example incident-review
+       */
       slug: string;
       /** @description Allow Memory writes; false for read-only Memory and all other resource kinds. */
       writable?: boolean;
@@ -13101,6 +13372,16 @@ export interface components {
      * @enum {string}
      */
     CalendarStep: "month" | "year";
+    /** @description One operation on the participant collaboration surface. */
+    Call: {
+      /** @description Arguments for the selected operation. */
+      arguments?: unknown;
+      /**
+       * @description Name of one supported participant operation.
+       * @example room_create
+       */
+      operation: string;
+    };
     /**
      * @description Status of the cancel operation
      * @enum {string}
@@ -13726,6 +14007,67 @@ export interface components {
        * @example toolu_01933b5a00007000800000000000001
        */
       tool_call_id: string;
+    };
+    /**
+     * @description Publisher-owned limits, independent of the runtime room collection.
+     *     Publisher controls bounding participant collaboration.
+     */
+    CollaborationPolicy: {
+      /**
+       * @description Allow authorized creators to invite existing participants.
+       * @default false
+       * @example false
+       */
+      allow_participant_invites: boolean;
+      /**
+       * @description Allow participants with creation authority to create rooms.
+       * @default false
+       * @example false
+       */
+      allow_room_creation: boolean;
+      /**
+       * @description Allow explicitly enrolled external agents to access rooms.
+       * @default false
+       * @example false
+       */
+      external_agents: boolean;
+      /**
+       * Format: int64
+       * @description Maximum unarchived rooms within this Application.
+       * @default 100
+       * @example 100
+       */
+      max_active_rooms: number;
+      /**
+       * Format: int64
+       * @description Hourly posting limit for each participant.
+       * @default 200
+       * @example 200
+       */
+      max_posts_per_hour: number;
+      /**
+       * Format: int64
+       * @description Maximum unarchived rooms created by one participant.
+       * @default 20
+       * @example 20
+       */
+      max_rooms_per_participant: number;
+      /**
+       * @description Room templates available to authorized creators.
+       * @default [
+       *       {
+       *         "agents": [],
+       *         "allow_application_visibility": false,
+       *         "loop_limits": {
+       *           "max_agent_posts_hour": 200,
+       *           "max_hops": 6,
+       *           "max_wakes_per_agent_hour": 30
+       *         },
+       *         "name": "conversation"
+       *       }
+       *     ]
+       */
+      templates: components["schemas"]["RoomTemplate"][];
     };
     /** @description A file collection with optional indexing, provider selection and path exclusions. */
     CollectionInput: {
@@ -16156,6 +16498,43 @@ export interface components {
        */
       url: string;
     };
+    /** @description Idempotent request to create a bounded Application room. */
+    CreateRoomInput: {
+      /** @description Hosted agent identifiers permitted by the selected template. */
+      agents?: string[];
+      /**
+       * @description Optional unique reference in the caller's system.
+       * @example incident-492
+       */
+      external_ref?: string | null;
+      /**
+       * @description Stable client request key; reuse with the same body on retries.
+       * @example incident-492-create
+       */
+      idempotency_key: string;
+      /**
+       * @description Human-readable display name.
+       * @example Incident reviewer
+       */
+      name: string;
+      /** @description Existing Application participant identifiers to invite. */
+      participants?: string[];
+      /**
+       * @description Stable room address within this Application.
+       * @example incident-review
+       */
+      slug: string;
+      /**
+       * @description Publisher template name; defaults to conversation.
+       * @example conversation
+       */
+      template?: string;
+      /**
+       * @description Restricted to invited participants, or visible to the Application audience.
+       * @example restricted
+       */
+      visibility?: string;
+    };
     CreateSandboxTemplateRequest: {
       /**
        * @description Optional explanation of the Sandbox Template's intended workload.
@@ -16462,6 +16841,24 @@ export interface components {
       timezone?: string | null;
       /** @description Runtime purpose; service accounts may be attached to agents. */
       usage?: components["schemas"]["VirtualUserUsage"];
+    };
+    /** @description Enrolled participant and the installation secret shown once. */
+    CreatedApplicationAgentGrant: {
+      /**
+       * Format: date-time
+       * @description Installation expiry time.
+       * @example 2026-12-29T12:00:00Z
+       */
+      expires_at: string;
+      /**
+       * Format: uuid
+       * @description Installation grant identifier.
+       * @example 01940000-0000-7000-8000-000000000003
+       */
+      grant_id: string;
+      participant: components["schemas"]["ApplicationParticipant"];
+      /** @description Shown once; only its hash is stored. Exchange at the Application token endpoint. */
+      secret: string;
     };
     /** @description Identifier of the newly declared binding or explicit access grant. */
     CreatedResource: {
@@ -28302,6 +28699,7 @@ export interface components {
      */
     PolicyStepAction: "notify" | "ask" | "stop";
     Post: {
+      idempotency_key?: string | null;
       reply_to?: string | null;
       text: string;
     };
@@ -30098,6 +30496,35 @@ export interface components {
        * @example 0
        */
       unchanged: number;
+    };
+    /** @description Visibility, hosted agents and loop limits available for room creation. */
+    RoomTemplate: {
+      /**
+       * @description Agent IDs that a creator may attach. Resolved in the Application's org.
+       * @default []
+       */
+      agents: string[];
+      /**
+       * @description Permit rooms visible to the whole current Application audience.
+       * @default false
+       * @example false
+       */
+      allow_application_visibility: boolean;
+      /**
+       * @description Bound automated reply chains and hosted agent wakes.
+       * @default {
+       *       "max_agent_posts_hour": 200,
+       *       "max_hops": 6,
+       *       "max_wakes_per_agent_hour": 30
+       *     }
+       */
+      loop_limits: components["schemas"]["LoopLimits"];
+      /**
+       * @description Stable publisher-defined template name.
+       * @default conversation
+       * @example conversation
+       */
+      name: string;
     };
     /**
      * @description Messages a member has not read yet, each with its thread root for
@@ -40305,6 +40732,68 @@ export interface operations {
       };
     };
   };
+  application_agent_token: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Short-lived room-only access token */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Invalid installation */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  application_collaboration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Call"];
+      };
+    };
+    responses: {
+      /** @description Participant operation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Operation not permitted */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   application_config: {
     parameters: {
       query?: never;
@@ -40384,6 +40873,39 @@ export interface operations {
       };
       /** @description Unavailable */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  application_agent_mcp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": unknown;
+      };
+    };
+    responses: {
+      /** @description Application MCP JSON-RPC response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Application authentication required */
+      401: {
         headers: {
           [name: string]: unknown;
         };
@@ -40547,6 +41069,64 @@ export interface operations {
       };
       /** @description Resource unavailable */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  application_room_collection: {
+    parameters: {
+      query?: {
+        after?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Visible rooms */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  application_create_room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateRoomInput"];
+      };
+    };
+    responses: {
+      /** @description Created or retried room */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Idempotency or slug conflict */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -47480,6 +48060,150 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Application"];
+        };
+      };
+    };
+  };
+  list_application_agent_grants: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ApplicationGrantInfo"][];
+        };
+      };
+    };
+  };
+  create_application_agent_grant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedApplicationAgentGrant"];
+        };
+      };
+    };
+  };
+  revoke_application_agent_grant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        application_id: string;
+        /** @description Prefixed public identifier */
+        grant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  list_application_participants: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        application_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ApplicationParticipant"][];
+        };
+      };
+    };
+  };
+  update_application_participant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        application_id: string;
+        /** @description Prefixed public identifier */
+        participant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ApplicationParticipant"];
+        };
+      };
+    };
+  };
+  create_application_participant_grant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        application_id: string;
+        /** @description Prefixed public identifier */
+        participant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedApplicationAgentGrant"];
         };
       };
     };

@@ -3,7 +3,7 @@ use super::*;
 use crate::domains::memory::files::{MemoryFileService, NewFileInput};
 use crate::domains::{
     common::Command,
-    rooms::{ListRoomMessages, ListRoomReplies, PostRoomMessage},
+    rooms::{ListRoomMessages, ListRoomReplies},
 };
 use axum::extract::Query;
 use serde::Deserialize;
@@ -17,15 +17,42 @@ async fn resource(
 ) -> Result<(crate::auth::runtime::RuntimeAccount, ApplicationResource), StatusCode> {
     // THREAT[TM-AUTHZ-029]: Resolve only a live binding inside the admitted Application.
     let caller = account(state, id, headers).await?;
-    let resource = state
+    let mut resource = state
         .rooms
         .db
         .application_resources(id.uuid())
         .await
         .map_err(internal)?
         .into_iter()
-        .find(|r| r.slug == slug && r.kind == kind)
-        .ok_or(StatusCode::NOT_FOUND)?;
+        .find(|r| r.slug == slug && r.kind == kind);
+    if resource.is_none()
+        && kind == ApplicationResourceKind::Room
+        && let Some(owned) = state
+            .rooms
+            .db
+            .application_owned_room(id, slug)
+            .await
+            .map_err(internal)?
+    {
+        resource = Some(ApplicationResource {
+            slug: owned.slug,
+            name: String::new(),
+            kind,
+            resource_id: everruns_contracts::typed_id::RoomId::from_uuid(owned.room_id).to_string(),
+            writable: false,
+        });
+    }
+    let mut resource = resource.ok_or(StatusCode::NOT_FOUND)?;
+    let participant = state
+        .rooms
+        .db
+        .application_participant_for_user(id, caller.id)
+        .await
+        .map_err(internal)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    if participant.kind == "agent" && kind != ApplicationResourceKind::Room {
+        return Err(StatusCode::FORBIDDEN);
+    }
     if kind == ApplicationResourceKind::Room {
         let room = state
             .rooms
@@ -39,6 +66,18 @@ async fn resource(
             .ok_or(StatusCode::NOT_FOUND)?;
         if room.archived_at.is_some() {
             return Err(StatusCode::NOT_FOUND);
+        }
+        if !state
+            .rooms
+            .db
+            .application_room_visible(id, room.id, caller.id)
+            .await
+            .map_err(internal)?
+        {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        if resource.name.is_empty() {
+            resource.name = room.name.clone();
         }
         // A removed participant cannot rejoin just by sending another request.
         let user = state
@@ -152,6 +191,8 @@ pub struct Post {
     text: String,
     #[serde(default)]
     reply_to: Option<String>,
+    #[serde(default)]
+    idempotency_key: Option<String>,
 }
 #[utoipa::path(post,operation_id="application_post_message",description="Post as the signed-in Application participant; caller-selected attribution is rejected.",path="/v1/applications/{application_id}/rooms/{slug}/messages",params(("application_id"=String,Path),("slug"=String,Path)),request_body=Post,responses((status=200,description="Success",body=serde_json::Value),(status=204,description="Deleted"),(status=401,description="Sign-in required"),(status=403,description="Access denied"),(status=404,description="Resource unavailable")),tag="applications")]
 pub async fn application_post_message(
@@ -160,41 +201,21 @@ pub async fn application_post_message(
     headers: HeaderMap,
     Json(input): Json<Post>,
 ) -> Result<Json<Value>, StatusCode> {
-    let (caller, r) = resource(&state, id, &slug, &headers, ApplicationResourceKind::Room).await?;
-    let user = state
-        .rooms
-        .db
-        .get_virtual_user(caller.org_id, caller.id)
-        .await
-        .map_err(internal)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let member = state
-        .rooms
-        .db
-        .application_room_member(
-            caller.org_id,
-            id,
-            caller.id,
-            r.resource_id.parse().map_err(internal)?,
-            &user.name,
-        )
-        .await
-        .map_err(|_| StatusCode::FORBIDDEN)?;
-    let result = PostRoomMessage {
-        room_id: r.resource_id,
-        text: input.text,
-        reply_to: input.reply_to,
-        as_member: Some(member.to_string()),
-    }
-    .execute(&state.consumer_ctx(caller.org_id))
+    let actor = collaboration::actor(&state, id, &headers).await?;
+    let key = match input.idempotency_key {
+        Some(key) => key,
+        None if actor.participant.kind == "person" => uuid::Uuid::now_v7().to_string(),
+        None => return Err(StatusCode::BAD_REQUEST),
+    };
+    collaboration::execute(
+        &state,
+        id,
+        &headers,
+        "room_post",
+        json!({"slug":slug,"text":input.text,"reply_to":input.reply_to,"idempotency_key":key}),
+    )
     .await
-    .map_err(command_error)?;
-    let mut message = serde_json::to_value(result.message).map_err(internal)?;
-    if let Some(m) = message.as_object_mut() {
-        m.remove("session_id");
-        m.remove("url");
-    }
-    Ok(Json(message))
+    .map(Json)
 }
 #[derive(Deserialize)]
 pub struct MemoryPath {

@@ -5,7 +5,9 @@ use everruns_contracts::typed_id::ApplicationId;
 use everruns_core::{Permission, Policy, Rule};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+pub mod participants;
 pub mod types;
+pub use participants::*;
 pub use types::*;
 pub const APPLICATION_VIEW: Policy = Policy {
     id: "application.view",
@@ -129,12 +131,12 @@ impl Command for SetApplicationStatus {
             }
             .execute(ctx)
             .await?;
-            if app.resources.is_empty() {
+            if app.resources.is_empty() && !app.config.api_only {
                 return Err(CommandError::bad_request(
                     "Add at least one Chat, Room or Memory before publishing",
                 ));
             }
-            if app.public_url.is_none() {
+            if app.public_url.is_none() && !app.config.api_only {
                 return Err(CommandError::bad_request(
                     "Configure the deployment's CHAT_DOMAIN before publishing",
                 ));
