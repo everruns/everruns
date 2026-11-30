@@ -686,21 +686,21 @@ async fn application_room_dispatch_recovers_hosted_wakes_and_outgoing_posts() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    for table in [
-        "application_participants",
-        "application_agent_grants",
-        "application_access_audit",
-        "application_rooms",
-        "application_deliveries",
-        "application_room_wakes",
-        "application_room_wake_receipts",
-        "application_room_outbound",
+    for query in [
+        "SELECT count(*) FROM application_participants",
+        "SELECT count(*) FROM application_agent_grants",
+        "SELECT count(*) FROM application_access_audit",
+        "SELECT count(*) FROM application_rooms",
+        "SELECT count(*) FROM application_deliveries",
+        "SELECT count(*) FROM application_room_wakes",
+        "SELECT count(*) FROM application_room_wake_receipts",
+        "SELECT count(*) FROM application_room_outbound",
     ] {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+        let count: i64 = sqlx::query_scalar(query)
             .fetch_one(&server.pool)
             .await
             .unwrap();
-        assert_eq!(count, 0, "{table} must follow its organization's purge");
+        assert_eq!(count, 0, "organization purge left rows: {query}");
     }
 }
 
