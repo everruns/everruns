@@ -120,8 +120,10 @@ itself supports rolling updates once all workloads are on the new schema.
 
 Deploy the hostname-binding migration, server and browser host as a coordinated
 contract update, not a mixed-version rolling update. Back up PostgreSQL, drain and
-stop the old API instances, and pause their autoscalers before applying the
-migration. Start only the matching new API and browser images afterward. Older
+stop the old API and worker instances, and pause their autoscalers before applying
+the migration. Start only matching new API, worker and browser images afterward.
+Old workers can retain prepared queries with the pre-migration Application row
+shape. Older
 servers resolve the bare slug globally and cannot safely serve organization-scoped
 duplicates; their Application insert queries also lack the new default binding.
 The new browser host accepts generated labels up to 61 characters. A fresh
