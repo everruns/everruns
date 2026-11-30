@@ -15,8 +15,14 @@ Published workspaces with Chats, Rooms, shared Memory and one audience.
 | [`applications create`](#applications-create) | Create an Application with an organization-scoped URL slug and a generated stable address. |
 | [`applications get`](#applications-get) | Get an Application's configuration and resources. |
 | [`applications list`](#applications-list) | List Applications in the current organization. |
+| [`applications agent-grants create`](#applications-agent-grants-create) | Enroll an external agent in one Application and return its installation secret once. |
+| [`applications agent-grants list`](#applications-agent-grants-list) | List agent installation metadata without secrets or secret hashes. |
+| [`applications agent-grants revoke`](#applications-agent-grants-revoke) | Revoke an agent installation and all access tokens naming it. |
 | [`applications status`](#applications-status) | Publish, unpublish or archive an Application. |
 | [`applications update`](#applications-update) | Update an Application and its resource bindings, checking its version. |
+| [`applications participants agent-grants create`](#applications-participants-agent-grants-create) | Issue a new installation for an existing agent participant, preserving its identity and authority. |
+| [`applications participants list`](#applications-participants-list) | List the Application's enrolled participants. |
+| [`applications participants update`](#applications-participants-update) | Suspend a participant or change its bounded collaboration permissions. |
 | [`applications resources create`](#applications-resources-create) | Create and attach a Chat, Room or Memory atomically to an Application. |
 
 ## applications create
@@ -86,6 +92,74 @@ Example:
 everruns applications list --include-archived
 ```
 
+## applications agent-grants create
+
+Enroll an external agent in one Application and return its installation secret once.
+
+```bash
+everruns applications agent-grants create [OPTIONS] --application-id <application_id> --handle <handle> --name <name>
+```
+
+| Flag | Description |
+|---|---|
+| `--application-id <APPLICATION_ID>` | Required. Prefixed identifier with 'application' prefix. |
+| `--can-create` | Allow room creation within publisher policy. |
+| `--can-invite` | Allow invitations of existing Application participants. |
+| `--can-post` | Allow this participant to post and edit shared content. |
+| `--expires-in-days <EXPIRES_IN_DAYS>` | Installation grant lifetime, at most 90 days. |
+| `--handle <HANDLE>` | Required. Stable mention handle within this Application. |
+| `--name <NAME>` | Required. Human-readable display name. |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# Enroll an incident reviewer that can create rooms
+everruns applications agent-grants create --application-id application_01940000000070008000000000000001 --name 'Incident reviewer' --handle reviewer --can-create --expires-in-days 30
+```
+
+## applications agent-grants list
+
+List agent installation metadata without secrets or secret hashes.
+
+```bash
+everruns applications agent-grants list [OPTIONS] --application-id <application_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--application-id <APPLICATION_ID>` | Required. Prefixed identifier with 'application' prefix. |
+
+Output: a JSON array. Read the items with jq '.[]'.
+
+Example:
+
+```bash
+# Find active installations before rotating an agent secret
+everruns applications agent-grants list --application-id application_01940000000070008000000000000001
+```
+
+## applications agent-grants revoke
+
+Revoke an agent installation and all access tokens naming it.
+
+```bash
+everruns applications agent-grants revoke [OPTIONS] --application-id <application_id> --grant-id <grant_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--application-id <APPLICATION_ID>` | Required. Prefixed identifier with 'application' prefix. |
+| `--grant-id <GRANT_ID>` | Required. Installation grant identifier. |
+
+Example:
+
+```bash
+# Invalidate a compromised installation and its access tokens
+everruns applications agent-grants revoke --application-id application_01940000000070008000000000000001 --grant-id 01940000-0000-7000-8000-000000000003
+```
+
 ## applications status
 
 Publish, unpublish or archive an Application. Archiving retains its addresses.
@@ -134,6 +208,76 @@ Example:
 ```bash
 # Rename an empty draft before attaching resources
 everruns applications update --application-id application_01a213c3f773718e9d2b8c895eee5d36 --version 1 --name 'Editorial Studio' --slug content-studio --reason 'Name the new draft'
+```
+
+## applications participants agent-grants create
+
+Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.
+
+```bash
+everruns applications participants agent-grants create [OPTIONS] --application-id <application_id> --participant-id <participant_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--application-id <APPLICATION_ID>` | Required. Prefixed identifier with 'application' prefix. |
+| `--expires-in-days <EXPIRES_IN_DAYS>` | Lifetime in days, between 1 and 90; defaults to 30. |
+| `--participant-id <PARTICIPANT_ID>` | Required. Existing external agent participant. |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# Rotate an installation while keeping the agent identity and rooms
+everruns applications participants agent-grants create --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --expires-in-days 30
+```
+
+## applications participants list
+
+List the Application's enrolled participants.
+
+```bash
+everruns applications participants list [OPTIONS] --application-id <application_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--application-id <APPLICATION_ID>` | Required. Prefixed identifier with 'application' prefix. |
+
+Output: a JSON array. Read the items with jq '.[]'.
+
+Example:
+
+```bash
+# Inspect the agents and people enrolled in the workspace
+everruns applications participants list --application-id application_01940000000070008000000000000001
+```
+
+## applications participants update
+
+Suspend a participant or change its bounded collaboration permissions.
+
+```bash
+everruns applications participants update [OPTIONS] --active [<active>] --application-id <application_id> --can-create [<can_create>] --can-invite [<can_invite>] --participant-id <participant_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--active` | Required. Whether this participant may currently authenticate. |
+| `--application-id <APPLICATION_ID>` | Required. Prefixed identifier with 'application' prefix. |
+| `--can-create` | Required. Allow room creation within publisher policy. |
+| `--can-invite` | Required. Allow invitations of existing Application participants. |
+| `--can-post` | Allow this participant to post and edit shared content. |
+| `--participant-id <PARTICIPANT_ID>` | Required. Stable enrolled participant identifier. |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# Suspend an enrolled agent while preserving its rooms
+everruns applications participants update --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --active false --can-create false --can-invite false
 ```
 
 ## applications resources create

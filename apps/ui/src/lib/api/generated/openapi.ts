@@ -2899,7 +2899,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List agent installations */
+    /**
+     * List agent installations
+     * @description List agent installation metadata without secrets or secret hashes.
+     */
     get: operations["list_application_agent_grants"];
     put?: never;
     /**
@@ -2923,7 +2926,10 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    /** Revoke agent installation */
+    /**
+     * Revoke agent installation
+     * @description Revoke an agent installation and all access tokens naming it.
+     */
     delete: operations["revoke_application_agent_grant"];
     options?: never;
     head?: never;
@@ -2960,7 +2966,10 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update Application participant */
+    /**
+     * Update Application participant
+     * @description Suspend a participant or change its bounded collaboration permissions.
+     */
     patch: operations["update_application_participant"];
     trace?: never;
   };
