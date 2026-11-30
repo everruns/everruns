@@ -290,7 +290,10 @@ const dataplane = (args) =>
  *  credential (a minute for "not on a data plane"), so a change of plane is
  *  seen at once only under a credential it has not seen. */
 async function freshToken() {
+  // A personal access token cannot mint another one: sign in again first.
+  token = (await post("/auth/login", { email: "admin@example.com", password: adminPassword })).access_token;
   token = (await post("/auth/personal-access-tokens", { name: `e2e-v2-${randomBytes(3).toString("hex")}` })).token;
+  assert(token?.startsWith("evr_pat_"), "no fresh personal access token");
 }
 
 // --- Rows -------------------------------------------------------------------
@@ -824,12 +827,17 @@ const rows = {
     const calls = turn
       .filter((e) => e.type === "tool.call_requested")
       .flatMap((e) => e.data?.tool_calls ?? [])
-      .filter((call) => JSON.stringify(call.arguments ?? {}).includes("/knowledge"));
+      // The mount answers to `/knowledge/...` and to a relative `knowledge/...`.
+      .filter((call) => /(^|["\/])knowledge\//.test(JSON.stringify(call.arguments ?? {})));
     const done = new Map(
       turn.filter((e) => e.type === "tool.completed").map((e) => [e.data?.tool_call_id, e.data?.success]),
     );
     const read = calls.filter((call) => done.get(call.id));
-    assert(read.length > 0, `nothing under /knowledge was read: ${JSON.stringify(tools(turn))}`);
+    const args = turn
+      .filter((e) => e.type === "tool.call_requested")
+      .flatMap((e) => e.data?.tool_calls ?? [])
+      .map((call) => `${call.name} ${JSON.stringify(call.arguments ?? {})}`);
+    assert(read.length > 0, `nothing under /knowledge was read: ${JSON.stringify(args)}`);
     return { knowledge_reads: read.length };
   },
 
