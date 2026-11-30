@@ -16,6 +16,7 @@ pub mod agent_examples;
 pub mod agent_keys;
 pub mod agent_mcp_attachments;
 pub mod agent_scripts;
+pub mod agent_stats;
 pub mod agent_triggers;
 pub mod agentid_login;
 pub mod agents;

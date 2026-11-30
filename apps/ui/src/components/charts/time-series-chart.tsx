@@ -90,10 +90,14 @@ export function TimeSeriesChart({
   const [drag, setDrag] = useState<TimeSelection | null>(null);
   const finish = () => {
     if (drag && onSelect)
-      onSelect({ start: Math.min(drag.start, drag.end), end: Math.max(drag.start, drag.end) });
+      onSelect({
+        start: Math.min(drag.start, drag.end),
+        end: Math.max(drag.start, drag.end),
+      });
     setDrag(null);
   };
   const shown = drag ?? selection;
+  const barsOnly = series.length > 0 && series.every((s) => s.kind === "bar");
   const at = (i: number) => rows[Math.max(0, Math.min(rows.length - 1, i))]?.t ?? 0;
   return (
     <div role="img" aria-label={ariaLabel} style={{ height }} className="select-none">
@@ -119,7 +123,13 @@ export function TimeSeriesChart({
             dataKey="t"
             type="number"
             scale="time"
-            domain={[rows[0]?.t ?? 0, (rows.at(-1)?.t ?? 0) + bucketMs]}
+            // Bars are drawn centred on their bucket start: pad half a bucket
+            // on each side so the first bar does not run under the y axis.
+            domain={
+              barsOnly
+                ? [(rows[0]?.t ?? 0) - bucketMs / 2, (rows.at(-1)?.t ?? 0) + bucketMs / 2]
+                : [rows[0]?.t ?? 0, (rows.at(-1)?.t ?? 0) + bucketMs]
+            }
             tickFormatter={formatX}
             tick={AXIS}
             tickLine={false}

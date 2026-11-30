@@ -2,13 +2,22 @@
 
 ## 2026-11-29
 
-- [Published browser appearance](integrations/work-chat.md#appearance-and-interface-language): Applications and Work Chats share three themes, independent system/light/dark modes, host-local preferences and browser-driven interface localization.
-
+- [Agent sources](runtime-resources/agent-sources.md): a first two-way sync into a folder absent from the branch or an empty repository commits the current package there, then binds to what GitHub serves; occupied locations are only read.
 - [Navigation](ui/information-architecture.md): keep Build ordered Agents, Applications,
   Playground; start Blocks and Observability closed, with accessible independent
   toggles and unchanged command-search availability.
-
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
+
+- [Published browser appearance](integrations/work-chat.md#appearance-and-interface-language): Applications and Work Chats share three themes, independent system/light/dark modes, host-local preferences and browser-driven interface localization.
+
+- Record the maintainer-approved [Curve25519 security exception](security/security-testing.md):
+  update fixed releases immediately, retain only the unreachable stable-toolchain
+  legacy advisory, and guard its scope across all committed lockfiles.
+
+- [Native submission idempotency](framework/engine-durable-sessions.md): opaque,
+  session-scoped keys reuse transactional admission receipts. Concurrent and
+  restarted retries return the first insertion's identity and outcome without
+  storing the raw key in conversation history.
 
 ## 2026-11-27
 
