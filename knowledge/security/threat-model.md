@@ -2319,7 +2319,6 @@ a transferred MessagePort, supporting inherited opaque origins without posting
 view data to a subsequently navigated frame. See the [contract](../integrations/published-mcp-apps.md)
 for evidence and source boundaries.
 
-
 ## Discord channels
 
 | Threat | ID | Mitigation |
