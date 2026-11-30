@@ -101,6 +101,10 @@ pub struct ResolvedExecutionSnapshot {
     pub instructions: Option<String>,
     /// Effective model specification; `None` selects the host default model.
     pub default_model_id: Option<ModelId>,
+    /// Host-selected identity and request defaults, before message overrides.
+    /// Set together with the configured id through `with_model_binding`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_binding: Option<everruns_contracts::ModelBinding>,
     /// Configured capability references with per-layer config merged.
     pub capabilities: Vec<AgentCapabilityConfig>,
     /// Explicitly configured tools (client-side or capability-provided).
@@ -155,6 +159,17 @@ pub struct ResolvedExecutionSnapshot {
 }
 
 impl ResolvedExecutionSnapshot {
+    /// Install a host-selected model and its correlation id together.
+    pub fn with_model_binding(
+        mut self,
+        model_id: Option<ModelId>,
+        binding: everruns_contracts::ModelBinding,
+    ) -> Self {
+        self.default_model_id = model_id;
+        self.model_binding = Some(binding);
+        self
+    }
+
     /// Project loaded records into the canonical execution value.
     ///
     /// This is the execution projection boundary: it fails when a referenced
@@ -214,6 +229,7 @@ impl ResolvedExecutionSnapshot {
             organization_id: session.organization_id.clone(),
             instructions: effective.system_prompt,
             default_model_id: effective.default_model_id,
+            model_binding: None,
             capabilities: effective.capabilities,
             tools: effective.tools,
             initial_files: effective.initial_files,

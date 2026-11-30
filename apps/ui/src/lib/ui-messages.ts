@@ -1,3 +1,6 @@
+import { messages as modelDefaults } from "./messages/uk/model-defaults";
+import { messages as onboardingModels } from "./messages/uk/onboarding-models";
+import type { SupportedLocale } from "./locale-registry";
 import { messages as applications } from "./messages/uk/applications";
 import { messages as email } from "./messages/uk/email";
 import { messages as qualityMonitoring } from "./messages/uk/quality-monitoring";
@@ -52,6 +55,9 @@ import { messages as catalog18 } from "./messages/uk/settings-02";
 
 export const uiMessages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
+  onboardingModels,
+  modelDefaults,
+  qualityMonitoring,
   applications,
   // First, so a translation another catalog already owns keeps its wording.
   toolApproval,
@@ -100,8 +106,14 @@ export const uiMessages: Readonly<Record<string, string>> = Object.assign(
 );
 
 /** Product catalogs use null-prototype maps so hostile lookup keys fall back safely. */
+function catalogsByLocale(
+  catalogs: Record<Exclude<SupportedLocale, "en">, Readonly<Record<string, string>>>,
+): Readonly<Record<string, Readonly<Record<string, string>>>> {
+  return Object.assign(Object.create(null), catalogs);
+}
+
 export const uiMessagesByLocale: Readonly<Record<string, Readonly<Record<string, string>>>> =
-  Object.assign(Object.create(null), qualityMonitoring, {
+  catalogsByLocale({
     uk: uiMessages,
     fr,
     de,

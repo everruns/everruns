@@ -4,7 +4,7 @@ import { ReactNode } from "react";
 import { ModelsShell as ModelsPage } from "@/app/(main)/models/(tabs)/models-shell";
 import { updateModel } from "@/lib/api/providers";
 import { ApiError } from "@/lib/api/client";
-import type { ModelWithProvider } from "@/lib/api/types";
+import type { ModelWithProvider, Organization } from "@/lib/api/types";
 
 const mockUseSearchParams = jest.fn();
 const mockRouterReplace = jest.fn();
@@ -97,17 +97,23 @@ jest.mock("@/hooks/use-providers", () => ({
   useReviewProviderModels: () => ({ mutateAsync: mockReview, isPending: false }),
 }));
 
+const mockBaseOrg: Organization = {
+  id: "org_1",
+  name: "Test Org",
+  default_model_id: "model-1",
+  default_harness_id: null,
+  base_harness_id: null,
+  default_provider_per_service: {},
+  system_decisions: "deployment",
+  created_at: "2024-01-01",
+  updated_at: "2024-01-01",
+  onboarding_completed_at: "2024-01-01",
+};
+let mockOrg = { ...mockBaseOrg };
+
 jest.mock("@/hooks/use-organizations", () => ({
   useOrganization: () => ({
-    data: {
-      id: "org_1",
-      name: "Test Org",
-      default_model_id: "model-1",
-      default_provider_per_service: {},
-      system_decisions: "deployment",
-      created_at: "2024-01-01",
-      updated_at: "2024-01-01",
-    },
+    data: mockOrg,
     isLoading: false,
     error: null,
   }),
@@ -135,6 +141,7 @@ describe("ModelsPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCanManage = true;
+    mockOrg = { ...mockBaseOrg };
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
@@ -313,6 +320,70 @@ describe("ModelsPage", () => {
     for (const label of ["Realtime (voice)", "Embeddings", "Rerank"]) {
       expect(within(other).getByLabelText(label)).toBeInTheDocument();
     }
+  });
+
+  it.each(["Default", "Small", "Coding", "Research"])(
+    "saves the %s model and reasoning together",
+    async (label) => {
+      mockPathname = "/models/defaults";
+      const role = label.toLowerCase();
+      mockOrg = { ...mockBaseOrg, [`${role}_model_id`]: "model-1" };
+      setModels([
+        model({
+          profile: {
+            reasoning: true,
+            reasoning_effort: {
+              values: [
+                { value: "low", name: "Low" },
+                { value: "high", name: "High" },
+              ],
+              default: "low",
+            },
+          } as ModelWithProvider["profile"],
+        }),
+      ]);
+      render(<ModelsPage />, { wrapper });
+      fireEvent.change(screen.getByRole("combobox", { name: `${label} model · Reasoning` }), {
+        target: { value: "high" },
+      });
+      await waitFor(() =>
+        expect(mockUpdateOrganization).toHaveBeenCalledWith({
+          [`${role}_model_id`]: "model-1",
+          [`${role}_model_request_defaults`]: { reasoning_effort: "high" },
+        }),
+      );
+    },
+  );
+
+  it("labels inherited coding reasoning as the default model settings", () => {
+    mockPathname = "/models/defaults";
+    mockOrg = {
+      ...mockBaseOrg,
+      coding_model_id: null,
+      default_model_request_defaults: { reasoning_effort: "low" },
+    };
+    render(<ModelsPage />, { wrapper });
+    const coding = screen.getByRole("combobox", { name: "Coding model · Reasoning" });
+    expect(within(coding).getByRole("option", { name: "Use default model reasoning" })).toHaveValue(
+      "",
+    );
+  });
+
+  it("keeps unsupported reasoning levels visible and lets an admin clear them", async () => {
+    const { ModelDefaultReasoning } = await import("@/components/models/model-default-reasoning");
+    const change = jest.fn();
+    render(
+      <ModelDefaultReasoning
+        label="Default model"
+        value="high"
+        disabled={false}
+        model={model({})}
+        onChange={change}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("no longer supports");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
+    expect(change).toHaveBeenCalledWith("");
   });
 
   it("lets the organization answer system decisions with its own model", async () => {

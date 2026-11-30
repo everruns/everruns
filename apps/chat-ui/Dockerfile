@@ -5,6 +5,7 @@ COPY apps/chat-ui/package.json apps/chat-ui/pnpm-lock.yaml apps/chat-ui/pnpm-wor
 COPY apps/ui/generative-ui/ /app/apps/ui/generative-ui/
 COPY apps/ui/scripts/patch-zod-v3.mjs apps/ui/scripts/zod-v3-compatibility.json /app/apps/ui/scripts/
 RUN pnpm install --frozen-lockfile
+COPY apps/ui/src/lib/locale-registry.ts /app/apps/ui/src/lib/locale-registry.ts
 COPY apps/chat-ui/ ./
 RUN pnpm build
 FROM node:22.23.4-slim

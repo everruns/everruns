@@ -39,15 +39,20 @@ embedders can register additional drivers through the platform definition.
 
 Providers are managed by organization admins:
 
-1. Go to **Settings** → **Providers**.
-2. Click **Add provider** and choose the provider type.
+1. Go to **Models** → **Providers**.
+2. Click **Connect provider** and choose the provider type.
 3. Enter the credentials (API key, or the provider-specific fields described on
    each provider's page). Credentials are validated before they are saved.
-4. Save. Everruns discovers the provider's available models and makes them
-   selectable for agents and sessions.
+4. Connect, then review the discovered models and enable the ones your agents
+   should use.
 
 You can configure more than one provider for the same vendor, for example two
 Azure OpenAI regions, or a direct OpenAI key alongside an OpenRouter key.
+
+During organization setup, **Configure** offers the same connections even when
+a provider is already connected. Connect one or several, review their models,
+then choose a default from the combined catalog. **Continue** saves that choice;
+adding a connection keeps the existing default until you change it.
 
 ## Providers vs. connections
 

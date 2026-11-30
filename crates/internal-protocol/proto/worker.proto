@@ -349,6 +349,14 @@ message GetTurnContextRequest {
     optional bool omit_messages_and_model = 5;
 }
 
+// Host-selected identity and request defaults, with no endpoint or credentials.
+message ResolvedModelBinding {
+    Uuid model_id = 1;
+    string provider = 2;
+    string model = 3;
+    optional string reasoning_effort = 4;
+}
+
 message GetTurnContextResponse {
     Agent agent = 1;
     Session session = 2;
@@ -361,6 +369,7 @@ message GetTurnContextResponse {
     optional Harness harness = 6;
     // True when older messages were truncated to stay within limit
     bool messages_truncated = 7;
+    ResolvedModelBinding model_binding = 8;
 }
 
 // MCP tool definition for passing to worker

@@ -9,6 +9,7 @@ mod internal_commands;
 use image_store::DirectImageArtifactStore;
 pub(crate) mod mcp;
 mod message_projection;
+mod model_selection;
 mod provider_config;
 mod scheduled_triggers;
 mod slack;
@@ -72,10 +73,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-struct DirectBudgetChecker {
-    budget_service: Arc<BudgetService>,
-    org_id: i64,
-    agent_id: Option<String>,
+pub(crate) struct DirectBudgetChecker {
+    pub(crate) budget_service: Arc<BudgetService>,
+    pub(crate) org_id: i64,
+    pub(crate) agent_id: Option<String>,
 }
 
 struct DirectProviderCredentialStore {
@@ -1095,28 +1096,16 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .load_turn_messages(&session, agent.as_ref(), harness.as_ref())
             .await?;
 
-        // Explicit bindings win before the applicable organization default.
-        let model_id = crate::domains::organizations::research_model::turn_model_id(
-            &self.db,
-            org_id,
-            session.model_id,
-            agent.as_ref(),
-            harness.as_ref().map(|h| h.name.as_str()),
-            harness.as_ref().and_then(|h| h.default_model_id),
-        )
-        .await
-        .map_err(|e| store_error(format!("Failed to resolve model: {e}")))?;
-        let model = if let Some(model_id) = model_id {
-            self.get_model_spec(org_id, model_id.uuid()).await?
-        } else {
-            self.get_default_model_spec(org_id).await?
-        };
+        let model = self
+            .resolve_turn_model(org_id, &session, agent.as_ref(), harness.as_ref())
+            .await?;
 
         Ok(TurnContext {
             agent: agent.map(|a| a.execution_definition()).transpose()?,
             session: session.execution_session(),
             messages,
-            model,
+            model: model.legacy,
+            model_binding: model.binding,
             mcp_tool_definitions,
         })
     }

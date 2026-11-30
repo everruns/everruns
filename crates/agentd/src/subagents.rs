@@ -329,7 +329,7 @@ impl ShardPlatformStore {
         parent: &Parent,
         helper: &everruns_core::helper_models::SpawnHelperModel,
     ) -> Result<Option<serde_json::Value>> {
-        use everruns_contracts::runtime::helper_models::{HelperCatalog, resolve_helper_model};
+        use everruns_contracts::runtime::helper_models::{HelperCatalog, resolve_helper_binding};
         use everruns_core::helper_models::HelperModelTarget;
         if helper.target == HelperModelTarget::Same {
             return Ok(parent.definition.get("model").cloned());
@@ -355,18 +355,15 @@ impl ShardPlatformStore {
             .iter()
             .find(|model| Some(model.provider.as_str()) == provider)
             .map(|model| model.provider_type.clone());
-        Ok(resolve_helper_model(
+        resolve_helper_binding(
             &catalog,
             &helper.target,
             preset.as_deref(),
             provider_type.as_deref(),
         )
-        .map(|model| {
-            serde_json::json!({
-                "provider": model.provider,
-                "model": model.model,
-            })
-        }))
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| AgentLoopError::config(format!("Invalid helper model binding: {error}")))
     }
 
     /// What a child of the parent's own agent runs, and its agent key.
@@ -591,6 +588,19 @@ impl PlatformStore for ShardPlatformStore {
     }
 
     async fn get_session_by_id(&self, id: SessionId) -> Result<Option<ExecutionSession>> {
+        if id == self.parent {
+            // The parent itself (handoffs read it for its harness, agent,
+            // locale and whether it is a child): the record the control
+            // plane gave it, or a bare one.
+            let record = self
+                .port
+                .read(self.parent, |s| s.authority.execution.clone())
+                .await?;
+            let session = record
+                .and_then(|r| serde_json::from_value::<ExecutionSession>(r).ok())
+                .unwrap_or_else(|| SessionBuilder::new(HarnessId::new()).id(id).build());
+            return Ok(Some(session));
+        }
         if let Some(child) = self.children.lock().get(&id) {
             return Ok(Some(child.clone()));
         }

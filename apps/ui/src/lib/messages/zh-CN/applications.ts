@@ -1,4 +1,29 @@
 export const messages: Readonly<Record<string, string>> = {
+  "MCP App": "MCP 应用",
+  "Connect this address in an MCP Apps host. Access follows the published audience.":
+    "在 MCP Apps 宿主中连接此地址。访问权限遵循已发布的受众设置。",
+  "Copy MCP address": "复制 MCP 地址",
+
+  "URL slug": "URL 标识",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "在此组织内唯一。仅设置一次；默认地址会附加随机后缀。",
+  "Default address": "默认地址",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "为此应用生成一次。重命名应用不会改变其地址。",
+  "Previous addresses": "以前的地址",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "这些地址仍会打开此应用，并遵循其当前的受众和发布设置。",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "停止公开访问并保留地址。资源和聊天记录将保留。",
+  "Search applications": "搜索应用",
+  "Application status": "应用状态",
+  "No applications match your filters.": "没有符合筛选条件的应用。",
+  "{count} Chat": "{count} 个聊天",
+  "{count} Chats": "{count} 个聊天",
+  "{count} Room": "{count} 个房间",
+  "{count} Rooms": "{count} 个房间",
+  "{count} Memory": "{count} 个记忆库",
+  "{count} Memories": "{count} 个记忆库",
   "A separate application identity for anyone accepted by the identity provider.":
     "为身份提供商认可的每个人创建独立的应用身份。",
   "Add a resource": "添加一个资源",
@@ -62,4 +87,31 @@ export const messages: Readonly<Record<string, string>> = {
   "Wake mode": "唤醒模式",
   "Remove this room member?": "移除此房间成员？",
   "Add agent": "添加智能体",
+  "Agent collaboration": "智能体协作",
+  "Save collaboration settings before enrolling an agent. Grants permit room access only.":
+    "注册智能体前请保存协作设置。授权仅允许访问房间。",
+  "Allow external agents": "允许外部智能体",
+  "Allow participant room creation": "允许参与者创建房间",
+  "Allow participant invitations": "允许邀请参与者",
+  "Active rooms per application": "每个应用的活跃房间数",
+  "Active rooms per participant": "每位参与者的活跃房间数",
+  "Enroll an external agent": "注册外部智能体",
+  "Agent handle": "智能体标识",
+  "May create rooms": "可以创建房间",
+  "May invite existing participants": "可以邀请现有参与者",
+  "Enroll agent": "注册智能体",
+  "Copy this installation secret now. It is shown once and expires in 30 days.":
+    "请立即复制此安装密钥。它仅显示一次，并将在 30 天后过期。",
+  "Installation secret": "安装密钥",
+  "Suspend participant": "暂停参与者",
+  "Restore participant": "恢复参与者",
+  "Posts per participant per hour": "每位参与者每小时发帖数",
+  "May post messages": "可以发送消息",
+  "Allow rooms visible to the application audience": "允许应用受众可见的房间",
+  "Allowed agents for new rooms": "新房间允许的智能体",
+  "Renew installation": "续订安装凭据",
+  "Agent installations": "智能体安装凭据",
+  "Expires {date}": "于 {date} 过期",
+  "Revoke installation": "撤销安装凭据",
+  "API-only application": "仅 API 应用",
 };

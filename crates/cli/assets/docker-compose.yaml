@@ -126,6 +126,10 @@ services:
       DEFAULT_ANTHROPIC_API_KEY: ${DEFAULT_ANTHROPIC_API_KEY:-}
       DEFAULT_GEMINI_API_KEY: ${DEFAULT_GEMINI_API_KEY:-}
       DEFAULT_OPENROUTER_API_KEY: ${DEFAULT_OPENROUTER_API_KEY:-}
+      # The deployment's utility model (titles, checks, auto approval review).
+      UTILITY_OPENROUTER_API_KEY: ${UTILITY_OPENROUTER_API_KEY:-}
+      UTILITY_OPENAI_API_KEY: ${UTILITY_OPENAI_API_KEY:-}
+      UTILITY_LLM_MODEL: ${UTILITY_LLM_MODEL:-}
       # Explicit single-tenant opt-in; production never borrows host keys implicitly.
       SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV: ${SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV:-false}
       WORKER_GRPC_AUTH_TOKEN: ${WORKER_GRPC_AUTH_TOKEN:-}
@@ -230,6 +234,10 @@ services:
       AGENTD_EXECUTOR_CAP: "256"
       AGENTD_MEMORY_BUDGET_MB: ${AGENTD_MEMORY_BUDGET_MB:-1024}
       AGENTD_UNLOAD_IDLE_SECS: "600"
+      # The executor's utility model, as the server's (auto approval review).
+      UTILITY_OPENROUTER_API_KEY: ${UTILITY_OPENROUTER_API_KEY:-}
+      UTILITY_OPENAI_API_KEY: ${UTILITY_OPENAI_API_KEY:-}
+      UTILITY_LLM_MODEL: ${UTILITY_LLM_MODEL:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     configs:

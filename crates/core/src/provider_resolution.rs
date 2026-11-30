@@ -5,6 +5,7 @@ use crate::model_spec::ModelSpec;
 use crate::runtime_provider::ProviderKey;
 use crate::typed_id::ModelId;
 use async_trait::async_trait;
+use everruns_contracts::ModelBinding;
 
 /// Trait for retrieving model identity and LLM provider configurations.
 ///
@@ -19,6 +20,12 @@ pub trait ProviderStore: Send + Sync {
 
     /// Return the default credential-free model selection.
     async fn get_default_model_spec(&self) -> Result<Option<ModelSpec>>;
+
+    /// Return the default selection with its low-precedence request values.
+    /// Existing hosts that provide identity alone keep provider defaults.
+    async fn get_default_model_binding(&self) -> Result<Option<ModelBinding>> {
+        Ok(self.get_default_model_spec().await?.map(Into::into))
+    }
 
     /// Resolve credentials under a persisted session's runtime identity.
     async fn get_provider_config_for_session(
@@ -51,6 +58,10 @@ impl<T: ProviderStore + ?Sized> ProviderStore for std::sync::Arc<T> {
 
     async fn get_default_model_spec(&self) -> Result<Option<ModelSpec>> {
         (**self).get_default_model_spec().await
+    }
+
+    async fn get_default_model_binding(&self) -> Result<Option<ModelBinding>> {
+        (**self).get_default_model_binding().await
     }
 
     async fn get_provider_config_for_session(

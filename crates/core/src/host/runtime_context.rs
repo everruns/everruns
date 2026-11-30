@@ -386,15 +386,21 @@ async fn assemble_from_snapshot(
     }
 
     let controls_model_id = latest_model_override(&messages);
-    let (model, resolved_model_id) =
-        resolve_model(provider_store, controls_model_id, snapshot.default_model_id).await?;
+    let (binding, resolved_model_id) = resolve_model(
+        provider_store,
+        controls_model_id,
+        snapshot.default_model_id,
+        snapshot.model_binding.as_ref(),
+    )
+    .await?;
     let mut model = resolve_model_execution_for_session(
         provider_store,
         driver_registry,
-        model,
+        binding.spec,
         Some(snapshot.session_id),
     )
     .await?;
+    model.request_defaults = binding.request_defaults;
     let provider_managed_reduction_option = allow_provider_managed_reduction
         .then(|| {
             provider_managed_reduction_budget(
@@ -491,17 +497,41 @@ async fn resolve_model(
     provider_store: &dyn ProviderStore,
     controls_model_id: Option<ModelId>,
     snapshot_model_id: Option<ModelId>,
-) -> Result<(ModelSpec, Option<ModelId>)> {
-    for model_id in [controls_model_id, snapshot_model_id].into_iter().flatten() {
-        if let Some(model) = provider_store.get_model_spec(model_id).await? {
-            return Ok((model, Some(model_id)));
-        }
+    snapshot_binding: Option<&everruns_contracts::ModelBinding>,
+) -> Result<(everruns_contracts::ModelBinding, Option<ModelId>)> {
+    let mut baseline = snapshot_binding
+        .cloned()
+        .map(|binding| (binding, snapshot_model_id));
+    if baseline.is_none()
+        && let Some(model_id) = snapshot_model_id
+    {
+        baseline = provider_store
+            .get_model_spec(model_id)
+            .await?
+            .map(|spec| (spec.into(), Some(model_id)));
     }
-    let model = provider_store
-        .get_default_model_spec()
-        .await?
-        .ok_or_else(AgentLoopError::model_not_configured)?;
-    Ok((model, None))
+    if baseline.is_none() {
+        baseline = provider_store
+            .get_default_model_binding()
+            .await?
+            .map(|binding| (binding, None));
+    }
+    if let Some(model_id) = controls_model_id
+        && let Some(spec) = provider_store.get_model_spec(model_id).await?
+    {
+        // The chat composer includes its selected model id even when unchanged.
+        // Retain the baseline effort only for the exact same provider account
+        // and model. A real model switch starts with provider defaults.
+        let defaults = baseline
+            .as_ref()
+            .and_then(|(binding, _)| binding.defaults_for(&spec))
+            .unwrap_or_default();
+        return Ok((
+            everruns_contracts::ModelBinding::from(spec).with_request_defaults(defaults),
+            Some(model_id),
+        ));
+    }
+    baseline.ok_or_else(AgentLoopError::model_not_configured)
 }
 
 /// Resolve provider construction independently from credential-free model identity.
@@ -540,6 +570,7 @@ pub(crate) async fn resolve_model_execution_for_session(
         provider: spec.provider,
         provider_type,
         driver,
+        request_defaults: everruns_contracts::ModelRequestDefaults::default(),
         provider_managed_reduction_option: None,
     })
 }
@@ -550,10 +581,70 @@ mod tests {
     use crate::host::InMemoryProviderStore;
 
     #[tokio::test]
+    async fn message_model_selection_preserves_defaults_only_for_the_bound_account_and_model() {
+        use everruns_contracts::{ModelBinding, ModelRequestDefaults, ReasoningEffort};
+        let store = InMemoryProviderStore::new();
+        let defaults = ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::Low);
+        let base =
+            ModelBinding::from(ModelSpec::on("east", "shared")).with_request_defaults(defaults);
+        store.set_default_model_binding(base.clone()).await;
+        let same = ModelId::new();
+        let other_account = ModelId::new();
+        let other_model = ModelId::new();
+        store.add_model(same, base.spec.clone()).await;
+        store
+            .add_model(other_account, ModelSpec::on("west", "shared"))
+            .await;
+        store
+            .add_model(other_model, ModelSpec::on("east", "different"))
+            .await;
+        assert_eq!(
+            resolve_model(&store, None, None, None).await.unwrap().0,
+            base
+        );
+        assert_eq!(
+            resolve_model(&store, Some(same), None, None)
+                .await
+                .unwrap()
+                .0
+                .request_defaults,
+            defaults
+        );
+        for id in [other_account, other_model] {
+            assert!(
+                resolve_model(&store, Some(id), None, None)
+                    .await
+                    .unwrap()
+                    .0
+                    .request_defaults
+                    .is_empty()
+            );
+        }
+        // A configured harness/agent/session model is its own selection, even
+        // when it currently happens to name the organization's default model.
+        assert!(
+            resolve_model(&store, None, Some(same), None)
+                .await
+                .unwrap()
+                .0
+                .request_defaults
+                .is_empty()
+        );
+        assert_eq!(
+            resolve_model(&store, Some(same), Some(same), Some(&base))
+                .await
+                .unwrap()
+                .0
+                .request_defaults,
+            defaults
+        );
+    }
+
+    #[tokio::test]
     async fn missing_model_resolution_returns_typed_terminal_error() {
         let store = InMemoryProviderStore::new();
 
-        let error = resolve_model(&store, None, None).await.unwrap_err();
+        let error = resolve_model(&store, None, None, None).await.unwrap_err();
 
         assert!(matches!(error, AgentLoopError::ModelNotConfigured));
         assert!(error.is_non_retryable());
@@ -567,10 +658,12 @@ mod tests {
             .add_model(model_id, ModelSpec::on("explicit", "selected"))
             .await;
 
-        let (model, resolved_id) = resolve_model(&store, Some(model_id), None).await.unwrap();
+        let (model, resolved_id) = resolve_model(&store, Some(model_id), None, None)
+            .await
+            .unwrap();
 
-        assert_eq!(model.provider.as_str(), "explicit");
-        assert_eq!(model.model, "selected");
+        assert_eq!(model.spec.provider.as_str(), "explicit");
+        assert_eq!(model.spec.model, "selected");
         assert_eq!(resolved_id, Some(model_id));
     }
 
@@ -578,10 +671,10 @@ mod tests {
     async fn default_model_resolution_has_no_message_override() {
         let store = InMemoryProviderStore::with_default(ModelSpec::on("default", "fallback")).await;
 
-        let (model, resolved_id) = resolve_model(&store, None, None).await.unwrap();
+        let (model, resolved_id) = resolve_model(&store, None, None, None).await.unwrap();
 
-        assert_eq!(model.provider.as_str(), "default");
-        assert_eq!(model.model, "fallback");
+        assert_eq!(model.spec.provider.as_str(), "default");
+        assert_eq!(model.spec.model, "fallback");
         assert_eq!(resolved_id, None);
     }
 }

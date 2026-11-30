@@ -42,6 +42,16 @@ providerKeys:
   # DEFAULT_GEMINI_API_KEY / DEFAULT_OPENROUTER_API_KEY.
   existingSecret: ""
 seedDefaultProviderKeys: false
+# The deployment's own model for internal calls (auto-approval review, chat
+# titles, summaries): the server, the workers and the data plane executors
+# all read it. Without a key those features stay off.
+utilityLlm:
+  openrouter: ""
+  openai: ""
+  # Optional model id; the service picks a default per provider.
+  model: ""
+  # Or a Secret holding UTILITY_OPENROUTER_API_KEY / UTILITY_OPENAI_API_KEY.
+  existingSecret: ""
 
 database:
   # External PostgreSQL 15+ (recommended): a postgres:// URL, or a Secret key.

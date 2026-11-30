@@ -27,7 +27,7 @@
 //!   (`ResolvedExecutionSnapshot::project`). Data plane v2 parity gap 4.
 
 use everruns::hosting::RuntimeAgent;
-use everruns_contracts::model_spec::ModelSpec;
+use everruns_contracts::ModelBinding;
 use everruns_contracts::runtime::agent_definition::AgentDefinition;
 use everruns_contracts::runtime::config_layer::AgentConfigOverlay;
 use everruns_contracts::runtime::harness_definition::HarnessDefinition;
@@ -49,7 +49,7 @@ pub struct PlatformLayers {
     /// not carry (sandbox policy).
     pub sandbox_policy: Option<Value>,
     /// The resolved model, by provider and model name.
-    pub model: Option<ModelSpec>,
+    pub model: Option<ModelBinding>,
     /// The session's own settings, folded over the agent; `None` for an
     /// agent's shared declaration.
     pub session: Option<AgentConfigOverlay>,
@@ -198,7 +198,7 @@ pub async fn resolve(
         .capabilities
         .retain(|capability| flags.is_capability_enabled(capability.capability_id()));
     let harness_definition = harness.definition();
-    let model_id = crate::domains::organizations::research_model::turn_model_id(
+    let selection = crate::domains::organizations::research_model::turn_model_selection(
         db,
         org_id,
         None,
@@ -207,9 +207,10 @@ pub async fn resolve(
         harness_definition.default_model_id,
     )
     .await?;
-    let model_row = match model_id {
-        Some(id) => db.get_model_with_provider(org_id, id.uuid()).await?,
-        None => db.get_default_model(org_id).await?,
+    let bound = selection.binding(db, org_id).await?;
+    let model_row = match bound.as_ref() {
+        Some((id, _)) => db.get_model_with_provider(org_id, id.uuid()).await?,
+        None => None,
     };
     // The declaration names its provider by name, so the name must pick one
     // provider (the runtime resolves it the same way).
@@ -237,7 +238,7 @@ pub async fn resolve(
             .map(serde_json::to_value)
             .transpose()?,
         agent: agent.as_ref().map(|agent| agent.definition()),
-        model: model_row.map(|row| ModelSpec::on(row.provider_name, row.model_id)),
+        model: bound.map(|(_, binding)| binding),
         session: None,
     })
 }

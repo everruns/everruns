@@ -12,7 +12,7 @@ fn layers(agent: bool) -> PlatformLayers {
             agent
         }),
         sandbox_policy: None,
-        model: Some(ModelSpec::on("OpenRouter", "muse-1.3-contributor")),
+        model: Some(everruns_contracts::ModelSpec::on("OpenRouter", "muse-1.3-contributor").into()),
         session: None,
     }
 }
@@ -30,8 +30,8 @@ fn an_agent_compiles_with_its_harness_and_without_ids() {
     let capabilities: Vec<_> = manifest.capabilities.iter().map(|c| c.id()).collect();
     assert_eq!(capabilities, ["current_time", "web_fetch"]);
     let model = manifest.model.as_ref().unwrap();
-    assert_eq!(model.provider.as_str(), "openrouter");
-    assert_eq!(model.model, "muse-1.3-contributor");
+    assert_eq!(model.spec.provider.as_str(), "openrouter");
+    assert_eq!(model.spec.model, "muse-1.3-contributor");
     let text = serde_json::to_string(&declaration).unwrap();
     let agent_id = layers.agent.as_ref().unwrap().id.to_string();
     assert!(!text.contains(&agent_id), "{text}");
@@ -125,4 +125,27 @@ fn a_session_layer_folds_over_its_agent() {
     let access = manifest.network_access.as_ref().unwrap();
     assert!(access.is_url_allowed("https://api.example.com"));
     assert!(!access.is_url_allowed("https://outside.net"));
+}
+
+#[test]
+fn reasoning_defaults_survive_compilation_and_change_the_definition_revision() {
+    use everruns_contracts::{ModelRequestDefaults, ReasoningEffort};
+    let mut selected = layers(true);
+    let original = compile(&selected).unwrap();
+    selected.model.as_mut().unwrap().request_defaults =
+        ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::Low);
+    let tuned = compile(&selected).unwrap();
+    assert_ne!(original, tuned);
+    assert_eq!(
+        tuned
+            .package()
+            .unwrap()
+            .manifest()
+            .model
+            .as_ref()
+            .unwrap()
+            .request_defaults
+            .reasoning_effort,
+        Some(ReasoningEffort::Low)
+    );
 }

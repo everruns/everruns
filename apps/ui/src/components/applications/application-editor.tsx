@@ -1,8 +1,10 @@
 "use client";
 import { ApplicationRoomSettings } from "./application-room-settings";
+import { ApplicationCollaboration } from "./application-collaboration";
 import { useOrg } from "@/providers/org-provider";
 import { useState } from "react";
 import Link from "next/link";
+import { PublishedMcpAddress } from "@/components/mcp/published-mcp-address";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   PanelsTopLeft,
@@ -189,7 +191,10 @@ export function ApplicationEditor({
           </Badge>
         }
         description={
-          application.public_url ?? ui("Set up an Application domain to publish this application.")
+          application.config.api_only
+            ? ui("API-only application")
+            : (application.public_url ??
+              ui("Set up an Application domain to publish this application."))
         }
         actions={
           <div className="flex gap-2">
@@ -218,7 +223,9 @@ export function ApplicationEditor({
                 !canManage ||
                 busy ||
                 dirty ||
-                (application.status !== "archived" && !draft.resources.length)
+                (application.status !== "archived" &&
+                  !draft.config.api_only &&
+                  !draft.resources.length)
               }
               onClick={() =>
                 void act(() =>
@@ -243,6 +250,9 @@ export function ApplicationEditor({
           </div>
         }
       />
+      {application.status === "published" && (
+        <PublishedMcpAddress configPath={`/v1/applications/${application.id}/config`} />
+      )}
       {error && (
         <p className="mb-4 text-destructive" role="alert">
           {error}
@@ -531,6 +541,23 @@ export function ApplicationEditor({
                 </span>
               </label>
             ))}
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={draft.config.api_only ?? false}
+                onChange={(e) =>
+                  change({ config: { ...draft.config, api_only: e.target.checked } })
+                }
+              />
+              {ui("API-only application")}
+            </label>
+            <ApplicationCollaboration
+              agents={agents.data ?? []}
+              id={application.id}
+              policy={draft.config.collaboration}
+              onChange={(collaboration) => change({ config: { ...draft.config, collaboration } })}
+              disabled={!canManage || busy}
+            />
             {draft.config.membership === "invites" && (
               <label className="grid gap-2 text-sm">
                 {ui("Invited email addresses")}
@@ -568,12 +595,41 @@ export function ApplicationEditor({
               />
             </label>
             <label className="grid gap-2 text-sm">
-              {ui("Stable name")}
+              {ui("URL slug")}
               <Input value={draft.slug} readOnly />
               <span className="text-xs text-muted-foreground">
-                {ui("Used in the public address. This name stays reserved and cannot be changed.")}
+                {ui(
+                  "Unique within this organization. Set once; the default address adds a random suffix.",
+                )}
               </span>
             </label>
+            <div className="grid gap-2 text-sm">
+              <span className="font-medium">{ui("Default address")}</span>
+              <p className="break-all font-mono text-muted-foreground">
+                {application.public_url ??
+                  ui("Set up an Application domain to publish this application.")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {ui(
+                  "Generated once for this application. Renaming the application does not change its address.",
+                )}
+              </p>
+            </div>
+            {!!application.url_aliases?.length && (
+              <div className="grid gap-2 text-sm">
+                <span className="font-medium">{ui("Previous addresses")}</span>
+                {application.url_aliases.map((url) => (
+                  <p key={url} className="break-all font-mono text-muted-foreground">
+                    {url}
+                  </p>
+                ))}
+                <p className="text-xs text-muted-foreground">
+                  {ui(
+                    "These addresses still open this application and follow its current audience and publication settings.",
+                  )}
+                </p>
+              </div>
+            )}
             <label className="flex items-center gap-3 text-sm">
               <input
                 type="checkbox"
@@ -593,7 +649,7 @@ export function ApplicationEditor({
               <h2 className="font-semibold">{ui("Archive application")}</h2>
               <p className="my-2 text-sm text-muted-foreground">
                 {ui(
-                  "Stops public access and keeps its name reserved. Resources and conversation history are retained.",
+                  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.",
                 )}
               </p>
               <Button

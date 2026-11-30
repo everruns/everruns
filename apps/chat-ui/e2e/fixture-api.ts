@@ -38,6 +38,20 @@ createServer((request, response) => {
     response.end("ok");
     return;
   }
+  if (path === "/v1/application-hosts/studio") {
+    response.setHeader("Content-Type", "application/json");
+    response.end(
+      JSON.stringify({ application_id: "application_01933b5a000070008000000000000001" }),
+    );
+    return;
+  }
+  if (path === "/v1/applications/application_01933b5a000070008000000000000001/config") {
+    response.setHeader("Content-Type", "application/json");
+    response.end(
+      JSON.stringify({ name: "Studio", description: "A shared workspace for the team." }),
+    );
+    return;
+  }
   if (path.startsWith("/v1/work-chat/hosts/")) {
     const label = path.split("/").pop();
     if (!/^[abcdefghijkmnpqrstuvwxyz23456789]{10}$/.test(label ?? "")) {

@@ -631,6 +631,14 @@ pub async fn request(
 ) -> Result<CreateAgentRequest, CommandError> {
     package.files().map_err(package_error)?;
     let m = &package.manifest;
+    if m.model
+        .as_ref()
+        .is_some_and(|model| !model.request_defaults.is_empty())
+    {
+        return Err(CommandError::bad_request(
+            "model.request_defaults: per-agent defaults are not supported by this host; configure organization model defaults instead",
+        ));
+    }
     // Decode before any agent/team mutation; reuse the upload decoder's pixel
     // bounds and MIME validation instead of trusting portable metadata.
     match &m.avatar {
@@ -659,15 +667,15 @@ pub async fn request(
             .iter()
             .filter(|m| {
                 m.enabled
-                    && m.model_id == spec.model
-                    && ProviderKey::new(&m.provider_name) == spec.provider
+                    && m.model_id == spec.spec.model
+                    && ProviderKey::new(&m.provider_name) == spec.spec.provider
             })
             .collect();
         if matches.len() != 1 {
             return Err(CommandError::bad_request(format!(
                 "model: expected one enabled {}/{} model at the destination; found {}",
-                spec.provider,
-                spec.model,
+                spec.spec.provider,
+                spec.spec.model,
                 matches.len()
             )));
         }

@@ -32,7 +32,7 @@ import {
 import { getProviderLabel } from "@/components/providers/provider-icon";
 import { useUpdateProvider } from "@/hooks/use-providers";
 import { ApiError } from "@/lib/api/client";
-import { startProviderOAuth } from "@/lib/api/providers";
+import { startProviderOAuth, type ProviderOAuthReturnTo } from "@/lib/api/providers";
 import type { DriverId, Provider } from "@/lib/api/types";
 import { formatDate } from "@/lib/formatting";
 import { cn } from "@/lib/utils";
@@ -227,12 +227,14 @@ export function ProviderCredentialsSheet({
   open,
   onOpenChange,
   onSaved,
+  oauthReturnTo,
 }: {
   provider: Provider | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called after a pasted key is saved, with a one-line summary for the page. */
   onSaved?: (summary: string) => void;
+  oauthReturnTo?: ProviderOAuthReturnTo;
 }) {
   const ui = useUiTranslations();
   return (
@@ -249,6 +251,7 @@ export function ProviderCredentialsSheet({
             provider={provider}
             onClose={() => onOpenChange(false)}
             onSaved={onSaved}
+            oauthReturnTo={oauthReturnTo}
           />
         )}
       </DrawerContent>
@@ -260,10 +263,12 @@ function CredentialsForm({
   provider,
   onClose,
   onSaved,
+  oauthReturnTo,
 }: {
   provider: Provider;
   onClose: () => void;
   onSaved?: (summary: string) => void;
+  oauthReturnTo?: ProviderOAuthReturnTo;
 }) {
   const ui = useUiTranslations();
   const { displayLocale } = useLocale();
@@ -296,7 +301,10 @@ function CredentialsForm({
   const handleSignIn = () => {
     setError(null);
     setRedirecting(true);
-    startProviderOAuth(provider.id).catch((err) => {
+    const handoff = oauthReturnTo
+      ? startProviderOAuth(provider.id, oauthReturnTo)
+      : startProviderOAuth(provider.id);
+    handoff.catch((err) => {
       setRedirecting(false);
       setError(
         err instanceof ApiError && err.message

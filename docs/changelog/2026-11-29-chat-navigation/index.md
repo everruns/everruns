@@ -2,6 +2,7 @@
 title: "Chat navigation works the same in every layout"
 description: "Threads now open inside their chat instead of replacing your page, the chat picker is in full screen too, and Command-J does the same thing in every layout."
 date: 2026-11-29
+cloud: 2026-11-29
 kind: improvement
 significance: minor
 products: [platform, cloud]

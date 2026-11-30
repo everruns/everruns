@@ -20,6 +20,12 @@
 //!   the shard maps them into its mount.
 //! - No content search over Memory yet: the file service searches a whole
 //!   workspace, not one mount. A shell's `grep` reads the files instead.
+//! - Knowledge's read-only roots (`/knowledge`, `/knowledge-text`) ride the
+//!   same server: a session whose capabilities include Knowledge gets them
+//!   with its create ([`KNOWLEDGE_MOUNTS`]), and a call under them may only
+//!   read, list or stat. The file service serves them from the collections
+//!   attached to the session, as on v1, so a collection the session has no
+//!   binding for answers like a missing file.
 
 use crate::domains::data_plane::calls::MEMORY_FILE;
 use everruns_contracts::typed_id::SessionId;
@@ -29,6 +35,36 @@ use serde_json::{Value, json};
 use super::ControlPlane;
 use crate::domains::common::Ctx;
 use crate::domains::session_files::{MemoryMountRouter, WorkspaceFileService};
+
+/// Knowledge's read-only roots, for a session whose capabilities include it.
+pub const KNOWLEDGE_MOUNTS: [&str; 2] = ["/knowledge", "/knowledge-text"];
+
+/// Whether `session`'s effective capabilities include Knowledge (native or
+/// injected), as its turns see them.
+async fn has_knowledge(
+    db: &std::sync::Arc<crate::storage::StorageBackend>,
+    org_id: i64,
+    session: SessionId,
+) -> bool {
+    use crate::injected::knowledge_base::{
+        SessionCapabilityConfig, StorageSessionCapabilityConfig,
+    };
+    use everruns_core::capabilities::Capability;
+    let Ok(org) = everruns_core::org_public_id_from_internal(org_id).parse() else {
+        return false;
+    };
+    let knowledge = everruns_capabilities::capabilities::KnowledgeCapability
+        .id()
+        .to_string();
+    let injected =
+        everruns_contracts::runtime::capabilities::injected::injected_capability_id(&knowledge);
+    StorageSessionCapabilityConfig::new(db.clone())
+        .config(org, session, &[injected.as_str(), knowledge.as_str()])
+        .await
+        .ok()
+        .flatten()
+        .is_some()
+}
 
 /// The Memory mount points `session` has (`/memory/agent`,
 /// `/memory/user`, `/memory/shared`, `/team`, `/room`), from its record.
@@ -45,14 +81,16 @@ pub async fn mounts(cp: &ControlPlane, session: SessionId) -> anyhow::Result<Vec
     // stable routing mount so later bindings, renamed resources and new grants
     // reach the control plane. This is routing only: answer rechecks authority.
     mounts.push("/application/memory".to_string());
-    if cp
-        .db
-        .get_session_unscoped(session)
-        .await?
-        .is_some_and(|row| row.source == "room")
+    let row = cp.db.get_session_unscoped(session).await?;
+    if row.as_ref().is_some_and(|row| row.source == "room")
         && !mounts.iter().any(|path| path == "/room")
     {
         mounts.push("/room".to_string());
+    }
+    if let Some(row) = &row
+        && has_knowledge(&cp.db, row.org_id, session).await
+    {
+        mounts.extend(KNOWLEDGE_MOUNTS.map(str::to_string));
     }
     Ok(mounts)
 }
@@ -91,6 +129,9 @@ async fn run(ctx: &Ctx, params: &Value) -> Result<Value, String> {
         .clone()
         .unwrap_or_else(|| std::sync::Arc::new(WorkspaceFileService::new(ctx.db.clone())));
     let path = params["path"].as_str().ok_or("path is required")?;
+    if everruns_contracts::knowledge::is_mount(path) {
+        return knowledge(ctx, &files, session, path, params).await;
+    }
     let router = MemoryMountRouter::new(ctx.db.clone());
     let mounts = router.mounts_for(session.uuid()).await;
     // THREAT[TM-TENANT]: only the session's own Memory, resolved from its
@@ -158,4 +199,29 @@ async fn run(ctx: &Ctx, params: &Value) -> Result<Value, String> {
         )),
         other => Err(format!("unknown {MEMORY_FILE} operation {other:?}")),
     }
+}
+
+/// A read under Knowledge's roots. THREAT[TM-FS-023]: read-only, only for a
+/// session whose capabilities include Knowledge; the file service then
+/// serves only the collections bound to the session.
+async fn knowledge(
+    ctx: &Ctx,
+    // The `Arc` is the session file store (`SessionFileStore`), as Memory's
+    // calls above use it, not the service's own `Uuid` methods.
+    files: &std::sync::Arc<WorkspaceFileService>,
+    session: SessionId,
+    path: &str,
+    params: &Value,
+) -> Result<Value, String> {
+    if !has_knowledge(&ctx.db, ctx.org_id(), session).await {
+        return Err(format!("{path}: this session has no Knowledge"));
+    }
+    let failed = |e: everruns_contracts::error::AgentLoopError| e.to_string();
+    let value = match params["op"].as_str().unwrap_or_default() {
+        "read" => serde_json::to_value(files.read_file(session, path).await.map_err(failed)?),
+        "list" => serde_json::to_value(files.list_directory(session, path).await.map_err(failed)?),
+        "stat" => serde_json::to_value(files.stat_file(session, path).await.map_err(failed)?),
+        _ => return Err(format!("{path} is read only")),
+    };
+    value.map_err(|e| e.to_string())
 }

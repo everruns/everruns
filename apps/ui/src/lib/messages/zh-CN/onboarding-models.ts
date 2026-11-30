@@ -1,0 +1,33 @@
+export const messages: Readonly<Record<string, string>> = {
+  "Your workspace is ready. Connect providers and choose your default model.":
+    "工作区已就绪。请连接提供商并选择默认模型。",
+  "Workspace ready": "工作区已就绪",
+  "Preparing your workspace…": "正在准备工作区…",
+  "Organisation created": "组织已创建",
+  "Your new organisation has been provisioned": "新组织已配置完成",
+  "Harnesses provisioned": "Harness 已配置",
+  "Built-in harnesses are ready": "内置 Harness 已就绪",
+  "Settings initialised": "设置已初始化",
+  "Default and base harnesses have been assigned": "已分配默认和基础 Harness",
+  "Connect your providers": "连接提供商",
+  "Connect one or more providers. Their models appear together below.":
+    "连接一个或多个提供商。它们的模型将一起显示在下方。",
+  "Sign in or use an API key": "登录或使用 API 密钥",
+  "Other providers": "其他提供商",
+  "Model defaults": "默认模型",
+  "From {provider}": "来自 {provider}",
+  "Connect {name}": "连接 {name}",
+  "Sync {name} models": "同步 {name} 的模型",
+  "Could not save model defaults. Try again.": "无法保存默认模型。请重试。",
+  "Could not sync models. Try again.": "无法同步模型。请重试。",
+  "Could not load providers and models. Try again.": "无法加载提供商和模型。请重试。",
+  "The provider connection could not be confirmed. Try again.": "无法确认提供商连接。请重试。",
+  "Connect a provider with an available chat model to continue.":
+    "请连接一个有可用聊天模型的提供商以继续。",
+  "{provider} no longer lists this model.": "{provider} 已不再提供此模型。",
+  "{provider} has no key or is disabled.": "{provider} 未设置密钥或已被停用。",
+  "{name} · Disabled": "{name} · 已停用",
+  "This model no longer exists. Choose another.": "此模型已不存在。请选择其他模型。",
+  "This model is disabled. Enable it or choose another.": "此模型已停用。请启用它或选择其他模型。",
+  "Choose {name} models": "选择 {name} 的模型",
+};

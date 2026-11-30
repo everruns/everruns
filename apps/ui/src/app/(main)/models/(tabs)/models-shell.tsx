@@ -146,6 +146,7 @@ export function ModelsShell({ children }: { children?: ReactNode }) {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("connected");
     params.delete("connect_error");
+    params.delete("connected_provider");
     router.replace(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false });
   }, [connected, connectError, pathname, router, searchParams]);
 

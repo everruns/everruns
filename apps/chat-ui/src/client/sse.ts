@@ -2,7 +2,7 @@
 // error", "Failed to fetch"). The stream loop retries; that text is not a
 // reason to stop the conversation.
 export function streamFailure(error: unknown): unknown {
-  if (error instanceof TypeError) return new Error("Reconnecting to your conversation…");
+  if (error instanceof TypeError) return new Error("Reconnecting to your chat…");
   return error;
 }
 
@@ -24,7 +24,7 @@ export async function consumeSse(
       while ((match = /\r?\n\r?\n/.exec(buffer))) {
         const frame = buffer.slice(0, match.index);
         buffer = buffer.slice(match.index + match[0].length);
-        if (frame.length > 8 * 1024 * 1024) throw new Error("Conversation update is too large");
+        if (frame.length > 8 * 1024 * 1024) throw new Error("Chat update is too large");
         const lines = frame.split(/\r?\n/);
         const data = lines
           .filter((line) => line.startsWith("data:"))
@@ -37,7 +37,7 @@ export async function consumeSse(
             .trim() ?? "message";
         if (data) receive(event, data);
       }
-      if (buffer.length > 8 * 1024 * 1024) throw new Error("Conversation update is too large");
+      if (buffer.length > 8 * 1024 * 1024) throw new Error("Chat update is too large");
     }
   } finally {
     await reader.cancel().catch(() => {});

@@ -51,11 +51,14 @@ pub(crate) async fn prepare_initial_model(
         .agent_revision(&org, &agent_ref)
         .await
         .map_err(|(_, error)| reply_of(error))?;
-    let model: everruns_contracts::model_spec::ModelSpec =
+    let binding: everruns_contracts::ModelBinding =
         serde_json::from_value(definition.package["model"].clone())
             .map_err(|_| reply_of(crate::providers::MODEL_NOT_CONFIGURED))?;
     handle
-        .set_model(everruns::Model::on(model.provider.as_str(), model.model))
+        .set_model_with_defaults(
+            everruns::Model::on(binding.spec.provider.as_str(), binding.spec.model),
+            binding.request_defaults,
+        )
         .await
         .map_err(reply_of)?;
     Ok(())
@@ -83,6 +86,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/sessions/{session}/secrets", get(secrets))
         .route("/shard/sessions/{session}/sender", post(sender))
         .route("/shard/sessions/{session}/activate", post(activate))
+        .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
         .with_state(node)
 }
 
@@ -447,6 +451,42 @@ async fn activate(
     }))
 }
 
+#[derive(Deserialize)]
+struct SpendHold {
+    /// The control plane's budget reading for the session (status
+    /// `exhausted` or `paused`); `null` releases it.
+    #[serde(default)]
+    hold: Option<Value>,
+}
+
+/// Hold the session's provider calls for its own budgets, or release them
+/// (`allowance.rs`, `Allowances::held`).
+async fn spend_hold(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Json(body): Json<SpendHold>,
+) -> Result<Json<ShardReply>, ApiError> {
+    let id = parse(&session)?;
+    let held = body.hold.is_some();
+    let (response, _) = node
+        .propose(crate::state::Command::SpendHold {
+            session: id,
+            hold: body.hold,
+        })
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    Ok(Json(match response {
+        crate::state::Response::Ok | crate::state::Response::Duplicate => ShardReply::Ok {
+            value: json!({ "held": held }),
+        },
+        crate::state::Response::Moved { shard } => ShardReply::Moved { shard },
+        crate::state::Response::NotFound => ShardReply::NotFound,
+        other => ShardReply::Refused {
+            reason: format!("{other:?}"),
+        },
+    }))
+}
+
 /// The session's values and secret names (`session_storage.rs`).
 async fn storage(
     State(node): State<Arc<Node>>,
@@ -581,6 +621,11 @@ async fn push_configs(
     let id = parse(&session)?;
     let op = match call {
         PushConfigs::List { task } => {
+            // Linearizable, as schedule listings: a follower that has not
+            // applied a committed add would list the task without it.
+            crate::api_files::read_barrier(&node)
+                .await
+                .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
             let found = crate::api::lookup(&node, id, |s| {
                 if !s.platform.tasks.contains_key(&task) {
                     return Value::Null;

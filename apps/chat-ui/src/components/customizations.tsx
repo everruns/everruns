@@ -1,4 +1,5 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 
 import { apiPath } from "./api-path";
 // Customizations: the plugins in this person's conversations with the agent.
@@ -46,6 +47,7 @@ async function request(path: string, init?: RequestInit): Promise<PluginList> {
 }
 
 export function Customizations({ onBack }: { onBack: () => void }) {
+  const { t } = usePresentation();
   const [list, setList] = useState<PluginList | null>(null),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState<string | null>(null),
@@ -85,34 +87,34 @@ export function Customizations({ onBack }: { onBack: () => void }) {
   return (
     <main className="customizations">
       <header>
-        <button className="mobile-back" aria-label="Back to the conversation" onClick={onBack}>
+        <button className="mobile-back" aria-label={t("Back to the chat")} onClick={onBack}>
           ←
         </button>
         <div>
-          <strong>Customizations</strong>
-          <small>Plugins in your new conversations</small>
+          <strong>{t("Customizations")}</strong>
+          <small>{t("Plugins in your new chats")}</small>
         </div>
       </header>
       <div className="customizations-body">
         <input
-          aria-label="Search plugins"
+          aria-label={t("Search plugins")}
           className="conversation-search"
-          placeholder="Search plugins…"
+          placeholder={t("Search plugins…")}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        {error && <p className="customizations-error">{error}</p>}
-        {!list && !error && <p className="customizations-muted">Loading…</p>}
+        {error && <p className="customizations-error">{t(error)}</p>}
+        {!list && !error && <p className="customizations-muted">{t("Loading…")}</p>}
         {list && (
           <>
             <section>
-              <h2>Your plugins</h2>
+              <h2>{t("Your plugins")}</h2>
               {yours && yours.length > 0 ? (
                 <div className="plugin-rows">
                   {yours.map((plugin) => {
                     const locked =
                       plugin.origin === "agent" && !list.allow_turning_off
-                        ? "Comes with the agent"
+                        ? t("Comes with the agent")
                         : null;
                     return (
                       <div key={plugin.id} className="plugin-row">
@@ -121,10 +123,10 @@ export function Customizations({ onBack }: { onBack: () => void }) {
                           <div className="plugin-title">
                             <strong>{plugin.display_name ?? plugin.name}</strong>
                             <span className="pill">
-                              {plugin.origin === "agent" ? "From the agent" : "Added by you"}
+                              {plugin.origin === "agent" ? t("From the agent") : t("Added by you")}
                             </span>
                             {plugin.needs_admin_setup && (
-                              <span className="pill warn">Waiting for an admin</span>
+                              <span className="pill warn">{t("Waiting for an admin")}</span>
                             )}
                           </div>
                           {plugin.description && <p>{plugin.description}</p>}
@@ -133,7 +135,9 @@ export function Customizations({ onBack }: { onBack: () => void }) {
                           <input
                             type="checkbox"
                             role="switch"
-                            aria-label={`${plugin.display_name ?? plugin.name} in new conversations`}
+                            aria-label={t("{name} in new chats", {
+                              name: plugin.display_name ?? plugin.name,
+                            })}
                             checked={plugin.enabled}
                             disabled={Boolean(locked) || busy !== null}
                             onChange={(event) => void choose(plugin, event.target.checked)}
@@ -146,20 +150,20 @@ export function Customizations({ onBack }: { onBack: () => void }) {
                 </div>
               ) : (
                 <p className="customizations-muted">
-                  {query ? "No plugins match." : "This agent has no plugins yet."}
+                  {query ? t("No plugins match.") : t("This agent has no plugins yet.")}
                 </p>
               )}
             </section>
             {list.allow_adding && (
               <section>
-                <h2>Available to add</h2>
+                <h2>{t("Available to add")}</h2>
                 {available && available.length > 0 ? (
                   <div className="plugin-grid">
                     {available.map((plugin) => {
                       const blocked = !plugin.fits
-                        ? "Can't run here"
+                        ? t("Can't run here")
                         : plugin.needs_admin_setup
-                          ? "Waiting for an admin"
+                          ? t("Waiting for an admin")
                           : null;
                       return (
                         <div key={plugin.id} className="plugin-card">
@@ -170,7 +174,7 @@ export function Customizations({ onBack }: { onBack: () => void }) {
                           {plugin.description && <p>{plugin.description}</p>}
                           <div className="plugin-card-footer">
                             <span className="pill">
-                              {ENVIRONMENT[plugin.environment] ?? plugin.environment}
+                              {t(ENVIRONMENT[plugin.environment] ?? plugin.environment)}
                             </span>
                             {blocked ? (
                               <span className="customizations-muted">{blocked}</span>
@@ -179,7 +183,7 @@ export function Customizations({ onBack }: { onBack: () => void }) {
                                 disabled={busy !== null}
                                 onClick={() => void choose(plugin, true)}
                               >
-                                Add
+                                {t("Add")}
                               </button>
                             )}
                           </div>
@@ -189,7 +193,7 @@ export function Customizations({ onBack }: { onBack: () => void }) {
                   </div>
                 ) : (
                   <p className="customizations-muted">
-                    {query ? "No plugins match." : "Every approved plugin is already yours."}
+                    {query ? t("No plugins match.") : t("Every approved plugin is already yours.")}
                   </p>
                 )}
               </section>

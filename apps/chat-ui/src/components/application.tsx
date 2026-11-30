@@ -1,10 +1,13 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { Appearance } from "./appearance";
 import { Chat } from "./chat";
 
 type Resource = { slug: string; name: string; kind: "chat" | "room" | "memory"; writable: boolean };
 type Manifest = { name: string; description: string; resources: Resource[] };
+type RuntimeRoom = { slug: string; name: string; visibility: string };
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/application/${path}`, { cache: "no-store", ...init });
   if (response.status === 401 || response.status === 403) throw new Error("Sign in to continue");
@@ -20,6 +23,7 @@ const group = { chat: "Chats", room: "Rooms", memory: "Memory" };
 const href = (r: Resource) =>
   `/${r.kind === "chat" ? "chats" : r.kind === "room" ? "rooms" : "memory"}/${r.slug}`;
 export function Application({ config }: { config: { name: string; description: string } }) {
+  const { t } = usePresentation();
   const pathname = usePathname();
   const [manifest, setManifest] = useState<Manifest>();
   const [error, setError] = useState("");
@@ -28,7 +32,12 @@ export function Application({ config }: { config: { name: string; description: s
       .then(setManifest)
       .catch((e) => setError(e.message));
   }, []);
-  const selected = manifest?.resources.find((r) => href(r) === pathname);
+  const roomSlug = /^\/rooms\/([a-z][a-z0-9-]{1,46}[a-z0-9])$/.exec(pathname)?.[1];
+  const selected =
+    manifest?.resources.find((r) => href(r) === pathname) ??
+    (manifest && roomSlug
+      ? { slug: roomSlug, name: roomSlug, kind: "room" as const, writable: false }
+      : undefined);
   return (
     <div className="application-shell">
       <header className="application-header">
@@ -36,23 +45,27 @@ export function Application({ config }: { config: { name: string; description: s
           <span className="application-mark">{config.name.slice(0, 1)}</span>
           {config.name}
         </a>
-        <nav aria-label="Application navigation">
+        <Appearance />
+        <nav aria-label={t("Application navigation")}>
           <a href="/" aria-current={pathname === "/" ? "page" : undefined}>
-            Overview
+            {t("Overview")}
+          </a>
+          <a href="/rooms" aria-current={pathname === "/rooms" ? "page" : undefined}>
+            {t("Rooms")}
           </a>
           {Object.entries(group).map(([kind, label]) => {
             const resources = manifest?.resources.filter((r) => r.kind === kind) ?? [];
             return resources.length > 0 ? (
               <label key={kind} className="application-nav-group">
-                <span>{label}</span>
+                <span>{t(label)}</span>
                 <select
-                  aria-label={label}
+                  aria-label={t(label)}
                   value={selected?.kind === kind ? href(selected) : ""}
                   onChange={(e) => {
                     if (e.target.value) location.assign(e.target.value);
                   }}
                 >
-                  <option value="">Choose…</option>
+                  <option value="">{t("Choose…")}</option>
                   {resources.map((r) => (
                     <option key={r.slug} value={href(r)}>
                       {r.name}
@@ -70,24 +83,28 @@ export function Application({ config }: { config: { name: string; description: s
               location.reload();
             }}
           >
-            Sign out
+            {t("Sign out")}
           </button>
         )}
       </header>
       {error ? (
         <section className="application-welcome">
-          <span className="application-eyebrow">Welcome to {config.name}</span>
-          <h1>A place to work together.</h1>
+          <span className="application-eyebrow">
+            {t("Welcome to {name}", { name: config.name })}
+          </span>
+          <h1>{t("A place to work together.")}</h1>
           <p>{config.description}</p>
-          <p role="alert">{error}</p>
+          <p role="alert">{t(error)}</p>
           <a className="primary" href={`/auth/start?returnTo=${encodeURIComponent(pathname)}`}>
-            Continue to sign in →
+            {t("Continue to sign in →")}
           </a>
         </section>
       ) : !manifest ? (
         <p className="application-loading" role="status">
-          Opening application…
+          {t("Opening application…")}
         </p>
+      ) : pathname === "/rooms" ? (
+        <ApplicationRooms />
       ) : selected?.kind === "chat" ? (
         <ApplicationChat resource={selected} />
       ) : selected?.kind === "room" ? (
@@ -96,19 +113,24 @@ export function Application({ config }: { config: { name: string; description: s
         <ApplicationMemory key={selected.slug} resource={selected} />
       ) : pathname !== "/" ? (
         <section className="application-welcome">
-          <h1>This resource is unavailable</h1>
-          <a href="/">Back to overview</a>
+          <h1>{t("This resource is unavailable")}</h1>
+          <a href="/">{t("Back to overview")}</a>
         </section>
       ) : (
         <section className="application-welcome">
-          <span className="application-eyebrow">Your workspace</span>
+          <span className="application-eyebrow">{t("Your workspace")}</span>
           <h1>{manifest.name}</h1>
-          <p>{manifest.description || "Choose a chat, join a room, or explore shared memory."}</p>
+          <p>
+            {manifest.description || t("Choose a chat, join a room, or explore shared memory.")}
+          </p>
+          <p>
+            <a href="/rooms">{t("Browse collaboration rooms →")}</a>
+          </p>
           {Object.entries(group).map(([kind, label]) => {
             const resources = manifest.resources.filter((r) => r.kind === kind);
             return resources.length > 0 ? (
               <section key={kind} className="application-section">
-                <h2>{label}</h2>
+                <h2>{t(label)}</h2>
                 <div className="application-grid">
                   {resources.map((r) => (
                     <a className="application-card" key={r.slug} href={href(r)}>
@@ -118,12 +140,12 @@ export function Application({ config }: { config: { name: string; description: s
                       <strong>{r.name}</strong>
                       <span>
                         {kind === "chat"
-                          ? "Start a conversation"
+                          ? t("Start a chat")
                           : kind === "room"
-                            ? "Work with people and agents"
+                            ? t("Work with people and agents")
                             : r.writable
-                              ? "Read and edit shared files"
-                              : "Explore shared knowledge"}
+                              ? t("Read and edit shared files")
+                              : t("Explore shared knowledge")}
                       </span>
                     </a>
                   ))}
@@ -136,7 +158,116 @@ export function Application({ config }: { config: { name: string; description: s
     </div>
   );
 }
+
+function ApplicationRooms() {
+  const { t } = usePresentation();
+  const [rooms, setRooms] = useState<RuntimeRoom[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [profile, setProfile] = useState<{ can_create: boolean; templates: { name: string }[] }>();
+  const [name, setName] = useState(""),
+    [slug, setSlug] = useState("");
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const retry = useRef<{ body: string; key: string } | undefined>(undefined);
+  async function load(after?: string) {
+    const page = await request<{ data: RuntimeRoom[]; next: string | null }>(
+      `rooms${after ? `?after=${encodeURIComponent(after)}` : ""}`,
+    );
+    setRooms((previous) => (after ? [...previous, ...page.data] : page.data));
+    setNext(page.next);
+  }
+  useEffect(() => {
+    let active = true;
+    void load().catch((e) => active && setError(e.message));
+    void request<{ can_create: boolean; templates: { name: string }[] }>("collaboration", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ operation: "whoami" }),
+    })
+      .then((p) => active && setProfile(p))
+      .catch((e) => active && setError(e.message));
+    return () => {
+      active = false;
+    };
+  }, []);
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    const body = JSON.stringify({
+      name,
+      slug,
+      template: profile?.templates[0]?.name ?? "conversation",
+    });
+    if (retry.current?.body !== body) retry.current = { body, key: crypto.randomUUID() };
+    try {
+      const room = await request<RuntimeRoom>("rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...JSON.parse(body), idempotency_key: retry.current.key }),
+      });
+      location.assign(`/rooms/${room.slug}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="application-welcome">
+      <span className="application-eyebrow">{t("Work together")}</span>
+      <h1>{t("Rooms")}</h1>
+      <p>{t("Conversations and shared work you have access to.")}</p>
+      {error && <p role="alert">{t(error)}</p>}
+      {profile?.can_create && (
+        <form onSubmit={create} className="application-section application-room-create">
+          <h2>{t("New room")}</h2>
+          <label>
+            {t("Name")}{" "}
+            <input
+              required
+              maxLength={120}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("Room address")}{" "}
+            <input
+              required
+              pattern="[a-z][a-z0-9-]{1,46}[a-z0-9]"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+            />
+          </label>
+          <p>{t("New rooms are restricted to invited participants.")}</p>
+          <button disabled={busy || !profile.templates.length}>{t("Create room")}</button>
+        </form>
+      )}
+      <div className="application-grid">
+        {rooms.map((room) => (
+          <a className="application-card" key={room.slug} href={`/rooms/${room.slug}`}>
+            <strong>{room.name}</strong>
+            <span>
+              {t(
+                room.visibility === "restricted" ? "Invited participants" : "Application audience",
+              )}
+            </span>
+          </a>
+        ))}
+      </div>
+      {next && (
+        <button onClick={() => void load(next).catch((e) => setError(e.message))}>
+          {t("Load more rooms")}
+        </button>
+      )}
+      {!rooms.length && !error && <p>{t("No rooms are available yet.")}</p>}
+    </section>
+  );
+}
 function ApplicationChat({ resource }: { resource: Resource }) {
+  const { t } = usePresentation();
   const [config, setConfig] = useState<Parameters<typeof Chat>[0]["config"]>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -149,25 +280,36 @@ function ApplicationChat({ resource }: { resource: Resource }) {
       .catch((e) => setError(e.message));
   }, [resource.slug]);
   return error ? (
-    <p role="alert">{error}</p>
+    <p role="alert">{t(error)}</p>
   ) : config ? (
-    <Chat key={resource.slug} config={{ ...config, name: resource.name }} />
+    <Chat embedded key={resource.slug} config={{ ...config, name: resource.name }} />
   ) : (
-    <p role="status">Opening chat…</p>
+    <p role="status">{t("Opening chat…")}</p>
   );
+}
+function participantKind(kind?: string) {
+  return kind === "outside_agent"
+    ? "External agent"
+    : kind === "agent"
+      ? "Agent"
+      : ["guest", "user"].includes(kind ?? "")
+        ? "Person"
+        : "";
 }
 type RoomMessage = {
   id: string;
   text: string;
-  author?: { display_name: string; handle: string };
+  author?: { display_name: string; handle: string; kind?: string };
   created_at: string;
   reply_count: number;
   deleted: boolean;
 };
 function ApplicationRoom({ resource }: { resource: Resource }) {
+  const { t, locale } = usePresentation();
   const [info, setInfo] = useState<{
+    name?: string;
     topic?: string;
-    members: { id: string; handle: string; display_name: string }[];
+    members: { id: string; handle: string; display_name: string; kind?: string }[];
   }>();
   const [messages, setMessages] = useState<RoomMessage[]>([]),
     [more, setMore] = useState(false),
@@ -176,6 +318,7 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const loadedEarlier = useRef(false);
+  const postRetry = useRef<{ body: string; key: string } | undefined>(undefined);
   const base = `rooms/${resource.slug}`;
   const route = thread ? `${base}/replies/${thread.id}` : `${base}/messages`;
   useEffect(() => {
@@ -214,13 +357,20 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
     if (!text.trim() || busy) return;
     setBusy(true);
     setError("");
+    const body = JSON.stringify({ text, reply_to: thread?.id });
+    if (postRetry.current?.body !== body) postRetry.current = { body, key: crypto.randomUUID() };
     try {
       await request(`${base}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, reply_to: thread?.id }),
+        body: JSON.stringify({
+          text,
+          reply_to: thread?.id,
+          idempotency_key: postRetry.current.key,
+        }),
       });
       setText("");
+      postRetry.current = undefined;
       const data = await request<{ data: RoomMessage[]; has_more: boolean }>(route);
       setMessages((previous) =>
         loadedEarlier.current && data.data.length
@@ -237,24 +387,25 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
   return (
     <section className="application-room">
       <header>
-        <span className="application-eyebrow">Room</span>
-        <h1>{resource.name}</h1>
+        <span className="application-eyebrow">{t("Room")}</span>
+        <h1>{info?.name ?? resource.name}</h1>
         <p>{info?.topic}</p>
         <div className="application-members">
           {info?.members.map((m) => (
             <span key={m.id} title={m.display_name}>
               @{m.handle}
+              {participantKind(m.kind) ? ` · ${t(participantKind(m.kind))}` : ""}
             </span>
           ))}
         </div>
       </header>
       {thread && (
         <div className="application-thread">
-          <button onClick={() => setThread(undefined)}>← All messages</button>
+          <button onClick={() => setThread(undefined)}>{t("← All messages")}</button>
           <p>{thread.text}</p>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{t(error)}</p>}
       <div className="application-messages" aria-live="polite">
         {more && (
           <button
@@ -274,41 +425,52 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
               }
             }}
           >
-            Load earlier messages
+            {t("Load earlier messages")}
           </button>
         )}
         {messages.length === 0 && (
           <p className="application-empty">
-            No messages yet. Start the conversation, or mention an agent using @handle.
+            {t("No messages yet. Post a message, or mention an agent using @handle.")}
           </p>
         )}
         {messages.map((m) => (
           <article key={m.id} className="application-message">
             <header>
-              <strong>{m.author?.display_name ?? "Room"}</strong>
-              <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleString()}</time>
+              <strong>{m.author?.display_name ?? t("Room")}</strong>
+              {participantKind(m.author?.kind) && (
+                <span className="application-author-kind">
+                  {t(participantKind(m.author?.kind))}
+                </span>
+              )}
+              <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleString(locale)}</time>
             </header>
-            <p>{m.deleted ? "Message deleted" : m.text}</p>
+            <p>{m.deleted ? t("Message deleted") : m.text}</p>
             {!thread && !m.deleted && (
               <button onClick={() => setThread(m)}>
-                {m.reply_count ? `${m.reply_count} replies` : "Reply"}
+                {m.reply_count
+                  ? t("Replies: {count}", {
+                      count: new Intl.NumberFormat(locale).format(m.reply_count),
+                    })
+                  : t("Reply")}
               </button>
             )}
           </article>
         ))}
       </div>
       <form onSubmit={send} className="application-composer">
-        <label htmlFor="room-message">{thread ? "Reply to thread" : "Message the room"}</label>
+        <label htmlFor="room-message">
+          {thread ? t("Reply to thread") : t("Message the room")}
+        </label>
         <textarea
           id="room-message"
           value={text}
           onChange={(e) => setText(e.target.value)}
           maxLength={40000}
           rows={3}
-          placeholder="Write a message. Mention @handle to invite an agent."
+          placeholder={t("Write a message. Mention @handle to invite an agent.")}
         />
         <button className="primary" disabled={busy || !text.trim()}>
-          {busy ? "Sending…" : "Send message"}
+          {busy ? t("Sending…") : t("Send message")}
         </button>
       </form>
     </section>
@@ -316,6 +478,7 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
 }
 type MemoryFile = { path: string; is_directory: boolean; size_bytes: number };
 function ApplicationMemory({ resource }: { resource: Resource }) {
+  const { t } = usePresentation();
   const [directory, setDirectory] = useState("/"),
     [files, setFiles] = useState<MemoryFile[]>([]),
     [selected, setSelected] = useState<string>(),
@@ -377,12 +540,12 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
     <section className="application-memory">
       <header>
         <span className="application-eyebrow">
-          Shared memory · {resource.writable ? "Read and write" : "Read only"}
+          {t("Shared memory ·")} {resource.writable ? t("Read and write") : t("Read only")}
         </span>
         <h1>{resource.name}</h1>
-        <p>Files shared with this application’s people and agents.</p>
+        <p>{t("Files shared with this application’s people and agents.")}</p>
       </header>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{t(error)}</p>}
       <div className="application-memory-browser">
         <aside>
           <div className="application-path">
@@ -397,7 +560,7 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
             </button>
             <code>{directory}</code>
           </div>
-          {files.length === 0 && <p>No files in this folder.</p>}
+          {files.length === 0 && <p>{t("No files in this folder.")}</p>}
           {files.map((f) => (
             <button
               key={f.path}
@@ -415,7 +578,7 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
                 void write(true);
               }}
             >
-              <label htmlFor="new-file">New file</label>
+              <label htmlFor="new-file">{t("New file")}</label>
               <input
                 id="new-file"
                 value={newName}
@@ -423,7 +586,7 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
                 placeholder="notes.md"
                 maxLength={200}
               />
-              <button disabled={busy || !newName.trim()}>Create file</button>
+              <button disabled={busy || !newName.trim()}>{t("Create file")}</button>
             </form>
           )}
         </aside>
@@ -432,7 +595,7 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
             <>
               <h2>{selected}</h2>
               <textarea
-                aria-label="File content"
+                aria-label={t("File content")}
                 readOnly={!resource.writable}
                 value={content}
                 onChange={(e) => {
@@ -444,12 +607,12 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
               {resource.writable && (
                 <div className="application-actions">
                   <button className="primary" disabled={busy} onClick={() => void write(false)}>
-                    Save changes
+                    {t("Save changes")}
                   </button>
                   <button
                     disabled={busy}
                     onClick={async () => {
-                      if (!confirm(`Delete ${selected}?`)) return;
+                      if (!confirm(t("Delete {name}?", { name: selected }))) return;
                       setBusy(true);
                       try {
                         await request(`${base}?path=${encodeURIComponent(selected)}`, {
@@ -464,15 +627,17 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
                       }
                     }}
                   >
-                    Delete file
+                    {t("Delete file")}
                   </button>
-                  {saved && <span role="status">Saved</span>}
+                  {saved && <span role="status">{t("Saved")}</span>}
                 </div>
               )}
             </>
           ) : (
             <p className="application-empty">
-              Select a file to read{resource.writable ? " or edit" : ""}.
+              {resource.writable
+                ? t("Select a file to read or edit.")
+                : t("Select a file to read.")}
             </p>
           )}
         </div>

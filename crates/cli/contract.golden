@@ -77,9 +77,15 @@ agents upsert	--capabilities --communication --completion-check --context-revisi
 agents validate	--remote <file>!
 agents view get	--agent-id! --context-revision --reason
 agents view replace	--agent-id! --context-revision --reason --revision! --view!
+applications agent-grants create	--application-id! --can-create --can-invite --can-post --context-revision --expires-in-days --handle! --name! --reason
+applications agent-grants list	--application-id! --context-revision --reason
+applications agent-grants revoke	--application-id! --context-revision --grant-id! --reason
 applications create	--config --context-revision --description --name! --reason --resources --slug!
 applications get	--application-id! --context-revision --reason
 applications list	--context-revision --include-archived --reason
+applications participants agent-grants create	--application-id! --context-revision --expires-in-days --participant-id! --reason
+applications participants list	--application-id! --context-revision --reason
+applications participants update	--active! --application-id! --can-create! --can-invite! --can-post --context-revision --participant-id! --reason
 applications resources create	--agent-id --application-id! --context-revision --kind! --name! --reason --slug! --version!
 applications status	--application-id! --context-revision --reason --status! --version!
 applications update	--application-id! --config --context-revision --description --name! --reason --resources --slug! --version!
@@ -301,7 +307,7 @@ orgs quality-monitoring scores list	--context-revision --org! --reason
 orgs quality-monitoring scores review	--agrees! --context-revision --note --org! --reason --score!
 orgs resolve	--context-revision --id! --reason
 orgs select
-orgs update	--agentid-agents-per-owner --background-limits --base-harness-id --chat-model-id --coding-model-id --context-revision --default-harness-id --default-harness-name --default-model-id --default-provider-per-service --monthly-agent-limit --monthly-session-limit --name --org! --quality-monitoring --reason --research-model-id --self-healing --small-model-id --system-decisions --tool-approval-policy --web-search-defaults
+orgs update	--agentid-agents-per-owner --background-limits --base-harness-id --chat-model-id --coding-model-id --coding-model-request-defaults --context-revision --default-harness-id --default-harness-name --default-model-id --default-model-request-defaults --default-provider-per-service --monthly-agent-limit --monthly-session-limit --name --org! --quality-monitoring --reason --research-model-id --research-model-request-defaults --self-healing --small-model-id --small-model-request-defaults --system-decisions --tool-approval-policy --web-search-defaults
 plugin-marketplaces create	--context-revision --name! --reason --source! --source-type!
 plugin-marketplaces delete	--context-revision --id --reason <id>
 plugin-marketplaces get	--context-revision --id --reason <id>

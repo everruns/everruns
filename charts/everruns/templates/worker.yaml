@@ -50,6 +50,7 @@ spec:
             {{- include "everruns.valkeyEnv" . | nindent 12 }}
             {{- include "everruns.egressProxyEnv" . | nindent 12 }}
             {{- include "everruns.sandboxEnv" . | nindent 12 }}
+            {{- include "everruns.utilityLlmEnv" . | nindent 12 }}
             {{- with .Values.otel.endpoint }}
             - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
             {{- end }}

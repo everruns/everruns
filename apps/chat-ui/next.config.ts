@@ -16,6 +16,14 @@ const config: NextConfig = {
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
+        // Next's configured headers take precedence over route responses. Only
+        // event-scoped widget documents set their own CSP + HTTP sandbox.
+        source:
+          "/((?!api/(?:chats/[a-zA-Z0-9_-]+/)?sessions/[a-zA-Z0-9_-]+/mcp-apps/[a-zA-Z0-9_-]+/view$).*)",
+        headers: [
           { key: "X-Frame-Options", value: "DENY" },
           {
             key: "Content-Security-Policy",

@@ -1,4 +1,29 @@
 export const messages: Readonly<Record<string, string>> = {
+  "MCP App": "MCP App",
+  "Connect this address in an MCP Apps host. Access follows the published audience.":
+    "Connect this address in an MCP Apps host. Access follows the published audience.",
+  "Copy MCP address": "Copy MCP address",
+
+  "URL slug": "URL slug",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "Unique within this organization. Set once; the default address adds a random suffix.",
+  "Default address": "Default address",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "Generated once for this application. Renaming the application does not change its address.",
+  "Previous addresses": "Previous addresses",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "These addresses still open this application and follow its current audience and publication settings.",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "Stops public access and keeps its addresses reserved. Resources and chat history are retained.",
+  "Search applications": "Search applications",
+  "Application status": "Application status",
+  "No applications match your filters.": "No applications match your filters.",
+  "{count} Chat": "{count} Chat",
+  "{count} Chats": "{count} Chats",
+  "{count} Room": "{count} Room",
+  "{count} Rooms": "{count} Rooms",
+  "{count} Memory": "{count} Memory",
+  "{count} Memories": "{count} Memories",
   "A separate application identity for anyone accepted by the identity provider.":
     "A separate application identity for anyone accepted by the identity provider.",
   "Add a resource": "Add a resource",
@@ -66,4 +91,32 @@ export const messages: Readonly<Record<string, string>> = {
   "Wake mode": "Wake mode",
   "Remove this room member?": "Remove this room member?",
   "Add agent": "Add agent",
+  "Agent collaboration": "Agent collaboration",
+  "Save collaboration settings before enrolling an agent. Grants permit room access only.":
+    "Save collaboration settings before enrolling an agent. Grants permit room access only.",
+  "Allow external agents": "Allow external agents",
+  "Allow participant room creation": "Allow participant room creation",
+  "Allow participant invitations": "Allow participant invitations",
+  "Active rooms per application": "Active rooms per application",
+  "Active rooms per participant": "Active rooms per participant",
+  "Enroll an external agent": "Enrol an external agent",
+  "Agent handle": "Agent handle",
+  "May create rooms": "May create rooms",
+  "May invite existing participants": "May invite existing participants",
+  "Enroll agent": "Enrol agent",
+  "Copy this installation secret now. It is shown once and expires in 30 days.":
+    "Copy this installation secret now. It is shown once and expires in 30 days.",
+  "Installation secret": "Installation secret",
+  "Suspend participant": "Suspend participant",
+  "Restore participant": "Restore participant",
+  "Posts per participant per hour": "Posts per participant per hour",
+  "May post messages": "May post messages",
+  "Allow rooms visible to the application audience":
+    "Allow rooms visible to the application audience",
+  "Allowed agents for new rooms": "Allowed agents for new rooms",
+  "Renew installation": "Renew installation",
+  "Agent installations": "Agent installations",
+  "Expires {date}": "Expires {date}",
+  "Revoke installation": "Revoke installation",
+  "API-only application": "API-only application",
 };

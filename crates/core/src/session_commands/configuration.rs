@@ -20,14 +20,14 @@ pub struct SessionConfiguration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<Vec<everruns_contracts::CapabilityRef>>,
     /// Replace the live model selection; `Some(None)` returns to the Agent's
-    /// model. A credential-free provider key and model id, never provider
-    /// construction material.
+    /// model. Credential-free identity and its low-precedence request defaults
+    /// move together; provider construction material is never accepted.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "nullable_patch"
     )]
-    pub model: Option<Option<everruns_contracts::model_spec::ModelSpec>>,
+    pub model: Option<Option<everruns_contracts::ModelBinding>>,
     /// Replace the live reasoning effort; `Some(None)` returns to effort
     /// carried by message controls.
     #[serde(
@@ -156,10 +156,15 @@ mod tests {
 
     #[test]
     fn live_selections_merge_round_trip_and_clear_explicitly() {
+        let binding = everruns_contracts::ModelBinding::from(ModelSpec::on("team", "large"))
+            .with_request_defaults(
+                everruns_contracts::ModelRequestDefaults::default()
+                    .with_reasoning_effort(everruns_contracts::ReasoningEffort::Low),
+            );
         let mut retained = SessionConfiguration::default();
         retained.merge(SessionConfiguration {
             capabilities: Some(vec![everruns_contracts::CapabilityRef::new("overlay")]),
-            model: Some(Some(ModelSpec::on("team", "large"))),
+            model: Some(Some(binding.clone())),
             reasoning_effort: Some(Some(everruns_contracts::ReasoningEffort::High)),
             ..Default::default()
         });
@@ -170,7 +175,7 @@ mod tests {
         });
         let decoded: SessionConfiguration =
             serde_json::from_value(serde_json::to_value(&retained).unwrap()).unwrap();
-        assert_eq!(decoded.model, Some(Some(ModelSpec::on("team", "large"))));
+        assert_eq!(decoded.model, Some(Some(binding)));
         assert_eq!(
             decoded.reasoning_effort,
             Some(Some(everruns_contracts::ReasoningEffort::High))

@@ -24,3 +24,9 @@ draft. In Slack you get a picture of the view and an **Open interactive view**
 button. Turn it off, or keep it to the console, per server under
 **Interactive views**. See
 [Interactive views](/features/mcp/#interactive-views-mcp-apps).
+
+## Update 2026-11-29
+
+Application chats and Work Chat now show these views with **On**. **Console
+only** keeps them in management. Publications also expose a
+[focused MCP App](/changelog/2026-11-29-publish-and-host-mcp-apps/).

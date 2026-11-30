@@ -126,6 +126,11 @@ pub enum Command {
     /// Reserve `session`'s next provider call; the reply is the Engine's
     /// budget reading.
     Reserve { session: SessionId, now_ms: i64 },
+    /// Hold `session` with its budgets' reading, or release it (`state_spend.rs`).
+    SpendHold {
+        session: SessionId,
+        hold: Option<serde_json::Value>,
+    },
     /// Engine's claim: a new epoch for `holder` on `node`, if the session
     /// owes work and no unexpired epoch holds it.
     Claim {
@@ -920,31 +925,10 @@ impl ShardState {
                     }
                 }
             }
-            Command::Grant {
-                tenant,
-                grant_id,
-                grant,
-            } => {
-                if self.allowances.grant(&tenant, &grant_id, grant) {
-                    Response::Ok
-                } else {
-                    Response::Duplicate
-                }
-            }
-            Command::Allowance {
-                tenant,
-                request,
-                grant,
-                refused,
-                closed,
-            } => {
-                let allowance = self.allowances.tenants.entry(tenant).or_default();
-                if allowance.answered(request, grant, refused, &closed) {
-                    Response::Ok
-                } else {
-                    Response::Duplicate
-                }
-            }
+            command @ (Command::Grant { .. }
+            | Command::Allowance { .. }
+            | Command::Reserve { .. }
+            | Command::SpendHold { .. }) => self.apply_spend(command),
             Command::Config {
                 org,
                 update,
@@ -984,21 +968,6 @@ impl ShardState {
                 self.feed
                     .report(index, self.sessions.values(), self.forwarded.len(), &report);
                 Response::Ok
-            }
-            Command::Reserve { session, now_ms } => {
-                let Some(state) = self.sessions.get(&session) else {
-                    return self.missing(session);
-                };
-                // A prepared copy runs nothing. A frozen one may: its epoch
-                // runs on to the next step boundary, and that step's call
-                // is reserved here, where it settles.
-                if state.placement == Placement::Prepared {
-                    return Response::Frozen;
-                }
-                let tenant = state.tenant.clone();
-                Response::Value {
-                    value: self.allowances.reserve(tenant.as_deref(), session, now_ms),
-                }
             }
             Command::Renew {
                 session,
@@ -1483,6 +1452,9 @@ impl ShardState {
 
 #[path = "state_session.rs"]
 mod session;
+
+#[path = "state_spend.rs"]
+mod spend;
 
 #[path = "tap.rs"]
 mod tap;

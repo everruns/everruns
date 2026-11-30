@@ -42,6 +42,7 @@ pub(crate) trait TitleGenerator: Send + Sync {
         org_id: i64,
         session_id: SessionId,
         model_id: ModelId,
+        defaults: everruns_contracts::ModelRequestDefaults,
         input: String,
     ) -> Result<GeneratedTitle>;
 }
@@ -59,6 +60,7 @@ impl TitleGenerator for LlmTitleGenerator {
         org_id: i64,
         session_id: SessionId,
         model_id: ModelId,
+        defaults: everruns_contracts::ModelRequestDefaults,
         input: String,
     ) -> Result<GeneratedTitle> {
         // Resolve the current binding directly. A disabled or
@@ -96,6 +98,12 @@ impl TitleGenerator for LlmTitleGenerator {
         let driver = self.drivers.create_chat_driver(&provider_config)?;
         let mut config = LlmCallConfig::new(&row.model_id);
         config.max_tokens = Some(256);
+        config.reasoning_effort = defaults.reasoning_effort.filter(|effort| {
+            crate::domains::models::catalog::profile(row.provider_metadata.as_ref())
+                .filter(|profile| profile.reasoning)
+                .and_then(|profile| profile.reasoning_effort)
+                .is_some_and(|config| config.values.iter().any(|value| value.value == *effort))
+        });
         config
             .metadata
             .insert("purpose".into(), CAPABILITY_ID.into());
@@ -220,29 +228,26 @@ impl AutomaticSessionTitlesListener {
         } else {
             serde_json::from_value(cap.config_value().clone())?
         };
-        let preferred = match config.model_id {
-            Some(TitleModelSelection::Model(id)) => Some(id),
-            Some(TitleModelSelection::Default(TitleModelDefault::Session)) => None,
-            None => self
-                .db
-                .get_organization_settings(org_id)
+        use crate::domains::organizations::model_defaults::{ModelDefaultRole, ModelSelection};
+        let selection = match config.model_id {
+            Some(TitleModelSelection::Model(id)) => ModelSelection::explicit(id),
+            Some(TitleModelSelection::Default(TitleModelDefault::Session)) => {
+                crate::domains::organizations::model_defaults::session_selection(
+                    &self.db, org_id, &session,
+                )
                 .await?
-                .and_then(|settings| settings.small_model_id),
-        };
-        let model_id = match preferred {
-            Some(id) => id,
-            None => {
-                let stored = self
-                    .sessions
-                    .get_for_worker(&everruns_core::Caller::internal(org_id), session_id.uuid())
-                    .await?
-                    .context("Session unavailable")?;
-                self.sessions
-                    .resolved_model_id(org_id, &stored)
-                    .await?
-                    .context("Session model unavailable")?
             }
+            None => match ModelSelection::job(&self.db, org_id, ModelDefaultRole::Small).await? {
+                Some(selection) => selection,
+                None => {
+                    crate::domains::organizations::model_defaults::session_selection(
+                        &self.db, org_id, &session,
+                    )
+                    .await?
+                }
+            },
         };
+        let model_id = selection.catalog_id().context("Title model unavailable")?;
         let budget = crate::domains::budgets::BudgetService::new(self.db.clone())
             .check_budgets_for_session(
                 org_id,
@@ -269,7 +274,13 @@ impl AutomaticSessionTitlesListener {
         };
         let generated = tokio::time::timeout(
             Duration::from_secs(30),
-            self.generator.generate(org_id, session_id, model_id, input),
+            self.generator.generate(
+                org_id,
+                session_id,
+                model_id,
+                selection.request_defaults,
+                input,
+            ),
         )
         .await
         .context("Title generation timed out")??;

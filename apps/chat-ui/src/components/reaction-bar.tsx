@@ -1,4 +1,5 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 import { useState } from "react";
 import { QUICK_REACTIONS, type Reaction } from "./reactions";
 
@@ -13,6 +14,7 @@ export function ReactionBar({
   /** The latest reply keeps its button visible (touch friendly). */
   alwaysShowButton: boolean;
 }) {
+  const { t, locale } = usePresentation();
   const [open, setOpen] = useState(false);
   return (
     <div className={alwaysShowButton || reactions.length ? "reactions shown" : "reactions"}>
@@ -21,7 +23,7 @@ export function ReactionBar({
           key={reaction.emoji}
           className={reaction.me ? "reaction mine" : "reaction"}
           aria-pressed={reaction.me}
-          aria-label={`${reaction.emoji} ${reaction.count}${reaction.agent ? ", including the agent" : ""}`}
+          aria-label={`${reaction.emoji} ${new Intl.NumberFormat(locale).format(reaction.count)}${reaction.agent ? t(", including the agent") : ""}`}
           onClick={() => onToggle(reaction.emoji, !reaction.me)}
         >
           <span>{reaction.emoji}</span> {reaction.count}
@@ -29,7 +31,7 @@ export function ReactionBar({
       ))}
       <button
         className="reaction add"
-        aria-label="Add reaction"
+        aria-label={t("Add reaction")}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >

@@ -834,6 +834,12 @@ pub fn declared(name: &str) -> Change {
             Change::Exempt("session resources are the session's working state")
         }
 
+        "create_application_agent_grant"
+        | "create_application_participant_grant"
+        | "revoke_application_agent_grant"
+        | "update_application_participant" => Change::Exempt(
+            "Application authority has atomic payload-free application_access_audit entries; installation secrets never enter entity history",
+        ),
         "create_scoped_credential"
         | "revoke_scoped_credential"
         | "grant_resource_access"

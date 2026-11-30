@@ -8,6 +8,9 @@ use super::*;
 pub(crate) fn grpc_status_to_error(status: tonic::Status) -> AgentLoopError {
     let msg = status.message().to_string();
     match status.code() {
+        tonic::Code::NotFound if msg == "Model not configured" => {
+            AgentLoopError::model_not_configured()
+        }
         tonic::Code::NotFound => {
             // The control plane names a deleted session as `Session not
             // found: <id>` (e.g. an event write after the delete, EVE-1235);
@@ -54,5 +57,16 @@ pub(crate) fn grpc_status_to_error(status: tonic::Status) -> AgentLoopError {
         // (THREAT[TM-TRIGGER-006]: no internal detail).
         tonic::Code::PermissionDenied => AgentLoopError::refused(msg),
         _ => AgentLoopError::store(format!("gRPC error ({}): {msg}", status.code())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_missing_model_stays_actionable_and_is_not_retried_as_a_store_failure() {
+        let error = grpc_status_to_error(tonic::Status::not_found("Model not configured"));
+        assert!(matches!(error, AgentLoopError::ModelNotConfigured));
+        assert!(error.is_non_retryable());
     }
 }

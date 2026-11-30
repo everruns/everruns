@@ -12,7 +12,8 @@
 # Built by .github/workflows/agentd-image.yml from binaries compiled in the
 # bookworm userland this runtime base ships (glibc must match), the way
 # docker/Dockerfile.prebuilt is. Expects ./bin/agentd-testnode and
-# ./bin/agentd-drive in the build context. amd64 only: the EKS node pools are.
+# ./bin/agentd-drive in the build context. amd64 for the EKS node pools; arm64
+# (tag <sha>-arm64) for local kind clusters on Apple silicon.
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 
 WORKDIR /app

@@ -28,6 +28,10 @@ impl SessionService {
             .get_session(org_id, parent_id)
             .await?
             .ok_or_else(|| ResourceNotFoundError::new("Session"))?;
+        let helper_model_binding = parent_row
+            .helper_model_binding
+            .clone()
+            .map(|binding| binding.0);
         let parent = Self::row_to_session(parent_row, &caller.org_public_id, None);
 
         if !crate::domains::sessions::platform_chat_owner_matches_session(&self.db, caller, &parent)
@@ -155,6 +159,7 @@ impl SessionService {
                 // chat thread is still a chat thread.
                 parent.source,
                 req,
+                helper_model_binding,
             )
             .await?;
 

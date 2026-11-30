@@ -38,6 +38,7 @@ pub struct ChannelApiState {
     pub runtime_auth: Option<crate::auth::AuthState>,
     /// Downloads files callers send by URL; without it they become notes.
     pub egress: Option<Arc<dyn everruns_core::EgressService>>,
+    pub command_service: Option<Arc<crate::domains::session_commands::SessionCommandService>>,
 }
 
 impl ChannelApiState {
@@ -59,9 +60,18 @@ impl ChannelApiState {
             rate_limiter,
             auth_verifier: ChannelAuthVerifier::new(),
             sse_tracker,
+            command_service: None,
             runtime_auth: None,
             egress: None,
         }
+    }
+
+    pub fn with_command_service(
+        mut self,
+        service: Arc<crate::domains::session_commands::SessionCommandService>,
+    ) -> Self {
+        self.command_service = Some(service);
+        self
     }
 
     pub fn with_session_service(mut self, service: Arc<SessionService>) -> Self {

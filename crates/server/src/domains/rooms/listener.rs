@@ -60,6 +60,14 @@ impl everruns_core::event_listeners::EventListener for RoomPostListener {
     }
 
     async fn on_event(&self, event: &everruns_core::Event) {
+        match super::dispatch::queue_event(&self.db, event).await {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error,"could not queue Room post");
+                return;
+            }
+        }
         let Some(services) = self.services.get() else {
             return;
         };
@@ -119,6 +127,11 @@ pub(crate) async fn post_from_session(
     else {
         return Ok(None);
     };
+    let application_live:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM application_rooms r JOIN applications a ON a.id=r.application_id WHERE r.room_id=$1 AND a.status<>'published')")
+        .bind(room.id.uuid()).fetch_one(db.database().tx_pool()).await?;
+    if !application_live {
+        return Ok(None);
+    }
     let view = RoomView::load(db, room).await?;
     let thread_id = match binding.last_wake_thread_id {
         Some(thread) => Some(thread),
@@ -145,7 +158,9 @@ pub(crate) async fn post_from_session(
         // Already posted.
         return Ok(None);
     };
-    if let Some((sessions, messages)) = services {
+    if !super::dispatch::is_application_room(db, view.room.id).await?
+        && let Some((sessions, messages)) = services
+    {
         wake_agents(
             &Waker {
                 db,

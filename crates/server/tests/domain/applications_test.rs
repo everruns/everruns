@@ -6,6 +6,8 @@ use everruns_core::DEFAULT_ORG_ID;
 use everruns_server::domains::applications::ApplicationInput;
 use serde_json::{Value, json};
 
+mod collaboration;
+
 async fn chat(server: &TestServer) -> String {
     let agent:Value=server.post("/v1/platform/agents",json!({"name":format!("app-agent-{}",uuid::Uuid::new_v4().simple()),"system_prompt":"Help"})).await.assert_success().json();
     let agent = agent["id"].as_str().unwrap();
@@ -463,7 +465,7 @@ async fn application_rooms_and_memory_enforce_resource_access_and_attribution() 
         None,
     )
     .await
-    .assert_status(StatusCode::FORBIDDEN);
+    .assert_status(StatusCode::NOT_FOUND);
 }
 #[test]
 fn application_configuration_rejects_unsafe_names_and_unimplemented_automation() {
@@ -481,19 +483,20 @@ fn application_configuration_rejects_unsafe_names_and_unimplemented_automation()
         everruns_server::domains::applications::ApplicationConfig::default().membership,
         everruns_server::domains::agent_channels::record::work_chat::WorkChatMembership::OrgUsers
     );
-    for slug in [
-        "login",
-        "api",
-        "-bad",
-        "example.com",
-        "ab",
-        "ab--",
-        "abcdefghij",
-    ] {
+    for slug in ["-bad", "example.com", "ab", "ab--"] {
         let mut value = input(json!([]));
         value["slug"] = json!(slug);
         let mut request: ApplicationInput = serde_json::from_value(value).unwrap();
         assert!(request.prepare().is_err(), "{slug}");
+    }
+    for slug in ["login", "api", "abcdefghij"] {
+        let mut value = input(json!([]));
+        value["slug"] = json!(slug);
+        let mut request: ApplicationInput = serde_json::from_value(value).unwrap();
+        assert!(
+            request.prepare().is_ok(),
+            "org-scoped slug {slug} is not a hostname"
+        );
     }
     let mut value = input(json!([]));
     value["config"]["automations"] = json!(true);
@@ -884,5 +887,343 @@ async fn application_rejects_foreign_organization_resources_atomically() {
             .await
             .unwrap()
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn application_mcp_uses_only_bound_consumer_chats_and_stops_when_unpublished() {
+    let server = TestServer::in_memory().await;
+    let channel = chat(&server).await;
+    let app = publish_fixture(
+        &server,
+        input(json!([{"kind":"chat","slug":"planner","name":"Planner","resource_id":channel}])),
+    )
+    .await;
+    let id = app["id"]
+        .as_str()
+        .unwrap()
+        .parse::<ApplicationId>()
+        .unwrap();
+    let path = format!("/mcp/applications/{id}");
+    let metadata: Value = server
+        .get(&format!("/.well-known/oauth-protected-resource{path}"))
+        .await
+        .assert_success()
+        .json();
+    let resource = metadata["resource"].as_str().unwrap();
+    let user = server
+        .db
+        .get_user(everruns_server::auth::middleware::AuthUser::anonymous().id)
+        .await
+        .unwrap()
+        .unwrap();
+    let jwt = everruns_server::auth::jwt::JwtService::new(
+        everruns_server::auth::AuthConfig::default().jwt,
+    );
+    let bearer = jwt
+        .generate_mcp_access_token(user.id, &user.email, &user.name, &[], resource)
+        .unwrap();
+    call(&server, Method::GET, &path, Some(&bearer), None)
+        .await
+        .assert_status(StatusCode::METHOD_NOT_ALLOWED);
+    let request = |chat: &str| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_action","arguments":{"action":"sessions.create","chat":chat}}});
+    let created: Value = call(
+        &server,
+        Method::POST,
+        &path,
+        Some(&bearer),
+        Some(request("planner")),
+    )
+    .await
+    .assert_success()
+    .json();
+    assert!(
+        created["result"]["structuredContent"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("session_"),
+        "{created}"
+    );
+    let unknown: Value = call(
+        &server,
+        Method::POST,
+        &path,
+        Some(&bearer),
+        Some(request("another-app")),
+    )
+    .await
+    .assert_success()
+    .json();
+    assert_eq!(unknown["result"]["isError"], true);
+    let standalone_resource =
+        resource.split("/mcp/").next().unwrap().to_string() + "/mcp/work-chats/" + &channel;
+    let standalone = jwt
+        .generate_mcp_access_token(user.id, &user.email, &user.name, &[], &standalone_resource)
+        .unwrap();
+    call(
+        &server,
+        Method::POST,
+        &format!("/mcp/work-chats/{channel}"),
+        Some(&standalone),
+        Some(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})),
+    )
+    .await
+    .assert_status(StatusCode::FORBIDDEN);
+    let changed = server
+        .db
+        .set_application_status(
+            DEFAULT_ORG_ID,
+            id,
+            app["version"].as_i64().unwrap(),
+            "draft",
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed.status, "draft");
+    call(
+        &server,
+        Method::POST,
+        &path,
+        Some(&bearer),
+        Some(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn application_slugs_are_org_scoped_and_hosts_remain_stable() {
+    let server = TestServer::in_memory().await;
+    let body = input(json!([]));
+    let app: Value = server
+        .post("/v1/platform/applications", body.clone())
+        .await
+        .assert_success()
+        .json();
+    let id: ApplicationId = app["id"].as_str().unwrap().parse().unwrap();
+    let original = server
+        .db
+        .application(DEFAULT_ORG_ID, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        original
+            .default_host_label
+            .starts_with(&format!("{}-", original.slug))
+    );
+    let suffix = original.default_host_label.rsplit('-').next().unwrap();
+    assert_eq!(suffix.len(), 12);
+    assert!(suffix.bytes().all(|c| c.is_ascii_hexdigit()));
+    assert!(app["url_aliases"].as_array().unwrap().is_empty());
+    server
+        .post("/v1/platform/applications", body.clone())
+        .await
+        .assert_status(StatusCode::CONFLICT);
+
+    let other = server
+        .db
+        .create_organization(everruns_server::storage::CreateOrganizationRow {
+            public_id: format!("org_{}", uuid::Uuid::new_v4().simple()),
+            name: "Other organization".into(),
+            created_by: None,
+        })
+        .await
+        .unwrap();
+    let other_id = ApplicationId::new();
+    server
+        .db
+        .save_application(
+            other.org_id,
+            other_id,
+            serde_json::from_value(body.clone()).unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+    let other_row = server
+        .db
+        .application(other.org_id, other_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(other_row.slug, original.slug);
+    assert_ne!(other_row.default_host_label, original.default_host_label);
+    server
+        .get(&format!("/v1/platform/applications/{other_id}"))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+
+    let mut renamed = body.clone();
+    renamed["name"] = json!("Renamed studio");
+    renamed["version"] = json!(1);
+    server
+        .patch(&format!("/v1/platform/applications/{id}"), renamed)
+        .await
+        .assert_success();
+    assert_eq!(
+        server
+            .db
+            .application(DEFAULT_ORG_ID, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .default_host_label,
+        original.default_host_label
+    );
+    server
+        .db
+        .set_application_status(DEFAULT_ORG_ID, id, 2, "published")
+        .await
+        .unwrap();
+    server
+        .get(&format!(
+            "/v1/application-hosts/{}",
+            original.default_host_label
+        ))
+        .await
+        .assert_success();
+    server
+        .get(&format!("/v1/application-hosts/{}", original.slug))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    server
+        .db
+        .set_application_status(DEFAULT_ORG_ID, id, 3, "draft")
+        .await
+        .unwrap();
+    server
+        .get(&format!(
+            "/v1/application-hosts/{}",
+            original.default_host_label
+        ))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn application_address_migration_preserves_aliases_and_revocation() {
+    use everruns_server::storage::Database;
+    // The historical fixture helper replays the pre-baseline legacy history.
+    // Start empty and apply current timestamped migrations up to this change.
+    let fixture = crate::test_harness::database_migrated_before(0).await;
+    let mut migrator = everruns_server::setup::migrations::migrator();
+    migrator.migrations = migrator
+        .migrations
+        .iter()
+        .filter(|migration| migration.version < 20261130003937)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    migrator.run(&fixture.pool).await.unwrap();
+    let org: i64 = sqlx::query_scalar(
+        "INSERT INTO organizations(public_id,name) VALUES($1,'Address migration') RETURNING org_id",
+    )
+    .bind(format!("org_{}", uuid::Uuid::new_v4().simple()))
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    let id = ApplicationId::new();
+    let legacy = format!("studio-{}", uuid::Uuid::new_v4().simple());
+    sqlx::query("INSERT INTO applications(id,org_id,slug,name,status,config) VALUES($1,$2,$3,'Studio','published',$4)")
+        .bind(id.uuid()).bind(org).bind(&legacy).bind(json!({"membership":"open"})).execute(&fixture.pool).await.unwrap();
+    // Keep one physical connection alive across the schema change. Even an
+    // empty result prepares SELECT *, whose cached result type changes when
+    // the migration adds a column. Workers and standalone Work Chats keep
+    // using these lookups during a coordinated API cutover.
+    let runtime_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .max_lifetime(None)
+        .idle_timeout(None)
+        .connect(&fixture.url())
+        .await
+        .unwrap();
+    let runtime_db = Database::new(runtime_pool.clone());
+    let session = everruns_contracts::typed_id::SessionId::new();
+    let channel = uuid::Uuid::new_v4();
+    assert!(
+        runtime_db
+            .application_for_session(org, session)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        runtime_db
+            .application_for_channel(channel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    sqlx::raw_sql(include_str!(
+        "../../migrations/20261130003937_application_host_bindings.sql"
+    ))
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    assert!(
+        runtime_db
+            .application_for_session(org, session)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        runtime_db
+            .application_for_channel(channel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    runtime_pool.close().await;
+    let db = Database::new(fixture.pool.clone());
+    let row = db.application(org, id).await.unwrap().unwrap();
+    assert_ne!(row.default_host_label, legacy);
+    assert_eq!(
+        db.application_by_host(&legacy).await.unwrap().unwrap().id,
+        id.uuid()
+    );
+    assert_eq!(
+        db.application_by_host(&row.default_host_label)
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        id.uuid()
+    );
+    // A second Application cannot claim an old address, even in another org.
+    let conflicting = sqlx::query(
+        "INSERT INTO application_host_bindings(host_label,application_id) VALUES($1,$2)",
+    )
+    .bind(&legacy)
+    .bind(ApplicationId::new().uuid())
+    .execute(&fixture.pool)
+    .await
+    .unwrap_err();
+    assert!(
+        conflicting
+            .as_database_error()
+            .unwrap()
+            .is_unique_violation()
+    );
+    db.set_application_status(org, id, 1, "archived")
+        .await
+        .unwrap();
+    assert!(db.application_by_host(&legacy).await.unwrap().is_none());
+    assert!(
+        db.application_by_host(&row.default_host_label)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    db.set_application_status(org, id, 2, "draft")
+        .await
+        .unwrap();
+    db.set_application_status(org, id, 3, "published")
+        .await
+        .unwrap();
+    assert_eq!(
+        db.application_by_host(&legacy).await.unwrap().unwrap().id,
+        id.uuid()
     );
 }

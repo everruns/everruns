@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { useChatModelSelection } from "@/hooks/use-chat-model-selection";
-import type { ModelWithProvider } from "@/lib/api/types";
+import type { ModelWithProvider, ModelRequestDefaults } from "@/lib/api/types";
 
 const RECENT_KEY = "everruns:chat:recent-models";
 
@@ -26,10 +26,12 @@ function renderSelection(
   models: ModelWithProvider[],
   {
     defaultModel,
+    defaultRequestDefaults,
     defaultModelLoading = false,
     modelsLoading = false,
   }: {
     defaultModel?: ModelWithProvider;
+    defaultRequestDefaults?: ModelRequestDefaults;
     defaultModelLoading?: boolean;
     modelsLoading?: boolean;
   } = {},
@@ -40,6 +42,7 @@ function renderSelection(
       sessionId: "session-1",
       models,
       defaultModel,
+      defaultRequestDefaults,
       defaultModelLoading,
       modelsLoading,
       reasoningEffort: "",
@@ -53,6 +56,30 @@ function renderSelection(
 describe("useChatModelSelection recent models", () => {
   beforeEach(() => {
     window.localStorage.clear();
+  });
+
+  it("shows the bound default effort only for its own model", () => {
+    const profile = {
+      reasoning: true,
+      reasoning_effort: {
+        values: [
+          { value: "low", name: "Low" },
+          { value: "medium", name: "Medium" },
+        ],
+        default: "medium",
+      },
+    } as ModelWithProvider["profile"];
+    const selected = makeModel("default", { profile });
+    const other = makeModel("other", { profile });
+    const { result } = renderSelection([selected, other], {
+      defaultModel: selected,
+      defaultRequestDefaults: { reasoning_effort: "low" },
+    });
+    expect(result.current.defaultEffortName).toBe("Low");
+    act(() => result.current.handleModelChange("other"));
+    expect(result.current.defaultEffortName).toBe("Medium");
+    act(() => result.current.handleModelChange("default"));
+    expect(result.current.defaultEffortName).toBe("Low");
   });
 
   it("records the selected model on persist, most recent first, capped at two", () => {

@@ -577,6 +577,23 @@
         "changes"
       ]
     },
+    "ModelRequestDefaults": {
+      "type": "object",
+      "description": "Low-precedence request values, resolved by the application or host.\n\nOrganization roles, presets and inheritance policy stay outside this value.\nAn absent effort leaves the provider's default untouched; it never means\n[`ReasoningEffort::None`], which explicitly requests reasoning be disabled.",
+      "properties": {
+        "reasoning_effort": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "NetworkAccessList": {
       "type": "object",
       "description": "Network access list controlling which hosts/URLs an agent session can reach.\n\n- `allowed`: if non-empty, only URLs matching these patterns are permitted.\n- `blocked`: URLs matching these patterns are always denied (takes precedence over allowed).\n\nPattern format:\n- `example.com` — exact domain match (any port, any path)\n- `*.example.com` — domain and all subdomains\n- `https://example.com/api/` — exact URL prefix (scheme + host + path)",
@@ -652,9 +669,33 @@
         "provider": {
           "type": "string",
           "description": "Stable provider name, such as openai or anthropic."
+        },
+        "request_defaults": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/ModelRequestDefaults",
+              "description": "Low-precedence request values for this exact model and provider account."
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
+    },
+    "ReasoningEffort": {
+      "type": "string",
+      "description": "Reasoning effort level for models that support it",
+      "enum": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     "ScopedMcpServer": {
       "type": "object",

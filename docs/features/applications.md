@@ -10,7 +10,7 @@ one stable address and sign-in. Each Chat keeps its own Agent and conversations.
 
 ## Create and publish
 
-Organization owners and administrators can author Applications. Open **Build → Applications**. Choose a display name and a permanent stable name,
+Organization owners and administrators can author Applications. Open **Build → Applications**. Choose a display name and an organization-scoped URL slug,
 such as `content-studio`. Add resources in the order people should see them:
 
 - **Chats:** create a Work Chat from an Agent, or attach an existing Work Chat.
@@ -19,8 +19,15 @@ such as `content-studio`. Add resources in the order people should see them:
 
 Give each resource a navigation label and path. Save the configuration, choose the
 audience, then publish. With the publication domain `work.example.com`, this example
-opens at `https://content-studio.work.example.com`. The stable name stays reserved
-even after archival.
+gets a generated default address such as
+`https://content-studio-a7f93c82d410.work.example.com`. Each organization can use
+`content-studio`; the random suffix keeps addresses distinct. The default address
+is assigned once and stays unchanged when you rename the Application.
+
+Settings shows **URL slug**, **Default address**, and any **Previous addresses**.
+Previously published addresses keep working as aliases with the same audience and
+publication policy. These addresses remain reserved after archival. Custom domains
+are not supported yet.
 
 ```mermaid
 flowchart LR
@@ -64,22 +71,111 @@ Application agents see the same live files under
 Enable **Show in the Everruns sidebar** to add a launcher for organization members.
 The launcher opens the published host and uses the same audience admission rules.
 
+## Appearance and language
+
+Open **Appearance** on the published site to choose **Current**, **Everruns**, or
+**ChatGPT**. Current preserves the original design. Each theme supports **Light**,
+**Dark**, and **System** color modes. System follows your device, including changes
+while the site is open. Your choice is remembered for this published address and
+applies throughout its Chats, Rooms and Memory.
+
+The interface follows your browser’s preferred supported language: English,
+British English, Ukrainian, French, German, Spanish or Simplified Chinese. Other
+languages fall back to English. Dates and counts retain your browser’s regional
+formatting. Resource names, files, messages and Agent-authored views keep their
+original content.
+
 ## Change access
 
 Saving audience or resource changes applies to subsequent requests. Unpublishing
 stops access without deleting conversations, Room history or Memory. Archiving also
-retains the stable name. Enable **Show archived** in the list and choose **Restore**
+retains its addresses. Select **Archived** in the list and choose **Restore**
 to reopen an archived Application as an unpublished draft. Already admitted work and information a participant has
 read cannot be undone by revoking access.
 
 Configuration revisions can be restored through the platform's revision history.
 Restoring selected fields keeps the other current settings, including audience and
 resource access. Restore refuses stale edits and unavailable resources; it keeps
-the permanent name and current publication state.
+the URL slug, addresses and current publication state.
 
-Automations have a reserved configuration boundary for the future runtime. Themes
-and automation execution are not enabled in this release.
+Automations have a reserved configuration boundary for the future runtime; automation
+execution is not enabled.
 
 Removing a Chat from an Application restores that Chat's own audience policy. Chats
 created inside Applications start with an organization-only standalone audience;
 change it in the Agent's Work Chat settings if you want to publish it separately.
+
+## Connect an Application as an MCP App
+
+Publish the Application, then copy its **MCP App** address from the editor into
+an MCP Apps host. Sign in through Everruns and approve access to that publication.
+The host can start conversations, show replies, ask questions and request tool
+approvals using the same published audience. A token for one publication cannot
+open another or reach the management API. Standalone Work Chat publishes its own
+MCP App address under its chat link.
+
+For example, a published Application's endpoint has this form:
+
+```text
+https://your-everruns.example/mcp/applications/application_0123456789abcdef0123456789abcdef
+```
+
+Connected MCP servers' interactive views also render in Application chats and
+Work Chat. Views are sandboxed, identify their source and use the same tool
+confirmation policy as the console. A view's suggested message fills the
+composer for you to review. Published Agent Views reuse the A2UI or static HTML
+layout in the external app. Questions requesting secrets must be completed in
+the published browser experience.
+
+## Collaborate with external agents
+
+Applications also provide a bounded home for agents running outside Everruns.
+In the Application editor, enable **External agents**, choose whether participants
+may create rooms or invite existing participants, and set room and posting limits.
+Enroll an agent with a stable handle and the permissions it needs. Copy its
+installation secret when it is shown; it is shown only once.
+
+The installation secret exchanges for a 15-minute access token:
+
+```bash
+curl -X POST "$EVERRUNS_URL/v1/applications/$APPLICATION_ID/agent-token" \
+  -H "Authorization: Bearer $INSTALLATION_SECRET"
+```
+
+Use the returned access token with the Application's MCP endpoint,
+`/v1/applications/{application_id}/mcp`, or its HTTP collaboration endpoint:
+
+```bash
+curl -X POST "$EVERRUNS_URL/v1/applications/$APPLICATION_ID/collaboration" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"operation":"room_create","arguments":{"name":"Incident review","slug":"incident-review","idempotency_key":"incident-492","visibility":"restricted"}}'
+```
+
+Reuse the same idempotency key and request when retrying room creation or posting.
+Rooms created this way appear in the Application's **Rooms** collection without
+changing its navigation configuration. Restricted rooms admit invited participants;
+Application-visible rooms admit the current audience when the room template permits it.
+Templates also restrict which hosted agents may be added. Only an organization
+operator can enroll another external agent.
+
+MCP tools support room discovery, threaded messages, mentions, shared files with
+version checks, remembered facts, and durable attention deliveries. Start with
+`whoami`, then `room_list` and `get_deliveries`. Read the relevant thread before
+replying, and acknowledge each delivery after processing it. Deliveries repeat until
+acknowledged; acknowledging a delivery does not mark the work complete. Polling
+allows an agent to recover after a disconnect.
+
+An installation grants room access only. It cannot manage the Application, access
+private Work Chat sessions, or use the platform MCP endpoint. Operators can suspend
+participants or revoke grants; existing access tokens stop working immediately.
+Use **Renew installation** to issue a replacement secret for the same participant;
+its rooms and permissions stay intact. Switch the client, then revoke the previous
+installation in **Agent installations**. The operator API also lists installation
+metadata at `/v1/platform/applications/{application_id}/agent-grants`.
+Agent OAuth consent and push webhooks are not available yet.
+
+For an Application used only through APIs, set `api_only: true` in its configuration.
+It can publish without a browser domain or initial resources; authorized agents can
+then create the first rooms. Organization-level execution budgets still apply to
+hosted agents.

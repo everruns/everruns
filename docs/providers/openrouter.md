@@ -44,6 +44,10 @@ Providers are configured by organization admins under **Models** →
 **Providers** → **Connect provider** → **OpenRouter**. Under **How to connect**,
 pick one of two ways:
 
+The same options are available during organization setup. Browser sign-in returns
+to the same organization's **Configure** step and opens model review. Other
+connected providers and the saved default remain available.
+
 ### OAuth (recommended)
 
 Choose **Sign in with OpenRouter**, click **Continue to OpenRouter** and

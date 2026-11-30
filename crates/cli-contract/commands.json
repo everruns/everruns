@@ -3766,12 +3766,141 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "create_application_agent_grant",
+    "path": [
+      "applications",
+      "agent-grants"
+    ],
+    "verb": "create",
+    "description": "Enroll an external agent in one Application and return its installation secret once.",
+    "method": "POST",
+    "http_path": "/v1/platform/applications/{application_id}/agent-grants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "can_create",
+        "long": "can-create",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow room creation within publisher policy."
+      },
+      {
+        "field": "can_invite",
+        "long": "can-invite",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow invitations of existing Application participants."
+      },
+      {
+        "field": "can_post",
+        "long": "can-post",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow this participant to post and edit shared content."
+      },
+      {
+        "field": "expires_in_days",
+        "long": "expires-in-days",
+        "kind": "integer",
+        "required": false,
+        "help": "Installation grant lifetime, at most 90 days."
+      },
+      {
+        "field": "handle",
+        "long": "handle",
+        "kind": "string",
+        "required": true,
+        "help": "Stable mention handle within this Application."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": true,
+        "help": "Human-readable display name."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Enroll an incident reviewer that can create rooms",
+        "command": "everruns applications agent-grants create --application-id application_01940000000070008000000000000001 --name 'Incident reviewer' --handle reviewer --can-create --expires-in-days 30"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "list_application_agent_grants",
+    "path": [
+      "applications",
+      "agent-grants"
+    ],
+    "verb": "list",
+    "description": "List agent installation metadata without secrets or secret hashes.",
+    "method": "GET",
+    "http_path": "/v1/platform/applications/{application_id}/agent-grants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Find active installations before rotating an agent secret",
+        "command": "everruns applications agent-grants list --application-id application_01940000000070008000000000000001"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "revoke_application_agent_grant",
+    "path": [
+      "applications",
+      "agent-grants"
+    ],
+    "verb": "revoke",
+    "description": "Revoke an agent installation and all access tokens naming it.",
+    "method": "DELETE",
+    "http_path": "/v1/platform/applications/{application_id}/agent-grants/{grant_id}",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "grant_id",
+        "long": "grant-id",
+        "kind": "string",
+        "required": true,
+        "help": "Installation grant identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Invalidate a compromised installation and its access tokens",
+        "command": "everruns applications agent-grants revoke --application-id application_01940000000070008000000000000001 --grant-id 01940000-0000-7000-8000-000000000003"
+      }
+    ]
+  },
+  {
     "wire_name": "create_application",
     "path": [
       "applications"
     ],
     "verb": "create",
-    "description": "Create an Application with a permanently reserved stable name.",
+    "description": "Create an Application with an organization-scoped URL slug and a generated stable address.",
     "method": "POST",
     "http_path": "/v1/platform/applications",
     "args": [
@@ -3808,12 +3937,12 @@
         "long": "slug",
         "kind": "string",
         "required": true,
-        "help": "Permanent hostname label, globally unique and reserved after archival."
+        "help": "Immutable URL slug, unique within the organization, independent of the generated address."
       }
     ],
     "examples": [
       {
-        "intent": "Reserve a workspace name for organization users",
+        "intent": "Create a workspace for organization users",
         "command": "everruns applications create --name 'Content Studio' --slug content-studio --config '{\"membership\":\"org_users\"}' --reason 'Create the editorial workspace'"
       }
     ],
@@ -3870,6 +3999,137 @@
       }
     ],
     "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "create_application_participant_grant",
+    "path": [
+      "applications",
+      "participants",
+      "agent-grants"
+    ],
+    "verb": "create",
+    "description": "Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",
+    "method": "POST",
+    "http_path": "/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "expires_in_days",
+        "long": "expires-in-days",
+        "kind": "integer",
+        "required": false,
+        "help": "Lifetime in days, between 1 and 90; defaults to 30."
+      },
+      {
+        "field": "participant_id",
+        "long": "participant-id",
+        "kind": "string",
+        "required": true,
+        "help": "Existing external agent participant."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Rotate an installation while keeping the agent identity and rooms",
+        "command": "everruns applications participants agent-grants create --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --expires-in-days 30"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "list_application_participants",
+    "path": [
+      "applications",
+      "participants"
+    ],
+    "verb": "list",
+    "description": "List the Application's enrolled participants.",
+    "method": "GET",
+    "http_path": "/v1/platform/applications/{application_id}/participants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Inspect the agents and people enrolled in the workspace",
+        "command": "everruns applications participants list --application-id application_01940000000070008000000000000001"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "update_application_participant",
+    "path": [
+      "applications",
+      "participants"
+    ],
+    "verb": "update",
+    "description": "Suspend a participant or change its bounded collaboration permissions.",
+    "method": "PATCH",
+    "http_path": "/v1/platform/applications/{application_id}/participants/{participant_id}",
+    "args": [
+      {
+        "field": "active",
+        "long": "active",
+        "kind": "boolean",
+        "required": true,
+        "help": "Whether this participant may currently authenticate."
+      },
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "can_create",
+        "long": "can-create",
+        "kind": "boolean",
+        "required": true,
+        "help": "Allow room creation within publisher policy."
+      },
+      {
+        "field": "can_invite",
+        "long": "can-invite",
+        "kind": "boolean",
+        "required": true,
+        "help": "Allow invitations of existing Application participants."
+      },
+      {
+        "field": "can_post",
+        "long": "can-post",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow this participant to post and edit shared content."
+      },
+      {
+        "field": "participant_id",
+        "long": "participant-id",
+        "kind": "string",
+        "required": true,
+        "help": "Stable enrolled participant identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Suspend an enrolled agent while preserving its rooms",
+        "command": "everruns applications participants update --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --active false --can-create false --can-invite false"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
     "wire_name": "create_application_resource",
@@ -3944,7 +4204,7 @@
       "applications"
     ],
     "verb": "status",
-    "description": "Publish, unpublish or archive an Application. Archiving retains its stable name.",
+    "description": "Publish, unpublish or archive an Application. Archiving retains its addresses.",
     "method": "POST",
     "http_path": "/v1/platform/applications/{application_id}/status",
     "args": [
@@ -4032,7 +4292,7 @@
         "long": "slug",
         "kind": "string",
         "required": true,
-        "help": "Permanent hostname label, globally unique and reserved after archival."
+        "help": "Immutable URL slug, unique within the organization, independent of the generated address."
       },
       {
         "field": "version",
@@ -11557,6 +11817,12 @@
         "help": "Default model for coding work (coding-harness agents and `coding` helpers). Omit to preserve;..."
       },
       {
+        "field": "coding_model_request_defaults",
+        "long": "coding-model-request-defaults",
+        "kind": "json",
+        "required": false
+      },
+      {
         "field": "default_harness_id",
         "long": "default-harness-id",
         "kind": "string",
@@ -11576,6 +11842,12 @@
         "kind": "string",
         "required": false,
         "help": "Default LLM model for this organization."
+      },
+      {
+        "field": "default_model_request_defaults",
+        "long": "default-model-request-defaults",
+        "kind": "json",
+        "required": false
       },
       {
         "field": "default_provider_per_service",
@@ -11625,6 +11897,12 @@
         "help": "Research model for agents set to \"Organization research model\"."
       },
       {
+        "field": "research_model_request_defaults",
+        "long": "research-model-request-defaults",
+        "kind": "json",
+        "required": false
+      },
+      {
         "field": "self_healing",
         "long": "self-healing",
         "kind": "json",
@@ -11636,6 +11914,12 @@
         "kind": "string",
         "required": false,
         "help": "Shared small chat model for lightweight work."
+      },
+      {
+        "field": "small_model_request_defaults",
+        "long": "small-model-request-defaults",
+        "kind": "json",
+        "required": false
       },
       {
         "field": "system_decisions",

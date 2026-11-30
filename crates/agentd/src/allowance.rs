@@ -50,6 +50,18 @@ use serde_json::{Value, json};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Allowances {
     pub tenants: BTreeMap<String, Allowance>,
+    /// Sessions the control plane stopped or paused for their own budgets
+    /// (a session's, its agent's, its person's...): the reading its gate
+    /// gets instead of a reservation, until the control plane releases it.
+    ///
+    /// Decision: the org's money is granted here, but a session's own
+    /// budgets are shared with other sessions (an agent's, a person's), so
+    /// only the control plane can say when they stop it. It says so after
+    /// the usage that crossed the line, as a v1 worker checks between
+    /// steps: the call that crossed it is not undone. A hold stays with the
+    /// shard: a session that moves is held again by its next usage.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub held: HashMap<SessionId, Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -104,6 +116,9 @@ impl Allowances {
     /// Reserve the next provider call of `session` for `tenant`. The reply
     /// is the Engine's budget reading (`BudgetToolResponse`).
     pub fn reserve(&mut self, tenant: Option<&str>, session: SessionId, now_ms: i64) -> Value {
+        if let Some(reading) = self.held.get(&session) {
+            return reading.clone();
+        }
         let Some(tenant) = tenant else {
             return json!({ "status": "no_budgets", "budgets": [] });
         };
@@ -128,6 +143,15 @@ impl Allowances {
                 allowance.reading("active")
             }
             None => allowance.reading("exhausted"),
+        }
+    }
+
+    /// Hold `session` with the control plane's budget `reading` (status
+    /// `exhausted` or `paused`), or release it (`None`). `false`: no change.
+    pub fn hold(&mut self, session: SessionId, reading: Option<Value>) -> bool {
+        match reading {
+            Some(reading) => self.held.insert(session, reading.clone()) != Some(reading),
+            None => self.held.remove(&session).is_some(),
         }
     }
 
@@ -285,6 +309,26 @@ mod tests {
 
     fn status(reading: &Value) -> &str {
         reading["status"].as_str().unwrap()
+    }
+
+    #[test]
+    fn a_held_session_gets_the_control_planes_reading_until_released() {
+        let mut a = Allowances::default();
+        a.grant("t1", "g1", grant(1_000_000, 10_000, i64::MAX));
+        let (held, other) = (SessionId::new(), SessionId::new());
+        let reading = json!({ "status": "exhausted", "budgets": [], "hint": "session budget" });
+        assert!(a.hold(held, Some(reading.clone())));
+        assert!(
+            !a.hold(held, Some(reading.clone())),
+            "the same hold is no change"
+        );
+        // Even an unmetered session: its own budgets stop it.
+        assert_eq!(a.reserve(None, held, 0), reading);
+        assert_eq!(a.reserve(T, held, 0), reading);
+        assert_eq!(status(&a.reserve(T, other, 0)), "active");
+        assert!(a.hold(held, None));
+        assert!(!a.hold(held, None));
+        assert_eq!(status(&a.reserve(T, held, 0)), "active");
     }
 
     #[test]

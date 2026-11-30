@@ -1,5 +1,13 @@
+import type { components } from "./generated/openapi";
+
+export type ModelRequestDefaults = components["schemas"]["ModelRequestDefaults"];
+
 /** Full organization details (from API) */
 export interface Organization {
+  default_model_request_defaults?: ModelRequestDefaults;
+  small_model_request_defaults?: ModelRequestDefaults;
+  coding_model_request_defaults?: ModelRequestDefaults;
+  research_model_request_defaults?: ModelRequestDefaults;
   small_model_id?: string | null;
   /** Research model; null means Automatic. */
   research_model_id?: string | null;
@@ -33,6 +41,10 @@ export interface Organization {
 
 /** Request to update an organization */
 export interface UpdateOrganizationRequest {
+  default_model_request_defaults?: ModelRequestDefaults | null;
+  small_model_request_defaults?: ModelRequestDefaults | null;
+  coding_model_request_defaults?: ModelRequestDefaults | null;
+  research_model_request_defaults?: ModelRequestDefaults | null;
   small_model_id?: string | null;
   /** Research model; null returns to Automatic. */
   research_model_id?: string | null;
