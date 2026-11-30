@@ -254,6 +254,13 @@ Publishing a channel alone does not provision hosting or DNS.
 
 ### Work Chat interface
 
+Open **Appearance** to choose the original **Current** theme, **Everruns**, or
+**ChatGPT**, with **Light**, **Dark**, or device-following **System** color mode.
+The selection is remembered for this Work Chat address, including shared
+conversations and published view pages. The interface follows the browser’s
+preferred supported language; see [Appearance and language](/features/applications/#appearance-and-language)
+for supported languages. Messages and other authored content keep their original language.
+
 The sidebar shows who is signed in. Their name comes from the identity
 provider, with email and picture when those claims are present. A provider
 that sends no name leaves the Work Chat label in place. The sidebar and the

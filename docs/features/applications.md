@@ -64,6 +64,20 @@ Application agents see the same live files under
 Enable **Show in the Everruns sidebar** to add a launcher for organization members.
 The launcher opens the published host and uses the same audience admission rules.
 
+## Appearance and language
+
+Open **Appearance** on the published site to choose **Current**, **Everruns**, or
+**ChatGPT**. Current preserves the original design. Each theme supports **Light**,
+**Dark**, and **System** color modes. System follows your device, including changes
+while the site is open. Your choice is remembered for this published address and
+applies throughout its Chats, Rooms and Memory.
+
+The interface follows your browser’s preferred supported language: English,
+British English, Ukrainian, French, German, Spanish or Simplified Chinese. Other
+languages fall back to English. Dates and counts retain your browser’s regional
+formatting. Resource names, files, messages and Agent-authored views keep their
+original content.
+
 ## Change access
 
 Saving audience or resource changes applies to subsequent requests. Unpublishing
@@ -77,8 +91,8 @@ Restoring selected fields keeps the other current settings, including audience a
 resource access. Restore refuses stale edits and unavailable resources; it keeps
 the permanent name and current publication state.
 
-Automations have a reserved configuration boundary for the future runtime. Themes
-and automation execution are not enabled in this release.
+Automations have a reserved configuration boundary for the future runtime; automation
+execution is not enabled.
 
 Removing a Chat from an Application restores that Chat's own audience policy. Chats
 created inside Applications start with an organization-only standalone audience;

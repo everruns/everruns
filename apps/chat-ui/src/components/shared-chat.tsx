@@ -1,10 +1,21 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 
+import { Appearance } from "./appearance";
 import { apiPath } from "./api-path";
 import { useEffect, useRef, useState } from "react";
 import { MessageContent } from "./message-content";
 import { conversationMessages, originLabel, type ChatEvent } from "./transcript";
-export function SharedChat({ token, name }: { token: string; name: string }) {
+export function SharedChat({
+  token,
+  name,
+  showAppearance = true,
+}: {
+  token: string;
+  name: string;
+  showAppearance?: boolean;
+}) {
+  const { t } = usePresentation();
   const [events, setEvents] = useState<ChatEvent[]>([]),
     [title, setTitle] = useState(name),
     [before, setBefore] = useState<number | null>(null),
@@ -52,20 +63,21 @@ export function SharedChat({ token, name }: { token: string; name: string }) {
       <header>
         <div>
           <strong>{title}</strong>
-          <small>Public · Read-only</small>
+          <small>{t("Public · Read-only")}</small>
         </div>
+        {showAppearance && <Appearance />}
       </header>
       <section className="conversation">
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{t(error)}</p>}
         {before && (
           <button disabled={loading} onClick={() => load(before)}>
-            Older messages
+            {t("Older messages")}
           </button>
         )}
         {conversationMessages(events).map((message) =>
           message.origin ? (
             <p key={message.id} className="automatic">
-              {originLabel(message.origin)}
+              {originLabel(message.origin, t)}
             </p>
           ) : (
             <article
@@ -76,9 +88,11 @@ export function SharedChat({ token, name }: { token: string; name: string }) {
             </article>
           ),
         )}
-        {loading && <p role="status">Loading conversation…</p>}
+        {loading && <p role="status">{t("Loading conversation…")}</p>}
       </section>
-      <footer>Shared from {name} · Work Chat · Very large messages may be omitted</footer>
+      <footer>
+        {t("Shared from {name} · Work Chat · Very large messages may be omitted", { name })}
+      </footer>
     </main>
   );
 }

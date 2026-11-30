@@ -1,4 +1,5 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 import { orderedEvents } from "./transcript";
 export type ChatEvent = {
   id?: string;
@@ -59,6 +60,7 @@ export function workForMessages(events: ChatEvent[]) {
   return { logs, byUser, pending: current };
 }
 export function WorkLog({ events, running = false }: { events: ChatEvent[]; running?: boolean }) {
+  const { t, locale } = usePresentation();
   const steps = new Map<string, { label: string; done: boolean; failed: boolean }>();
   for (const event of events) {
     const call = event.data.tool_call as { id?: string; name?: string } | undefined;
@@ -73,7 +75,7 @@ export function WorkLog({ events, running = false }: { events: ChatEvent[]; runn
             event.data.tool_name ??
             call?.name ??
             event.data.activity ??
-            "Tool activity",
+            t("Tool activity"),
         ),
       done: event.type === "tool.completed",
       failed: event.data.success === false,
@@ -83,11 +85,12 @@ export function WorkLog({ events, running = false }: { events: ChatEvent[]; runn
   return (
     <details className="activity">
       <summary>
-        {running ? "Working" : "Worked"} · {steps.size} {steps.size === 1 ? "step" : "steps"}
+        {running ? t("Working") : t("Worked")} ·{" "}
+        {t("Steps: {count}", { count: new Intl.NumberFormat(locale).format(steps.size) })}
       </summary>
       {[...steps.entries()].map(([id, step]) => (
         <div key={id}>
-          <span aria-label={step.failed ? "Failed" : step.done ? "Completed" : "Running"}>
+          <span aria-label={step.failed ? t("Failed") : step.done ? t("Completed") : t("Running")}>
             {step.failed ? "!" : step.done ? "✓" : "◌"}
           </span>{" "}
           {step.label}
