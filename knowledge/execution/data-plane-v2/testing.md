@@ -35,6 +35,11 @@ page is the state of it.
 - **Side effects are counted, not inferred.** Fleet tests run a tool that
   appends to a ledger file (`AGENTD_LEDGER`), so "ran exactly once" is a
   line count, compared with the `tool.started` events after the failure.
+- **Wait for the evidence being asserted.** A parent assignment can settle
+  before the child's tool result is visible in its event stream. Cross-shard
+  checks poll the child's completion evidence within a deadline; parent state
+  alone does not fence that stream. See the
+  [thread assignment regression](../../../crates/agentd-testkit/tests/subagents.rs).
 - **No `#[ignore]`.** What cannot run on every PR runs weekly or by hand
   with its own workflow.
 
