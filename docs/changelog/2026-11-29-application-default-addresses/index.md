@@ -24,6 +24,8 @@ Settings separates the organization-scoped **URL slug** from the generated
 Every address follows the same audience and publication policy; unpublishing stops
 access through all of them. Custom domains remain a future feature.
 
+![Application settings separate the URL slug, default address, and previous addresses.](./addresses@2x.png)
+
 The Applications list also uses the standard Everruns cards, with publication
 filters, search, and separate links to open or edit an Application. Published
 workspaces now call individual chats **Chats**, matching the main app.
