@@ -278,6 +278,98 @@ async fn a_turn_whose_events_this_replica_never_saw_is_replayed_from_storage() {
     );
 }
 
+/// A restart replays every turn that ends, and the feed redelivers: the replay
+/// reads the durations and the input time from storage without loading the
+/// payloads (a long turn's prompts and tool results ran a server out of
+/// memory), and gets the same breakdown.
+#[tokio::test]
+async fn a_replayed_turn_reads_its_timings_without_the_payloads() {
+    use crate::storage::{CreateEventRow, CreateSessionRow, StorageBackend};
+    use everruns_contracts::typed_id::{MessageId, PrincipalId, TurnId};
+
+    let db = Arc::new(StorageBackend::test_database());
+    let session = db
+        .create_session(CreateSessionRow {
+            org_id: everruns_core::DEFAULT_ORG_ID,
+            owner_principal_id: PrincipalId::from_seed(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .id;
+    let turn = TurnId::new();
+    // A UUIDv7 message id minted at `at(-300)`: the input time.
+    let input = MessageId::from_uuid(uuid::Uuid::new_v7(uuid::Timestamp::from_unix(
+        uuid::NoContext,
+        at(-300).timestamp() as u64,
+        at(-300).timestamp_subsec_nanos(),
+    )));
+    let big = "x".repeat(256 * 1024);
+    let store = |event_type: &str, ms: i64, data: serde_json::Value| {
+        let db = db.clone();
+        let row = CreateEventRow {
+            session_id: session,
+            event_type: event_type.to_string(),
+            ts: at(ms),
+            context: serde_json::json!({
+                "turn_id": turn.to_string(),
+                "input_message_id": input.to_string(),
+            }),
+            data,
+            metadata: None,
+            tags: None,
+        };
+        async move { db.create_event(row).await.unwrap() }
+    };
+    store(TURN_STARTED, 0, serde_json::json!({})).await;
+    store(REASON_STARTED, 100, serde_json::json!({})).await;
+    store(
+        LLM_GENERATION,
+        1_100,
+        serde_json::json!({
+            "messages": [{ "role": "user", "content": big }],
+            "output": { "text": big },
+            "metadata": { "model": "llmsim", "success": true, "duration_ms": 1_000, "time_to_first_token_ms": 250 }
+        }),
+    )
+    .await;
+    store(REASON_COMPLETED, 1_150, serde_json::json!({})).await;
+    store(ACT_STARTED, 1_200, serde_json::json!({})).await;
+    store(
+        TOOL_COMPLETED,
+        1_700,
+        serde_json::json!({ "tool_call_id": "call_1", "tool_name": "read_file", "success": true, "result": big, "duration_ms": 450 }),
+    )
+    .await;
+    store(ACT_COMPLETED, 1_750, serde_json::json!({})).await;
+
+    let mut end = Event::new(
+        session,
+        EventContext::empty(),
+        everruns_core::events::deserialize_event_data(TURN_COMPLETED, serde_json::json!({})),
+    );
+    end.event_type = TURN_COMPLETED.to_string();
+    end.ts = at(1_800);
+    end.context.turn_id = Some(turn);
+
+    let (_, latency) = TurnLatencyListener::new(db)
+        .replay(&end)
+        .await
+        .expect("a breakdown");
+    assert_eq!(latency.llm_ms, 1_000);
+    assert_eq!(latency.tool_ms, 450);
+    assert_eq!(latency.turn_ms, 1_800);
+    assert_eq!(
+        latency.pickup_ms,
+        Some(300),
+        "input time from the stored message id"
+    );
+    assert!(
+        latency.first_token_ms.is_some(),
+        "time to first token from the generation"
+    );
+}
+
 /// The feed's shape: every event of the turn arrives here in order, so the
 /// breakdown comes from memory, and a redelivered event is counted once.
 #[tokio::test]
