@@ -8,6 +8,8 @@
   toggles and unchanged command-search availability.
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
 
+- [Published browser appearance](integrations/work-chat.md#appearance-and-interface-language): Applications and Work Chats share three themes, independent system/light/dark modes, host-local preferences and browser-driven interface localization.
+
 - Record the maintainer-approved [Curve25519 security exception](security/security-testing.md):
   update fixed releases immediately, retain only the unreachable stable-toolchain
   legacy advisory, and guard its scope across all committed lockfiles.

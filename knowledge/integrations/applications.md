@@ -46,7 +46,8 @@ Each Chat retains the existing Work Chat conversation, thread, file, account and
 plugin interfaces. Rooms let participants read, post, reply and mention agent members.
 Memory has a directory browser and text editor; the publisher explicitly grants write
 access. Automations have a reserved configuration boundary, rejected when enabled until
-an automation runtime ships. Themes are outside this implementation.
+an automation runtime ships. Published browser presentation follows the shared
+[Work Chat appearance contract](work-chat.md#appearance-and-interface-language).
 
 ## Ownership and publication
 

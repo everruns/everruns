@@ -74,6 +74,26 @@ The host's database role needs only the browser credential/admission table.
 It has no platform-management credentials. The backend-for-frontend allowlist
 reaches consumer execution and self-service routes only.
 
+## Appearance and interface language
+
+Published Applications and standalone Work Chats share browser-owned appearance
+preferences across their routes. The original design remains the default. Theme
+and color mode are independent; an explicit light or dark choice overrides the
+device, while system mode follows live device changes. Host-only preference
+cookies keep separate publication hosts independent and let the server and a
+pre-paint script avoid flashes during navigation. Appearance does not alter the
+publisher’s configuration or grant execution authority.
+
+Interface language follows supported browser preferences, seeded from the request
+for server rendering and refreshed from the browser on hydration and language
+changes. The console’s locale registry owns supported language matching. Regional
+variants remain available for dates and numbers. Only product-owned interface
+copy is translated; names, transcripts, files, agent output and execution locale
+remain independent. Missing translations fall back to the English source.
+
+Sources: [presentation](../../apps/chat-ui/src/presentation/),
+[browser checks](../../apps/chat-ui/e2e/presentation.spec.ts).
+
 ## Browser recovery
 
 The host supplies a random, non-credential recovery namespace after authenticating
