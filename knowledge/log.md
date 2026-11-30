@@ -2,6 +2,9 @@
 
 ## 2026-11-29
 
+- [Localization](operations/localization.md#catalog-structure): type the interface
+  locale-map constructor and keep Ukrainian monitoring copy inside its catalog;
+  guard the registry shape and message-chunk coverage.
 - [Agent sources](runtime-resources/agent-sources.md): a first two-way sync into a folder absent from the branch or an empty repository commits the current package there, then binds to what GitHub serves; occupied locations are only read.
 - [Models and Providers](ui/models-and-providers.md): offer additive provider
   connections throughout onboarding, review discovered models and explicitly save
