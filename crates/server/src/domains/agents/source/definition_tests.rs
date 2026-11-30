@@ -116,7 +116,7 @@ async fn pull_source_creates_named_triggers_and_archives_removed_ones() {
 #[tokio::test]
 async fn trigger_names_are_unique_and_addressable() {
     let (ctx, _remote, id) = setup().await;
-    let create = |name: &str| json!({"agent_id":id,"name":name,"trigger_type":"webhook","token":"tok-123456789012345678901234","message":"m","enabled":false});
+    let create = |name: &str| json!({"agent_id":id,"name":name,"trigger_type":"webhook","token":"tok-123456789012345678901234","message":"m","session_mode":"shared_session","enabled":false});
     run(&ctx, "create_agent_trigger", create("intake"))
         .await
         .unwrap();
@@ -140,7 +140,7 @@ async fn two_way_source_writes_local_triggers_and_adopts_them_by_derived_name() 
     run(
         &ctx,
         "create_agent_trigger",
-        json!({"agent_id":id,"trigger_type":"webhook","token":"tok-123456789012345678901234","message":"From Everruns","enabled":false}),
+        json!({"agent_id":id,"trigger_type":"webhook","token":"tok-123456789012345678901234","message":"From Everruns","session_mode":"shared_session","enabled":false}),
     )
     .await
     .unwrap();

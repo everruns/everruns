@@ -327,6 +327,11 @@ pub(crate) async fn apply(
             .await?;
         } else {
             fields.insert("trigger_type".into(), json!(trigger_type));
+            // A package trigger without a session mode shares one session:
+            // the API's per-thread default needs a subject a package lacks.
+            fields
+                .entry("session_mode")
+                .or_insert_with(|| json!("shared_session"));
             fields.insert("name".into(), json!(name));
             // No conversation is bound yet: the trigger waits for one.
             fields.insert(
