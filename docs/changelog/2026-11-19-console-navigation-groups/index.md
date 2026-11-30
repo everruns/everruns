@@ -2,6 +2,7 @@
 title: "Console navigation regrouped into Build, Activity and Blocks"
 description: "Overview now sits under the chats, and the sidebar groups pages as Build, Activity, Blocks and Quality instead of Building, Operational and Library."
 date: 2026-11-19
+cloud: 2026-11-29
 kind: improvement
 significance: minor
 products: [platform, cloud]

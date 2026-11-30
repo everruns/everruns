@@ -2,6 +2,7 @@
 title: Save reasoning levels with your model defaults
 description: Default, Small, Coding and Research models now keep independent reasoning levels, with the same typed defaults available to Framework applications.
 date: 2026-11-30
+cloud: 2026-11-30
 kind: improvement
 significance: minor
 products: [platform, cloud, framework]
