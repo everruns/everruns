@@ -12,6 +12,7 @@ export * from "./web-search-types";
 export * from "./background-limits-types";
 export * from "./tool-approval-types";
 export * from "./agent-preview-types";
+export * from "./agent-stats-types";
 export type { McpServerCatalogEntry } from "./mcp-catalog-types";
 export type { McpServerUsageResponse as McpServerUsage } from "./schema-types";
 export type { UserMcpConnectionResponse as UserMcpConnection } from "./schema-types";
