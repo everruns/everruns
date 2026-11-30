@@ -334,6 +334,43 @@ async fn a_turn_that_delivered_nothing_gets_one_notice() {
     );
 }
 
+#[tokio::test]
+async fn a_quiet_automated_turn_posts_no_notice_but_its_failure_does() {
+    for (origin, end, expected) in [
+        ("agent_trigger", TURN_COMPLETED, vec![]),
+        ("schedule", TURN_COMPLETED, vec![]),
+        (
+            "agent_trigger",
+            TURN_FAILED,
+            vec![Call::Post(
+                "The agent could not finish this request.".into(),
+            )],
+        ),
+        // A reaction is a person: a quiet finish still says so.
+        (
+            "reaction",
+            TURN_COMPLETED,
+            vec![Call::Post("The agent finished without a reply.".into())],
+        ),
+    ] {
+        let recorder = Arc::new(Recorder::default());
+        let mut delivery = delivery(&recorder, DeliveryOptions::default());
+        delivery
+            .observe(&event(
+                TURN_STARTED,
+                json!({"origin": {"kind": origin, "source_id": "trg_1"}}),
+            ))
+            .await;
+        delivery.observe(&event(end, json!({}))).await;
+        let calls = recorder
+            .calls()
+            .into_iter()
+            .filter(|call| matches!(call, Call::Post(_)))
+            .collect::<Vec<_>>();
+        assert_eq!(calls, expected, "{origin} {end}");
+    }
+}
+
 fn note(id: &str, text: &str) -> DeliveryEvent {
     event(
         OUTPUT_MESSAGE_COMPLETED,
@@ -486,6 +523,75 @@ async fn streaming_appends_deltas_and_closes_on_the_completed_text() {
             Call::Append("Hello".into()),
             Call::Append(" world".into()),
             Call::Stop,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_reply_opening_with_generative_ui_is_posted_whole() {
+    let recorder = Arc::new(Recorder {
+        stream: true,
+        ..Recorder::default()
+    });
+    let mut delivery = delivery(&recorder, DeliveryOptions::default());
+    let text = "```a2ui\n{\"type\":\"Card\"}\n```";
+    // The fence arrives split across deltas: nothing streams while it may still
+    // become one.
+    delivery.observe(&delta("m1", "\n``")).await;
+    delivery.observe(&delta("m1", "`a2")).await;
+    delivery.observe(&delta("m1", "ui\n{")).await;
+    delivery.flush().await;
+    delivery.observe(&completed("m1", text)).await;
+    delivery.observe(&event(TURN_COMPLETED, json!({}))).await;
+    assert_eq!(recorder.calls(), vec![Call::Post(text.into())]);
+}
+
+#[tokio::test]
+async fn a_prefix_that_is_not_a_fence_streams_from_its_first_character() {
+    let recorder = Arc::new(Recorder {
+        stream: true,
+        ..Recorder::default()
+    });
+    let mut delivery = delivery(&recorder, DeliveryOptions::default());
+    delivery.observe(&delta("m1", "``")).await;
+    delivery
+        .observe(&delta("m1", "`rust\nfn main() {}\n```"))
+        .await;
+    delivery.flush().await;
+    delivery.observe(&event(TURN_COMPLETED, json!({}))).await;
+    assert_eq!(
+        recorder.calls()[..2],
+        [
+            Call::Start,
+            Call::Append("```rust\nfn main() {}\n```".into())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_generative_ui_block_mid_reply_is_held_back_and_posted_after_the_stream() {
+    let recorder = Arc::new(Recorder {
+        stream: true,
+        ..Recorder::default()
+    });
+    let mut delivery = delivery(&recorder, DeliveryOptions::default());
+    let block = "```a2ui\n{\"type\":\"Card\"}\n```";
+    let text = format!("Here is the report.\n{block}\nThanks.");
+    delivery
+        .observe(&delta("m1", "Here is the report.\n"))
+        .await;
+    delivery.flush().await;
+    delivery.observe(&delta("m1", "```a2ui\n{")).await;
+    delivery.flush().await;
+    delivery.observe(&completed("m1", &text)).await;
+    delivery.observe(&event(TURN_COMPLETED, json!({}))).await;
+    assert_eq!(
+        recorder.calls(),
+        vec![
+            Call::Start,
+            Call::Append("Here is the report.\n".into()),
+            Call::Stop,
+            Call::Post(format!("{block}\nThanks.")),
         ]
     );
 }

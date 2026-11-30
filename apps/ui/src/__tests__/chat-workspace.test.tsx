@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ChatWorkspace } from "@/components/chat/chat-workspace";
-import { ChatModeContext, type ChatModeState } from "@/components/chat-mode/chat-mode-context";
 import type { Session, SessionTask } from "@/lib/api/types";
 import type { PublishedAgentView } from "@everruns/generative-ui";
 
@@ -63,12 +62,13 @@ let mockTaskId: string | null = null;
 let mockMainChatError: Error | null = null;
 let mockAgentReference: string | null = null;
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   usePathname: () => mockPath,
   useSearchParams: () => ({
     get: (key: string) => (key === "view" ? mockAgentReference : mockTaskId),
   }),
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -107,12 +107,15 @@ jest.mock("@/hooks/use-session-tasks", () => ({
 jest.mock("@/components/chat/chat-thread-view", () => ({
   ChatThreadView: ({
     threadId,
+    leading,
     extraActions,
   }: {
     threadId: string;
+    leading?: React.ReactNode;
     extraActions?: React.ReactNode;
   }) => (
     <article data-testid={`conversation-${threadId}`}>
+      {leading}
       {threadId}
       {extraActions}
     </article>
@@ -150,6 +153,7 @@ beforeEach(() => {
   mockPublishedView = null;
   mockViewQuery.mockClear();
   mockPush.mockClear();
+  mockReplace.mockClear();
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: () => ({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() }),
@@ -195,7 +199,7 @@ it("opens an Agent view reference and switches to the searchable threads section
   fireEvent.click(panel.getByRole("button", { name: /^Threads$/ }));
   expect(panel.getByRole("textbox", { name: "Search threads" })).toBeVisible();
 });
-it("uses a full-width drawer when the sidebar leaves insufficient room for split panes", () => {
+it("stacks Threads in the chat's place when the sidebar leaves too little room", () => {
   const matchMedia = jest.fn(() => ({
     matches: true,
     addEventListener: jest.fn(),
@@ -205,8 +209,15 @@ it("uses a full-width drawer when the sidebar leaves insufficient room for split
   render(<ChatWorkspace />);
   fireEvent.click(screen.getByRole("button", { name: /^Threads/ }));
   expect(matchMedia).toHaveBeenCalledWith("(max-width: 1279px)");
-  expect(screen.getByRole("dialog")).toHaveClass("w-full", "max-w-none");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Threads" })).toHaveClass("flex-1");
+  // The chat stays mounted under Threads so its draft survives.
+  expect(screen.getByTestId("conversation-permanent").parentElement).toHaveClass("hidden");
   expect(screen.queryByRole("button", { name: "Expand thread panel" })).not.toBeInTheDocument();
+  // ‹ goes up one level and names where it goes.
+  fireEvent.click(screen.getByRole("button", { name: "Main chat" }));
+  expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
+  expect(screen.getByTestId("conversation-permanent").parentElement).not.toHaveClass("hidden");
 });
 
 it("lists the chat's threads on the right, grouped by what they need", () => {
@@ -239,34 +250,70 @@ it("lists the chat's threads on the right, grouped by what they need", () => {
   expect(panel.getAllByRole("button", { name: /Fix the login bug/ })).toHaveLength(1);
   // Other background work keeps its detail view.
   fireEvent.click(panel.getByRole("button", { name: /Approve deployment/ }));
-  expect(mockPush).toHaveBeenCalledWith("/chats/permanent?task=task_owned");
+  expect(mockPush).toHaveBeenCalledWith("/chats?task=task_owned");
 });
 
-it("opens a thread in the right panel next to the chat, with a way back", () => {
-  render(<ChatWorkspace />);
+it("opens a thread beside the chat in wide full screen, at its own address", () => {
+  const { rerender } = render(<ChatWorkspace />);
   fireEvent.click(screen.getByRole("button", { name: /^Threads/ }));
   fireEvent.click(screen.getByRole("button", { name: /Draft the plan/ }));
+  expect(mockPush).toHaveBeenLastCalledWith("/chats/permanent/threads/thread_child");
+
+  mockPath = "/chats/permanent/threads/thread_child";
+  rerender(<ChatWorkspace />);
   expect(screen.getByTestId("conversation-permanent")).toBeInTheDocument();
   expect(screen.getByTestId("conversation-thread_child")).toBeInTheDocument();
-  expect(mockPush).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Expand thread panel" }));
   expect(screen.getByTestId("conversation-permanent").parentElement).toHaveClass("hidden");
-  fireEvent.click(screen.getByRole("button", { name: /^Threads$/ }));
+  // Up one level: the thread closes back to the Threads list of its chat.
+  fireEvent.click(screen.getByRole("button", { name: "Back to threads" }));
+  expect(mockPush).toHaveBeenLastCalledWith("/chats");
+  mockPath = "/chats";
+  rerender(<ChatWorkspace />);
   expect(screen.queryByTestId("conversation-thread_child")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Draft the plan/ })).toBeInTheDocument();
 });
 
-it("opens a thread in the page pane when Chat sits beside a page", () => {
-  const openThreadBeside = jest.fn();
-  render(
-    <ChatModeContext.Provider value={{ openThreadBeside } as unknown as ChatModeState}>
-      <ChatWorkspace pageAware visible />
-    </ChatModeContext.Provider>,
+it("opens a thread in Chat's place beside a page and leaves the page alone", () => {
+  mockPath = "/agents/agent_1";
+  const onOpenThreadChange = jest.fn();
+  const { rerender } = render(
+    <ChatWorkspace pageAware visible onOpenThreadChange={onOpenThreadChange} />,
   );
   fireEvent.click(screen.getByRole("button", { name: /^Threads/ }));
   fireEvent.click(screen.getByRole("button", { name: /Draft the plan/ }));
-  expect(openThreadBeside).toHaveBeenCalledWith("thread_child");
-  expect(screen.queryByTestId("conversation-thread_child")).not.toBeInTheDocument();
+  expect(onOpenThreadChange).toHaveBeenLastCalledWith("thread_child");
+  expect(mockPush).not.toHaveBeenCalled();
+
+  rerender(
+    <ChatWorkspace
+      pageAware
+      visible
+      openThreadId="thread_child"
+      onOpenThreadChange={onOpenThreadChange}
+      picker={<button>Switch chat</button>}
+      extraActions={<button>Full screen</button>}
+    />,
+  );
+  const threadView = screen.getByTestId("conversation-thread_child");
+  expect(screen.getByTestId("conversation-permanent").parentElement).toHaveClass("hidden");
+  // A thread keeps the placement buttons but never shows the picker.
+  expect(within(threadView).getByRole("button", { name: "Full screen" })).toBeInTheDocument();
+  expect(within(threadView).queryByRole("button", { name: "Switch chat" })).not.toBeInTheDocument();
+  fireEvent.click(within(threadView).getByRole("button", { name: "Back to threads" }));
+  expect(onOpenThreadChange).toHaveBeenLastCalledWith(undefined);
+  expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("opens background work in Chat's place beside a page", () => {
+  mockPath = "/agents/agent_1";
+  render(<ChatWorkspace pageAware visible onOpenThreadChange={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /^Threads/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Approve deployment/ }));
+  expect(screen.getByText("Work detail: task_owned")).toBeInTheDocument();
+  expect(mockPush).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Back to threads" }));
+  expect(screen.getByRole("button", { name: /Draft the plan/ })).toBeInTheDocument();
 });
 
 it("opens the panel by itself when the chat starts a new thread", () => {
@@ -335,13 +382,15 @@ it("scopes threads to the selected side chat rather than Main chat", () => {
   fireEvent.click(screen.getByRole("button", { name: /Approve deployment/ }));
   expect(mockPush).toHaveBeenCalledWith("/chats/side?task=task_owned");
 });
-it("uses a delegated child's validated personal Chat parent for threads", () => {
+it("moves a thread's old address inside the chat that started it", () => {
   mockPath = "/chats/worker";
   mockSessions.worker = { parent_session_id: "side", agent_id: "agent_worker" };
   const onActiveChatChange = jest.fn();
   render(<ChatWorkspace onActiveChatChange={onActiveChatChange} />);
+  expect(mockReplace).toHaveBeenCalledWith("/chats/side/threads/worker");
   expect(mockTaskSubscription).toHaveBeenLastCalledWith("side");
   expect(onActiveChatChange).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("conversation-worker")).not.toBeInTheDocument();
 });
 it("does not turn arbitrary parent sessions into a Chat workspace", () => {
   mockPath = "/chats/worker";
@@ -350,12 +399,13 @@ it("does not turn arbitrary parent sessions into a Chat workspace", () => {
   render(<ChatWorkspace />);
   expect(mockTaskSubscription).toHaveBeenLastCalledWith(undefined);
 });
-it("closes a drawer portal when page-side Chat is hidden", () => {
+it("closes stacked Threads when page-side Chat is hidden", () => {
+  mockPath = "/agents/agent_1";
   const { rerender } = render(<ChatWorkspace pageAware visible />);
   fireEvent.click(screen.getByRole("button", { name: /^Threads/ }));
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Threads" })).toBeInTheDocument();
   rerender(<ChatWorkspace pageAware visible={false} />);
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
 });
 
 it("shows a new side chat draft beside the page with the pane's header actions", () => {

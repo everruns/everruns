@@ -689,6 +689,18 @@ pub(crate) async fn renew_loop(lease: Arc<Lease>, poke: Arc<Notify>, epoch: Inst
     let period = lease.ttl / 3;
     let retry = lease.ttl / 10;
     let mut failing = false;
+    // Decision: the first renewal comes at once, not a period after the lease
+    // was constructed. The control plane's expiry counts from the moment it
+    // granted the lease, which on the Engine lane is the worker's batch lease,
+    // a handshake before this driver builds its lease and starts the renewer.
+    // Anchoring the client's deadline at construction then puts it a whole
+    // handshake past the control plane's expiry, and a turn whose renewals
+    // stop in between runs on past it (chaos harness: a 4.8 s offer-claim gap
+    // let a worker keep going 3.1 s beside the next holder). A renewal before
+    // the turn writes re-anchors the control plane at or after this client's
+    // deadline (`renew` records `started` before the call), so the two agree
+    // from the first moment the turn could append.
+    let mut first = true;
     loop {
         // Decision: while renews fail, the last retry lands on the TTL itself
         // (where `renew`'s bound is zero and flips `lost`), not up to a retry
@@ -696,11 +708,14 @@ pub(crate) async fn renew_loop(lease: Arc<Lease>, poke: Arc<Notify>, epoch: Inst
         // (its `now()` is read after `started`), so the turn stops before the
         // next holder can start (chaos harness: a worker cut off from a killed
         // server kept running 0.9 s past expiry, 0.5 s beside the next holder).
-        let wait = if failing {
+        let wait = if first {
+            Duration::ZERO
+        } else if failing {
             retry.min(lease.ttl.saturating_sub(lease.since_renewed()))
         } else {
             until_next_tick(epoch, period)
         };
+        first = false;
         tokio::select! {
             _ = everruns_contracts::rt::sleep(wait) => {}
             _ = poke.notified() => {}

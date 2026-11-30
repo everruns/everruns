@@ -2,6 +2,7 @@
 //! Source authority is task-local and scoped to one tenant and Agent, never a request flag.
 mod accounts;
 mod github;
+mod initial;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
@@ -13,6 +14,8 @@ pub use accounts::{
     SourceRepository,
 };
 pub use types::{AgentSourceStatus, SourceGitHubAccount, SourceMode};
+#[cfg(test)]
+mod initial_tests;
 #[cfg(test)]
 mod write_tests;
 
@@ -460,9 +463,16 @@ impl Command for GetAgentSourceOptions {
         };
         location.validate()?;
         let branches = github::branches(ctx, &repo, &token).await?;
+        // A repository without commits has no branches to browse. Report it
+        // so callers can offer publishing instead of a retry.
+        if branches.is_empty() {
+            return Ok(
+                json!({"default_branch":default_branch,"branch":location.branch,"branches":branches,"paths":[],"empty":true}),
+            );
+        }
         let paths = github::browse(ctx, &location, &token).await?;
         Ok(
-            json!({"default_branch":default_branch,"branch":location.branch,"branches":branches,"paths":paths}),
+            json!({"default_branch":default_branch,"branch":location.branch,"branches":branches,"paths":paths,"empty":false}),
         )
     }
 }
@@ -476,7 +486,7 @@ pub struct PreviewAgentSource {
     #[serde(default)]
     pub github_account: Option<SourceGitHubAccount>,
 }
-#[command(name="preview_agent_source",summary="Preview Agent source changes",category="agents",description="Validate and compare a GitHub Agent package without changing the Agent.",method="POST",path="/v1/platform/agents/{agent_id}/source/preview",policy=AGENT_VIEW,http=plain,request_body(SourceLocation),read_only=true,cli=CliRoute::new(&["agents", "source"], "preview").with_examples(&[CliExample::new("Review a repository package without changing the Agent", "everruns agents source preview --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support")]))]
+#[command(name="preview_agent_source",summary="Preview Agent source changes",category="agents",description="Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.",method="POST",path="/v1/platform/agents/{agent_id}/source/preview",policy=AGENT_VIEW,http=plain,request_body(SourceLocation),read_only=true,cli=CliRoute::new(&["agents", "source"], "preview").with_examples(&[CliExample::new("Review a repository package without changing the Agent", "everruns agents source preview --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support")]))]
 impl Command for PreviewAgentSource {
     type Output = Value;
     async fn execute(mut self, ctx: &Ctx) -> Result<Value, CommandError> {
@@ -484,7 +494,19 @@ impl Command for PreviewAgentSource {
         agent(ctx, &self.agent_id).await?;
         let access = select_access(ctx, self.github_account, &self.req.repository).await?;
         let token = token(ctx, &access, None, &self.req.repository, "read").await?;
-        let snapshot = github::snapshot(ctx, &self.req, &token).await?;
+        let snapshot = match initial::locate(ctx, &self.req, &token).await? {
+            initial::Start::Package(snapshot) => *snapshot,
+            fresh @ initial::Start::Fresh { .. } => {
+                // Nothing to pull yet: two-way sync writes the Agent here first.
+                let local = write::local_package(ctx, &self.agent_id).await?;
+                let mut validation = validate(ctx, &local, &self.agent_id).await?;
+                validation["initial"] = json!(true);
+                validation["commit"] = json!(fresh.commit());
+                validation["agent_digest"] = json!(digest(&local)?);
+                validation["changes"] = json!([]);
+                return Ok(validation);
+            }
+        };
         let mut validation = validate(ctx, &snapshot.package, &self.agent_id).await?;
         validation["commit"] = json!(snapshot.commit);
         validation["agent_digest"] = json!(current_digest(ctx, &self.agent_id).await?);
@@ -532,7 +554,7 @@ pub struct ConnectAgentSource {
     #[serde(flatten)]
     pub req: ConnectSourceRequest,
 }
-#[command(name="connect_agent_source",summary="Connect continuous GitHub source sync",category="agents",description="Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.",method="PUT",path="/v1/platform/agents/{agent_id}/source",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "connect").with_examples(&[CliExample::new("Enable continuous sync using the commit and Agent digest returned by preview", "everruns agents source connect --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason \"Deploy the reviewed GitHub package\"")]))]
+#[command(name="connect_agent_source",summary="Connect continuous GitHub source sync",category="agents",description="Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.",method="PUT",path="/v1/platform/agents/{agent_id}/source",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "connect").with_examples(&[CliExample::new("Enable continuous sync using the commit and Agent digest returned by preview", "everruns agents source connect --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason \"Deploy the reviewed GitHub package\"")]))]
 impl Command for ConnectAgentSource {
     type Output = AgentSourceStatus;
     async fn execute(mut self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
@@ -548,15 +570,50 @@ impl Command for ConnectAgentSource {
             select_access(ctx, self.req.github_account, &self.req.location.repository).await?;
         let repository = self.req.location.repository.clone();
         let token = token(ctx, &access, None, &repository, "read").await?;
-        if self.req.mode == SourceMode::TwoWay {
-            self::token(ctx, &access, None, &repository, "write").await?;
-        }
-        let snapshot = github::snapshot(ctx, &self.req.location, &token).await?;
-        if snapshot.commit != self.req.commit {
+        let write_token = if self.req.mode == SourceMode::TwoWay {
+            Some(self::token(ctx, &access, None, &repository, "write").await?)
+        } else {
+            None
+        };
+        let start = initial::locate(ctx, &self.req.location, &token).await?;
+        if start.commit() != self.req.commit {
             return Err(CommandError::conflict(
                 "The source branch changed. Preview it again before enabling sync",
             ));
         }
+        let (snapshot, first) = match start {
+            initial::Start::Package(snapshot) => (*snapshot, false),
+            initial::Start::Fresh { parent } => {
+                let Some(write_token) = write_token else {
+                    return Err(CommandError::bad_request(
+                        "There is no Agent package here yet. Choose two-way sync to write this Agent there first",
+                    ));
+                };
+                // The first sync goes from Everruns to GitHub. Check what the
+                // transaction checks again before making an external change: the
+                // reviewed digest and binding generation.
+                let local = write::local_package(ctx, &self.agent_id).await?;
+                let bound = ctx.db.get_agent_source(ctx.org_id(), a.internal_id).await?;
+                if digest(&local)? != self.req.agent_digest
+                    || bound.map(|r| r.generation) != self.req.expected_generation
+                {
+                    return Err(CommandError::conflict(
+                        "The Agent or source binding changed. Preview it again",
+                    ));
+                }
+                if validate(ctx, &local, &self.agent_id).await?["valid"] != true {
+                    return Err(CommandError::bad_request(
+                        "The Agent's package is not valid. Fix it before syncing",
+                    ));
+                }
+                initial::write(ctx, &self.req.location, &local, parent, &write_token).await?;
+                // The binding baseline is exactly what GitHub now serves.
+                (
+                    github::snapshot(ctx, &self.req.location, &write_token).await?,
+                    true,
+                )
+            }
+        };
         let now = Utc::now();
         let mut row = AgentSourceRow {
             agent_id: a.internal_id,
@@ -615,7 +672,9 @@ impl Command for ConnectAgentSource {
                         "The GitHub connection changed. Preview the source again",
                     ));
                 }
-                apply(ctx, &snapshot.package, &self.agent_id, a.internal_id).await?;
+                if !first {
+                    apply(ctx, &snapshot.package, &self.agent_id, a.internal_id).await?;
+                }
                 let local =
                     packages::export_source(ctx, &self.agent_id, Some(&row.managed_channels))
                         .await?;

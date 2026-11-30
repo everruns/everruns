@@ -1,15 +1,14 @@
 "use client";
 
-// "Main chat ▾" beside a page: the sidebar is hidden there, so this is how the
-// person reaches side chats and the current chat's threads without leaving the
-// page (knowledge/ui/chat-mode.md). Selecting a chat keeps the page as it is;
-// a thread opens in the page pane. New side chat is a callback, not a link to
-// /chats/new: the empty draft opens in the same pane and the page stays.
+// "Main chat ▾" at the start of the chat header, in every placement
+// (knowledge/ui/chat-mode.md). It lists chats only: a chat's threads have one
+// list, Threads · N in the same header. Selecting a chat keeps Chat where it
+// is: beside a page the page stays, full screen stays full screen. New side
+// chat is a callback, so beside a page the empty draft opens in the same pane.
 
 import Link from "next/link";
 import { ChevronDown, Plus } from "lucide-react";
 import { useChatThreads } from "@/hooks/use-chat-threads";
-import { useSessionTasks } from "@/hooks/use-session-tasks";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,7 +20,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { buttonVariants } from "@/components/ui/button";
-import { assignmentGroup, coordinatorThreads, threadRowTitle } from "@/lib/chat-thread-work";
 import { threadTitle } from "@/lib/chat-threads";
 import { cn } from "@/lib/utils";
 import { useUiTranslations } from "@/providers/locale-provider";
@@ -34,7 +32,6 @@ export function ChatSwitcher({
   activeChatId,
   drafting = false,
   onSelectChat,
-  onSelectThread,
   onNewChat,
 }: {
   mainChatId: string;
@@ -42,16 +39,11 @@ export function ChatSwitcher({
   /** The pane shows an unsent new side chat rather than `activeChatId`. */
   drafting?: boolean;
   onSelectChat: (id: string) => void;
-  onSelectThread: (id: string) => void;
   onNewChat: () => void;
 }) {
   const ui = useUiTranslations();
   const { threads: chats } = useChatThreads({ limit: SWITCHER_SIDE_CHATS + 1 });
   const sideChats = chats.filter((chat) => chat.id !== mainChatId).slice(0, SWITCHER_SIDE_CHATS);
-  const tasks = useSessionTasks(drafting ? undefined : activeChatId);
-  const threads = coordinatorThreads(tasks.data ?? []).filter(
-    (thread) => assignmentGroup(thread.latest) !== "Resolved",
-  );
   const active = chats.find((chat) => chat.id === activeChatId);
   const label = drafting
     ? ui("New side chat")
@@ -76,23 +68,6 @@ export function ChatSwitcher({
           >
             <span className="font-medium">{ui("Main chat")}</span>
           </DropdownMenuItem>
-          {threads.length > 0 && (
-            <DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>{ui("Threads of this chat")}</DropdownMenuLabel>
-              {threads.map((thread) => (
-                <DropdownMenuItem
-                  key={thread.threadId}
-                  onClick={() => onSelectThread(thread.threadId)}
-                >
-                  <span className="truncate">{threadRowTitle(thread)}</span>
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                    {ui(assignmentGroup(thread.latest))}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-          )}
           <DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuLabel>{ui("Side chats")}</DropdownMenuLabel>

@@ -245,14 +245,24 @@ pub(super) async fn post_message(
     let target = everruns_integrations::slack_channel::bridge::target(&client, provider_context)
         .map_err(everruns_integrations::slack_channel::web_api::provider_error)
         .map_err(super::action_error)?;
-    let receipt = client
-        .post_markdown_single(
-            &target,
-            &everruns_integrations::slack_channel::markdown::neutralize_broadcasts(&text),
-            &options,
-            None,
-        )
-        .await
+    let neutralize = |part: &str| {
+        everruns_integrations::slack_channel::markdown::neutralize_broadcasts(part).into_owned()
+    };
+    let session = session_id.to_string();
+    // A rich message is used only when it stays one Slack message: this action
+    // reports exactly one timestamp.
+    let rich =
+        everruns_integrations::channelkit_ui::rich_message(&text, Some(&session), &neutralize)
+            .filter(|ui| channelkit_slack::ui_payloads(ui).is_ok_and(|parts| parts.len() == 1));
+    let posted = match rich {
+        Some(ui) => client.post_ui(&target, &ui, &options, None).await,
+        None => {
+            client
+                .post_markdown_single(&target, &neutralize(&text), &options, None)
+                .await
+        }
+    };
+    let receipt = posted
         .map_err(everruns_integrations::slack_channel::web_api::provider_error)
         .map_err(super::action_error)?;
     let timestamp = receipt

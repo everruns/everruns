@@ -284,6 +284,13 @@ side. Two-way sync requires **Contents: Read and write** in the GitHub App setti
 the installation must accept the updated permissions. Existing read-only bindings
 stay read-only until you change the sync direction and review the source again.
 
+Two-way sync can also start from the Everruns side. Select a folder that does not
+exist on the branch yet, or an empty repository: the preview says there is nothing
+to pull, and enabling sync commits the Agent's current package there (manifest,
+`instructions.md` and assets) before following the branch as usual. An empty
+repository starts on its default branch. Sync never writes into a folder that
+already holds files, and pull mode needs a package to read.
+
 In two-way mode, saved edits are queued and committed directly to the selected
 branch. Branch protection still applies: a branch that requires pull requests will
 reject direct updates, retain local edits and show an error. Use a branch that

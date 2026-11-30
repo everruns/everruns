@@ -16,6 +16,7 @@ import { messages as tracing } from "./de/tracing";
 import { messages as healthFixers } from "./de/health-fixers";
 import { messages as backgroundLimits } from "./de/background-limits";
 import { messages as monitoringTimeline } from "./de/monitoring-timeline";
+import { messages as agentStats } from "./de/agent-stats";
 import { messages as orgHome } from "./de/org-home";
 import { messages as runRequests } from "./de/run-requests";
 import { messages as costs } from "./de/costs";
@@ -78,6 +79,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   agentCost,
   backgroundLimits,
   monitoringTimeline,
+  agentStats,
   orgHome,
   runRequests,
   costs,

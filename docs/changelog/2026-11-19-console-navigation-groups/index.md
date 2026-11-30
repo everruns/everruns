@@ -10,22 +10,22 @@ links:
   docs: [/features/ui/]
 ---
 
-The console sidebar has fewer, clearer groups. **Overview** sits right under
-Main chat and Side chats, with no group header, because it is the
-organization's home page. **Build** holds just Agents and Playground. **Activity**
-holds what ran: Sessions, Rooms and Monitoring. **Blocks** holds everything
-agents are made from and run on, starting with what agents use by name
-(Harnesses, Capabilities, Skills, Plugins, Knowledge, Memory, Extractions,
-Virtual Users) and ending with the pages that hold provider accounts (Models,
-Web search, Sandboxes). Quality and Settings are unchanged.
+**Overview** sits under Main chat and Side chats, without a group header.
+**Build** holds authoring and testing. **Activity** holds Sessions, Rooms and
+Monitoring. **Blocks** holds reusable agent components and provider accounts.
+Quality and Settings keep their places.
 
-![The console sidebar before, with Building, Operational and Library, and after, with Overview under the chats, then Build, Activity and Blocks](./sidebar@2x.png)
+![Original regrouping: Building, Operational and Library become Build, Activity and Blocks](./sidebar@2x.png)
 
-Before, Extractions sat above Overview at the top of Building, and Models and
-Web search shared a Library group with Capabilities and Knowledge. Breadcrumbs,
-Cmd-K search and the Chat first navigation rail follow the same groups. Every
-page keeps its URL. See [UI](/features/ui/) for the full list.
+Breadcrumbs, Cmd-K search and the Chat first navigation rail follow the same
+groups. URLs stay unchanged. See [UI](/features/ui/).
 
 ## Update 2026-11-20
 
-**Activity** is now called **Observability**. It still holds Sessions, Rooms and Monitoring.
+**Activity** is now called **Observability**.
+
+## Update 2026-11-29
+
+**Build** now lists Agents, Applications, then Playground, followed by Extractions
+when adopted. **Observability** and **Blocks** start collapsed. Select either
+heading to expand or collapse it; all available pages remain searchable with Cmd-K.

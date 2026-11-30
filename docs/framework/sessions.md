@@ -57,6 +57,30 @@ Waiting on the latest receipt works before or after assignment. `send_and_wait` 
 available as the shorter `run` alias) is request/response convenience over the
 same live session, not a separate mode.
 
+For a submission that may be retried after a lost reply, keep an
+`IdempotencyKey` and use `send_idempotent`:
+
+```rust
+# use everruns::{Agent, Engine, IdempotencyKey, Model};
+# #[tokio::main]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let session = Engine::new().create(Agent::builder().instructions("Answer briefly.").model(Model::simulated("Done.")).build()?);
+let key = IdempotencyKey::new("request-from-my-client-42")?;
+let accepted = session.send_idempotent(&key, "Summarize the report.").await?;
+let retry = session.send_idempotent(&key, "Summarize the report.").await?;
+assert_eq!(accepted.message_id, retry.message_id);
+# accepted.wait().await?;
+# Ok(())
+# }
+```
+
+Keys are case-sensitive strings of 1 to 255 characters, scoped to one session.
+The first insertion wins even if a retry supplies different content. Retries
+reuse its admission and outcome without running the work again. A new request
+needs a new key, even when its text is identical. Durable hosting retains this
+decision across Engine restarts; memory hosting retains it only while its
+authority survives. Raw keys do not appear in conversation history.
+
 The first asynchronous operation materializes the in-process host. Later turns
 reuse it and send accumulated history through the same context-assembly path.
 Two sessions opened on one engine have different opaque IDs and isolated

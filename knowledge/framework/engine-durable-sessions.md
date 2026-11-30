@@ -72,6 +72,16 @@ not establish the Framework contract.
 
 ## Shared session semantics
 
+Submission idempotency is a native Framework contract, independent of ACP or
+HTTP request IDs. [`IdempotencyKey`](../../crates/contracts/src/idempotency.rs)
+maps an opaque key to a stable admission identity within a session.
+[`Session::send_idempotent`](../../crates/everruns/src/session/steering.rs)
+reuses the authority's transactional message receipt, not a frontend cache.
+The first insertion wins, including concurrent attempts with different input;
+retries return its identity and outcome. Durable authorities retain that
+decision across reconnects and restarts. Ordinary unkeyed sends remain distinct.
+The raw key is never stored in conversation events or exposed by replay.
+
 Ordinary embedding stays backend-free at the application level: the default
 Engine uses volatile memory hosting. Durable hosting is optional. Agent describes
 behavior, Engine runs it, and one host owns that session's state and activation.

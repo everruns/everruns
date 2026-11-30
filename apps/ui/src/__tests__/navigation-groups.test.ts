@@ -55,7 +55,7 @@ describe("navigationGroupForPath", () => {
       "Blocks",
       "Quality",
     ]);
-    expect(groups.Build).toEqual(["Applications", "Agents", "Playground", "Extractions"]);
+    expect(groups.Build).toEqual(["Agents", "Applications", "Playground", "Extractions"]);
     expect(groups.Observability).toEqual(["Sessions", "Rooms", "Monitoring"]);
     expect(groups.Blocks).toEqual([
       "Harnesses",
@@ -78,6 +78,14 @@ describe("Build navigation", () => {
       name: "Extractions",
       href: "/extractions",
       flag: "extractions",
+    });
+  });
+});
+
+describe("secondary navigation groups", () => {
+  it.each(["Blocks", "Observability"])("starts %s collapsed", (label) => {
+    expect(defaultNavigationSections.find((section) => section.label === label)).toMatchObject({
+      defaultCollapsed: true,
     });
   });
 });

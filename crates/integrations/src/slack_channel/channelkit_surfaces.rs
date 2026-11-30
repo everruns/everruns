@@ -106,17 +106,25 @@ impl ChannelkitSurfaces<'_> {
                 ]),
             }),
         };
-        client
-            .post_markdown(
-                &target,
-                &neutralize_broadcasts(text),
-                &options,
-                observer
-                    .as_ref()
-                    .map(|o| o as &dyn channelkit::ReceiptObserver),
-            )
-            .await
-            .map_err(|e| outcome(&e))
+        let observer = observer
+            .as_ref()
+            .map(|o| o as &dyn channelkit::ReceiptObserver);
+        // Agent generative UI (```a2ui) becomes native blocks; anything else,
+        // including a fence that does not parse, keeps the Markdown path.
+        let rich = crate::channelkit_ui::rich_message(
+            text,
+            correlation.map(|(session, _)| session),
+            &|part| neutralize_broadcasts(part).into_owned(),
+        );
+        match rich {
+            Some(ui) => client.post_ui(&target, &ui, &options, observer).await,
+            None => {
+                client
+                    .post_markdown(&target, &neutralize_broadcasts(text), &options, observer)
+                    .await
+            }
+        }
+        .map_err(|e| outcome(&e))
     }
 }
 

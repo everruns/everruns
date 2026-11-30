@@ -111,6 +111,9 @@ fn worst_case_agents_still_produce_a_manifest_within_slack_limits() {
                     !bot.is_empty() && bot.len() <= 80,
                     "{case}: display_name {bot:?}"
                 );
+                if !name.is_ascii() {
+                    assert_eq!(bot, "Everruns agent", "{case}");
+                }
 
                 if agent_surface {
                     let agent = text("/features/agent_view/agent_description");

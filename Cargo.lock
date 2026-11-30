@@ -1843,9 +1843,9 @@ dependencies = [
 
 [[package]]
 name = "channelkit"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "395776205ce607b2dd4446e3d73a8ea06b433bbccae57306de1aef02c801fbfc"
+checksum = "d25ad2439d80ade1059b44ca3913740b305b6b0e810c78c3bed2fe989be6f9ba"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1863,9 +1863,9 @@ dependencies = [
 
 [[package]]
 name = "channelkit-agentmail"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05926df80b2b6b513f1f2d9211992fc320c38379423f68e75f56e68415f5ab2a"
+checksum = "e45ba5886579fd06b17ce9a880fddf3cda2f0f471a9ea635a4053a0a20e236ec"
 dependencies = [
  "base64 0.23.1",
  "channelkit",
@@ -1878,9 +1878,9 @@ dependencies = [
 
 [[package]]
 name = "channelkit-slack"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64cda4559d5f1a3faa394aefd7987bbfdcfcddd377ac1095f2cf06f848dfcb0f"
+checksum = "2263ff5b2cbbc105d308ec444cacb3de09ea60e38112bef6e1ad87530196184f"
 dependencies = [
  "async-trait",
  "channelkit",
@@ -2686,9 +2686,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -3626,7 +3626,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "ed25519 3.0.0",
  "sha2 0.11.1",
  "subtle",
@@ -10811,7 +10811,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

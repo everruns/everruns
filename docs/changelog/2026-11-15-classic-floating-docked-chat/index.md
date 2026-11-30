@@ -19,7 +19,7 @@ its corner, or **Docked** for a column on the right with a divider you can drag.
 ![Floating Main chat over a Knowledge collection in the Classic layout](./floating-chat@2x.png)
 
 Either way Chat sees the page next to it, drafts changes right on the page, and
-opens threads in the page pane. **Command-J** (**Ctrl-J**) shows or hides it,
+opens threads inside the card or column. **Command-J** (**Ctrl-J**) shows or hides it,
 **Command-Shift-J** goes full screen, and one header button swaps floating and
 docked. The choice is saved to your account, so it follows you to every device.
 See [Platform Chat](/built-ins/harnesses/platform-chat/).

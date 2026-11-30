@@ -99,7 +99,7 @@ test("registers and executes WebMCP shell tools", async ({
   await installWebMcpHarness(page);
   await mockAppApi(page);
   await page.goto("/chats");
-  await expect(page.getByRole("link", { name: "Sessions" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
 
   await expect
     .poll(() =>

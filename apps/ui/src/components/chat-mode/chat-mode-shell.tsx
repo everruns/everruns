@@ -65,12 +65,20 @@ const ChatWorkspace = dynamic(() =>
   import("@/components/chat/chat-workspace").then((module) => module.ChatWorkspace),
 );
 
+/** /chats/{chat}/threads/{thread} → its chat and thread (kept here: the workspace loads lazily). */
+function threadAddress(pathname: string) {
+  const match = /^\/chats\/([^/]+)\/threads\/([^/]+)$/.exec(pathname);
+  return match ? { chatId: match[1], threadId: match[2] } : undefined;
+}
+
 // Classic is the default layout (knowledge/ui/chat-mode.md): the left sidebar,
 // with Chat full screen, floating over the page or docked on its right (a
 // second personal preference). Chat first puts Main chat on the left, the page
 // on the right and navigation in a rail on the right edge. The URL alone says
 // which page is shown, so browser back and forward step through pages and
-// threads; whether floating or docked Chat is open is per browser tab.
+// threads; whether floating or docked Chat is open is per browser tab. Chat
+// stays where you put it: picking a chat, opening a thread or branching never
+// moves it between placements, only the placement buttons and ⌘⇧J do.
 export function ChatModeShell({
   children,
   navigation,
@@ -104,6 +112,7 @@ const readDesktop = () =>
 const NAV_EXPANDED_KEY = "everruns.nav-expanded";
 const ACTIVE_CHAT_KEY = "everruns.active-chat";
 const INLINE_OPEN_KEY = "everruns.classic-chat-open";
+const OPEN_THREAD_KEY = "everruns.open-thread";
 
 function readStorage(key: string) {
   try {
@@ -156,6 +165,21 @@ function EnabledShell({
     try {
       if (id) window.sessionStorage.setItem(ACTIVE_CHAT_KEY, id);
       else window.sessionStorage.removeItem(ACTIVE_CHAT_KEY);
+    } catch {
+      // Storage disabled: the choice lasts until reload.
+    }
+  }, []);
+  // The thread open in Chat's place beside a page. The page owns the address
+  // there, so it is kept per tab like the selected chat; full screen carries it
+  // in /chats/{chat}/threads/{thread}.
+  const [besideThread, setBesideThreadState] = useState<string | undefined>(() =>
+    readStorage(OPEN_THREAD_KEY),
+  );
+  const setBesideThread = useCallback((id: string | undefined) => {
+    setBesideThreadState(id);
+    try {
+      if (id) window.sessionStorage.setItem(OPEN_THREAD_KEY, id);
+      else window.sessionStorage.removeItem(OPEN_THREAD_KEY);
     } catch {
       // Storage disabled: the choice lasts until reload.
     }
@@ -304,37 +328,88 @@ function EnabledShell({
   // A remembered side chat from another organization or a deleted one falls
   // back to Main chat inside the workspace.
   const selectedChatId = activeChatId ?? mainChatId;
+  const routeSegment = pathname.startsWith("/chats/") ? pathname.split("/")[2] : undefined;
+  const routeChatId =
+    routeSegment && !["new", "history"].includes(routeSegment) ? routeSegment : undefined;
   const chatHref = useCallback(
     (chatId?: string) => (chatId && chatId !== mainChatId ? `/chats/${chatId}` : "/chats"),
     [mainChatId],
   );
+  const besidePlacement = chatFirst || !!inlineMode;
   const showFullScreen = useCallback(() => {
     if (newChat) {
       setNewChat(0);
       router.push("/chats/new");
-    } else router.push(chatHref(selectedChatId));
-  }, [router, chatHref, selectedChatId, newChat]);
+    } else if (besideThread && selectedChatId)
+      router.push(`/chats/${selectedChatId}/threads/${besideThread}`);
+    else router.push(chatHref(selectedChatId));
+  }, [router, chatHref, selectedChatId, newChat, besideThread]);
+  const showBesidePage = useCallback(() => {
+    // The open thread and its chat come along, like the chat itself does.
+    const address = threadAddress(pathname);
+    if (address && besidePlacement) {
+      setActiveChatId(address.chatId === mainChatId ? undefined : address.chatId);
+      setBesideThread(address.threadId);
+    }
+    if (inlineMode) setInlineOpen(true);
+    router.push(lastPage.current);
+  }, [
+    router,
+    pathname,
+    besidePlacement,
+    mainChatId,
+    setActiveChatId,
+    setBesideThread,
+    inlineMode,
+    setInlineOpen,
+  ]);
+  /** The picker: another chat in the same place, at its own top level. */
   const selectChat = useCallback(
     (chatId: string) => {
       setNewChat(0);
+      if (chatRoute) {
+        router.push(chatHref(chatId));
+        return;
+      }
       setActiveChatId(chatId === mainChatId ? undefined : chatId);
+      setBesideThread(undefined);
     },
-    [setActiveChatId, mainChatId],
+    [setActiveChatId, setBesideThread, mainChatId, chatRoute, router, chatHref],
   );
-  const startNewChat = useCallback(() => setNewChat((current) => current + 1), []);
-  const showBesidePage = useCallback(() => {
-    if (inlineMode) setInlineOpen(true);
-    router.push(lastPage.current);
-  }, [router, inlineMode, setInlineOpen]);
+  const startNewChat = useCallback(() => {
+    if (chatRoute) {
+      router.push("/chats/new");
+      return;
+    }
+    setBesideThread(undefined);
+    setNewChat((current) => current + 1);
+  }, [chatRoute, router, setBesideThread]);
   const openBeside = useCallback(
     (chatId?: string) => {
-      setNewChat(0);
-      setActiveChatId(chatId === mainChatId ? undefined : chatId);
+      if (chatRoute) {
+        // Full screen stays full screen.
+        setNewChat(0);
+        router.push(chatHref(chatId ?? mainChatId));
+        return;
+      }
+      selectChat(chatId ?? mainChatId ?? "");
       if (inlineMode) setInlineOpen(true);
-      if (chatRoute) router.push(lastPage.current);
     },
-    [setActiveChatId, mainChatId, chatRoute, router, inlineMode, setInlineOpen],
+    [chatRoute, router, chatHref, mainChatId, selectChat, inlineMode, setInlineOpen],
   );
+  const openChat = useCallback(
+    (chatId: string) => (besidePlacement ? openBeside(chatId) : router.push(chatHref(chatId))),
+    [besidePlacement, openBeside, router, chatHref],
+  );
+  const openNewChat = useCallback(() => {
+    if (!besidePlacement || chatRoute) {
+      setNewChat(0);
+      router.push("/chats/new");
+      return;
+    }
+    startNewChat();
+    if (inlineMode) setInlineOpen(true);
+  }, [besidePlacement, chatRoute, router, startNewChat, inlineMode, setInlineOpen]);
   const focusComposer = useCallback(
     () =>
       document
@@ -353,13 +428,9 @@ function EnabledShell({
     setInlineOpen(false);
     requestAnimationFrame(() => pageRef.current?.focus());
   }, [setInlineOpen]);
-  const openThreadBeside = useCallback(
-    (threadId: string) => router.push(`/threads/${threadId}`),
-    [router],
-  );
   const setOpen = useCallback(
     (value: boolean) => {
-      if (value && (chatFirst || inlineMode)) {
+      if (value && besidePlacement) {
         if (chatRoute) showBesidePage();
         else if (inlineMode) setInlineOpen(true);
       } else if (value) router.push(chatHref(selectedChatId));
@@ -368,7 +439,7 @@ function EnabledShell({
       else requestAnimationFrame(() => pageRef.current?.focus());
     },
     [
-      chatFirst,
+      besidePlacement,
       inlineMode,
       chatRoute,
       showBesidePage,
@@ -381,18 +452,32 @@ function EnabledShell({
   );
 
   useEffect(() => {
-    // Cmd/Ctrl-J: chat-first focuses the composer; floating or docked Chat in
-    // Classic shows or hides; otherwise classic opens or closes full-screen
-    // Chat. Cmd/Ctrl-Shift-J switches full-screen Chat and the page.
+    // The same keys in every placement (knowledge/ui/chat-mode.md).
+    // Cmd/Ctrl-J shows Chat and focuses its composer, and hides Chat when the
+    // composer already has focus; in Chat first, where Chat is always shown,
+    // it only focuses. Cmd/Ctrl-Shift-J switches full screen and the page.
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "j") return;
       event.preventDefault();
-      if (!event.shiftKey && chatFirst) focusComposer();
-      else if (!event.shiftKey && inlineMode && !chatRoute) {
-        if (inline) closeInline();
-        else showInline();
-      } else if (chatRoute) showBesidePage();
-      else showFullScreen();
+      if (event.shiftKey) {
+        if (chatRoute) showBesidePage();
+        else showFullScreen();
+        return;
+      }
+      const focused = document.activeElement;
+      const composerFocused =
+        focused instanceof HTMLElement &&
+        !!focused.closest(".chat-mode-conversation") &&
+        (focused.tagName === "TEXTAREA" || focused.isContentEditable);
+      if (chatFirst) focusComposer();
+      else if (chatRoute) {
+        if (composerFocused) showBesidePage();
+        else focusComposer();
+      } else if (inlineMode) {
+        if (!inline) showInline();
+        else if (composerFocused) closeInline();
+        else focusComposer();
+      } else showFullScreen();
     };
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
@@ -449,10 +534,11 @@ function EnabledShell({
         pageAdapter,
         pageViewAdapter: viewAdapter,
         threadId: selectedChatId,
-        openBeside: chatFirst || inlineMode ? openBeside : undefined,
+        openBeside: besidePlacement ? openBeside : undefined,
+        openChat,
+        openNewChat,
         showFullScreen,
-        showBesidePage: chatFirst || inlineMode ? showBesidePage : undefined,
-        openThreadBeside: pageAware ? openThreadBeside : undefined,
+        showBesidePage: besidePlacement ? showBesidePage : undefined,
         actions,
         recordAction,
       }}
@@ -503,21 +589,26 @@ function EnabledShell({
                 onNewChatCreated={selectChat}
                 visible={conversationVisible}
                 pageAware={pageAware}
+                openThreadId={besideThread}
+                onOpenThreadChange={setBesideThread}
+                picker={
+                  thread && (
+                    <ChatSwitcher
+                      mainChatId={thread.id}
+                      activeChatId={
+                        chatRoute ? (routeChatId ?? thread.id) : (selectedChatId ?? thread.id)
+                      }
+                      drafting={chatRoute ? pathname === "/chats/new" : !!newChat}
+                      onSelectChat={selectChat}
+                      onNewChat={startNewChat}
+                    />
+                  )
+                }
                 extraActions={
                   inline ? (
                     <>
                       {inlineMode === "floating" && (
                         <FloatingMoveHandle onMove={floating.move} onNudge={floating.nudge} />
-                      )}
-                      {thread && (
-                        <ChatSwitcher
-                          mainChatId={thread.id}
-                          activeChatId={selectedChatId ?? thread.id}
-                          drafting={!!newChat}
-                          onSelectChat={selectChat}
-                          onSelectThread={openThreadBeside}
-                          onNewChat={startNewChat}
-                        />
                       )}
                       <Button
                         variant="ghost"
@@ -556,27 +647,15 @@ function EnabledShell({
                       </Button>
                     </>
                   ) : beside ? (
-                    <>
-                      {thread && (
-                        <ChatSwitcher
-                          mainChatId={thread.id}
-                          activeChatId={selectedChatId ?? thread.id}
-                          drafting={!!newChat}
-                          onSelectChat={selectChat}
-                          onSelectThread={openThreadBeside}
-                          onNewChat={startNewChat}
-                        />
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={ui("Full screen")}
-                        title={ui("Full screen (⌘⇧J)")}
-                        onClick={showFullScreen}
-                      >
-                        <Maximize2 className="size-3.5" />
-                      </Button>
-                    </>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={ui("Full screen")}
+                      title={ui("Full screen (⌘⇧J)")}
+                      onClick={showFullScreen}
+                    >
+                      <Maximize2 className="size-3.5" />
+                    </Button>
                   ) : fullChat ? (
                     <Button
                       variant="outline"
@@ -585,7 +664,7 @@ function EnabledShell({
                       onClick={showBesidePage}
                     >
                       <Columns2 className="size-3.5" />{" "}
-                      {chatFirst || inlineMode ? ui("Show beside page") : ui("Back to page")}
+                      {besidePlacement ? ui("Show beside page") : ui("Back to page")}
                     </Button>
                   ) : undefined
                 }
