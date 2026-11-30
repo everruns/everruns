@@ -82,7 +82,9 @@ explicit lifecycle actions.
 The hostname-binding schema replaces the global slug contract. Upgrade with old
 API instances stopped: mixed versions could resolve a reused slug in the wrong
 organization. The [Applications runbook](../../docs/sre/runbooks/applications.md#default-address-migration)
-owns the coordinated migration and browser-host rollout procedure.
+owns the coordinated migration and browser-host rollout procedure. Runtime channel
+ownership and session-memory lookups select only existing identity/status columns,
+so worker connections remain usable before and after the new column is added.
 
 A Chat or Room belongs to at most one Application. Attaching an existing resource is
 an explicit audience-sharing action. Every binding must resolve inside the owning

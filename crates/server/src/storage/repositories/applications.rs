@@ -51,8 +51,9 @@ impl Database {
     pub async fn application_for_channel(
         &self,
         channel: Uuid,
-    ) -> anyhow::Result<Option<ApplicationRow>> {
-        Ok(sqlx::query_as("SELECT a.* FROM applications a JOIN application_resources r ON r.application_id=a.id WHERE r.channel_id=$1").bind(channel).fetch_optional(&self.pool).await?)
+    ) -> anyhow::Result<Option<(Uuid, i64)>> {
+        // Stable projection: these audience checks also run during schema cutovers.
+        Ok(sqlx::query_as("SELECT a.id,a.org_id FROM applications a JOIN application_resources r ON r.application_id=a.id WHERE r.channel_id=$1").bind(channel).fetch_optional(&self.pool).await?)
     }
     pub async fn application_resources(
         &self,
@@ -326,8 +327,10 @@ impl Database {
         &self,
         org: i64,
         session: everruns_contracts::typed_id::SessionId,
-    ) -> anyhow::Result<Option<ApplicationRow>> {
-        Ok(sqlx::query_as("WITH RECURSIVE ancestors AS (SELECT id,channel_id,parent_session_id,0 AS depth FROM sessions WHERE org_id=$1 AND id=$2 UNION ALL SELECT s.id,s.channel_id,s.parent_session_id,p.depth+1 FROM sessions s JOIN ancestors p ON s.id=p.parent_session_id WHERE s.org_id=$1 AND p.depth<32) SELECT a.* FROM applications a JOIN application_resources r ON r.application_id=a.id WHERE a.org_id=$1 AND (r.channel_id IN (SELECT channel_id FROM ancestors) OR r.room_id IN (SELECT room_id FROM room_agent_sessions WHERE session_id IN (SELECT id FROM ancestors))) LIMIT 1")
+    ) -> anyhow::Result<Option<(Uuid, String)>> {
+        // Workers survive API cutovers. SELECT * would cache the old row shape
+        // and fail after an Application column is added on the same connection.
+        Ok(sqlx::query_as("WITH RECURSIVE ancestors AS (SELECT id,channel_id,parent_session_id,0 AS depth FROM sessions WHERE org_id=$1 AND id=$2 UNION ALL SELECT s.id,s.channel_id,s.parent_session_id,p.depth+1 FROM sessions s JOIN ancestors p ON s.id=p.parent_session_id WHERE s.org_id=$1 AND p.depth<32) SELECT a.id,a.status FROM applications a JOIN application_resources r ON r.application_id=a.id WHERE a.org_id=$1 AND (r.channel_id IN (SELECT channel_id FROM ancestors) OR r.room_id IN (SELECT room_id FROM room_agent_sessions WHERE session_id IN (SELECT id FROM ancestors))) LIMIT 1")
             .bind(org).bind(session.uuid()).fetch_optional(&self.pool).await?)
     }
 }

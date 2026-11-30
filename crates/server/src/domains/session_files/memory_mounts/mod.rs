@@ -259,14 +259,14 @@ impl MemoryMountRouter {
             None => cacheable = session.source != "room",
         }
 
-        if let Some(application) = self
+        if let Some((application_id, status)) = self
             .db
             .application_for_session(session.org_id, session.id)
             .await?
         {
             cacheable = false;
-            if application.status == "published" {
-                for resource in self.db.application_resources(application.id).await? {
+            if status == "published" {
+                for resource in self.db.application_resources(application_id).await? {
                     if resource.kind
                         != crate::domains::applications::ApplicationResourceKind::Memory
                     {

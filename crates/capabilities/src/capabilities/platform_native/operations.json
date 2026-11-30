@@ -3872,7 +3872,7 @@
     "read_only": false
   },
   {
-    "description": "Create an Application with a permanently reserved stable name.",
+    "description": "Create an Application with an organization-scoped URL slug and a generated stable address.",
     "input_schema": {
       "$defs": {
         "ApplicationConfig": {
@@ -3925,7 +3925,7 @@
               "type": "array"
             },
             "slug": {
-              "description": "Permanent hostname label, globally unique and reserved after archival.",
+              "description": "Immutable URL slug, unique within the organization, independent of the generated address.",
               "type": "string"
             }
           },
@@ -20440,7 +20440,7 @@
     "read_only": false
   },
   {
-    "description": "Publish, unpublish or archive an Application. Archiving retains its stable name.",
+    "description": "Publish, unpublish or archive an Application. Archiving retains its addresses.",
     "input_schema": {
       "$defs": {
         "ApplicationStatus": {
@@ -20465,7 +20465,7 @@
         },
         "status": {
           "$ref": "#/$defs/ApplicationStatus",
-          "description": "Publish, unpublish as a draft, or archive while retaining the stable name."
+          "description": "Publish, unpublish as a draft, or archive while retaining its addresses."
         },
         "version": {
           "description": "Current version from the latest read.",
@@ -23461,7 +23461,7 @@
               "type": "array"
             },
             "slug": {
-              "description": "Permanent hostname label, globally unique and reserved after archival.",
+              "description": "Immutable URL slug, unique within the organization, independent of the generated address.",
               "type": "string"
             }
           },

@@ -15,7 +15,7 @@
 - [Navigation](ui/information-architecture.md): keep Build ordered Agents, Applications,
   Playground; start Blocks and Observability closed, with accessible independent
   toggles and unchanged command-search availability.
-- [Applications](integrations/applications.md#ownership-and-publication): scope URL slugs to organizations, assign random-suffixed stable default addresses, and retain previous addresses as publication-gated aliases. Custom domains remain a future feature.
+- [Applications](integrations/applications.md#ownership-and-publication): scope URL slugs to organizations, assign random-suffixed stable default addresses, and retain previous addresses as publication-gated aliases. Keep worker and channel-ownership queries usable across the schema cutover. Custom domains remain a future feature.
 
 - [Applications](integrations/applications.md): align the authoring list with shared page controls and entity cards, including search, lifecycle filters, resource/audience details and separate open/edit actions.
 

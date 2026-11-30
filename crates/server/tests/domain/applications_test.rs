@@ -1125,12 +1125,55 @@ async fn application_address_migration_preserves_aliases_and_revocation() {
     let legacy = format!("studio-{}", uuid::Uuid::new_v4().simple());
     sqlx::query("INSERT INTO applications(id,org_id,slug,name,status,config) VALUES($1,$2,$3,'Studio','published',$4)")
         .bind(id.uuid()).bind(org).bind(&legacy).bind(json!({"membership":"open"})).execute(&fixture.pool).await.unwrap();
+    // Keep one physical connection alive across the schema change. Even an
+    // empty result prepares SELECT *, whose cached result type changes when
+    // the migration adds a column. Workers and standalone Work Chats keep
+    // using these lookups during a coordinated API cutover.
+    let runtime_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .max_lifetime(None)
+        .idle_timeout(None)
+        .connect(&fixture.url())
+        .await
+        .unwrap();
+    let runtime_db = Database::new(runtime_pool.clone());
+    let session = everruns_contracts::typed_id::SessionId::new();
+    let channel = uuid::Uuid::new_v4();
+    assert!(
+        runtime_db
+            .application_for_session(org, session)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        runtime_db
+            .application_for_channel(channel)
+            .await
+            .unwrap()
+            .is_none()
+    );
     sqlx::raw_sql(include_str!(
         "../../migrations/20261130003937_application_host_bindings.sql"
     ))
     .execute(&fixture.pool)
     .await
     .unwrap();
+    assert!(
+        runtime_db
+            .application_for_session(org, session)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        runtime_db
+            .application_for_channel(channel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    runtime_pool.close().await;
     let db = Database::new(fixture.pool.clone());
     let row = db.application(org, id).await.unwrap().unwrap();
     assert_ne!(row.default_host_label, legacy);
