@@ -2,6 +2,7 @@
 title: "Applications get unique default addresses"
 description: "Application URL slugs are now scoped to each organization. Generated default addresses stay stable, and existing published links remain valid."
 date: 2026-11-29
+cloud: 2026-11-30
 kind: improvement
 significance: minor
 products: [platform, cloud]

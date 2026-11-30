@@ -2,6 +2,7 @@
 title: "Publish Applications and Work Chat as MCP Apps"
 description: "Connect a published Application or Work Chat to an MCP Apps host, and use connected servers’ interactive widgets inside both consumer experiences."
 date: 2026-11-29
+cloud: 2026-11-30
 kind: feature
 significance: notable
 products: [platform, cloud]
