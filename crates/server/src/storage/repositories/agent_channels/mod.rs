@@ -323,6 +323,34 @@ impl Database {
         self.get_agent_channel(org_id, agent_id, public_id).await
     }
 
+    /// Set a channel's name in its agent's package. `None` detaches it: the
+    /// key stays, as JSON null, so source sync never adopts it again.
+    pub async fn set_agent_channel_package_name(
+        &self,
+        org_id: i64,
+        agent_id: Uuid,
+        public_id: &str,
+        package_name: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE agent_channels AS ae
+            SET channel_config = jsonb_set(ae.channel_config, '{package_name}', $4),
+                updated_at = NOW()
+            FROM agents AS agent
+            WHERE agent.org_id = $1 AND agent.id = $2
+              AND ae.agent_id = agent.id AND ae.public_id = $3
+            "#,
+        )
+        .bind(org_id)
+        .bind(agent_id)
+        .bind(public_id)
+        .bind(serde_json::json!(package_name))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn delete_agent_channel(
         &self,
         org_id: i64,

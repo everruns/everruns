@@ -365,6 +365,33 @@ pub(crate) async fn remove_agent_trigger_binding(
 // Shared command helpers
 // ============================================================================
 
+/// Check a trigger's package name. Names are unique among an agent's live
+/// triggers, so source sync can match them.
+async fn check_trigger_name(
+    ctx: &Ctx,
+    agent: AgentId,
+    trigger: Option<TriggerId>,
+    name: &str,
+) -> Result<(), CommandError> {
+    if !everruns_core::agent_package::valid_name(name) {
+        return Err(CommandError::bad_request(
+            "Trigger name must use lowercase letters, digits and hyphens",
+        ));
+    }
+    let taken = ctx
+        .db
+        .list_agent_triggers(ctx.org_id(), Some(agent), false)
+        .await?
+        .iter()
+        .any(|other| Some(other.id) != trigger && other.package_name.as_deref() == Some(name));
+    if taken {
+        return Err(CommandError::conflict(
+            "Another trigger of this agent already has that name",
+        ));
+    }
+    Ok(())
+}
+
 fn parse_trigger_id(raw: &str) -> Result<TriggerId, CommandError> {
     raw.parse()
         .map_err(|e| CommandError::bad_request(format!("Invalid trigger ID: {e}")))
@@ -405,6 +432,12 @@ impl Command for CreateAgentTrigger {
         let agent = q::require_active_agent(&ctx.db, ctx.org_id(), &agent_public).await?;
 
         let req = self.req;
+        crate::domains::agents::source::ensure_trigger_writable(ctx, agent.id, req.name.is_some())
+            .await?;
+        let name = req.name.clone();
+        if let Some(name) = name.as_deref() {
+            check_trigger_name(ctx, agent.id, None, name).await?;
+        }
         if let Some(run) = &req.script {
             if !matches!(
                 req.trigger_type,
@@ -530,6 +563,11 @@ impl Command for CreateAgentTrigger {
             })
             .await?;
 
+        if let Some(name) = name.as_deref() {
+            ctx.db
+                .set_agent_trigger_package_name(ctx.org_id(), row.id, Some(name))
+                .await?;
+        }
         sync_agent_trigger_binding(ctx, &row).await?;
         if req.trigger_type == AgentTriggerType::McpEvent {
             mcp_event::after_create(ctx, &row).await?;
@@ -662,6 +700,16 @@ impl Command for UpdateAgentTriggerCmd {
             resolve_trigger_for_agent(ctx, &self.agent_id, &self.trigger_id).await?;
         let req = self.req;
         let mut resubscribe = false;
+        crate::domains::agents::source::ensure_trigger_writable(
+            ctx,
+            agent.id,
+            existing.package_name.is_some() || req.name.is_some(),
+        )
+        .await?;
+        let name = req.name.clone();
+        if let Some(name) = name.as_deref() {
+            check_trigger_name(ctx, agent.id, Some(existing.id), name).await?;
+        }
 
         let trigger = q::row_to_trigger(
             existing.clone(),
@@ -812,6 +860,11 @@ impl Command for UpdateAgentTriggerCmd {
             )
             .await?
             .ok_or_else(|| CommandError::not_found("Agent trigger"))?;
+        if let Some(name) = name.as_deref() {
+            ctx.db
+                .set_agent_trigger_package_name(ctx.org_id(), row.id, Some(name))
+                .await?;
+        }
 
         if trigger.trigger_type == AgentTriggerType::Schedule {
             if new_enabled {
@@ -859,7 +912,14 @@ impl Command for DeleteAgentTrigger {
     type Output = serde_json::Value;
 
     async fn execute(self, ctx: &Ctx) -> Result<serde_json::Value, CommandError> {
-        let (_, trigger) = resolve_trigger_for_agent(ctx, &self.agent_id, &self.trigger_id).await?;
+        let (agent, trigger) =
+            resolve_trigger_for_agent(ctx, &self.agent_id, &self.trigger_id).await?;
+        crate::domains::agents::source::ensure_trigger_writable(
+            ctx,
+            agent.id,
+            trigger.package_name.is_some(),
+        )
+        .await?;
         // Tear down the binding first so a fire cannot race the archive.
         remove_agent_trigger_binding(ctx, &trigger).await?;
         if trigger.trigger_type == AgentTriggerType::McpEvent.to_string() {

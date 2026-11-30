@@ -22,6 +22,7 @@ async fn changes_only_wakes_when_a_subject_flips() {
     let trigger = CreateAgentTrigger {
         agent_id: agent_id.clone(),
         req: CreateAgentTriggerRequest {
+            name: None,
             message: "CI on {{payload.branch}} is {{payload.outcome}}".to_string(),
             event_id_template: Some("{{webhook.headers.x-delivery}}".to_string()),
             subject_template: Some("{{payload.branch}}".to_string()),

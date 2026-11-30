@@ -1071,3 +1071,86 @@ fn adding_a_portrait_never_replaces_an_unrelated_directory_in_github() {
     assert!(!edited.contains_key("avatar.png"));
     assert_eq!(edited["avatar-1.png"], b"portrait bytes");
 }
+
+#[test]
+fn triggers_and_requirements_round_trip_every_format() {
+    let text = r#"schema_version = 1
+name = "housekeeping"
+instructions = "Keep CI green."
+
+[channels.slack]
+type = "slack"
+
+[triggers.daily-report]
+type = "schedule"
+channel = "slack"
+
+[triggers.daily-report.config]
+cron_expression = "0 0 18 * * * *"
+timezone = "America/Chicago"
+message = "Post the daily report."
+
+[requires]
+providers = ["openrouter"]
+channels = ["slack"]
+
+[[requires.connections]]
+provider = "daytona"
+name = "Daytona"
+
+[requires.github.permissions]
+actions = "write"
+contents = "write"
+"#;
+    let original = AgentPackage::parse(text, Format::Toml).unwrap();
+    let trigger = &original.manifest.triggers["daily-report"];
+    assert!(
+        trigger.enabled,
+        "triggers are enabled unless they say otherwise"
+    );
+    assert_eq!(trigger.channel.as_deref(), Some("slack"));
+    assert_eq!(original.manifest.requires.connections[0].name, "Daytona");
+    for format in [Format::Markdown, Format::Toml, Format::Yaml, Format::Json] {
+        let text = original.to_string(format).unwrap();
+        let restored = AgentPackage::parse(&text, format).unwrap();
+        assert!(
+            original.diff(&restored).unwrap().is_empty(),
+            "{format:?}: {text}"
+        );
+        assert_eq!(restored.manifest.requires, original.manifest.requires);
+    }
+}
+
+#[test]
+fn triggers_never_carry_credentials_targets_or_unknown_channels() {
+    let base = "schema_version = 1\nname = \"a\"\ninstructions = \"Hi\"\n";
+    for (extra, expected) in [
+        (
+            "[triggers.hook]\ntype = \"webhook\"\n[triggers.hook.config]\ntoken = \"secret\"\n",
+            "must not contain credentials",
+        ),
+        (
+            "[triggers.hook]\ntype = \"schedule\"\n[triggers.hook.config.target]\nbinding_key = \"slack:channel:C1\"\n",
+            "target conversation",
+        ),
+        (
+            "[triggers.hook]\ntype = \"schedule\"\nchannel = \"nowhere\"\n",
+            "must name a channel declared",
+        ),
+        ("[triggers.hook]\ntype = \"cron\"\n", "unknown trigger type"),
+        ("[triggers.Bad]\ntype = \"schedule\"\n", "addressable name"),
+        (
+            "[requires]\nchannels = [\"missing\"]\n",
+            "is not a channel declared",
+        ),
+        (
+            "[requires.github.permissions]\ncontents = \"admin\"\n",
+            "must be read or write",
+        ),
+    ] {
+        let error = AgentPackage::parse(&format!("{base}{extra}"), Format::Toml)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{extra}: {error}");
+    }
+}

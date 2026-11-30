@@ -108,6 +108,7 @@ impl Fixture {
         let trigger = CreateAgentTrigger {
             agent_id: self.agent_id.clone(),
             req: CreateAgentTriggerRequest {
+                name: None,
                 filter: Some(crate::domains::agent_triggers::record::TriggerEventFilter {
                     changes_only: None,
                     conditions: vec![
@@ -320,6 +321,7 @@ async fn webhook_and_schedule_triggers_read_the_manual_event() {
     let webhook = CreateAgentTrigger {
         agent_id: fx.agent_id.clone(),
         req: CreateAgentTriggerRequest {
+            name: None,
             message: "Ticket {{payload.ticket}} from {{webhook.headers.x-source}}".to_string(),
             event_id_template: Some("{{payload.ticket}}".to_string()),
             ..webhook_req(true)

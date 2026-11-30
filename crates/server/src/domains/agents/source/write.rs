@@ -19,10 +19,14 @@ struct Outbox {
 pub(super) async fn local_package(ctx: &Ctx, id: &str) -> Result<AgentPackage, CommandError> {
     let a = agent(ctx, id).await?;
     let source = ctx.db.get_agent_source(ctx.org_id(), a.internal_id).await?;
+    // A two-way source carries every channel; pull owns only its own.
     packages::export_source(
         ctx,
         id,
-        source.as_ref().map(|s| s.managed_channels.as_slice()),
+        source
+            .as_ref()
+            .filter(|s| s.mode != "two_way")
+            .map(|s| s.managed_channels.as_slice()),
     )
     .await
 }
@@ -350,10 +354,9 @@ pub(super) async fn sync(ctx: &Ctx, row: &AgentSourceRow, id: &str) -> Result<()
                     surface: Some(crate::domains::change_history::ChangeSurface::Internal),
                     ..Default::default()
                 });
-                apply(&apply_ctx, &snapshot.package, id, row.agent_id).await?;
+                apply(&apply_ctx, &snapshot.package, id, row.agent_id, true).await?;
             }
-            let names: Vec<_> = snapshot.package.manifest.channels.keys().cloned().collect();
-            let local = packages::export_source(ctx, id, Some(&names)).await?;
+            let local = packages::export_source(ctx, id, None).await?;
             let value = serde_json::to_value(&local.manifest)
                 .map_err(|e| CommandError::internal(e.into()))?;
             ctx.db

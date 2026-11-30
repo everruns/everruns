@@ -48,6 +48,9 @@ pub const MAX_PACKAGE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
 pub const MAX_FILES: usize = 100;
 pub const MAX_CHANNELS: usize = 32;
+pub const MAX_TRIGGERS: usize = 32;
+/// Entries per requirement list.
+pub const MAX_REQUIREMENTS: usize = 64;
 pub const MAX_INITIAL_BYTES: usize = 5 * 1024 * 1024;
 /// Bundled agents per package.
 pub const MAX_MEMBERS: usize = 32;
@@ -135,6 +138,78 @@ pub struct Channel {
 }
 fn empty_object() -> Value {
     serde_json::json!({})
+}
+
+/// Portable trigger intent: when the agent starts work on its own. Webhook
+/// tokens, auth and the exact conversation a trigger posts to are host
+/// bindings, like channel credentials.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Trigger {
+    /// Trigger type: schedule, webhook, github or mcp_event.
+    #[serde(rename = "type")]
+    pub trigger_type: String,
+    /// Whether the trigger fires. True by default.
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    /// Package name of the channel the trigger runs in, when it posts to one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    /// Declarative trigger settings (cron, timezone, message, filters),
+    /// excluding credentials, resource IDs and destination addresses.
+    #[serde(default = "empty_object")]
+    pub config: Value,
+}
+fn enabled_by_default() -> bool {
+    true
+}
+
+/// What the destination organization must provide for the agent to run.
+/// Hosts report each item as met or still to set up; nothing here is a
+/// credential.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Requirements {
+    /// Model providers, by name, that the agent and its team use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<String>,
+    /// Organization connections (accounts) the agent uses, such as a Sandbox provider.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<RequiredConnection>,
+    /// The GitHub App permissions the agent's capabilities need.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<RequiredGitHub>,
+    /// Channels, by package name, that need credentials at the destination.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<String>,
+    /// Secret names the agent's MCP servers reference.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
+}
+impl Requirements {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+/// An organization connection, matched by provider and name.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequiredConnection {
+    /// Connector, such as `daytona`.
+    pub provider: String,
+    /// Account name in the organization.
+    pub name: String,
+}
+/// GitHub App access, as permission name to level (`read` or `write`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequiredGitHub {
+    #[serde(default)]
+    pub permissions: BTreeMap<String, String>,
 }
 
 /// Embedded files and folder-relative sources share the same manifest field.
@@ -285,6 +360,12 @@ pub struct Manifest {
     /// Named channel descriptions, upserted without removing omitted destination channels.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub channels: BTreeMap<String, Channel>,
+    /// Named triggers: schedules and events that start the agent's work.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub triggers: BTreeMap<String, Trigger>,
+    /// What the destination organization must provide.
+    #[serde(default, skip_serializing_if = "Requirements::is_empty")]
+    pub requires: Requirements,
     /// Optional Markdown introduction shown before the conversation starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intro_markdown: Option<String>,
@@ -759,6 +840,83 @@ impl AgentPackage {
                     path,
                     "channel config must not contain credentials or resource IDs",
                 );
+            }
+        }
+        // THREAT[TM-DOS-001]: imports may create a resource for each trigger.
+        if m.triggers.len() > MAX_TRIGGERS {
+            fail("triggers".into(), "at most 32 trigger declarations");
+        }
+        for (name, trigger) in &m.triggers {
+            let path = format!("triggers.{name}");
+            if !valid_name(name) {
+                fail(path.clone(), "trigger key must be an addressable name");
+            }
+            if !matches!(
+                trigger.trigger_type.as_str(),
+                "schedule" | "webhook" | "github" | "mcp_event"
+            ) {
+                fail(path.clone(), "unknown trigger type");
+            }
+            if trigger
+                .channel
+                .as_ref()
+                .is_some_and(|channel| !m.channels.contains_key(channel))
+            {
+                fail(
+                    format!("{path}.channel"),
+                    "must name a channel declared in this package",
+                );
+            }
+            if !trigger.config.is_object() {
+                fail(path.clone(), "config must be an object");
+            }
+            if contains_secret_or_id(&trigger.config)
+                || trigger.config.as_object().is_some_and(|config| {
+                    config.contains_key("auth") || config.contains_key("target")
+                })
+            {
+                fail(
+                    path,
+                    "trigger config must not contain credentials, resource IDs or a target conversation",
+                );
+            }
+        }
+        let requires = &m.requires;
+        if requires.providers.len()
+            + requires.connections.len()
+            + requires.channels.len()
+            + requires.secrets.len()
+            > MAX_REQUIREMENTS
+        {
+            fail("requires".into(), "at most 64 requirements");
+        }
+        for name in requires
+            .providers
+            .iter()
+            .chain(requires.secrets.iter())
+            .chain(requires.connections.iter().map(|c| &c.provider))
+            .chain(requires.connections.iter().map(|c| &c.name))
+        {
+            if name.trim().is_empty() || name.len() > 128 {
+                fail("requires".into(), "names must be 1 to 128 characters");
+            }
+        }
+        for name in &requires.channels {
+            if !m.channels.contains_key(name) {
+                fail(
+                    format!("requires.channels.{name}"),
+                    "is not a channel declared in this package",
+                );
+            }
+        }
+        if let Some(github) = &requires.github {
+            for (permission, level) in &github.permissions {
+                if !matches!(level.as_str(), "read" | "write") {
+                    fail(
+                        format!("requires.github.permissions.{permission}"),
+                        "must be read or write",
+                    );
+                }
             }
         }
         for (name, server) in &m.mcp_servers {

@@ -2,6 +2,10 @@
 
 ## 2026-11-30
 
+- [Agent packages](runtime-resources/agent-packages.md) and
+  [Agent sources](runtime-resources/agent-sources.md): packages carry named triggers and
+  `requires`; two-way sources carry every channel and trigger, adopting derived names.
+
 - [Agents using agents](runtime-resources/agents-using-agents.md): bundled team agents live in a
   visible top-level `team/<name>/` folder instead of `.agents/agents/<name>/`, so a synced
   repository shows the team beside the lead agent's files.

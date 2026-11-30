@@ -112,6 +112,60 @@ cannot be bundled under the one-level package format. The Framework builds
 bundled agents with the lead's
 providers and asks you to add linked ones with `AgentBuilder::spawns` (or `threads_with` when the package has Threads).
 
+## Triggers
+
+Schedules and event triggers are part of the definition too. Each has a name,
+a type (`schedule`, `webhook`, `github` or `mcp_event`) and the same settings as
+the trigger API:
+
+```toml
+[channels.slack]
+type = "slack"
+
+[triggers.daily-report]
+type = "schedule"
+channel = "slack"
+
+[triggers.daily-report.config]
+cron_expression = "0 0 18 * * * *"
+timezone = "America/Chicago"
+message = "Post today's report."
+```
+
+- Triggers are enabled unless `enabled = false`.
+- `channel` names a channel of this package that the trigger posts in. The exact
+  conversation (for example a Slack channel ID) stays with the destination, like
+  channel credentials, so a new trigger with a channel starts disabled until you
+  pick its conversation.
+- Webhook tokens and auth never appear in a package. Import gives a new webhook
+  trigger a fresh token.
+- `everruns agents triggers create --name daily-report` names a trigger; sync
+  uses the name to find it again.
+
+## Requirements
+
+`[requires]` lists what the destination organization must provide. Export
+writes it from the agent's configuration, and validate and import report each
+item as `met` or `missing` without refusing the package:
+
+```toml
+[requires]
+providers = ["openrouter"]
+channels = ["slack"]          # channels that need credentials at the destination
+secrets = ["TRACKER_TOKEN"]   # reported as unchecked: values stay private
+
+[[requires.connections]]
+provider = "daytona"
+name = "Daytona"
+
+[requires.github.permissions]
+actions = "write"
+contents = "write"
+```
+
+When the package's Sandbox connection ID does not exist at the destination,
+import uses the organization's connection with the same provider and name.
+
 ## Paths, environments and session files
 
 An Environment describes how execution is provisioned; a Sandbox is the live
@@ -302,8 +356,11 @@ or disconnect to keep local edits without publishing them.
 Write-back preserves the selected manifest format, instruction-file location and
 existing asset paths. New assets can be inline. Editing a manifest may normalize
 its formatting and comments. Unrelated repository files remain untouched. Source
-sync cannot change GitHub workflows. Credentials, unnamed destination channels and
-channel publication remain local. Sync follows the existing Agent Files lifecycle
+sync cannot change GitHub workflows. Two-way sync carries every channel and
+trigger: one created in Everruns joins the package under a name taken from its
+type (`slack`, `slack-2`, `schedule`). A trigger removed from the repository is
+archived; a channel removed there keeps running in Everruns but leaves the
+package. Credentials, trigger conversations and channel publication remain local. Sync follows the existing Agent Files lifecycle
 and never rewrites existing session files. Export and copy remain available.
 **Disconnect** retains your current definition and stops new sync attempts; a
 GitHub write already in flight may still complete.

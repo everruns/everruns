@@ -104,7 +104,13 @@ roots. Changed asset sets become explicit declarations; new assets can remain
 inline without claiming unrelated repository files. Unchanged manifests retain
 their bytes; manifest edits may normalize formatting and comments. Only authored
 fields changed locally are replaced, preserving values normalized by import and
-local publication decisions. Unnamed destination channels stay local. Workflows
+local publication decisions. Two-way sources carry every channel and trigger:
+[package names](../../crates/server/src/domains/agents/package_triggers.rs) are
+derived from the type in creation order and stored (adopted) before a GitHub
+package is applied, so later changes match the same resource. A trigger the
+package drops is archived; a channel it drops keeps running but is detached and
+never re-adopted. Pull sources own only the channels and named triggers they
+declared. Workflows
 cannot be changed by source sync. Export and copy remain available in both modes.
 
 The [domain and reconciler](../../crates/server/src/domains/agents/source/mod.rs),

@@ -313,6 +313,10 @@ pub struct AgentTrigger {
     /// Delete timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<DateTime<Utc>>,
+    /// Name within the agent's package, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "daily-report")]
+    pub name: Option<String>,
 }
 
 impl AgentTrigger {

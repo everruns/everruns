@@ -35,6 +35,12 @@ intent is upserted, with new channels disabled by default and opt-in draft enabl
 Live changes use the same publication permission preflight as channel updates.
 Existing activation and credential
 bindings remain destination-owned, and omitted channel bindings survive.
+Triggers follow the same split: schedule and event settings travel, while webhook
+tokens, auth and the conversation a trigger posts to stay with the destination.
+`requires` states what the destination must provide (providers, connections by
+provider and name, GitHub App permissions, credentialed channels, secret names);
+[validation](../../crates/server/src/domains/agents/package_requirements.rs)
+reports each as met or missing and never refuses a package for it.
 
 The canonical directory is a definition alongside its declared files. File paths
 stay relative to that directory through export, Agent Files and Session Files;
