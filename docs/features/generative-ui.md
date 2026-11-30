@@ -45,6 +45,27 @@ documents the component names and props. Everruns supplies the catalog and
 writing guide through the Agent's A2UI capability; no CopilotKit agent runtime
 is required.
 
+## In Slack
+
+An Agent with A2UI that answers in a [Slack channel](/features/channels/) sends
+the card as a native Slack message instead of a code block. Headings, field
+rows, a table, dividers, images and buttons keep their shape:
+
+- A **Button** whose `onClick` event has a `userMessage` posts that message into
+  the thread as the person who clicked it. Slack asks them to confirm first when
+  the message differs from the label. After the click, the buttons are replaced by
+  a note saying who chose what.
+- A **Button** with an `openUrl` function or `href`, and **Link** and
+  **LinkCard**, open their `https` link.
+- **FollowUp** suggestions become buttons.
+- A **Chart** becomes a table of its data. Forms and inputs, maps and media players
+  stay in the Everruns session, and the message says so.
+
+Slack shows one native table per message; a second table and anything over
+Slack's size limits are sent as Markdown. A reply whose `a2ui` block does not
+parse is posted as the plain reply. The rest of the reply streams as usual, and
+the card follows when the reply finishes.
+
 ## Saved messages and limits
 
 Existing nested A2UI trees and OpenUI replies remain renderable. OpenUI message

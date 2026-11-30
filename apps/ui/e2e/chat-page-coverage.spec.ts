@@ -232,11 +232,9 @@ test("browser back and forward step through pages, full screen and threads", asy
   await page.goForward();
   await page.waitForURL(`**/knowledge/${PLAYBOOKS_ID}/settings`);
 
+  // An old thread link opens the thread inside its chat, full screen; a
+  // thread never replaces the page (knowledge/ui/chat-mode.md).
   await page.goto(`/threads/${threadId}`);
-  await expect(shell).toHaveAttribute("data-layout", "beside");
-  await expect(page.getByRole("region", { name: "Platform Chat", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-  await page.waitForURL(`**/knowledge/${PLAYBOOKS_ID}/settings`);
-  await page.goForward();
-  await page.waitForURL(`**/threads/${threadId}`);
+  await page.waitForURL(/\/chats\//);
+  await expect(shell).toHaveAttribute("data-layout", "chat");
 });

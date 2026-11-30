@@ -177,9 +177,9 @@ async fn a_lease_stuck_before_its_turn_stops_renewing_at_the_stall_bound() {
         lease.is_lost(),
         "a stalled lease is lost: nothing more is written"
     );
-    // One renew at 1 s (armed for less than the bound), none after.
+    // One renew at once, then one more at 1 s; the bound ends it at 2 s.
     let renews = store.0.load(Ordering::SeqCst);
-    assert_eq!(renews, 1);
+    assert_eq!(renews, 2);
     tokio::time::sleep(Duration::from_secs(30)).await;
     assert_eq!(
         store.0.load(Ordering::SeqCst),
@@ -190,6 +190,53 @@ async fn a_lease_stuck_before_its_turn_stops_renewing_at_the_stall_bound() {
         !lease.disarm_watchdog(),
         "a turn must not start after the watchdog fired"
     );
+}
+
+/// The incident: the Engine lane held a session lease through an offer→claim
+/// handshake before this driver built its lease. The control plane's expiry
+/// counted from the grant, while the client's deadline counted from
+/// construction, so the two disagreed by the handshake: renewals that stopped
+/// working left the client still believing it held the lease past the store's
+/// expiry, and the next worker took the session while this one was still
+/// running it (chaos harness, 3.1 s of overlap).
+///
+/// The renewer therefore renews as soon as it starts, not a period later. The
+/// store re-anchors the lease at that renewal, so from the first moment the
+/// turn could append the client's deadline is the store's expiry (or earlier:
+/// the renewal writes `NOW() + ttl` after this client's `started`), and no
+/// handshake delay can push the client's deadline past the store's.
+#[tokio::test(start_paused = true)]
+async fn a_long_handshake_cannot_skew_the_client_lease_clock() {
+    let store = Arc::new(Renews::default());
+    let lease = Arc::new(Lease::new(
+        store.clone(),
+        "worker".into(),
+        &leased(),
+        Duration::from_secs(3),
+        3,
+    ));
+    // Time between building the lease and starting its renewer: the Engine
+    // lane's offer→claim handshake.
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let renewer = tokio::spawn(super::lease::renew_loop(
+        lease.clone(),
+        Arc::new(tokio::sync::Notify::new()),
+        tokio::time::Instant::now(),
+    ));
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        store.0.load(Ordering::SeqCst),
+        1,
+        "the lease was not renewed when the renewer started, so its expiries stay skewed by the handshake"
+    );
+    assert_eq!(
+        lease.since_renewed(),
+        Duration::ZERO,
+        "the client counts its TTL from construction, past the store's expiry"
+    );
+    renewer.abort();
 }
 
 /// A driven turn is not bounded: long tool calls and model streams are

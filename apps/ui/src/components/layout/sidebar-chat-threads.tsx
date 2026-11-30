@@ -77,6 +77,17 @@ export function SidebarChatThreads({ pathname }: { pathname: string }) {
             <Link
               href={newSideChat.href}
               prefetch={false}
+              onClick={
+                chatMode?.openNewChat
+                  ? (event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+                        return;
+                      // The draft opens where Chat is: beside the page or full screen.
+                      event.preventDefault();
+                      chatMode?.openNewChat?.();
+                    }
+                  : undefined
+              }
               aria-label={ui(newSideChat.name)}
               title={ui(newSideChat.name)}
               className="flex size-7 shrink-0 items-center justify-center hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -87,7 +98,7 @@ export function SidebarChatThreads({ pathname }: { pathname: string }) {
         </div>
         {visible.map((thread) => {
           const href = `/chats/${thread.id}`;
-          const isActive = pathname === href;
+          const isActive = pathname === href || pathname.startsWith(`${href}/`);
           return (
             <Link
               key={thread.id}

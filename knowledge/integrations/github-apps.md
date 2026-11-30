@@ -64,6 +64,13 @@ to our callback.
   agent's GitHub card lists what is missing, compared against what a new App
   requests, and an `installation.new_permissions_accepted` delivery refreshes
   the stored scopes.
+- **Write permissions follow what the agent does.** Every App can comment
+  (Pull requests and Issues write) and otherwise reads. Contents becomes
+  writable when a `repositories` capability lets the agent push, and Actions
+  when its `github` capability has `allow_merge`: an agent trusted to merge
+  green work may re-run that work's failed CI jobs instead of asking a person
+  to click "Re-run failed jobs". A reviewer that only comments keeps read-only
+  Actions, so it cannot start, cancel or re-run workflows.
 
 - **Agent source sync consumes pushes too.** New Apps subscribe to `push`; verified deliveries wake only matching source bindings under the receiving identity. Source reconciliation does not start an Agent session, and periodic checks cover older Apps that have not subscribed. See [Agent sources](../runtime-resources/agent-sources.md).
 

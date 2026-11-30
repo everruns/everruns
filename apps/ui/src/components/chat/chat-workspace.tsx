@@ -1,17 +1,21 @@
 "use client";
 
-// One chat at a time on the left; its Threads on the right
-// (knowledge/ui/chat-mode.md). Every Platform Chat conversation, Main chat and
-// side chats alike, is a coordinator: the Threads panel lists the threads the
-// open chat started, grouped by what they need. Opening a thread shows it in
-// the panel next to the chat, or in the page pane when Chat sits beside a page.
+// One chat, its Threads and one open thread (knowledge/ui/chat-mode.md). Every
+// Platform Chat conversation, Main chat and side chats alike, is a coordinator:
+// Threads lists the threads the open chat started, grouped by what they need.
+// The hierarchy is Chat > Threads > Thread and ‹ goes up one level. Threads
+// open inside their chat, never in the page: beside the chat in wide full
+// screen, otherwise stacked in the chat's place in the same column or card.
+// Full screen keeps the open thread in the address
+// (/chats/{chat}/threads/{thread}); beside a page the page owns the address,
+// so the shell keeps the open thread per browser tab.
 
 import { useLocale as useFormattingLocale, useUiTranslations } from "@/providers/locale-provider";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Maximize2, Minimize2, PanelRight, X } from "lucide-react";
+import { ChevronLeft, Maximize2, Minimize2, PanelRight, X } from "lucide-react";
 import { useSessionAgentView } from "@/hooks/use-agent-view-settings";
 import { useAgent } from "@/hooks/use-agents";
 import { usePlatformChatThread } from "@/hooks/use-platform-chat-thread";
@@ -23,11 +27,9 @@ import { ChatDraft } from "@/app/(main)/chats/new/new-chat-page-client";
 import { ChatThreadWorkDetail } from "@/components/chat/chat-thread-work-detail";
 import { ChatWorkspaceContext } from "@/components/chat/chat-workspace-context";
 import { ChatErrorAlert } from "@/components/chat/chat-error-alert";
-import { useChatMode } from "@/components/chat-mode/chat-mode-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import {
   THREAD_GROUPS,
   assignmentGroup,
@@ -38,7 +40,7 @@ import {
   threadRowTitle,
   workGroup,
 } from "@/lib/chat-thread-work";
-import { isChatThread, PLATFORM_CHAT_AGENT_NAME } from "@/lib/chat-threads";
+import { isChatThread, PLATFORM_CHAT_AGENT_NAME, threadTitle } from "@/lib/chat-threads";
 import { formatRelativeTime } from "@/lib/formatting";
 import { cn } from "@/lib/utils";
 import type { SessionTask } from "@/lib/api/types";
@@ -101,6 +103,13 @@ export function threadRows(tasks: SessionTask[]): WorkRow[] {
   ].sort((a, b) => b.updated.localeCompare(a.updated));
 }
 
+/** Parses /chats/{chat} and /chats/{chat}/threads/{thread}. */
+export function chatRouteParts(pathname: string) {
+  if (pathname !== "/chats" && !pathname.startsWith("/chats/")) return undefined;
+  const [segment, child, threadId] = pathname.slice("/chats/".length).split("/");
+  return { segment: segment || undefined, threadId: child === "threads" ? threadId : undefined };
+}
+
 export function ChatWorkspace({
   activeChatId,
   pageAware = false,
@@ -109,6 +118,9 @@ export function ChatWorkspace({
   onActiveChatChange,
   newChat,
   onNewChatCreated,
+  openThreadId: besideThreadId,
+  onOpenThreadChange,
+  picker,
   extraActions,
   notice,
 }: {
@@ -124,6 +136,12 @@ export function ChatWorkspace({
   visible?: boolean;
   onPageMessage?: () => void;
   onActiveChatChange?: (id: string) => void;
+  /** Beside a page: the thread open in Chat's place (full screen reads the address). */
+  openThreadId?: string;
+  onOpenThreadChange?: (id: string | undefined) => void;
+  /** Chat picker, at the start of the chat's header. A thread never shows it. */
+  picker?: ReactNode;
+  /** Placement buttons, at the end of every header in the column or card. */
   extraActions?: ReactNode;
   notice?: ReactNode;
 } = {}) {
@@ -132,7 +150,6 @@ export function ChatWorkspace({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const chatMode = useChatMode();
   const { thread, error } = usePlatformChatThread({ ensure: true });
   const { data: platformAgent } = useAgent(thread ? undefined : PLATFORM_CHAT_AGENT_NAME);
   const platformAgentId = thread?.agent_id ?? platformAgent?.id;
@@ -140,14 +157,18 @@ export function ChatWorkspace({
   const [expanded, setExpanded] = useState(false);
   const [compact, setCompact] = useState(false);
   const [search, setSearch] = useState("");
-  const [openThreadId, setOpenThreadId] = useState<string>();
+  const [besideTaskId, setBesideTaskId] = useState<string>();
   const [panelSection, setPanelSection] = useState<"threads" | "view">("view");
   const threadsButton = useRef<HTMLButtonElement>(null);
-  const chatRoute = pathname === "/chats" || pathname.startsWith("/chats/");
-  const segment = chatRoute ? pathname.slice("/chats".length).split("/")[1] : undefined;
+  const route = chatRouteParts(pathname);
+  const chatRoute = !!route;
+  const segment = route?.segment;
   const conversationId = segment && !["new", "history"].includes(segment) ? segment : undefined;
   const drafting = segment === "new" || (!chatRoute && !!newChat);
   const currentId = chatRoute ? (conversationId ?? thread?.id) : (activeChatId ?? thread?.id);
+  const openThreadId = chatRoute ? route.threadId : besideThreadId;
+  // Side by side only in wide full screen; elsewhere one level at a time.
+  const stacked = compact || pageAware;
   const active = useSession(currentId);
   const reference = chatRoute ? searchParams.get("view") : null;
   const referenceAgent =
@@ -177,20 +198,37 @@ export function ChatWorkspace({
         : undefined;
   // Threads belong to the chat that started them; a thread shows its siblings.
   const workOwnerId = personalChat ? currentId : coordinatorId;
-  const taskId = chatRoute ? searchParams.get("task") : null;
-  const useDrawer = compact || pageAware;
+  // A thread opened by its old address (/chats/{thread}, /threads/{thread})
+  // moves to its one address inside the chat that started it.
+  const misplacedThread =
+    chatRoute && !!conversationId && !route.threadId && !!coordinatorId
+      ? conversationId
+      : undefined;
+  useEffect(() => {
+    if (misplacedThread && coordinatorId)
+      router.replace(`/chats/${coordinatorId}/threads/${misplacedThread}`);
+  }, [misplacedThread, coordinatorId, router]);
+  const taskId = chatRoute ? searchParams.get("task") : (besideTaskId ?? null);
+  const chatPath = !currentId || currentId === thread?.id ? "/chats" : `/chats/${currentId}`;
+  const chatLabel =
+    currentId === thread?.id || !active.data
+      ? ui("Main chat")
+      : threadTitle({ title: active.data.title ?? null, preview: active.data.preview ?? null });
   // An unsent draft has no threads yet.
   const panelOpen =
-    visible &&
-    !drafting &&
-    (open || !!taskId || (!!referenceAgent && !!view) || (!useDrawer && !!openThreadId));
+    visible && !drafting && (open || !!taskId || (!!referenceAgent && !!view) || !!openThreadId);
   useEffect(() => {
     if (personalChat && !active.data?.archived_at && currentId) onActiveChatChange?.(currentId);
   }, [personalChat, active.data?.archived_at, currentId, onActiveChatChange]);
+  const stackedRef = useRef(stacked);
   useEffect(() => {
-    // Switching chats starts from that chat's own thread list.
-    setOpenThreadId(undefined);
+    stackedRef.current = stacked;
+  }, [stacked]);
+  useEffect(() => {
+    // Another chat starts at its own top level: its transcript when stacked.
     setExpanded(false);
+    setBesideTaskId(undefined);
+    if (stackedRef.current) setOpen(false);
   }, [currentId, segment]);
   const work = useSessionTasks(workOwnerId);
   const task = work.data?.find((candidate) => candidate.id === taskId);
@@ -202,18 +240,18 @@ export function ChatWorkspace({
       row.preview.toLowerCase().includes(search.toLowerCase()),
   );
 
-  // The panel opens by itself when this chat starts a new thread, so delegated
-  // work is visible without hunting for it. Beside a page it stays closed.
+  // Threads opens by itself when this chat starts a new thread, so delegated
+  // work is visible without hunting for it. Stacked, it would cover the chat.
   const threadCount = coordinatorThreads(work.data ?? []).length;
   const seenThreads = useRef<{ owner?: string; count: number }>({ count: 0 });
   useEffect(() => {
     if (!work.data) return;
     const previous = seenThreads.current;
     seenThreads.current = { owner: workOwnerId, count: threadCount };
-    if (previous.owner === workOwnerId && threadCount > previous.count && !useDrawer && visible) {
+    if (previous.owner === workOwnerId && threadCount > previous.count && !stacked && visible) {
       setOpen(true);
     }
-  }, [work.data, workOwnerId, threadCount, useDrawer, visible]);
+  }, [work.data, workOwnerId, threadCount, stacked, visible]);
 
   useEffect(() => {
     // Below this width the persistent sidebar leaves too little room for two panes.
@@ -224,54 +262,87 @@ export function ChatWorkspace({
     return () => media.removeEventListener("change", update);
   }, []);
 
+  /** Opens a thread (or none) in this chat: in the address in full screen. */
+  const showThread = (id: string | undefined) => {
+    if (chatRoute) router.push(id ? `/chats/${currentId}/threads/${id}` : chatPath);
+    else onOpenThreadChange?.(id);
+  };
+  /** Up to the chat itself: Threads, the open thread and work detail close. */
   const close = () => {
     setOpen(false);
     setExpanded(false);
-    setOpenThreadId(undefined);
-    if (taskId || referenceAgent) router.push(pathname);
+    setBesideTaskId(undefined);
+    if (chatRoute && (openThreadId || taskId || referenceAgent)) router.push(chatPath);
+    else if (openThreadId) onOpenThreadChange?.(undefined);
     requestAnimationFrame(() => threadsButton.current?.focus());
   };
+  /** Up from a thread or work detail to the Threads list. */
   const back = () => {
     setOpen(true);
     setExpanded(false);
-    setOpenThreadId(undefined);
-    if (taskId) router.push(pathname);
+    setBesideTaskId(undefined);
+    if (chatRoute && (openThreadId || taskId)) router.push(chatPath);
+    else if (openThreadId) onOpenThreadChange?.(undefined);
   };
   const openThread = (id: string) => {
     setPanelSection("threads");
-    if (pageAware && chatMode?.openThreadBeside) {
-      // Beside a page, the right side is the page pane: the thread takes its place.
-      setOpen(false);
-      chatMode.openThreadBeside(id);
-      return;
-    }
-    if (useDrawer) {
-      router.push(`/chats/${id}`);
-      return;
-    }
-    setOpenThreadId(id);
-    setOpen(true);
+    setBesideTaskId(undefined);
+    showThread(id);
   };
   const openWork = (id: string) => {
-    const owner = workOwnerId ?? currentId ?? thread?.id;
-    router.push(`/chats/${owner}?task=${encodeURIComponent(id)}`);
+    setPanelSection("threads");
+    if (!chatRoute) {
+      // Beside a page the detail opens in Chat's place, like a thread.
+      onOpenThreadChange?.(undefined);
+      setBesideTaskId(id);
+      return;
+    }
+    router.push(`${chatPath}?task=${encodeURIComponent(id)}`);
   };
 
   if (drafting) {
+    const draftActions = (
+      <>
+        {picker}
+        {extraActions}
+      </>
+    );
     return segment === "new" ? (
-      <ChatDraft />
+      <ChatDraft extraActions={draftActions} />
     ) : (
       <ChatDraft
         key={newChat}
         pageAware={pageAware}
-        extraActions={extraActions}
+        extraActions={draftActions}
         onCreated={onNewChatCreated}
       />
     );
   }
   if (error && !currentId) return <ChatErrorAlert message={error.message} />;
-  if (!currentId || (parentId && parentId !== thread?.id && parent.isLoading))
+  if (!currentId || misplacedThread || (parentId && parentId !== thread?.id && parent.isLoading))
     return <Skeleton className="m-6 h-64" />;
+
+  const upButton = (label: string, onClick: () => void, name?: string) => (
+    <Button variant="ghost" size="sm" className="max-w-48" onClick={onClick} aria-label={name}>
+      <ChevronLeft className="size-3.5 shrink-0" />
+      <span className="truncate">{label}</span>
+    </Button>
+  );
+  const sizeButton = !stacked && (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={expanded ? ui("Restore split view") : ui("Expand thread panel")}
+      onClick={() => setExpanded(!expanded)}
+    >
+      {expanded ? <Minimize2 /> : <Maximize2 />}
+    </Button>
+  );
+  const closeButton = !stacked && (
+    <Button variant="ghost" size="icon" aria-label={ui("Close threads")} onClick={close}>
+      <X />
+    </Button>
+  );
 
   const threadPane = openThreadId ? (
     <ChatThreadView
@@ -279,25 +350,16 @@ export function ChatWorkspace({
       threadId={openThreadId}
       coordinatorId={workOwnerId}
       threadMode
+      leading={upButton(ui("Threads"), back, ui("Back to threads"))}
       extraActions={
-        <>
-          <Button variant="ghost" size="sm" onClick={back}>
-            <ArrowLeft className="size-3.5" /> {ui("Threads")}
-          </Button>
-          {!useDrawer && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={expanded ? ui("Restore split view") : ui("Expand thread panel")}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? <Minimize2 /> : <Maximize2 />}
-            </Button>
-          )}
-          <Button variant="ghost" size="icon" aria-label={ui("Close threads")} onClick={close}>
-            <X />
-          </Button>
-        </>
+        stacked ? (
+          extraActions
+        ) : (
+          <>
+            {sizeButton}
+            {closeButton}
+          </>
+        )
       }
     />
   ) : null;
@@ -305,25 +367,13 @@ export function ChatWorkspace({
   const panel = threadPane ?? (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col bg-background">
       <div className="flex min-h-14 items-center gap-2 border-b border-border/70 px-3 py-2">
-        {taskId && (
-          <Button variant="ghost" size="icon" aria-label={ui("Back to threads")} onClick={back}>
-            <ArrowLeft />
-          </Button>
-        )}
+        {taskId
+          ? upButton(ui("Threads"), back, ui("Back to threads"))
+          : stacked && upButton(chatLabel, close)}
         <h2 className="mr-auto text-sm font-semibold">{ui("Threads")}</h2>
-        {!useDrawer && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={expanded ? ui("Restore split view") : ui("Expand thread panel")}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? <Minimize2 /> : <Maximize2 />}
-          </Button>
-        )}
-        <Button variant="ghost" size="icon" aria-label={ui("Close threads")} onClick={close}>
-          <X />
-        </Button>
+        {sizeButton}
+        {closeButton}
+        {stacked && extraActions}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {taskId ? (
@@ -457,11 +507,12 @@ export function ChatWorkspace({
       }}
     >
       <div className="flex h-full min-h-0 min-w-0 overflow-hidden">
-        {/* Isolate and clip the transcript so positioned rows cannot paint over the panel. */}
+        {/* Isolate and clip the transcript so positioned rows cannot paint over the panel.
+            Stacked, the chat stays mounted under Threads so its draft and scroll survive. */}
         <div
           className={cn(
             "isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-            !useDrawer && panelOpen && expanded && "hidden",
+            panelOpen && (stacked || expanded) && "hidden",
           )}
         >
           <ChatThreadView
@@ -471,9 +522,9 @@ export function ChatWorkspace({
             pageAware={pageAware && !!personalChat && !active.data?.archived_at}
             onPageMessage={onPageMessage}
             notice={notice}
+            leading={picker}
             extraActions={
               <>
-                {extraActions}
                 <Button
                   ref={threadsButton}
                   variant="outline"
@@ -488,35 +539,23 @@ export function ChatWorkspace({
                     <span className="tabular-nums text-muted-foreground">· {openCount}</span>
                   )}
                 </Button>
+                {extraActions}
               </>
             }
           />
         </div>
-        {useDrawer ? (
-          <Drawer open={panelOpen} onOpenChange={(value) => !value && close()}>
-            <DrawerContent
-              className="w-full max-w-none gap-0 p-0 sm:max-w-md"
-              showCloseButton={false}
-              finalFocus={threadsButton}
-            >
-              <DrawerTitle className="sr-only">
-                {view ? ui("Conversation panel") : ui("Threads")}
-              </DrawerTitle>
-              {context}
-            </DrawerContent>
-          </Drawer>
-        ) : (
-          panelOpen && (
-            <section
-              aria-label={view ? ui("Conversation panel") : ui("Threads")}
-              className={cn(
-                "relative z-10 hidden min-h-0 min-w-0 overflow-hidden border-l border-border bg-background xl:flex xl:flex-col",
-                expanded ? "flex-1" : openThreadId ? "w-1/2 min-w-[420px]" : "w-[420px]",
-              )}
-            >
-              {context}
-            </section>
-          )
+        {panelOpen && (
+          <section
+            aria-label={view ? ui("Conversation panel") : ui("Threads")}
+            className={cn(
+              "relative z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-background",
+              stacked || expanded
+                ? "flex-1"
+                : cn("border-l border-border", openThreadId ? "w-1/2 min-w-[420px]" : "w-[420px]"),
+            )}
+          >
+            {context}
+          </section>
         )}
       </div>
     </ChatWorkspaceContext.Provider>

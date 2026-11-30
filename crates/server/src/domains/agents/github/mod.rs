@@ -25,9 +25,9 @@ use crate::domains::common::*;
 use crate::domains::virtual_users::VIRTUAL_USER_MANAGE;
 use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::github_apps::{
-    EVERRUNS_APP_CONNECTION_TYPE, GITHUB_APP_CONNECTION_TYPE, GITHUB_PROVIDER, GitHubAppApi,
-    GitHubAppContext, ManifestInput, SetupState, app_credentials, app_settings_url, build_manifest,
-    default_app_name, install_url, manifest_form_action, missing_permissions,
+    AppNeeds, EVERRUNS_APP_CONNECTION_TYPE, GITHUB_APP_CONNECTION_TYPE, GITHUB_PROVIDER,
+    GitHubAppApi, GitHubAppContext, ManifestInput, SetupState, app_credentials, app_settings_url,
+    build_manifest, default_app_name, install_url, manifest_form_action, missing_permissions,
 };
 use crate::kernel_imports::contracts::typed_id::VirtualUserId;
 use crate::storage::connection_resolver::GitHubIdentityKind;
@@ -180,17 +180,22 @@ const CREATE_APP_NEXT_STEP: &str = "Creating the GitHub App needs a browser: ope
 // Shared with the identity-scoped routes
 // ============================================================================
 
-/// Whether an agent acting as this identity pushes code: its `repositories`
-/// capability, set on the agent or inherited from its harness, has a writable
-/// repository or lets the agent add one. Decides whether the agent's GitHub
-/// App asks for Contents write (`github_apps::agent_permissions`).
-pub(crate) async fn identity_pushes_code(
+/// What agents acting as this identity do on GitHub, which decides the write
+/// permissions their GitHub App asks for (`github_apps::agent_permissions`):
+/// - pushes code when a `repositories` capability, set on the agent or
+///   inherited from its harness, has a writable repository or lets the agent
+///   add one;
+/// - re-runs CI when its `github` capability lets it merge pull requests.
+pub(crate) async fn identity_app_needs(
     db: &StorageBackend,
     org_id: i64,
     identity_id: VirtualUserId,
-) -> Result<bool, CommandError> {
-    use everruns_integrations::github::{REPOSITORIES_CAPABILITY_ID, RepositoriesConfig};
+) -> Result<AppNeeds, CommandError> {
+    use everruns_integrations::github::{
+        GITHUB_CAPABILITY_ID, GitHubConfig, REPOSITORIES_CAPABILITY_ID, RepositoriesConfig,
+    };
 
+    let mut needs = AppNeeds::default();
     for agent in db.list_agents_with_identity(org_id, identity_id).await? {
         let own =
             crate::domains::agents::queries::get_capabilities(db, org_id, agent.id.uuid()).await?;
@@ -200,16 +205,18 @@ pub(crate) async fn identity_pushes_code(
                 .map(|harness| harness.capabilities)
                 .unwrap_or_default();
         // The agent's own config replaces the harness's, as at session start.
-        let config = own
-            .iter()
-            .chain(inherited.iter())
-            .find(|capability| capability.capability_id() == REPOSITORIES_CAPABILITY_ID)
-            .map(|capability| capability.config_value());
-        if config.is_some_and(RepositoriesConfig::config_can_push) {
-            return Ok(true);
-        }
+        let config_of = |id: &str| {
+            own.iter()
+                .chain(inherited.iter())
+                .find(|capability| capability.capability_id() == id)
+                .map(|capability| capability.config_value())
+        };
+        needs.pushes_code |=
+            config_of(REPOSITORIES_CAPABILITY_ID).is_some_and(RepositoriesConfig::config_can_push);
+        needs.reruns_ci |=
+            config_of(GITHUB_CAPABILITY_ID).is_some_and(GitHubConfig::config_allows_merge);
     }
-    Ok(false)
+    Ok(needs)
 }
 
 /// The status the agent page shows.
@@ -232,7 +239,7 @@ pub(crate) async fn status_for_agent(
         });
     };
     let app = db.get_github_app_for_identity(org_id, identity_id).await?;
-    let pushes_code = identity_pushes_code(db, org_id, identity_id).await?;
+    let needs = identity_app_needs(db, org_id, identity_id).await?;
     let any_connection = db
         .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
         .await?;
@@ -296,7 +303,7 @@ pub(crate) async fn status_for_agent(
         missing_permissions: connection
             .as_ref()
             .filter(|_| !chose_everruns_app)
-            .map(|c| missing_permissions(c.scopes.as_deref(), pushes_code))
+            .map(|c| missing_permissions(c.scopes.as_deref(), needs))
             .unwrap_or_default(),
         account: connection.and_then(|c| c.provider_username),
         repository_selection,
@@ -389,7 +396,7 @@ pub(crate) async fn begin_connect(
         api_base_url: &github.api_base_url,
         frontend_url: &github.frontend_url,
         app_row_id,
-        pushes_code: identity_pushes_code(db, org_id, identity_id).await?,
+        needs: identity_app_needs(db, org_id, identity_id).await?,
     });
     Ok(BeginConnectResponse::CreateApp {
         action: manifest_form_action(web_url, request.owner_org.as_deref(), &setup_state),

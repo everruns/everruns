@@ -119,11 +119,48 @@ def start_executor(n):
             "--store", os.environ.get("AGENTD_STORE", "file://" + os.path.join(STATE, "store")),
             "--listen", f"127.0.0.1:{7000 + int(n)}"]
     args += os.environ.get("AGENTD_EXECUTOR_ARGS", "").split()
-    proc = subprocess.Popen(args, stdout=log, stderr=log, env=dict(os.environ),
-                            start_new_session=True)
+    env = dict(os.environ)
+    # Decision (Mac mini G1, 2026-11-27): an executor takes its limit from
+    # AGENTD_EXECUTOR_MEMORY_LIMIT_MB, not the nodes' AGENTD_MEMORY_LIMIT_MB.
+    # A run that set only the nodes' left every executor without one: it
+    # judged itself against the whole container and grew to 13 GB. The
+    # fleet gives executors the nodes' limit unless told otherwise.
+    if not env.get("AGENTD_EXECUTOR_MEMORY_LIMIT_MB") and env.get("AGENTD_MEMORY_LIMIT_MB"):
+        env["AGENTD_EXECUTOR_MEMORY_LIMIT_MB"] = env["AGENTD_MEMORY_LIMIT_MB"]
+    proc = subprocess.Popen(args, stdout=log, stderr=log, env=env, start_new_session=True)
     with open(executor_pidfile(n), "w") as f:
         f.write(str(proc.pid))
+    EXECUTORS[int(n)] = proc
     return proc.pid
+
+
+# Executor processes this fleet started, by number, for `supervise`.
+EXECUTORS = {}
+# memwatch::RESTART_EXIT: a process that drained before the kernel would
+# have killed it, for its orchestrator to start again.
+RESTART_EXIT = 75
+
+
+def supervise(every=1.0):
+    """Start again every executor that exits with RESTART_EXIT, as
+    Kubernetes restarts the pod (a background thread of this process).
+
+    Decision (Mac mini G1, 2026-11-27): an executor at its memory limit
+    drains and exits for a clean restart; with nobody to restart it, both
+    executors were gone two hours in and the shard's turns stopped. Other
+    exits (a test's kill -9) are left alone: the test decides those.
+    """
+    import threading
+
+    def loop():
+        while True:
+            for n, proc in list(EXECUTORS.items()):
+                if proc.poll() == RESTART_EXIT:
+                    print(f"executor {n} restarted itself (exit {RESTART_EXIT}); starting it again", flush=True)
+                    start_executor(n)
+            time.sleep(every)
+
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def kill_executor(n, sig=signal.SIGKILL):
@@ -206,6 +243,8 @@ def up(shards, nodes, base, executors=0):
     wait_ready()
     for n in range(1, executors + 1):
         start_executor(n)
+    if executors:
+        supervise()
     return topo
 
 
