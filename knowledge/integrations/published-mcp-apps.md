@@ -51,8 +51,9 @@ host and that host's own approval policy are separate from publication.
 
 ## Presentation
 
-The versioned MCP resource supplies conversation selection, messages, question
-cards and approval decisions. Polling changes the transcript independently of
+The versioned MCP resource supplies chat selection, messages, question
+cards and approval decisions. Visible controls use Chat/Chats, matching the
+platform and published browser; protocol event names remain unchanged. Polling changes the transcript independently of
 pending-question forms so it does not erase draft choices. The host bridge checks
 message source, times out requests and tears down pending work when closed.
 

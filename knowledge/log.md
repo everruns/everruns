@@ -19,7 +19,7 @@
 
 - [Applications](integrations/applications.md): align the authoring list with shared page controls and entity cards, including search, lifecycle filters, resource/audience details and separate open/edit actions.
 
-- [Work Chat](integrations/work-chat.md#browser-host): use Chat/Chats consistently in published browser navigation, actions, sharing, customizations and recovery messages, including Application placements.
+- [Work Chat](integrations/work-chat.md#browser-host): use Chat/Chats consistently in published browser navigation, actions, sharing, customizations and recovery messages, including Application placements and external MCP App controls.
 
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
 

@@ -109,6 +109,10 @@ test("Applications uses shared cards, filters and separate public/management lin
   await page.route(`**/api/v1/platform/applications/${studio.id}`, (route) =>
     route.fulfill({ json: { ...studio, resources: [] } }),
   );
+  const mcpUrl = `https://api.example.test/mcp/applications/${studio.id}`;
+  await page.route(`**/api/v1/applications/${studio.id}/config`, (route) =>
+    route.fulfill({ json: { mcp_url: mcpUrl } }),
+  );
   await page.route("**/api/v1/platform/rooms*", (route) =>
     route.fulfill({ json: { data: [], has_more: false, total: 0 } }),
   );
@@ -116,6 +120,8 @@ test("Applications uses shared cards, filters and separate public/management lin
     route.fulfill({ json: { data: [], has_more: false, total: 0 } }),
   );
   await page.getByRole("link", { name: "Content Studio", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "MCP App", exact: true })).toBeVisible();
+  await expect(page.getByText(mcpUrl, { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("URL slug", { exact: false })).toHaveValue(studio.slug);
   await expect(page.getByLabel("URL slug", { exact: false })).toHaveAttribute("readonly", "");
