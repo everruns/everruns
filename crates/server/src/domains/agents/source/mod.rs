@@ -423,14 +423,16 @@ async fn apply(
             validation["diagnostics"]
         )));
     }
-    APPLYING
-        .scope((ctx.org_id(), uuid), async {
-            let current = agent(ctx, id).await?;
-            if two_way {
-                // Name local channels and triggers first, so the package
-                // finds the ones it wrote earlier under derived names.
-                super::package_triggers::adopt(ctx, &current).await?;
-            }
+    // Boxed as a trait object: importing nests command futures deep enough to
+    // overflow a test stack and the compiler's Send check.
+    futures::FutureExt::boxed(APPLYING.scope((ctx.org_id(), uuid), async {
+        let current = agent(ctx, id).await?;
+        if two_way {
+            // Name local channels and triggers first, so the package
+            // finds the ones it wrote earlier under derived names.
+            super::package_triggers::adopt(ctx, &current).await?;
+        }
+        Box::pin(
             packages::ImportAgent::Package(packages::PackageInput {
                 content: package
                     .to_string(Format::Json)
@@ -439,12 +441,13 @@ async fn apply(
                 format: Some("json".into()),
                 target: Some(id.into()),
             })
-            .run(ctx)
-            .await?;
-            super::package_triggers::release_removed(ctx, &current, package, two_way).await?;
-            Ok(())
-        })
-        .await
+            .run(ctx),
+        )
+        .await?;
+        super::package_triggers::release_removed(ctx, &current, package, two_way).await?;
+        Ok(())
+    }))
+    .await
 }
 
 #[derive(Debug, Deserialize, Serialize, ToSchema)]

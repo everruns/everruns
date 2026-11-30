@@ -579,6 +579,11 @@ async fn export_inner(
             (None, _) if source_only => continue,
             (None, _) => format!("{}-{}", c.channel.channel_type, i + 1).replace('_', "-"),
         };
+        if source_only && manifest.channels.contains_key(&name) {
+            return Err(CommandError::conflict(
+                "Multiple channels claim the same source name. Remove the duplicate binding before syncing",
+            ));
+        }
         let mut config = c.channel.channel_config.clone();
         scrub_channel(&mut config);
         manifest.channels.insert(
@@ -1169,7 +1174,7 @@ async fn apply_agent(
             .await?;
         }
     }
-    super::package_triggers::apply(ctx, &agent, package).await?;
+    futures::FutureExt::boxed(super::package_triggers::apply(ctx, &agent, package)).await?;
     super::source::record_local_channels(
         ctx,
         agent.internal_id,
