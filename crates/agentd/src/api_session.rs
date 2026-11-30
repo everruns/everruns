@@ -621,6 +621,11 @@ async fn push_configs(
     let id = parse(&session)?;
     let op = match call {
         PushConfigs::List { task } => {
+            // Linearizable, as schedule listings: a follower that has not
+            // applied a committed add would list the task without it.
+            crate::api_files::read_barrier(&node)
+                .await
+                .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
             let found = crate::api::lookup(&node, id, |s| {
                 if !s.platform.tasks.contains_key(&task) {
                     return Value::Null;
