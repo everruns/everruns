@@ -358,6 +358,19 @@ pub mod knowledge {
             )
             .await
         }
+
+        async fn automatic_context(
+            &self,
+            session: SessionId,
+            input: everruns_contracts::typed_id::MessageId,
+            query: String,
+        ) -> everruns_contracts::error::Result<Option<String>> {
+            self.call(
+                "Knowledge context",
+                serde_json::json!({"session_id": session, "operation": "automatic", "input_id": input, "query": {"query": query}}),
+            )
+            .await
+        }
     }
 
     pub fn service(

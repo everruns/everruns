@@ -130,7 +130,7 @@ async fn run(ctx: &Ctx, params: &Value) -> Result<Value, String> {
         .unwrap_or_else(|| std::sync::Arc::new(WorkspaceFileService::new(ctx.db.clone())));
     let path = params["path"].as_str().ok_or("path is required")?;
     if everruns_contracts::knowledge::is_mount(path) {
-        return knowledge(ctx, files.as_ref(), session, path, params).await;
+        return knowledge(ctx, &files, session, path, params).await;
     }
     let router = MemoryMountRouter::new(ctx.db.clone());
     let mounts = router.mounts_for(session.uuid()).await;
@@ -206,7 +206,9 @@ async fn run(ctx: &Ctx, params: &Value) -> Result<Value, String> {
 /// serves only the collections bound to the session.
 async fn knowledge(
     ctx: &Ctx,
-    files: &WorkspaceFileService,
+    // The `Arc` is the session file store (`SessionFileStore`), as Memory's
+    // calls above use it, not the service's own `Uuid` methods.
+    files: &std::sync::Arc<WorkspaceFileService>,
     session: SessionId,
     path: &str,
     params: &Value,
