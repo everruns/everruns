@@ -1,7 +1,7 @@
 //! Publication-scoped MCP and consumer widget boundaries.
 use crate::agent_api_channel_test::call;
 use crate::test_harness::TestServer;
-use crate::work_chat_test::{publish, setup};
+use crate::work_chat_test::{consumer_token, publish, setup};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 

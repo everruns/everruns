@@ -176,7 +176,11 @@ async fn spawn_agents_does_not_qualify_for_thread_interface() {
         .assert_status(StatusCode::BAD_REQUEST);
 }
 
-async fn consumer_token(server: &TestServer, channel: &ApiChannel, subject: &str) -> String {
+pub(crate) async fn consumer_token(
+    server: &TestServer,
+    channel: &ApiChannel,
+    subject: &str,
+) -> String {
     let user = server
         .db
         .resolve_runtime_identity(
