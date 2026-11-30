@@ -129,7 +129,8 @@ impl Default for CollaborationPolicy {
 #[serde(default, deny_unknown_fields)]
 /// Visibility, hosted agents and loop limits available for room creation.
 pub struct RoomTemplate {
-    #[schema(example = "Incident reviewer")]
+    /// Stable publisher-defined template name.
+    #[schema(example = "conversation")]
     pub name: String,
     /// Agent IDs that a creator may attach. Resolved in the Application's org.
     pub agents: Vec<String>,

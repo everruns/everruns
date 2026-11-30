@@ -58,7 +58,7 @@ pub struct CreatedApplicationAgentGrant {
     #[schema(example = "2026-12-29T12:00:00Z")]
     pub expires_at: chrono::DateTime<Utc>,
 }
-#[command(name="create_application_agent_grant",category="applications",description="Enroll an external agent in one Application and return its installation secret once.",method="POST",path="/v1/platform/applications/{application_id}/agent-grants",policy=APPLICATION_MANAGE,http=created)]
+#[command(name="create_application_agent_grant",category="applications",summary="Enroll Application agent",description="Enroll an external agent in one Application and return its installation secret once.",method="POST",path="/v1/platform/applications/{application_id}/agent-grants",policy=APPLICATION_MANAGE,http=created)]
 impl Command for CreateApplicationAgentGrant {
     type Output = CreatedApplicationAgentGrant;
     fn transactional() -> bool {
@@ -289,7 +289,7 @@ pub struct CreateApplicationParticipantGrant {
     #[schema(example = 30)]
     pub expires_in_days: i64,
 }
-#[command(name="create_application_participant_grant",category="applications",description="Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",method="POST",path="/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",policy=APPLICATION_MANAGE,http=created)]
+#[command(name="create_application_participant_grant",category="applications",summary="Replace agent installation",description="Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",method="POST",path="/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",policy=APPLICATION_MANAGE,http=created)]
 impl Command for CreateApplicationParticipantGrant {
     type Output = CreatedApplicationAgentGrant;
     fn transactional() -> bool {

@@ -11531,7 +11531,8 @@
         "tags": [
           "applications"
         ],
-        "summary": "Enroll an external agent in one Application and return its installation secret once",
+        "summary": "Enroll Application agent",
+        "description": "Enroll an external agent in one Application and return its installation secret once.",
         "operationId": "create_application_agent_grant",
         "parameters": [
           {
@@ -11702,7 +11703,7 @@
         "tags": [
           "applications"
         ],
-        "summary": "Issue a new installation for an existing agent participant, preserving its identity and authority",
+        "summary": "Replace agent installation",
         "description": "Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",
         "operationId": "create_application_participant_grant",
         "parameters": [
@@ -76047,8 +76048,9 @@
           },
           "name": {
             "type": "string",
+            "description": "Stable publisher-defined template name.",
             "default": "conversation",
-            "example": "Incident reviewer"
+            "example": "conversation"
           }
         },
         "additionalProperties": false

@@ -2902,7 +2902,10 @@ export interface paths {
     /** List agent installation metadata without secrets or secret hashes */
     get: operations["list_application_agent_grants"];
     put?: never;
-    /** Enroll an external agent in one Application and return its installation secret once */
+    /**
+     * Enroll Application agent
+     * @description Enroll an external agent in one Application and return its installation secret once.
+     */
     post: operations["create_application_agent_grant"];
     delete?: never;
     options?: never;
@@ -2971,7 +2974,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Issue a new installation for an existing agent participant, preserving its identity and authority
+     * Replace agent installation
      * @description Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.
      */
     post: operations["create_application_participant_grant"];
@@ -30508,8 +30511,9 @@ export interface components {
        */
       loop_limits: components["schemas"]["LoopLimits"];
       /**
+       * @description Stable publisher-defined template name.
        * @default conversation
-       * @example Incident reviewer
+       * @example conversation
        */
       name: string;
     };
