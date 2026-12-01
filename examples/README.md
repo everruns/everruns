@@ -52,3 +52,22 @@ and one delegating to it (`cargo run -p serve-example-a2a --bin researcher`), an
 Cloudflare Durable Object, with shared conversations, forks, scheduled
 follow-ups, and a recoverable history-search child. It is an experimental
 advanced host example; see its README for build and Wrangler commands.
+
+## More examples
+
+| Directory | Focus |
+| --- | --- |
+| [agentd-assistant](agentd-assistant/) | Assistant app wired to a local `agentd` shard |
+| [agent-packages](agent-packages/) | Portable agent package bundles |
+| [celld-engine](celld-engine/) | Running the Framework Engine on `celld` |
+| [cloudflare-data-agent](cloudflare-data-agent/) | Data-analysis agent hosted on Cloudflare |
+| [coding-cli](coding-cli/) | Interactive coding CLI host built on the Framework |
+| [coordinator-agent](coordinator-agent/) | Multi-agent coordinator workflow |
+| [durable-object-agent](durable-object-agent/) | Shared Durable Object application for Cloudflare and `celld` |
+| [framework-cli-host](framework-cli-host/) | Minimal terminal CLI host for the Framework |
+| [hackernews-reader](hackernews-reader/) | Python SDK agent reading Hacker News |
+| [hook-bundles](hook-bundles/) | Lifecycle hook bundles and policy examples |
+| [host-shell-agent](host-shell-agent/) | Agent running against a local host shell |
+| [mcp-url-elicitation](mcp-url-elicitation/) | MCP URL-mode elicitation flow |
+| [openai-steering](openai-steering/) | Mid-turn steering prototype on OpenAI Responses |
+| [skills](skills/) | Sample skill archives for testing and discovery |

@@ -309,7 +309,7 @@ strictly `state IN (terminal) AND finished_at < cutoff`.
   the task's own primary key, so it cannot cross-delete between orgs (TM-TENANT).
 
 Source: `crates/worker/src/session_task_reaper.rs` (pass + config),
-`crates/server/src/storage/backend.rs`
+`crates/server/src/storage/backend/`
 (`prune_terminal_session_tasks_with_artifacts`), backed by a partial index on
 terminal `finished_at` (migration 075).
 

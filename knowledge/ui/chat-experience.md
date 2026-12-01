@@ -173,7 +173,7 @@ All additive; no migration.
    (or the send is known steered), which avoids racing the post-commit turn start.
 5. **Message feedback.** Good/Bad response is stored in a `message_feedback` table, one row
    per person and message (`set_message_feedback` and `list_message_feedback` in
-   `crates/server/src/domains/messages/feedback.rs`). Pressing the active rating again
+   `crates/server/src/domains/messages/feedback/`). Pressing the active rating again
    clears it. The endpoint is an idempotent `PUT`, not the `POST` first sketched, because
    rating again replaces the row. Only the caller's own ratings are listed; Session Trace
    reads all of them later.

@@ -378,7 +378,7 @@ externally implementable.
 
 `HostBackends` carries a uniform set of optional, additive backend slots that
 the host forwards into `ActAtom` when present (see
-`crates/core/src/host/runtime/mod.rs` and `crates/core/src/host/runtime_host.rs`):
+`crates/core/src/host/runtime/mod.rs` and `crates/core/src/host/host.rs`):
 
 - `session_task_registry`, persists background-tool / subagent / monitor task
   lifecycle (`everruns_core::session_task::SessionTaskRegistry`).
@@ -542,7 +542,7 @@ test binaries in `crates/everruns/tests/host/`.
 - `crates/core/src/host/mod.rs`
 - `crates/core/src/host/builders.rs`
 - `crates/core/src/host/runtime/mod.rs`
-- `crates/core/src/host/runtime_host.rs`
+- `crates/core/src/host/host.rs`
 - `crates/core/src/host/in_memory.rs`
 - `crates/core/src/host/backends.rs`
 - `crates/everruns/src/local/` (Framework-local SQLite-backed host backends)
@@ -554,5 +554,5 @@ test binaries in `crates/everruns/tests/host/`.
 - `crates/everruns/tests/host/integration/runtime_host_test.rs`
 - `crates/worker/src/runtime_host.rs`
 - `crates/core/src/runtime_context.rs`
-- `crates/core/src/turn.rs`
+- `crates/core/src/engine/turn.rs`
 - `crates/core/src/host/composition.rs`

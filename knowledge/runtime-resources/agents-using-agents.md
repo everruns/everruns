@@ -143,7 +143,7 @@ page stays a read-only debugging view and never asks.
 - Only a first session sees or routes them, and an agent can never approve
   (`TM-AGENT-039`).
 
-Source: `crates/server/src/domains/sessions/run_requests.rs`,
+Source: `crates/server/src/domains/sessions/run_requests/`,
 `crates/server/src/api/run_requests.rs`,
 `apps/ui/src/components/chat/run-request-cards.tsx`. Slack delivery of another
 agent's request is a follow-up.

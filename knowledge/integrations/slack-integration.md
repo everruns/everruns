@@ -169,7 +169,7 @@ Doppler vars: `TEST_SLACK_BOT_TOKEN`, `TEST_SLACK_SIGNING_SECRET`, `TEST_SLACK_T
 - `crates/contracts/src/runtime/channel.rs` - Channel abstractions: `InboundChannelEvent`, `ChannelDeliveryAdapter`, `SessionRoutingStrategy`, `ThreadContext`, `build_session_routing_tag()`
 - `crates/server/src/domains/agent_channels/record/slack_channel.rs` - `SlackChannelConfig`, `SessionStrategy` (converts to/from `SessionRoutingStrategy`)
 - `crates/contracts/src/runtime/message.rs` - `ExternalActor` struct
-- `crates/contracts/src/runtime/channel_messaging.rs` - Channel-neutral posting tool, sender contract, mode instructions and stored-tag normalization
+- `crates/capabilities/src/channel_message_sender.rs` - Channel-neutral posting tool, sender contract, mode instructions and stored-tag normalization
 - `crates/server/src/api/messages.rs` - API `Message` response includes `external_actor`
 - `crates/server/src/channels/slack/events/` - Webhook endpoint, `parse_slack_inbound_event()`, manifest generation, signing verification, session routing via `build_session_routing_tag()`, user name resolution
 - `crates/server/src/channels/slack/delivery/mod.rs` - `SlackDeliveryAdapter` (implements `ChannelDeliveryAdapter`) with retry

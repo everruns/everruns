@@ -2073,10 +2073,10 @@ what it is planned to become: four are org values known before the call
 state, the SQL databases move into the runtime, and the rest stay host
 calls. The path is
 fixed (executor, directory shard, `POST /dp/v1/tenants/{org}/host-calls/{name}`,
-one dispatcher in `crates/server/src/domains/data_plane/host_calls.rs`);
+one dispatcher in `crates/server/src/domains/data_plane/calls.rs`);
 the shard stamps the acting person, holds each org to 64 calls in flight,
 and stops calling a control plane that stopped answering for 10 s
-(`crates/agentd/src/host_calls.rs`). Reads retry once, writes never.
+(`crates/agentd/src/host.rs`). Reads retry once, writes never.
 Both sides count each call by name and outcome. Two guards keep it the
 only path: the registry's printed copy (`host_calls_registry.txt`) must
 change with it, and `scripts/lib/check-agentd-control-plane-calls.sh` fails
@@ -2382,7 +2382,7 @@ request to the control plane over the link (`POST
 as the org's internal caller and seals the answer with the org's data
 key under the request's own id, so the shard in between passes on
 ciphertext (`crates/agentd/src/lookups.rs`,
-`crates/server/src/domains/data_plane/host_calls.rs`). Only those six
+`crates/server/src/domains/data_plane/calls.rs`). Only those six
 commands go over: sandbox keys and MCP credentials are already sealed
 org secrets on the data plane, and a shard leases nothing to clean up. A
 standalone shard, with no control plane, keeps the answers of a host

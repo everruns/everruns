@@ -85,7 +85,7 @@ use everruns::prelude::*;
 
 let agent = Agent::builder()
     .instructions("You coordinate releases for the team.")
-    .model("gpt-5.6-terra")
+    .model("gpt-6.2-sol")
     .communication(Communication::Explicit)
     .build()?;
 ```

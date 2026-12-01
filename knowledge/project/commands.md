@@ -88,7 +88,7 @@ See `crates/server/src/api/commands.rs` for route handler.
 
 ## UI Integration
 
-- `apps/ui/src/components/chat/command-autocomplete.tsx`, autocomplete popup component
+- `apps/ui/src/components/chat/chat-panel.tsx`, slash-command autocomplete integration
 - `apps/ui/src/hooks/use-commands.ts`, `useSessionCommands` React Query hook
 - `apps/ui/src/lib/api/commands.ts`, API client
 

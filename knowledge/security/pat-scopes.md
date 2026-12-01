@@ -89,7 +89,7 @@ Stored rows are parsed fail-closed into one value:
 - anything else (empty, unknown strings, legacy `read`+`write`, `*` mixed with
   another scope) authenticates but is in scope for no route.
 
-The column default `'["*"]'` (`crates/server/migrations/001_base_schema.sql`)
+The column default `'["*"]'` (`crates/server/migrations/legacy/001_base_schema.sql`)
 means every token minted since EVE-701 parses as full. Rows minted before
 EVE-701 may hold arbitrary strings. Those are dropped rather than honored; see
 [Legacy narrow tokens](#legacy-narrow-tokens).

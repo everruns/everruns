@@ -762,7 +762,7 @@ See `crates/contracts/src/runtime/capabilities/mod.rs` for the `RiskLevel` enum 
 
 ### Built-in Capabilities
 
-For the full list of built-in capabilities with their tools, parameters, and system prompts, see `crates/core/src/capabilities/` (each capability has its own module).
+For the full list of built-in capabilities with their tools, parameters, and system prompts, see `crates/contracts/src/runtime/capabilities/` (each capability has its own module).
 #### Ask User
 
 - **ID**: `ask_user`
@@ -1261,7 +1261,7 @@ See `crates/server/migrations/legacy/001_base_schema.sql` for the `agent_capabil
    A runtime preset may include a capability only when its required
     host services are present; hosted-only capabilities stay in product
     composition.
-5. Add tool implementations if needed (implement `Tool` trait from `crates/core/src/tools.rs`)
+5. Add tool implementations if needed (implement `Tool` trait from `crates/contracts/src/runtime/tools/`)
 6. No database migration required, capability ID validated at runtime
 7. Add or update registry tests that prove the capability appears in the intended preset(s) and is absent from inappropriate preset(s)
 8. Update documentation at `docs/capabilities/`, add a page for the new capability and update the overview table in `docs/capabilities/index.md`

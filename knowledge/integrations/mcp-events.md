@@ -135,7 +135,7 @@ delivery, listener), `crates/server/src/api/mcp_endpoint/events.rs`
 
 Inbound: `crates/server/src/domains/agent_triggers/mcp_event.rs` (config,
 subscribe, refresh, unsubscribe, receive), `crates/server/src/api/mcp_event_webhooks.rs`
-(callback), `crates/server/src/services/standard_webhooks.rs` (signing shared
+(callback), `crates/integrations/src/standard_webhooks.rs` (signing shared
 by both halves), `crates/server/migrations/legacy/157_agent_trigger_mcp_subscriptions.sql`.
 Tests in `crates/server/tests/domain/mcp_event_triggers_test.rs`, against an
 in-process fake MCP server.
