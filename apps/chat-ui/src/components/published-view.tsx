@@ -1,7 +1,6 @@
 "use client";
 import { usePresentation } from "../presentation/provider";
 
-import { Appearance } from "./appearance";
 import { apiPath } from "./api-path";
 
 import dynamic from "next/dynamic";
@@ -66,20 +65,13 @@ export function useWorkChatView(enabled: boolean, session?: string | null) {
   };
 }
 
-export function PublishedLanding({
-  name,
-  showAppearance = true,
-}: {
-  name: string;
-  showAppearance?: boolean;
-}) {
+export function PublishedLanding({ name }: { name: string }) {
   const { t, locale } = usePresentation();
   const { view, status, save } = useWorkChatView(true);
   return (
     <main className="published-landing">
       <header>
         <strong>{name}</strong>
-        {showAppearance && <Appearance />}
         <a href="/?surface=chat">{t("Chat")}</a>
       </header>
       {view ? (

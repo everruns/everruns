@@ -1,4 +1,5 @@
 "use client";
+import { PublicationAppearanceFields } from "@/components/publication-appearance-fields";
 import { useId } from "react";
 import type { ChannelFormState } from "./channel-form";
 import { FormSection } from "./form-section";
@@ -269,6 +270,10 @@ export function WorkChatSection({
           </p>
         </div>
       }
+      <PublicationAppearanceFields
+        value={state.chatAppearance}
+        onChange={(chatAppearance) => onChange({ ...state, chatAppearance })}
+      />
       <WorkChatPluginOptions
         value={state.chatPlugins}
         onChange={(chatPlugins) => onChange({ ...state, chatPlugins })}

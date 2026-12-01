@@ -16,6 +16,7 @@
 * [Session Cost Tab](session-cost.md) - Why the Cost tab leads with spend by cost category and how the split is derived from a call's total.
 * [Agent Stats Tab](agent-stats.md) - Why agent Stats split numbers by agent: whole runs for agents that hand off work, who started the sessions for agents that take it.
 * [Session Trace](session-trace.md) - One Trace view of turns and steps, and the trace index that keeps it fast for very large sessions.
+* [Shared Workspace UI](shared-workspace-ui.md) - Shared Chat, Room and Memory presentation, with separate host authority and transport adapters.
 * [Chat Experience](chat-experience.md) - Why chat is a centered reading column with one turn status row from Enter to answer, and the send/turn state contracts behind it.
 * [Chat Recovery and Live Transport](chat-recovery.md) - Tab-local drafts and pending sends, safe reconnection and shared SSE subscriptions.
 * [Chat, side chats, threads](chat-mode.md) - Main chat, side chats and threads; Chat first and Classic layouts; page context, draft editing and guarded undo.

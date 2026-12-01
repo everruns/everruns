@@ -2,7 +2,6 @@
   "name": "everruns-ui",
   "version": "0.53.1",
   "private": true,
-  "packageManager": "pnpm@10.33.0",
   "exports": {
     "./route-manifest": "./src/lib/ui-route-manifest.ts",
     "./providers/*": "./src/providers/*.tsx",
@@ -29,8 +28,9 @@
     "e2e:ui": "playwright test --ui",
     "e2e:headed": "playwright test --headed",
     "postinstall": "node scripts/patch-zod-v3.mjs",
-    "pretest": "node --test scripts/test-zod-size-guards.mjs scripts/test-zod-v3-backport.mjs && npm run test:generative-ui",
-    "test:generative-ui": "node --experimental-strip-types generative-ui/tests/protocol.test.ts && node generative-ui/scripts/export-catalog.mjs --check"
+    "pretest": "npm run test:workspace-ui && node --test scripts/test-zod-size-guards.mjs scripts/test-zod-v3-backport.mjs && npm run test:generative-ui",
+    "test:generative-ui": "node --experimental-strip-types generative-ui/tests/protocol.test.ts && node generative-ui/scripts/export-catalog.mjs --check",
+    "test:workspace-ui": "pnpm --dir workspace-ui run build && pnpm --dir workspace-ui run test:package && pnpm --dir workspace-ui run test:boundary"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -38,6 +38,7 @@
     "@copilotkit/react-core": "1.83.0",
     "@copilotkit/shared": "1.83.0",
     "@everruns/generative-ui": "file:generative-ui",
+    "@everruns/workspace-ui": "file:workspace-ui",
     "@openuidev/react-headless": "^0.18.1",
     "@openuidev/react-lang": "1.1.1",
     "@openuidev/react-ui": "^0.18.1",
@@ -84,5 +85,6 @@
     "tailwindcss": "^4.3.4",
     "tsrs": "0.20.1-ts7.1.0-beta",
     "typescript": "6.0.3"
-  }
+  },
+  "packageManager": "pnpm@10.33.0"
 }

@@ -32,5 +32,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "playwright.config.ts", "e2e"]
+  "exclude": ["node_modules", "playwright.config.ts", "e2e", "workspace-ui/.package"]
 }

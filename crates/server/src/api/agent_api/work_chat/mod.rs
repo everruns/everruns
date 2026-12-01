@@ -130,6 +130,7 @@ async fn work_chat_bootstrap(state: &ChannelApiState, id: &str) -> ApiResponse<R
         "description": context.description,
         "experience": "work_chat",
         "interface_mode": cfg.interface_mode,
+        "appearance": cfg.appearance,
         "membership": cfg.membership,
         "features": features,
         "view_placement": views::placement(state, &context, &cfg).await,

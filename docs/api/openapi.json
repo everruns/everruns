@@ -44069,6 +44069,10 @@
             "description": "Publish an API/MCP-only Application without a browser hostname or initial navigation.",
             "example": false
           },
+          "appearance": {
+            "$ref": "#/components/schemas/PublicationAppearance",
+            "description": "Presentation across the published workspace, including its embedded Chats."
+          },
           "automations": {
             "type": "boolean",
             "description": "Reserved until the automation runtime is available. Enabling is rejected."
@@ -73533,6 +73537,37 @@
             }
           }
         }
+      },
+      "PublicationAppearance": {
+        "type": "object",
+        "description": "Publisher-owned presentation shared by Applications and standalone Work Chat.",
+        "properties": {
+          "color_mode": {
+            "$ref": "#/components/schemas/PublicationColorMode",
+            "default": "system"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/PublicationTheme",
+            "default": "current"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublicationColorMode": {
+        "type": "string",
+        "enum": [
+          "system",
+          "light",
+          "dark"
+        ]
+      },
+      "PublicationTheme": {
+        "type": "string",
+        "enum": [
+          "current",
+          "everruns",
+          "chatgpt"
+        ]
       },
       "PublishedAgentView": {
         "type": "object",

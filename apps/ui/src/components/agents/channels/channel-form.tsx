@@ -178,6 +178,7 @@ export function getDefaultChannelFormState(
     publicChatAgentIdClientId: "",
     voice: voiceFormStateFromConfig(),
     api: apiFormStateFromConfig(),
+    chatAppearance: { theme: "current", color_mode: "system" },
     chatInterface: "multi_chat",
     chatMembership: "open",
     chatViewPlacement: "none",
@@ -305,6 +306,7 @@ export function getDefaultChannelFormState(
   }
   if (channel.channel_type === "work_chat") {
     const config = channel.channel_config as {
+      appearance?: ChannelFormState["chatAppearance"];
       interface_mode?: "single_with_threads" | "multi_chat";
       membership?: WorkChatMembership;
       view_placement?: ChannelFormState["chatViewPlacement"];
@@ -316,6 +318,7 @@ export function getDefaultChannelFormState(
     return {
       ...base,
       kind: "work_chat",
+      chatAppearance: { ...base.chatAppearance, ...config.appearance },
       chatInterface: config.interface_mode ?? "multi_chat",
       chatMembership: config.membership ?? "open",
       chatViewPlacement: config.view_placement ?? "none",
@@ -480,6 +483,7 @@ export function buildChannelConfig(state: ChannelFormState) {
         (email) => email !== state.chatMemberEmail.trim().toLowerCase(),
       );
       return {
+        appearance: state.chatAppearance,
         interface_mode: state.chatInterface,
         membership: state.chatMembership,
         ...(state.chatViewPlacement !== "none" ? { view_placement: state.chatViewPlacement } : {}),

@@ -1249,3 +1249,29 @@ async fn work_chat_membership_chooses_who_can_sign_in() {
     assert!(!admit(&server, &invites, "guest", Some("member@example.com")).await);
     assert!(!admit(&server, &invites, "guest", None).await);
 }
+
+#[tokio::test]
+async fn work_chat_publisher_appearance_is_saved_and_bootstrapped() {
+    let server = TestServer::in_memory().await;
+    let channel = setup(&server, json!([]), "multi_chat").await;
+    let appearance = json!({"theme":"chatgpt","color_mode":"dark"});
+    let saved: Value = server
+        .patch(
+            &format!(
+                "/v1/platform/agents/{}/channels/{}",
+                channel.agent_id, channel.channel_id
+            ),
+            json!({"channel_config":{"interface_mode":"multi_chat","appearance":appearance}}),
+        )
+        .await
+        .assert_success()
+        .json();
+    assert_eq!(saved["channel_config"]["appearance"], appearance);
+    publish(&server, &channel).await.assert_success();
+    let public: Value = server
+        .get(&format!("/v1/channels/{}/chat/config", channel.channel_id))
+        .await
+        .assert_success()
+        .json();
+    assert_eq!(public["appearance"], appearance);
+}

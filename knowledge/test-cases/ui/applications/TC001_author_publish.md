@@ -29,6 +29,10 @@ and an available Agent. Local none mode is acceptable for authoring only.
 6. Try changing the stable name through the API; verify rejection and unchanged name.
 7. Unpublish and verify the launcher disappears. Archive and verify the name remains reserved.
 
+8. Set Theme and Color mode under Settings → Appearance; save, reload and verify
+   persistence. A stale version must not overwrite another author's settings. Check
+   the same settings on a standalone Work Chat; when embedded, its Application wins.
+
 ## Expected Result
 All resources belong to this Application, configuration persists, publication and
 launcher visibility follow current state. The stable name never changes or becomes

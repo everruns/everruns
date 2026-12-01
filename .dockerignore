@@ -37,3 +37,6 @@ scripts/
 # Docker (avoid recursive context)
 Dockerfile*
 docker-compose*.yml
+
+# Local component distribution builds
+apps/ui/workspace-ui/.package/

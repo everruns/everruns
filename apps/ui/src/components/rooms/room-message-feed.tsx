@@ -1,4 +1,5 @@
 "use client";
+import { RoomMessage as SharedRoomMessage, RoomFeed } from "@everruns/workspace-ui";
 
 // A room's messages as the console shows them: each top-level message with
 // who woke and why, its thread folded under it. Read-only in the recording;
@@ -46,14 +47,16 @@ export function RoomMessageFeed(props: RoomFeedProps) {
     );
   }
   return (
-    <ol className="flex flex-col gap-5" aria-label={ui("Messages")}>
-      {props.messages.map((message) => (
-        <li key={message.id}>
-          <RoomMessageItem {...props} message={message} />
-          {message.reply_count > 0 && <RoomThread {...props} root={message} />}
-        </li>
-      ))}
-    </ol>
+    <RoomFeed label={ui("Messages")}>
+      <ol className="flex flex-col gap-5">
+        {props.messages.map((message) => (
+          <li key={message.id}>
+            <RoomMessageItem {...props} message={message} />
+            {message.reply_count > 0 && <RoomThread {...props} root={message} />}
+          </li>
+        ))}
+      </ol>
+    </RoomFeed>
   );
 }
 
@@ -122,71 +125,68 @@ function RoomMessageItem({
   }
 
   return (
-    <article
-      className="flex gap-3"
-      aria-label={`${author.display_name} ${formatDate(message.created_at, displayLocale)}`}
-    >
-      <MemberTile name={author.display_name} kind={author.kind} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">{author.display_name}</span>
-          <Badge variant="outline">{kindLabel(author.kind, playground)}</Badge>
-          <time className="text-xs text-muted-foreground" dateTime={message.created_at}>
-            {formatDate(message.created_at, displayLocale)}
-          </time>
+    <SharedRoomMessage
+      name={author.display_name}
+      dateTime={message.created_at}
+      time={formatDate(message.created_at, displayLocale)}
+      avatar={<MemberTile name={author.display_name} kind={author.kind} />}
+      kind={<Badge variant="outline">{kindLabel(author.kind, playground)}</Badge>}
+      badges={
+        <>
           {message.edited_at && (
             <span className="text-xs text-muted-foreground">{ui("edited")}</span>
           )}
           {message.pinned && (
             <Pin className="size-3 text-muted-foreground" aria-label={ui("Pinned")} />
           )}
-        </div>
-        {message.deleted ? (
-          <p className="mt-1 text-sm text-muted-foreground italic">{ui("Message deleted")}</p>
-        ) : (
-          <MarkdownDisplay content={message.text} className="mt-1 break-words" />
-        )}
-        {message.reactions.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {message.reactions.map((reaction) => (
-              <span
-                key={reaction.emoji}
-                className="inline-flex items-center gap-1 border bg-card px-1.5 py-0.5 text-xs"
-                title={reaction.member_ids
-                  .map((id) => memberById.get(id)?.display_name ?? id)
-                  .join(", ")}
-              >
-                {reaction.emoji} {reaction.count}
-              </span>
-            ))}
-          </div>
-        )}
-        <WakeChips wakes={wakes} members={memberById} sessionHref={sessionHref} />
-        <ListenChips listens={listens} members={memberById} />
-        <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-          {message.hops > 0 && (
-            <span>
-              {ui("Agent replies in a row")}: {message.hops} / {maxHops}
-            </span>
-          )}
-          {message.session_id && sessionHref && (
-            <Link className="text-primary hover:underline" href={sessionHref(message.session_id)}>
-              {ui("Turn in the agent's session")}
-            </Link>
-          )}
-          {onReply && !message.thread_id && !room.archived && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-[11px]"
-              onClick={() => onReply(message)}
+        </>
+      }
+    >
+      {message.deleted ? (
+        <p className="mt-1 text-sm text-muted-foreground italic">{ui("Message deleted")}</p>
+      ) : (
+        <MarkdownDisplay content={message.text} className="mt-1 break-words" />
+      )}
+      {message.reactions.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {message.reactions.map((reaction) => (
+            <span
+              key={reaction.emoji}
+              className="inline-flex items-center gap-1 border bg-card px-1.5 py-0.5 text-xs"
+              title={reaction.member_ids
+                .map((id) => memberById.get(id)?.display_name ?? id)
+                .join(", ")}
             >
-              <MessageSquareReply className="size-3" />
-              {ui("Reply in thread")}
-            </Button>
-          )}
+              {reaction.emoji} {reaction.count}
+            </span>
+          ))}
         </div>
+      )}
+      <WakeChips wakes={wakes} members={memberById} sessionHref={sessionHref} />
+      <ListenChips listens={listens} members={memberById} />
+      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+        {message.hops > 0 && (
+          <span>
+            {ui("Agent replies in a row")}: {message.hops} / {maxHops}
+          </span>
+        )}
+        {message.session_id && sessionHref && (
+          <Link className="text-primary hover:underline" href={sessionHref(message.session_id)}>
+            {ui("Turn in the agent's session")}
+          </Link>
+        )}
+        {onReply && !message.thread_id && !room.archived && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-[11px]"
+            onClick={() => onReply(message)}
+          >
+            <MessageSquareReply className="size-3" />
+            {ui("Reply in thread")}
+          </Button>
+        )}
       </div>
-    </article>
+    </SharedRoomMessage>
   );
 }

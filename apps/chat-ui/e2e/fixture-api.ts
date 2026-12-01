@@ -15,6 +15,7 @@ const host = "k3m9pq2r7x";
 const channel = "appchan_01933b5a000070008000000000000001";
 let mode = "multi_chat";
 let viewPlacement = "none";
+let appearance = { theme: "current", color_mode: "system" };
 function config() {
   return {
     channel_id: channel,
@@ -23,11 +24,17 @@ function config() {
     interface_mode: mode,
     features: { threads: true, files: true },
     view_placement: viewPlacement,
+    appearance,
     logo,
   };
 }
 createServer((request, response) => {
   const path = request.url?.split("?")[0] ?? "";
+  if (path.startsWith("/appearance/")) {
+    appearance = { theme: path.split("/")[2], color_mode: path.split("/")[3] };
+    response.end("ok");
+    return;
+  }
   if (path.startsWith("/mode/")) {
     mode = path.split("/")[2];
     response.end("ok");
@@ -48,7 +55,11 @@ createServer((request, response) => {
   if (path === "/v1/applications/application_01933b5a000070008000000000000001/config") {
     response.setHeader("Content-Type", "application/json");
     response.end(
-      JSON.stringify({ name: "Studio", description: "A shared workspace for the team." }),
+      JSON.stringify({
+        name: "Studio",
+        description: "A shared workspace for the team.",
+        appearance,
+      }),
     );
     return;
   }
@@ -77,6 +88,7 @@ createServer((request, response) => {
         interface_mode: mode,
         features: { threads: true, files: true },
         view_placement: viewPlacement,
+        appearance,
         logo,
       }),
     );

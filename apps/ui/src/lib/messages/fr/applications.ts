@@ -1,4 +1,27 @@
 export const messages: Readonly<Record<string, string>> = {
+  "No participants available": "Aucun participant disponible",
+  "No matching participants": "Aucun participant correspondant",
+  "Copy failed": "Échec de la copie",
+  "Upload failed": "Échec du téléversement",
+  "Uploading…": "Téléversement…",
+  "No files in this folder.": "Aucun fichier dans ce dossier.",
+  "Create file": "Créer un fichier",
+  "Delete file": "Supprimer le fichier",
+  "Select a file to read.": "Sélectionnez un fichier à lire.",
+  Appearance: "Apparence",
+  Theme: "Thème",
+  Current: "Actuel",
+  "Color mode": "Mode de couleur",
+  System: "Système",
+  Light: "Clair",
+  Dark: "Sombre",
+  "Applies throughout this application, including its Chats. Visitors cannot change it.":
+    "S’applique à toute l’application, y compris ses chats. Les visiteurs ne peuvent pas le modifier.",
+  "Applies to this standalone Work Chat. When used in an Application, the Application’s appearance applies.":
+    "S’applique à ce Work Chat autonome. Dans une application, l’apparence de l’application est utilisée.",
+  "System follows each visitor’s device. Light and Dark use the same color mode for everyone.":
+    "Système suit l’appareil de chaque visiteur. Clair et Sombre imposent le même mode à tous.",
+
   "MCP App": "Application MCP",
   "Connect this address in an MCP Apps host. Access follows the published audience.":
     "Connectez cette adresse dans un hôte MCP Apps. L’accès suit le public de la publication.",

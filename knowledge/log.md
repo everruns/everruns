@@ -14,6 +14,14 @@
   published Channelkit. Server-owned Gateway lifecycle and fenced ownership
   preserve scope; text delivery retains confirmed parts without retrying
   uncertain acceptance.
+- Moved the original console composer, reply layout, work-log disclosure, attachment and copy interactions into the shared library, with thin host adapters. Added scoped autocomplete/IME coverage and an independent private ESM/declaration/CSS build.
+
+- Extracted shared Chat, Room and Memory presentation into `@everruns/workspace-ui`; both hosts now consume the same components and Markdown engine through separate API adapters. Added an authority-boundary check and a console Memory Files tab.
+
+- [Work Chat](integrations/work-chat.md) and [Applications](integrations/applications.md):
+  move appearance to publisher configuration, ignore visitor appearance cookies,
+  distinguish Everruns and ChatGPT layouts, unify resource navigation and chat history,
+  and separate Memory preview/source from authorized editing.
 
 ## 2026-11-29
 

@@ -1,4 +1,6 @@
-use super::super::agent_channels::record::work_chat::{WorkChatConfig, WorkChatMembership};
+use super::super::agent_channels::record::work_chat::{
+    PublicationAppearance, WorkChatConfig, WorkChatMembership,
+};
 use crate::domains::common::CommandError;
 use chrono::{DateTime, Utc};
 use everruns_contracts::typed_id::ApplicationId;
@@ -9,6 +11,9 @@ use utoipa::ToSchema;
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationConfig {
+    /// Presentation across the published workspace, including its embedded Chats.
+    #[serde(default)]
+    pub appearance: PublicationAppearance,
     /// Publish an API/MCP-only Application without a browser hostname or initial navigation.
     #[serde(default)]
     #[schema(example = false)]
@@ -35,6 +40,7 @@ fn default_membership() -> WorkChatMembership {
 impl Default for ApplicationConfig {
     fn default() -> Self {
         Self {
+            appearance: PublicationAppearance::default(),
             api_only: false,
             collaboration: CollaborationPolicy::default(),
             membership: default_membership(),

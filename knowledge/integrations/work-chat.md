@@ -80,13 +80,20 @@ reaches consumer execution and self-service routes only.
 
 ## Appearance and interface language
 
-Published Applications and standalone Work Chats share browser-owned appearance
-preferences across their routes. The original design remains the default. Theme
-and color mode are independent; an explicit light or dark choice overrides the
-device, while system mode follows live device changes. Host-only preference
-cookies keep separate publication hosts independent and let the server and a
-pre-paint script avoid flashes during navigation. Appearance does not alter the
-publisher’s configuration or grant execution authority.
+Appearance is publisher-owned configuration on the Application or standalone Work
+Chat. Consumers have no appearance selector, and legacy visitor preference cookies
+are ignored. An Application's appearance governs its complete workspace and embedded
+Chats; each standalone Work Chat uses its own saved configuration. Missing settings
+retain the original theme with system color mode. System follows live device changes;
+explicit light or dark applies to everyone. The public presentation bootstrap supplies
+only the validated appearance, not private audience configuration. Server rendering
+and a pre-paint script apply that choice before hydration.
+
+Themes define layout as well as colors. Everruns uses the console's
+structured navigation, sharp controls and page hierarchy in a single sidebar. The brand
+and navigation actions are not repeated in a separate icon rail. ChatGPT uses one sidebar,
+a centered reading column and composer, and rounded message surfaces. Both preserve
+the same runtime controls, audience checks, accessibility and browser language behavior.
 
 Interface language follows supported browser preferences, seeded from the request
 for server rendering and refreshed from the browser on hydration and language

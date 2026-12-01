@@ -148,8 +148,9 @@ async fn application_config(
         .map_err(internal)?
         .filter(|r| r.status == "published")
         .ok_or(StatusCode::NOT_FOUND)?;
+    let config: ApplicationConfig = serde_json::from_value(row.config).map_err(internal)?;
     Ok(Json(
-        json!({"name":row.name,"description":row.description,"kind":"application", "mcp_url":format!("{}/mcp/applications/{id}",crate::auth::builtin::root_url_from_api_base(&state.auth.config.base_url))}),
+        json!({"appearance":config.appearance,"name":row.name,"description":row.description,"kind":"application", "mcp_url":format!("{}/mcp/applications/{id}",crate::auth::builtin::root_url_from_api_base(&state.auth.config.base_url))}),
     ))
 }
 #[utoipa::path(post, operation_id="application_exchange",path="/v1/applications/{application_id}/runtime-auth",description="Exchange a verified deployment identity for Application access.",params(("application_id" = String, Path)),responses((status=200,description="Success",body=serde_json::Value),(status=401,description="Sign-in required"),(status=403,description="Access denied"),(status=404,description="Unavailable")),tag="applications")]

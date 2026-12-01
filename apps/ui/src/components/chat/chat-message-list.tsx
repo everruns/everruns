@@ -16,6 +16,7 @@
  *   the coordinator; see automatic-update.tsx.
  */
 "use client";
+import { ChatMessage, MessageBody } from "@everruns/workspace-ui";
 
 import { AgentIcon } from "@/components/icons/facet-icons";
 import { Loader2, MessageSquare, RefreshCw, Sparkles, UserMinus, UserPlus } from "lucide-react";
@@ -139,7 +140,6 @@ import {
 } from "@/lib/chat-turn-state";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { cn } from "@/lib/utils";
 import { formatDaySeparator, needsDaySeparator } from "@/lib/chat-day-separator";
 import {
   MessagePageActions,
@@ -995,7 +995,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       >
         <MessagePageActions value={send.metadata?.page_actions} />
         <div className="flex justify-end">
-          <div className={chatSurfaceStyles.userMessage}>
+          <MessageBody role="user">
             <div className="space-y-2">
               {send.text && <p className="whitespace-pre-wrap">{send.text}</p>}
               {images.length > 0 && (
@@ -1010,7 +1010,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 </div>
               )}
             </div>
-          </div>
+          </MessageBody>
         </div>
       </div>,
     ];
@@ -1167,22 +1167,19 @@ export const ChatMessageList = memo(function ChatMessageList({
                     data-conversation-message-id={sentMessage.message_id}
                   >
                     <div className="flex justify-start">
-                      <div className={chatSurfaceStyles.agentMessageRow}>
-                        <div className={chatSurfaceStyles.agentMessage}>
-                          <MessageContent text={sentMessage.text} />
-                          <SentFiles sessionId={sessionId} paths={sentMessage.files} />
-                        </div>
-                        <div
-                          className={cn(
-                            chatSurfaceStyles.agentActions,
-                            event.id === latestAgentEventId ? "opacity-100" : "opacity-0",
-                          )}
-                          data-testid="agent-reply-actions"
-                        >
-                          <CopyButton value={text} label={t("copy_message")} />
-                          <MessageInfoIcon event={event} />
-                        </div>
-                      </div>
+                      <ChatMessage
+                        role="assistant"
+                        latest={event.id === latestAgentEventId}
+                        actions={
+                          <>
+                            <CopyButton value={text} label={t("copy_message")} />
+                            <MessageInfoIcon event={event} />
+                          </>
+                        }
+                      >
+                        <MessageContent text={sentMessage.text} />
+                        <SentFiles sessionId={sessionId} paths={sentMessage.files} />
+                      </ChatMessage>
                     </div>
                     {runs ? <RunCards runs={runs} /> : null}
                     {sessionId && recordingsByEventId.has(event.id) ? (
@@ -1340,7 +1337,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                   {(textContent || images.length > 0) && (
                     <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
                       {isUser ? (
-                        <div className={chatSurfaceStyles.userMessage}>
+                        <MessageBody role="user">
                           {showPageContext && <MessagePageContext value={pageContext} />}
                           {coordinatorMessage && (
                             <div className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground">
@@ -1378,50 +1375,47 @@ export const ChatMessageList = memo(function ChatMessageList({
                             </div>
                             <MessageInfoIcon event={event} />
                           </div>
-                        </div>
+                        </MessageBody>
                       ) : (
-                        <div className={chatSurfaceStyles.agentMessageRow}>
-                          <div className={chatSurfaceStyles.agentMessage}>
-                            {textContent && (
-                              <MessageContent text={textContent} annotations={annotations} />
-                            )}
-                            {images.length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {images.map((image) => (
-                                  <MessageImage
-                                    key={image.image_id}
-                                    imageId={image.image_id}
-                                    filename={image.filename}
-                                  />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <MessageReactionChips messageId={data.message?.id} />
-                          <div
-                            className={cn(
-                              chatSurfaceStyles.agentActions,
-                              event.id === latestAgentEventId ? "opacity-100" : "opacity-0",
-                            )}
-                            data-testid="agent-reply-actions"
-                          >
-                            {textContent && (
-                              <CopyButton value={textContent} label={t("copy_message")} />
-                            )}
-                            {messageActions && data.message?.id && (
-                              <MessageReplyActions
-                                sessionId={sessionId}
-                                messageId={data.message.id}
-                                sessionActive={sessionActive}
-                              />
-                            )}
-                            <MessageReactionButton messageId={data.message?.id} />
-                            <MessageInfoIcon event={event} />
-                            {genTraceUrl && (
-                              <TraceLink href={genTraceUrl} label={t("trace_view_message")} />
-                            )}
-                          </div>
-                        </div>
+                        <ChatMessage
+                          role="assistant"
+                          latest={event.id === latestAgentEventId}
+                          reactions={<MessageReactionChips messageId={data.message?.id} />}
+                          actions={
+                            <>
+                              {textContent && (
+                                <CopyButton value={textContent} label={t("copy_message")} />
+                              )}
+                              {messageActions && data.message?.id && (
+                                <MessageReplyActions
+                                  sessionId={sessionId}
+                                  messageId={data.message.id}
+                                  sessionActive={sessionActive}
+                                />
+                              )}
+                              <MessageReactionButton messageId={data.message?.id} />
+                              <MessageInfoIcon event={event} />
+                              {genTraceUrl && (
+                                <TraceLink href={genTraceUrl} label={t("trace_view_message")} />
+                              )}
+                            </>
+                          }
+                        >
+                          {textContent && (
+                            <MessageContent text={textContent} annotations={annotations} />
+                          )}
+                          {images.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {images.map((image) => (
+                                <MessageImage
+                                  key={image.image_id}
+                                  imageId={image.image_id}
+                                  filename={image.filename}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </ChatMessage>
                       )}
                     </div>
                   )}

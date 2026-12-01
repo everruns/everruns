@@ -32,3 +32,6 @@ Thumbs.db
 
 # Documentation
 README.md
+
+# Local component distribution builds
+workspace-ui/.package/

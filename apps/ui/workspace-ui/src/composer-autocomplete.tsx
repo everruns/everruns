@@ -1,15 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "./utils";
 
 export interface ComposerAutocompleteItem {
   id: string;
 }
 
-export const COMPOSER_AUTOCOMPLETE_LISTBOX_ID = "composer-autocomplete-listbox";
-
-interface ComposerAutocompleteProps<T extends ComposerAutocompleteItem> {
+export interface ComposerAutocompleteProps<T extends ComposerAutocompleteItem> {
+  id: string;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
   emptyMessage: string;
   items: T[];
   label: string;
@@ -19,7 +19,18 @@ interface ComposerAutocompleteProps<T extends ComposerAutocompleteItem> {
   visible: boolean;
 }
 
-export function ComposerAutocomplete<T extends ComposerAutocompleteItem>({
+export function ComposerAutocomplete<T extends ComposerAutocompleteItem>(
+  props: ComposerAutocompleteProps<T>,
+) {
+  // A new option set starts at its first item. Unmounting a dismissed list also
+  // releases its keyboard handler and active descendant before another opens.
+  if (!props.visible) return null;
+  return <AutocompleteOptions key={props.items.map((item) => item.id).join("\0")} {...props} />;
+}
+
+function AutocompleteOptions<T extends ComposerAutocompleteItem>({
+  id,
+  inputRef,
   emptyMessage,
   items,
   label,
@@ -30,21 +41,22 @@ export function ComposerAutocomplete<T extends ComposerAutocompleteItem>({
 }: ComposerAutocompleteProps<T>) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const itemIds = items.map((item) => item.id).join("\0");
-
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [itemIds, visible]);
-
   useEffect(() => {
     if (!listRef.current || items.length === 0) return;
     const options = listRef.current.querySelectorAll("[role='option']");
     options[selectedIndex]?.scrollIntoView({ block: "nearest" });
   }, [items.length, selectedIndex]);
 
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!visible || !input || !items[selectedIndex]) return;
+    input.setAttribute("aria-activedescendant", `${id}-${items[selectedIndex].id}`);
+    return () => input.removeAttribute("aria-activedescendant");
+  }, [id, inputRef, items, selectedIndex, visible]);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      if (!visible) return;
+      if (!visible || event.target !== inputRef.current || event.isComposing) return;
 
       if (event.key === "Escape") {
         event.preventDefault();
@@ -68,7 +80,7 @@ export function ComposerAutocomplete<T extends ComposerAutocompleteItem>({
         onSelect(items[selectedIndex]);
       }
     },
-    [items, onDismiss, onSelect, selectedIndex, visible],
+    [inputRef, items, onDismiss, onSelect, selectedIndex, visible],
   );
 
   useEffect(() => {
@@ -80,31 +92,20 @@ export function ComposerAutocomplete<T extends ComposerAutocompleteItem>({
   if (!visible) return null;
 
   return (
-    <div
-      ref={listRef}
-      id={COMPOSER_AUTOCOMPLETE_LISTBOX_ID}
-      role="listbox"
-      aria-label={label}
-      className="absolute bottom-full left-0 right-0 z-50 mb-2 max-h-[min(240px,40vh)] overflow-y-auto border border-border bg-card p-1 shadow-lg"
-    >
+    <div ref={listRef} id={id} role="listbox" aria-label={label} className="er-composer-options">
       {items.length === 0 ? (
-        <div role="status" className="px-3 py-2 text-sm text-muted-foreground">
+        <div role="status" className="er-composer-empty">
           {emptyMessage}
         </div>
       ) : (
         items.map((item, index) => (
           <button
             key={item.id}
-            id={`composer-option-${item.id}`}
+            id={`${id}-${item.id}`}
             type="button"
             role="option"
             aria-selected={index === selectedIndex}
-            className={cn(
-              "flex w-full items-center gap-2 px-2 py-2 text-left text-sm outline-none select-none",
-              index === selectedIndex
-                ? "bg-[hsl(var(--accent)/0.12)] text-foreground"
-                : "text-popover-foreground",
-            )}
+            className={cn("er-composer-option", index === selectedIndex && "er-selected")}
             onMouseEnter={() => setSelectedIndex(index)}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onSelect(item)}

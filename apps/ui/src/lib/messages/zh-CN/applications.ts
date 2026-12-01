@@ -1,4 +1,27 @@
 export const messages: Readonly<Record<string, string>> = {
+  "No participants available": "没有可用的参与者",
+  "No matching participants": "没有匹配的参与者",
+  "Copy failed": "复制失败",
+  "Upload failed": "上传失败",
+  "Uploading…": "正在上传…",
+  "No files in this folder.": "此文件夹中没有文件。",
+  "Create file": "创建文件",
+  "Delete file": "删除文件",
+  "Select a file to read.": "选择要阅读的文件。",
+  Appearance: "外观",
+  Theme: "主题",
+  Current: "当前",
+  "Color mode": "颜色模式",
+  System: "系统",
+  Light: "浅色",
+  Dark: "深色",
+  "Applies throughout this application, including its Chats. Visitors cannot change it.":
+    "应用于整个应用，包括其中的聊天。访客无法更改。",
+  "Applies to this standalone Work Chat. When used in an Application, the Application’s appearance applies.":
+    "应用于此独立 Work Chat。在应用内使用时，采用应用的外观设置。",
+  "System follows each visitor’s device. Light and Dark use the same color mode for everyone.":
+    "系统模式跟随每位访客的设备。浅色和深色模式对所有人保持一致。",
+
   "MCP App": "MCP 应用",
   "Connect this address in an MCP Apps host. Access follows the published audience.":
     "在 MCP Apps 宿主中连接此地址。访问权限遵循已发布的受众设置。",
