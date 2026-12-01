@@ -31,7 +31,6 @@ pub mod mcp_catalog;
 pub mod mcp_event_subscriptions;
 pub mod mcp_tool_cache;
 mod message_history_timing;
-pub mod models;
 mod system_decisions;
 // Server storage updates share durable's `UpdateField`: the server already
 // depends on `everruns-durable` and passes these fields to its schedule store.

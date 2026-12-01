@@ -270,23 +270,8 @@ pub fn elicitation_url(base_url: &str, intent: &ElicitationIntent, signed: &str)
         "{}{ELICITATION_PATH}/{}?token={}",
         base_url.trim_end_matches('/'),
         intent.page(),
-        urlencoding_encode(signed)
+        urlencoding::encode(signed)
     )
-}
-
-/// Percent-encode a token for a query string. The signed form is base64url
-/// plus a dot, so only `.` and the base64url alphabet can appear; encoding is
-/// belt-and-braces against a future format change.
-fn urlencoding_encode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (byte as char).to_string()
-            }
-            other => format!("%{other:02X}"),
-        })
-        .collect()
 }
 
 /// True when this request's `_meta` declares URL mode elicitation.

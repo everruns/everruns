@@ -71,3 +71,13 @@ pub mod monty;
 
 #[cfg(any(feature = "bashkit", feature = "monty"))]
 mod code_mode_timeline;
+
+/// Validate a normalized absolute sandbox path (leading `/`, not root, no trailing `/` or dot segments).
+#[cfg(any(feature = "boxd", feature = "modal", feature = "kubernetes-sandbox"))]
+pub(crate) fn is_normalized_absolute_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path != "/"
+        && !path.ends_with('/')
+        && !path.contains("//")
+        && !path.split('/').any(|part| matches!(part, "." | ".."))
+}

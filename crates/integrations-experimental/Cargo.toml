@@ -26,7 +26,7 @@ everruns-contracts = { workspace = true, default-features = false, optional = tr
 async-trait = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
-urlencoding = { version = "2.1", optional = true }
+urlencoding = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }

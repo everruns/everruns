@@ -516,14 +516,7 @@ fn parse_severity(value: Option<&str>) -> FindingSeverity {
     }
 }
 
-fn strip_code_fences(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    let Some(inner) = trimmed.strip_prefix("```") else {
-        return trimmed;
-    };
-    let inner = inner.strip_prefix("json").unwrap_or(inner);
-    inner.strip_suffix("```").unwrap_or(inner).trim()
-}
+use super::health_check::strip_code_fences;
 
 // ============================================================================
 // Custom natural-language rubric rules (knowledge/evaluation/agent-checks.md, phase 4)

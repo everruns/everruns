@@ -51,7 +51,7 @@ everruns-core = { path = "../core", default-features = false, features = ["built
 
 [dev-dependencies]
 serde_json = { workspace = true, features = ["raw_value"] }
-wiremock = "0.6"
+wiremock.workspace = true
 # `provider_live`: streamed responses, and the file-search test's own vector
 # store (multipart upload).
 futures.workspace = true

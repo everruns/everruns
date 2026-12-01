@@ -540,9 +540,9 @@ fn test_yaml_escape() {
 
 #[test]
 fn test_urlencoding_encode() {
-    assert_eq!(urlencoding_encode("hello world"), "hello%20world");
-    assert_eq!(urlencoding_encode("a=b&c=d"), "a%3Db%26c%3Dd");
-    assert_eq!(urlencoding_encode("safe-_.~"), "safe-_.~");
+    assert_eq!(urlencoding::encode("hello world"), "hello%20world");
+    assert_eq!(urlencoding::encode("a=b&c=d"), "a%3Db%26c%3Dd");
+    assert_eq!(urlencoding::encode("safe-_.~"), "safe-_.~");
 }
 
 #[test]

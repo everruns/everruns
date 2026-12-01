@@ -165,8 +165,6 @@ pub use execution_phase::{ExecutionPhase, PhaseSource};
 pub use llm_error::RejectedProviderCapability;
 pub use llm_retry::{LlmRetryConfig, RateLimitInfo, RateLimitType, RetryMetadata};
 pub use message::ProviderOpaqueContent;
-#[allow(deprecated)]
-pub use message::{LlmMessage, LlmMessageContent, LlmMessageRole};
 pub use model::{
     CostTier, Modality, ModelCost, ModelLimits, ModelModalities, ModelProfile, ModelVendor,
     ReasoningEffort, ReasoningEffortConfig, ReasoningEffortValue,
