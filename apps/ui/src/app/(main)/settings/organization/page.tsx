@@ -35,7 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { HarnessSelect } from "@/components/harness/harness-select";
+import { HarnessSelect } from "@/components/harnesses/harness-select";
 import { EgressAllowlistSettings } from "@/components/organizations/egress-allowlist-settings";
 import { QualityMonitoringSettings } from "@/components/organizations/quality-monitoring-settings";
 import { EverrunsGitHubAppSettings } from "@/components/organizations/everruns-github-app-settings";

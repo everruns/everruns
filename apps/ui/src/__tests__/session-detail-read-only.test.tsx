@@ -121,7 +121,6 @@ jest.mock("next/navigation", () => ({
 jest.mock("next/link", () => ({
   __esModule: true,
   default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    // eslint-disable-next-line nextjs/no-html-link-for-pages
     <a href={href}>{children}</a>
   ),
 }));
@@ -183,15 +182,10 @@ jest.mock("../app/(main)/sessions/[sessionId]/session-context", () => ({
   }),
 }));
 
-// eslint-disable-next-line import/first
 import WorkPage from "../app/(main)/sessions/[sessionId]/work/page";
-// eslint-disable-next-line import/first
 import EventsPage from "../app/(main)/sessions/[sessionId]/events/page";
-// eslint-disable-next-line import/first
 import WorkspacePage from "../app/(main)/sessions/[sessionId]/files/page";
-// eslint-disable-next-line import/first
 import CostPage from "../app/(main)/sessions/[sessionId]/cost/page";
-// eslint-disable-next-line import/first
 import ApprovalsPage from "../app/(main)/sessions/[sessionId]/approvals/page";
 
 const TABS: Array<[string, React.ComponentType]> = [

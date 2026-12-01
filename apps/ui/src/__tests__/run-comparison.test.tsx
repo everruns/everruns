@@ -6,7 +6,6 @@ import type { EvalCaseResult, EvalRun } from "@/lib/api/types";
 jest.mock("next/link", () => ({
   __esModule: true,
   default: ({ children, href }: { children: ReactNode; href: string }) => (
-    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a href={href}>{children}</a>
   ),
 }));

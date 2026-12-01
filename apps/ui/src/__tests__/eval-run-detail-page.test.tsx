@@ -23,7 +23,6 @@ jest.mock("next/link", () => ({
     href: string;
     [key: string]: unknown;
   }) => (
-    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a href={href} {...props}>
       {children}
     </a>
