@@ -93,7 +93,7 @@ pub(crate) fn build_interaction_code_with_policy(
                     code.push_str(&format!(
                         "  await page.waitForSelector({sel_js}, {{ timeout: 10000 }});\n\
                          \x20 await page.click({sel_js});\n",
-                        sel_js = serde_json::to_string(sel).unwrap()
+                        sel_js = Value::from(sel)
                     ));
                 } else if let (Some(cx), Some(cy)) = (x, y) {
                     code.push_str(&format!("  await page.mouse.click({cx}, {cy});\n"));
@@ -104,8 +104,8 @@ pub(crate) fn build_interaction_code_with_policy(
                     code.push_str(&format!(
                         "  await page.waitForSelector({sel_js}, {{ timeout: 10000 }});\n\
                          \x20 await page.type({sel_js}, {val_js});\n",
-                        sel_js = serde_json::to_string(sel).unwrap(),
-                        val_js = serde_json::to_string(text).unwrap()
+                        sel_js = Value::from(sel),
+                        val_js = Value::from(text)
                     ));
                 }
             }
@@ -113,7 +113,7 @@ pub(crate) fn build_interaction_code_with_policy(
                 if let Some(k) = key {
                     code.push_str(&format!(
                         "  await page.keyboard.press({key_js});\n",
-                        key_js = serde_json::to_string(k).unwrap()
+                        key_js = Value::from(k)
                     ));
                 }
             }
@@ -127,7 +127,7 @@ pub(crate) fn build_interaction_code_with_policy(
                     code.push_str(&format!(
                         "  await page.waitForSelector({sel_js}, {{ timeout: 10000 }});\n\
                          \x20 await page.tap({sel_js});\n",
-                        sel_js = serde_json::to_string(sel).unwrap()
+                        sel_js = Value::from(sel)
                     ));
                 }
             }
@@ -146,7 +146,7 @@ pub(crate) fn build_interaction_code_with_policy(
                     let timeout = cap_wait_ms(wait_ms.unwrap_or(10000));
                     code.push_str(&format!(
                         "  await page.waitForSelector({sel_js}, {{ timeout: {timeout} }});\n",
-                        sel_js = serde_json::to_string(sel).unwrap()
+                        sel_js = Value::from(sel)
                     ));
                 }
             }
@@ -154,7 +154,7 @@ pub(crate) fn build_interaction_code_with_policy(
                 if let Some(nav_url) = value {
                     code.push_str(&format!(
                         "  await page.goto({url_js}, {{ waitUntil: 'networkidle2', timeout: 30000 }});\n",
-                        url_js = serde_json::to_string(nav_url).unwrap()
+                        url_js = Value::from(nav_url)
                     ));
                 }
             }

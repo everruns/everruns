@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Agent reliability tests
 //!
 //! Store-level reliability tests: queued work survives infrastructure failures.

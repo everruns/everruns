@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 // Prompt-size budgets for capabilities used by the example coding CLI
 // and similar small surfaces. The goal is to keep first-turn prompt
 // overhead bounded so simple tasks do not pay for unnecessary boilerplate.

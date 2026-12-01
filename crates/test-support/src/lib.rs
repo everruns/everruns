@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 //! In-memory loops, test doubles, writable fixtures, and demo capabilities for testing
 //! [Everruns](https://everruns.com) agents.
 //!

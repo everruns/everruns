@@ -130,9 +130,10 @@ impl Exchange {
     ) -> Value {
         if self.enabled {
             let mut fixed = full.clone();
-            let fields = fixed.as_object_mut().unwrap();
-            for free in ["messages", "max_tokens", "stream", "diagnostics"] {
-                fields.remove(free);
+            if let Some(fields) = fixed.as_object_mut() {
+                for free in ["messages", "max_tokens", "stream", "diagnostics"] {
+                    fields.remove(free);
+                }
             }
             let mut headers = headers
                 .iter()
@@ -143,21 +144,27 @@ impl Exchange {
             // endpoint and all fixed/create-only settings. Retain only hashes,
             // never credentials or transcript text in the process-wide cache.
             let key = fingerprint(&json!([self.scope, url, headers, fixed]));
-            self.messages = transcript(full["messages"].as_array().unwrap());
+            let raw_messages = full["messages"].as_array().map_or(&[][..], Vec::as_slice);
+            self.messages = transcript(raw_messages);
             if self.key != Some(key) {
                 self.key = Some(key);
-                self.previous = cache().lock().unwrap().claim(&key).filter(|entry| {
+                self.previous = super::lock_unpoisoned(cache()).claim(&key).filter(|entry| {
                     self.messages.len() > entry.messages
                         && fingerprint(&json!(&self.messages[..entry.messages])) == entry.prefix
                 });
             }
             if let Some(previous) = &self.previous {
-                full["messages"] =
-                    json!(&full["messages"].as_array().unwrap()[previous.messages..]);
+                let tail = full["messages"]
+                    .as_array()
+                    .and_then(|msgs| msgs.get(previous.messages..))
+                    .unwrap_or(&[]);
+                full["messages"] = json!(tail);
                 full["thread"] =
                     json!({"type":"continue", "previous_message_id":previous.response_id});
-                full.as_object_mut().unwrap().remove("system");
-                full.as_object_mut().unwrap().remove("tools");
+                if let Some(obj) = full.as_object_mut() {
+                    obj.remove("system");
+                    obj.remove("tools");
+                }
             } else {
                 full["thread"] = json!({"type":"create"});
             }
@@ -217,7 +224,7 @@ impl Exchange {
         let mut messages = self.messages.clone();
         messages.push(json!({"role":"assistant", "content":content}));
         let messages = transcript(&messages);
-        cache().lock().unwrap().insert(
+        super::lock_unpoisoned(cache()).insert(
             key,
             Entry {
                 prefix: fingerprint(&json!(messages)),

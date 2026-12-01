@@ -974,7 +974,9 @@ async fn message_thread(
     let registry = require_registry(context)?;
     get_subagent_delegate(context)?;
     let assignments = thread_assignments(registry.as_ref(), context.session_id, thread).await?;
-    let latest = assignments.last().expect("thread has an assignment");
+    let latest = assignments
+        .last()
+        .ok_or_else(|| ToolExecutionResult::internal_error_msg("thread has no assignments"))?;
 
     if !latest.state.is_terminal() {
         let relays = registry
@@ -1230,7 +1232,9 @@ async fn get_thread(
         .unwrap_or(6);
     let registry = require_registry(context)?;
     let assignments = thread_assignments(registry.as_ref(), context.session_id, thread).await?;
-    let latest = assignments.last().expect("thread has an assignment");
+    let latest = assignments
+        .last()
+        .ok_or_else(|| ToolExecutionResult::internal_error_msg("thread has no assignments"))?;
     let messages = if limit == 0 {
         Vec::new()
     } else {
@@ -1309,7 +1313,9 @@ async fn close_thread(
         .unwrap_or(false);
     let registry = require_registry(context)?;
     let assignments = thread_assignments(registry.as_ref(), context.session_id, thread).await?;
-    let latest = assignments.last().expect("thread has an assignment");
+    let latest = assignments
+        .last()
+        .ok_or_else(|| ToolExecutionResult::internal_error_msg("thread has no assignments"))?;
 
     if reopen_requested {
         reopen(context, thread, latest).await;

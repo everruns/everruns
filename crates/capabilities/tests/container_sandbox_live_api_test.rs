@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Live Docker Engine API integration tests for the container-sandbox capability.
 //!
 //! Gated behind:

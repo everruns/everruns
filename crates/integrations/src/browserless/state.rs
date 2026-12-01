@@ -344,10 +344,10 @@ pub fn substitute_step_secrets(
             let mut step = step.clone();
             if let Some(val) = step.get("value").and_then(|v| v.as_str()) {
                 let substituted = substitute_secrets(val, resolved);
-                if substituted != val {
-                    step.as_object_mut()
-                        .unwrap()
-                        .insert("value".to_string(), Value::String(substituted));
+                if substituted != val
+                    && let Some(obj) = step.as_object_mut()
+                {
+                    obj.insert("value".to_string(), Value::String(substituted));
                 }
             }
             step

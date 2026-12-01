@@ -24,12 +24,6 @@
 //! assert_eq!(service.id().as_str(), "anthropic");
 //! ```
 
-// Lint floor debt carried over from the former everruns-anthropic crate, which
-// sat on scripts/lib/lint-floor-allowlist.txt (33 production unwrap/expect
-// sites, mostly `Mutex::lock().unwrap()`). Scoped to this module so the rest
-// of everruns-drivers stays on the floor; delete it once the sites are paid.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 mod browser_toolset;
 mod computer_toolset;
 mod driver;
@@ -44,3 +38,9 @@ pub use driver::{AnthropicChatDriver, descriptor, from_env, provider, register_d
 
 // Re-export core types for convenience
 pub use everruns_contracts::driver_registry::{ChatDriver, DriverRegistry};
+
+pub(crate) fn lock_unpoisoned<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

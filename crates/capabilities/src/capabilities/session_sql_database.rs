@@ -109,9 +109,7 @@ fn shape_sql_query_response(
     // `bytes_returned` measures the primary payload (`rows`), matching the
     // reading-tool contract's "primary content" definition rather than the
     // wrapping object.
-    let bytes_returned = serde_json::to_string(rows)
-        .expect("sql_query rows always serialize")
-        .len();
+    let bytes_returned = serde_json::to_string(rows).map_or(0, |s| s.len());
     let info = if truncated {
         TruncationInfo::without_resume(bytes_returned, None, TruncationReason::RowCap)
     } else {

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Failure injection tests using fail-rs
 //!
 //! These tests verify system behavior under various failure conditions.
