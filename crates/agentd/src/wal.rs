@@ -44,6 +44,30 @@ use crate::types::{Entry, LogId, StorageError, TypeConfig, Vote};
 /// Segment size at which a new segment starts.
 pub const SEGMENT_BYTES: u64 = 64 * 1024 * 1024;
 
+/// How long the flusher gathers appends after an fsync that ended less than
+/// this long ago ([`Wal::set_commit_window`]).
+///
+/// Decision: group commit alone barely grouped. Each fsync finished before
+/// the next append arrived (1.01 entries per fsync on every node of the
+/// Mac mini soak at 10 turns a second per shard), so a node made one fsync
+/// per Raft entry: about 23.5 per turn. At the 75k gate's 69 turns a second
+/// per shard that is about 1,600 fsyncs a second per node, 4,900 at its 3x
+/// peak, while a shard node's gp3 volume has a 3,000 IOPS baseline. The
+/// wait is adaptive, so light load pays nothing: after a quiet spell an
+/// append is flushed at once; only fsyncs that come back to back wait, up
+/// to this long, so one fsync covers what arrived meanwhile. Durability is
+/// unchanged: nothing is acknowledged before the fsync that covers it.
+pub const COMMIT_WINDOW: std::time::Duration = std::time::Duration::from_millis(1);
+
+/// [`COMMIT_WINDOW`], or `AGENTD_WAL_COMMIT_WINDOW_US` microseconds when set
+/// (0 flushes every append at once).
+pub fn commit_window_from_env() -> std::time::Duration {
+    std::env::var("AGENTD_WAL_COMMIT_WINDOW_US")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map_or(COMMIT_WINDOW, std::time::Duration::from_micros)
+}
+
 /// Counters for the benchmark: how many fsyncs covered how many appends.
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
 pub struct WalStats {
@@ -75,6 +99,8 @@ struct Inner {
     pending: Vec<Ack>,
     /// Size at which the active segment rolls ([`SEGMENT_BYTES`]).
     segment_bytes: u64,
+    /// See [`COMMIT_WINDOW`].
+    commit_window: std::time::Duration,
     stats: WalStats,
 }
 
@@ -327,6 +353,7 @@ impl Wal {
                 committed_saved: None,
                 pending: Vec::new(),
                 segment_bytes: SEGMENT_BYTES,
+                commit_window: COMMIT_WINDOW,
                 stats: WalStats::default(),
             })),
             flush: Arc::new(Notify::new()),
@@ -360,6 +387,12 @@ impl Wal {
         Ok(())
     }
 
+    /// How long back-to-back fsyncs gather appends ([`COMMIT_WINDOW`]);
+    /// zero flushes every wake at once.
+    pub fn set_commit_window(&self, window: std::time::Duration) {
+        self.inner.lock().commit_window = window;
+    }
+
     pub fn stats(&self) -> WalStats {
         self.inner.lock().stats
     }
@@ -385,9 +418,19 @@ impl Wal {
         let inner = Arc::downgrade(&self.inner);
         let notify = self.flush.clone();
         tokio::spawn(async move {
+            let mut last_fsync_end: Option<std::time::Instant> = None;
             loop {
                 notify.notified().await;
                 let Some(inner) = inner.upgrade() else { return };
+                // Back to back with the last fsync: gather what arrives for
+                // the rest of the window first (see [`COMMIT_WINDOW`]).
+                let window = inner.lock().commit_window;
+                if let Some(end) = last_fsync_end {
+                    let since = end.elapsed();
+                    if since < window {
+                        tokio::time::sleep(window - since).await;
+                    }
+                }
                 let (file, callbacks) = {
                     let mut guard = inner.lock();
                     if guard.pending.is_empty() {
@@ -410,6 +453,7 @@ impl Wal {
                     .unwrap_or_else(|e| Err(io::Error::other(e))),
                     Err(error) => Err(error),
                 };
+                last_fsync_end = Some(std::time::Instant::now());
                 crate::prof::add("fsync_callbacks", std::time::Instant::now(), n);
                 for callback in callbacks {
                     let result = match &result {

@@ -437,3 +437,46 @@ async fn the_commit_index_survives_a_restart_and_never_passes_the_log() {
     let mut reopened = open(dir.path(), 1 << 20);
     assert_eq!(reopened.read_committed().await.expect("read"), None);
 }
+
+/// After a quiet spell an append is flushed at once: light load pays no
+/// commit window.
+#[tokio::test]
+async fn a_lone_append_is_flushed_without_waiting_for_the_window() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wal = open(dir.path(), SEGMENT_BYTES);
+    wal.set_commit_window(std::time::Duration::from_secs(5));
+    let started = std::time::Instant::now();
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "the first append waited {:?}",
+        started.elapsed()
+    );
+}
+
+/// Appends that arrive while fsyncs run back to back share one: with a
+/// window, a stream of appends costs far fewer fsyncs than entries, and every append is
+/// still acknowledged only after an fsync.
+#[tokio::test]
+async fn back_to_back_appends_share_an_fsync_within_the_window() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wal = open(dir.path(), SEGMENT_BYTES);
+    wal.set_commit_window(std::time::Duration::from_millis(50));
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let before = wal.stats().fsyncs;
+    let mut waits = Vec::new();
+    // One append every 2 ms, 20 in all: without the window each would get
+    // its own fsync, since each fsync finishes before the next arrives.
+    for index in 2..=21 {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        wal.write_entries(vec![entry(1, index)], Ack::Test(tx))
+            .expect("append");
+        waits.push(rx);
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    for rx in waits {
+        rx.await.expect("acknowledged").expect("durable");
+    }
+    let fsyncs = wal.stats().fsyncs - before;
+    assert!(fsyncs <= 4, "20 back-to-back appends took {fsyncs} fsyncs");
+}

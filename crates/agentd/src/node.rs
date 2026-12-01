@@ -196,6 +196,7 @@ impl Node {
     pub async fn start(cfg: NodeConfig, host: Arc<dyn Host>) -> anyhow::Result<Arc<Self>> {
         let shared = Shared::new(cfg.store.clone(), cfg.shard);
         let wal = Wal::open(cfg.data_dir.join("wal"))?;
+        wal.set_commit_window(crate::wal::commit_window_from_env());
         let (shared_store, ship_wal) = (cfg.store.clone(), wal.clone());
         let sm = StateMachine::open(cfg.data_dir.join("snapshots"), shared.clone())?;
         let config = Config {
