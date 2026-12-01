@@ -20,6 +20,7 @@ const customJestConfig = {
   },
   testPathIgnorePatterns: [
     "<rootDir>/generative-ui/tests/",
+    "<rootDir>/workspace-ui/tests/",
     "<rootDir>/node_modules/",
     "<rootDir>/.next/",
     "<rootDir>/e2e/",

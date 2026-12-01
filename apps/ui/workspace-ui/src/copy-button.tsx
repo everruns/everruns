@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Copy, Hash, Check } from "lucide-react";
 import { cn } from "./utils";
 
@@ -14,6 +14,7 @@ export function CopyButton({
   className,
   onCopied,
   onError,
+  renderTooltip,
 }: {
   value: string;
   label: string;
@@ -23,6 +24,8 @@ export function CopyButton({
   className?: string;
   onCopied?: () => void;
   onError?: (error: unknown) => void;
+  /** Hosts can retain their tooltip primitive around the shared button and feedback state. */
+  renderTooltip?: (button: ReactElement, status: "idle" | "copied" | "error") => ReactNode;
 }) {
   const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -32,12 +35,12 @@ export function CopyButton({
     },
     [],
   );
-  return (
+  const button = (
     <button
       type="button"
       className={cn("er-copy-button", className)}
       aria-label={label}
-      title={status === "copied" ? copiedLabel : label}
+      title={renderTooltip ? undefined : status === "copied" ? copiedLabel : label}
       onClick={async (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -65,4 +68,5 @@ export function CopyButton({
       </span>
     </button>
   );
+  return renderTooltip ? renderTooltip(button, status) : button;
 }
