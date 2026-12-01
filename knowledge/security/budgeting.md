@@ -36,7 +36,7 @@ Key use cases:
 See source files for full definitions:
 - Core types: `crates/contracts/src/runtime/budget.rs`
 - Typed IDs: `crates/contracts/src/typed_id.rs` (`BudgetId`, `LedgerEntryId`)
-- Events: `crates/core/src/events.rs` (budget event constants and `BudgetEventData`)
+- Events: `crates/contracts/src/runtime/events/` (budget event constants and `BudgetEventData`)
 - Storage: `crates/server/src/storage/repositories/budgets/`
 - Service: `crates/server/src/domains/budgets/service/mod.rs`
 - API: `crates/server/src/api/budgets.rs`
@@ -267,7 +267,7 @@ Unattended work has no one to ask: a schedule or trigger turn stops at an ask st
 | `budget.exhausted` | The loop gate stops a turn on an exhausted budget | `budget_id, balance, limit, currency, message` |
 | `budget.resumed` | User resumes after pause/top-up (not emitted yet) | `budget_id, balance, limit, currency` |
 
-All four events use the same `BudgetEventData` struct. See `crates/core/src/events.rs`. The loop gate emits the first three, because the debit path (`BudgetService` as an event listener) has no event emitter. `budget_id` comes from `BudgetSummary.budget_id` and is empty when a checker does not report one.
+All four events use the same `BudgetEventData` struct. See `crates/contracts/src/runtime/events/`. The loop gate emits the first three, because the debit path (`BudgetService` as an event listener) has no event emitter. `budget_id` comes from `BudgetSummary.budget_id` and is empty when a checker does not report one.
 
 ## API
 

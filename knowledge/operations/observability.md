@@ -10,7 +10,7 @@ tags:
 
 Everruns supports multiple observability backends via the `EventListener` pattern. Each provider receives the same agentic loop events and maps them to provider-specific span/trace formats.
 
-For the canonical event type registry and EventContext definition, see `knowledge/execution/events.md` and `crates/core/src/events.rs`.
+For the canonical event type registry and EventContext definition, see `knowledge/execution/events.md` and `crates/contracts/src/runtime/events/`.
 
 ## Customer destinations
 
@@ -221,7 +221,7 @@ vocabulary in `crates/core/src/telemetry.rs` (`gen_ai`) and
   [LLM edge-case telemetry](#llm-edge-case-telemetry)), the turn's
   `everruns.turn.stop_reason`, provider correlation ids copied
   from event metadata (`everruns.provider_session_id`, `everruns.provider_turn_id`,
-  `everruns.provider_trace_url`, ...; see `crates/contracts/src/runtime/events/correlation.rs`),
+  `everruns.provider_trace_url`, ...; see `crates/contracts/src/runtime/events/`),
   and the diagnostic markers
   `everruns.span.orphaned` (terminal event without a start) and
   `everruns.span.unterminated` (closed by its turn ending).

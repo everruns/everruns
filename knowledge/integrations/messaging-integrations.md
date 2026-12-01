@@ -195,6 +195,6 @@ Slack implements platform actions through its native capability and endpoint act
 - `crates/server/src/domains/agent_channels/record/mod.rs`, `SlackChannelConfig`, `session_strategy: SessionBinding`
 - `crates/contracts/src/runtime/conversation/tools.rs`, `send_message` / `no_reply`, the sender contract, and explicit-mode composition
 - `crates/core/src/lib.rs`, Module registration and re-exports
-- `crates/server/src/messaging/`, Platform-specific webhook handlers and delivery adapters
+- `crates/server/src/channels/`, Platform-specific webhook handlers and delivery adapters
 - `knowledge/integrations/slack-integration.md`, Slack-specific implementation spec
 - `knowledge/integrations/messaging-integrations.md`, This spec

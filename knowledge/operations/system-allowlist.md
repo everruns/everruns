@@ -199,7 +199,7 @@ enforced at the boundary for every hop like any other egress traffic.
 On both paths the tool pre-checks the initial URL and returns the distinct
 "Endpoint blocked by system policy: …" error, naming which rule refused it,
 before any request is made
-(`crates/integrations/src/web_fetch/lib.rs`). A denial raised at the egress
+(`crates/integrations/src/web_fetch/mod.rs`). A denial raised at the egress
 boundary itself (e.g. a redirect hop) surfaces as "Outbound request blocked by
 network policy: …". On the direct path (contexts without an egress service,
 e.g. embedded hosts) the pre-flight check is the only enforcement.

@@ -34,7 +34,7 @@ External library ([github.com/everruns/fetchkit](https://github.com/everruns/fet
   cannot re-check policy for discovered pages.
 - The system allowlist and network access list are pre-checked on the initial
   URL in the tool for clear user-facing errors on both paths.
-- See `crates/integrations/src/web_fetch/lib.rs`
+- See `crates/integrations/src/web_fetch/mod.rs`
 
 Connection failures and timeouts are classified at the egress boundary before
 the HTTP client error is reduced to text. Fetch errors distinguish those cases

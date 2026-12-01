@@ -19,7 +19,7 @@ Everruns agents can invoke tools during execution. This specification defines to
 #### Built-in Tools
 System-provided tools implemented via the `Tool` trait in `everruns-core`.
 
-See `crates/core/src/tools.rs` for the `Tool` trait, `ToolExecutionResult`, and `ToolPolicy` types.
+See `crates/contracts/src/runtime/tools/` for the `Tool` trait, `ToolExecutionResult`, and `ToolPolicy` types.
 
 **Display Names:**
 Tools should provide a human-readable `display_name` for UI rendering. Propagated through events; UI falls back to technical `name` if absent.
@@ -45,11 +45,11 @@ Supported image formats: PNG, JPEG, GIF, WebP (matching LLM vision API support).
 
 The Responses protocol (OpenAI, OpenRouter) sends tool-result images as `input_image` parts of `function_call_output`.
 
-**Provided Tools:** See `crates/core/src/tools.rs` for the built-in tool implementations.
+**Provided Tools:** See `crates/contracts/src/runtime/tools/` for the built-in tool implementations.
 
-**Capability-Provided Tools:** Capabilities contribute tools to agents. See [capabilities.md](capabilities.md) and `crates/core/src/capabilities/` for per-capability tool definitions.
+**Capability-Provided Tools:** Capabilities contribute tools to agents. See [capabilities.md](capabilities.md) and `crates/contracts/src/runtime/capabilities/` for per-capability tool definitions.
 
-**ToolRegistry:** Manages multiple tools and implements `ToolExecutor` trait. See `crates/core/src/tools.rs` for `ToolRegistry` and its builder pattern.
+**ToolRegistry:** Manages multiple tools and implements `ToolExecutor` trait. See `crates/contracts/src/runtime/tools/` for `ToolRegistry` and its builder pattern.
 
 ### Worker CPU observations
 

@@ -193,3 +193,12 @@ echo "# Demo" > "$crate_specs_root/crates/demo/specs/demo.md"
 assert_rejected \
   "$crate_specs_root/knowledge" \
   "crates/demo/specs/demo.md: specs belong in knowledge/, not in a crate"
+
+broken_repo_path_root="$TMP_DIR/broken-repo-path"
+write_bundle \
+  "$broken_repo_path_root/knowledge" "TC001: Create a widget" "TC002" "TC002: Delete a widget"
+mkdir -p "$broken_repo_path_root/crates/demo/src"
+echo 'See `crates/demo/src/missing.rs`.' >> "$broken_repo_path_root/knowledge/test-cases/ui/widgets/TC001_first.md"
+assert_rejected \
+  "$broken_repo_path_root/knowledge" \
+  "referenced repo path does not exist: crates/demo/src/missing.rs"

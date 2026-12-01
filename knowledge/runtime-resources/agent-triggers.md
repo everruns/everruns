@@ -248,7 +248,7 @@ every run. A run whose channel can no longer post fails and records a
 is visible instead of silently moving the conversation elsewhere. Design
 record: the "Schedules that run in a Slack conversation" decision (D2/D3),
 with D1 in `channels/slack/actions/post_message.rs` (`scheduled_target`).
-Source: `crates/server/src/domains/agent_triggers/channel_target.rs`,
+Source: `crates/server/src/domains/agent_triggers/channel_target/`,
 `crates/server/src/channels/slack/scheduled.rs`.
 
 ## Relationship to App schedule channels

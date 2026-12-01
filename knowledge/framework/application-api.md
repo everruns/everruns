@@ -521,19 +521,19 @@ entrypoints.
 ## Source index
 
 - `crates/everruns/src/agent.rs`
-- `crates/contracts/src/capability/lib.rs`
+- `crates/contracts/src/runtime/capabilities/mod.rs`
 - `crates/everruns/src/capability_config.rs`
-- `crates/everruns/src/tool_search.rs`
+- `crates/core/src/builtins/tool_search.rs`
 - `crates/everruns/src/hooks.rs`
 - `crates/everruns/src/observers.rs`
-- `crates/everruns/src/compaction.rs`
+- `crates/core/src/builtins/compaction.rs`
 - `crates/everruns/src/session.rs`
 - `crates/everruns/src/context.rs`
 - `crates/everruns/src/mcp.rs`
 - `crates/everruns/src/plugin.rs`
 - `crates/everruns/src/llm.rs`
 - `crates/everruns/src/decisions.rs`
-- `crates/everruns/src/local.rs`
+- `crates/everruns/src/database/runtime/local.rs`
 - `crates/everruns/src/work.rs`
 - `crates/everruns/tests/facade/application_parity.rs`
 - `crates/everruns/tests/facade/capability_configuration.rs`

@@ -374,7 +374,7 @@ Every provider ships finished, not experimental: the "[Experimental]" prefix is
 dropped, each provider has its own icon in the Facet family (Brave, Parallel,
 model provider marks reused from the Models page, a neutral globe for Web
 search and a magnifier for free search), and public docs get one page,
-`docs/integrations/web-search.md`, replacing `docs/integrations/brave-search.md`:
+`docs/capabilities/web-search.md`, replacing `docs/integrations/brave-search.md`:
 what each provider does, its cost, how Automatic picks, how to connect a key,
 the agent settings, citations, and the yolop and Framework setup.
 

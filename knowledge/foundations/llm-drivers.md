@@ -897,7 +897,7 @@ framing.
 The four request boundaries are deliberately separate and compose as follows:
 
 - **Credential storage / resolution** (`CredentialProvider`,
-  `crates/core/src/credential_provider.rs`) resolves a *static*
+  `crates/contracts/src/credential_provider.rs`) resolves a *static*
   `ProviderCredentials` (`api_key`, `base_url`) **before** the driver is built.
   It cannot mint or refresh request-time tokens.
 - **Request auth** (`ProviderAuth`) runs **per HTTP attempt** and may return
@@ -1359,7 +1359,7 @@ Fail-closed prevents accidental cost-runaway under open signup.
 ### Path 2, Dev / CLI / Standalone Path
 
 Env-based credential loading is an explicit, injected concern routed through a
-single shared boundary in `crates/core/src/credential_provider.rs`:
+single shared boundary in `crates/contracts/src/credential_provider.rs`:
 
 - **`CredentialProvider`** (trait), the injectable source. Its one method,
   `resolve(&DriverDescriptor) -> Option<ProviderCredentials>`, returns the
@@ -1509,7 +1509,7 @@ This invariant is verified by the unit tests `resolve_provider_api_key_env_key_s
 and `resolve_provider_credentials_env_key_set_does_not_leak` in
 `crates/server/src/services/provider_resolver/mod.rs`. The complementary rule, that
 drivers never read env, is anchored by `EnvCredentialProvider` being the sole
-env reader, with unit tests in `crates/core/src/credential_provider.rs`.
+env reader, with unit tests in `crates/contracts/src/credential_provider.rs`.
 
 ## Testing
 
