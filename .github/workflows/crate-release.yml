@@ -44,6 +44,7 @@ concurrency:
 jobs:
   release-crates:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write # create crate/<package>/v<version> tags
       actions: write # dispatch the Publish Crate workflow

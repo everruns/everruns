@@ -68,19 +68,20 @@ install_just() {
     JUST_URL="https://github.com/casey/just/releases/download/${JUST_VERSION}/${JUST_TARBALL}"
 
     # Download and extract
-    TEMP_DIR=$(mktemp -d)
-    trap "rm -rf $TEMP_DIR" EXIT
+    local temp_dir
+    temp_dir=$(mktemp -d)
+    trap 'rm -rf -- "${temp_dir:-}"' RETURN EXIT
 
     info "Downloading just v${JUST_VERSION}..."
-    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$JUST_URL" -o "$TEMP_DIR/$JUST_TARBALL"
+    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$JUST_URL" -o "$temp_dir/$JUST_TARBALL"
 
     info "Verifying just checksum..."
-    echo "${JUST_SHA256}  $TEMP_DIR/$JUST_TARBALL" | sha256sum -c - >/dev/null
+    echo "${JUST_SHA256}  $temp_dir/$JUST_TARBALL" | sha256sum -c - >/dev/null
 
-    tar -xzf "$TEMP_DIR/$JUST_TARBALL" -C "$TEMP_DIR"
+    tar -xzf "$temp_dir/$JUST_TARBALL" -C "$temp_dir"
 
     # Install binary
-    cp "$TEMP_DIR/just" "$INSTALL_DIR/just"
+    cp "$temp_dir/just" "$INSTALL_DIR/just"
     chmod +x "$INSTALL_DIR/just"
 
     if command -v just &> /dev/null; then
@@ -122,19 +123,20 @@ install_gh() {
     GH_URL="https://github.com/cli/cli/releases/download/v${GH_VERSION}/${GH_TARBALL}"
 
     # Download and extract
-    TEMP_DIR=$(mktemp -d)
-    trap "rm -rf $TEMP_DIR" EXIT
+    local temp_dir
+    temp_dir=$(mktemp -d)
+    trap 'rm -rf -- "${temp_dir:-}"' RETURN EXIT
 
     info "Downloading gh v${GH_VERSION}..."
-    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$GH_URL" -o "$TEMP_DIR/$GH_TARBALL"
+    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$GH_URL" -o "$temp_dir/$GH_TARBALL"
 
     info "Verifying gh checksum..."
-    echo "${GH_SHA256}  $TEMP_DIR/$GH_TARBALL" | sha256sum -c - >/dev/null
+    echo "${GH_SHA256}  $temp_dir/$GH_TARBALL" | sha256sum -c - >/dev/null
 
-    tar -xzf "$TEMP_DIR/$GH_TARBALL" -C "$TEMP_DIR"
+    tar -xzf "$temp_dir/$GH_TARBALL" -C "$temp_dir"
 
     # Install binary
-    cp "$TEMP_DIR/gh_${GH_VERSION}_linux_${GH_ARCH}/bin/gh" "$INSTALL_DIR/gh"
+    cp "$temp_dir/gh_${GH_VERSION}_linux_${GH_ARCH}/bin/gh" "$INSTALL_DIR/gh"
     chmod +x "$INSTALL_DIR/gh"
 
     if command -v gh &> /dev/null; then
@@ -173,19 +175,20 @@ install_doppler() {
     DOP_URL="https://github.com/DopplerHQ/cli/releases/download/${DOP_VERSION}/${DOP_TARBALL}"
 
     # Download and extract
-    TEMP_DIR=$(mktemp -d)
-    trap "rm -rf $TEMP_DIR" EXIT
+    local temp_dir
+    temp_dir=$(mktemp -d)
+    trap 'rm -rf -- "${temp_dir:-}"' RETURN EXIT
 
     info "Downloading doppler v${DOP_VERSION}..."
-    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$DOP_URL" -o "$TEMP_DIR/$DOP_TARBALL"
+    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$DOP_URL" -o "$temp_dir/$DOP_TARBALL"
 
     info "Verifying doppler checksum..."
-    echo "${DOP_SHA256}  $TEMP_DIR/$DOP_TARBALL" | sha256sum -c - >/dev/null
+    echo "${DOP_SHA256}  $temp_dir/$DOP_TARBALL" | sha256sum -c - >/dev/null
 
-    tar -xzf "$TEMP_DIR/$DOP_TARBALL" -C "$TEMP_DIR"
+    tar -xzf "$temp_dir/$DOP_TARBALL" -C "$temp_dir"
 
     # Install binary
-    cp "$TEMP_DIR/doppler" "$INSTALL_DIR/doppler"
+    cp "$temp_dir/doppler" "$INSTALL_DIR/doppler"
     chmod +x "$INSTALL_DIR/doppler"
 
     if command -v doppler &> /dev/null; then
@@ -225,19 +228,20 @@ install_caddy() {
     CADDY_URL="https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/${CADDY_TARBALL}"
 
     # Download and extract
-    TEMP_DIR=$(mktemp -d)
-    trap "rm -rf $TEMP_DIR" EXIT
+    local temp_dir
+    temp_dir=$(mktemp -d)
+    trap 'rm -rf -- "${temp_dir:-}"' RETURN EXIT
 
     info "Downloading caddy v${CADDY_VERSION}..."
-    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$CADDY_URL" -o "$TEMP_DIR/$CADDY_TARBALL"
+    curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 2 "$CADDY_URL" -o "$temp_dir/$CADDY_TARBALL"
 
     info "Verifying caddy checksum..."
-    echo "${CADDY_SHA512}  $TEMP_DIR/$CADDY_TARBALL" | sha512sum -c - >/dev/null
+    echo "${CADDY_SHA512}  $temp_dir/$CADDY_TARBALL" | sha512sum -c - >/dev/null
 
-    tar -xzf "$TEMP_DIR/$CADDY_TARBALL" -C "$TEMP_DIR" caddy
+    tar -xzf "$temp_dir/$CADDY_TARBALL" -C "$temp_dir" caddy
 
     # Install binary
-    cp "$TEMP_DIR/caddy" "$INSTALL_DIR/caddy"
+    cp "$temp_dir/caddy" "$INSTALL_DIR/caddy"
     chmod +x "$INSTALL_DIR/caddy"
 
     if command -v caddy &> /dev/null; then
