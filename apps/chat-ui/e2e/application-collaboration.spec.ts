@@ -60,7 +60,7 @@ test("participants browse runtime rooms and retry creation with the same key", a
     await route.fulfill({ json: data });
   });
   await page.goto("http://studio.localhost:9140/rooms");
-  await expect(page.getByRole("heading", { name: "Rooms", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rooms", level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Launch review/ })).toBeVisible();
   await page.screenshot({ path: "test-results/application-rooms@2x.png" });
   await page.getByLabel("Name", { exact: true }).fill("Incident review");

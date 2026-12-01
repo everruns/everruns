@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockKnowledgeApi } from "./fixtures/knowledge-app";
 
+// Reference pages compile on first navigation, including in the regular CI suite.
+test.setTimeout(180_000);
+
 const pageErrors = new WeakMap<Page, string[]>();
 test.afterEach(async ({ page }) => {
   expect(pageErrors.get(page) ?? [], "Uncaught browser errors").toEqual([]);

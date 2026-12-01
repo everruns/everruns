@@ -529,6 +529,9 @@ describe("ChatPanel placeholder", () => {
     render(<ChatPanel />);
 
     expect(screen.getByPlaceholderText("Type a message... (Enter to send)")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Type a message... (Enter to send)")).toHaveAccessibleName(
+      "Type a message... (Enter to send)",
+    );
     expect(
       screen.queryByPlaceholderText("Type a message or / for commands... (Enter to send)"),
     ).not.toBeInTheDocument();

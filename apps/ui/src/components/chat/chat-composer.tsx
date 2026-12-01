@@ -141,6 +141,9 @@ export function ChatComposer({
         }
       : { locale: backendLocale, hints: CHAT_CLIENT_HINTS };
 
+  const inputPlaceholder =
+    placeholder ?? (commands.length ? t("type_message_or_commands") : t("type_message"));
+
   return (
     <WorkspaceChatComposer
       value={inputValue}
@@ -159,9 +162,7 @@ export function ChatComposer({
       active={isActive}
       onStop={() => cancelCurrentTurn.mutate()}
       stopping={cancelCurrentTurn.isPending}
-      placeholder={
-        placeholder ?? (commands.length ? t("type_message_or_commands") : t("type_message"))
-      }
+      placeholder={inputPlaceholder}
       attachments={
         <>
           {hasImages && <ImageAttachments images={pendingImages} onRemove={removeImage} />}
@@ -189,7 +190,7 @@ export function ChatComposer({
           : undefined
       }
       labels={{
-        message: ui("Message"),
+        message: inputPlaceholder,
         send: ui("Send"),
         stop: t("cancel_current_turn"),
         attach: t("attach_images"),

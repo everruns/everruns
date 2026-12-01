@@ -3,6 +3,9 @@ import { mockKnowledgeApi } from "./fixtures/knowledge-app";
 import { memoryStore } from "../src/test-utils/memory-fixtures";
 import { makeInputEvent, makeOutputEvent } from "../src/app/dev/_fixtures/chat-runtime-fixtures";
 
+// Keep the cold-route budget when these checks run outside the recording config.
+test.setTimeout(90_000);
+
 const sessionId = "session_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const roomId = "room_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const member = {

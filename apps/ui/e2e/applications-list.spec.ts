@@ -120,7 +120,10 @@ test("Applications uses shared cards, filters and separate public/management lin
     route.fulfill({ json: { data: [], has_more: false, total: 0 } }),
   );
   await page.getByRole("link", { name: "Content Studio", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "MCP App", exact: true })).toBeVisible();
+  // The editor compiles on first navigation in the development server.
+  await expect(page.getByRole("heading", { name: "MCP App", exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(page.getByText(mcpUrl, { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("URL slug", { exact: false })).toHaveValue(studio.slug);
