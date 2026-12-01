@@ -83,13 +83,13 @@ utoipa
 uuid
 web-time
 zip'
-ACTUAL_NORMAL=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select((.kind // "normal") == "normal") | .name' | sort -u)
+ACTUAL_NORMAL=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select((.kind // "normal") == "normal") | .name' | LC_ALL=C sort -u)
 if [ "$ACTUAL_NORMAL" != "$EXPECTED_NORMAL" ]; then
   fail "everruns-core direct dependency set changed; re-audit every entry and update this guard intentionally:"
   diff -u <(printf '%s\n' "$EXPECTED_NORMAL") <(printf '%s\n' "$ACTUAL_NORMAL") || true
 fi
 
-OPTIONAL=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select((.kind // "normal") == "normal" and .optional) | .name' | sort -u)
+OPTIONAL=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select((.kind // "normal") == "normal" and .optional) | .name' | LC_ALL=C sort -u)
 EXPECTED_OPTIONAL='a2a-client-lf
 a2a-lf
 bytes
@@ -121,7 +121,7 @@ if [ "$OPTIONAL" != "$EXPECTED_OPTIONAL" ]; then
   diff -u <(printf '%s\n' "$EXPECTED_OPTIONAL") <(printf '%s\n' "$OPTIONAL") || true
 fi
 
-DEV_DEPENDENCIES=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select(.kind == "dev") | .name' | sort -u)
+DEV_DEPENDENCIES=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select(.kind == "dev") | .name' | LC_ALL=C sort -u)
 EXPECTED_DEV='aws-lc-rs
 insta
 tempfile

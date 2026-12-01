@@ -31,8 +31,6 @@ updates:
 
   - package-ecosystem: "docker"
     directories:
-      - "/crates/server"
-      - "/crates/worker"
       - "/apps/ui"
       - "/docker"
     schedule:

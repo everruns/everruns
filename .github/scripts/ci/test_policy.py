@@ -873,5 +873,25 @@ fn case(name: &str) {
             self.assertFalse(log.exists())
 
 
+    def test_ci_success_gates_all_non_advisory_jobs_and_repo_guards_runs_isolation_checks(self):
+        # Advisory/non-blocking jobs intentionally excluded from Build Check.
+        non_blocking = {'ci-success', 'slack-live-test'}
+        needs = set(self.jobs['ci-success']['needs'])
+        missing = sorted(set(self.jobs) - needs - non_blocking)
+        self.assertEqual(missing, [], f'ci.yml jobs missing from ci-success.needs: {missing}')
+        repo_guard_runs = '\n'.join(step.get('run', '') for step in self.jobs['repo-guards']['steps'])
+        for script in [
+            'scripts/lib/check-test-support-isolation.sh',
+            'scripts/lib/check-observability-isolation.sh',
+            'scripts/lib/check-environment-capability-isolation.sh',
+            'scripts/lib/check-portable-builtins-isolation.sh',
+            'scripts/lib/check-agent-record-isolation.sh',
+            'scripts/lib/check-provider-isolation.sh',
+            'scripts/lib/check-core-kernel-dependencies.sh',
+            'scripts/lib/check-hosted-capability-isolation.sh',
+        ]:
+            self.assertIn(script, repo_guard_runs)
+
+
 if __name__=='__main__':
     unittest.main()

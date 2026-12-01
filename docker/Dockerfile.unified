@@ -40,19 +40,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Configure pkg-config for cross-compilation
 ENV PKG_CONFIG_ALLOW_CROSS=1
 
-RUN rustup component add rustfmt
-
-# Add target for cross-compilation - explicitly install aarch64 target
-RUN rustup target add aarch64-unknown-linux-gnu
-
 # Configure cargo for cross-compilation with xx
 ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
 ENV CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
 
 WORKDIR /app
 
+# Copy rust-toolchain.toml before running rustup so components and cross-compile
+# targets install into the workspace-pinned toolchain rather than the base image's
+# default toolchain.
+COPY rust-toolchain.toml ./
+
+RUN rustup component add rustfmt
+
+# Add target for cross-compilation - explicitly install aarch64 target
+RUN rustup target add aarch64-unknown-linux-gnu
+
 # Copy source
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY Cargo.toml Cargo.lock ./
 COPY vendor vendor
 COPY crates crates
 COPY docs docs
