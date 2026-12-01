@@ -129,6 +129,8 @@ def main():
     p.add_argument("--limit-mb", type=int, default=0,
                    help="memory limit per node (0: its share of this machine, see node_limit_mb)")
     p.add_argument("--kill-every", type=float, default=0, help="seconds between kills (0: none)")
+    p.add_argument("--leader-kills", type=int, default=0,
+                   help="the first N kills take a shard's current leader (random picks rarely do)")
     p.add_argument("--seed-per-shard", type=int, default=0, help="sessions each shard holds before the fault (the verifier: goal density)")
     a = p.parse_args()
 
@@ -174,6 +176,8 @@ def main():
     def chaos():
         while not stop.wait(a.kill_every):
             shard, node = random.randrange(a.shards), random.choice((1, 2, 3))
+            if len(kills) < a.leader_kills:
+                node = fleet.leader(shard) or node
             was_leader = fleet.leader(shard) == node
             fleet.kill(shard, node)
             kills.append({"t": round(time.time() - started), "shard": shard, "node": node,
