@@ -75,7 +75,11 @@ pub(super) async fn receive(
         )
         .await
         .map_err(error)?;
-    let ingress = client.receive_socket_mode(&request.body).map_err(error)?;
+    let mut ingress = client.receive_socket_mode(&request.body).map_err(error)?;
+    everruns_integrations::slack_channel::ingress::suppress_unchanged_edits(
+        &mut ingress,
+        &raw["payload"],
+    );
     Ok(VerifiedHttpIngress::Events {
         team: team.into(),
         ingress: Box::new(ingress),
@@ -86,16 +90,19 @@ pub(super) async fn receive(
 /// Private URLs and response credentials never enter routing/session metadata.
 pub(super) fn policy_event(
     kind: EventKind,
+    event_id: &str,
     context: &channelkit_slack::SlackEventContext,
 ) -> Option<(Value, SlackEvent)> {
+    let edited = matches!(&kind, EventKind::Updated(_));
     let value = match kind {
-        EventKind::Message(message) => json!({
+        EventKind::Message(message) | EventKind::Updated(message) => json!({
             "type": if message.mentioned { "app_mention" } else { "message" },
             "user": message.author.id, "text": message.text,
             "channel": message.reference.conversation.channel,
             "ts": message.reference.id, "thread_ts": message.reply_to,
             "channel_type": context.channel_type, "subtype": context.subtype,
             "files": context.files, "attachments": context.attachments,
+            "slack_edit_event_id": edited.then_some(event_id),
         }),
         EventKind::Reaction(reaction) => {
             let (kind, name) = match reaction.change {

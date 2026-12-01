@@ -279,6 +279,21 @@ impl SlackHostDriver {
         inbound.message_metadata = slack_message_metadata(&self.context, &self.channel, &event)
             .into_iter()
             .collect();
+        if let Some(edit_id) = raw_event["slack_edit_event_id"].as_str() {
+            // Keep the original Slack timestamp for routing/correlation, but
+            // admit each revision once instead of deduplicating it as the post.
+            inbound.dedup_key.push_str(&format!(":edit:{edit_id}"));
+            inbound.text = format!(
+                "[Edited Slack message: this replaces the earlier text of this message.]\n{}",
+                inbound.text
+            );
+            inbound
+                .message_metadata
+                .insert("slack_edited".into(), json!(true));
+            inbound
+                .message_metadata
+                .insert("slack_edit_event_id".into(), json!(edit_id));
+        }
         if let Some(ts) = &event.ts {
             // A reaction on this message names it the same way.
             inbound.message_metadata.insert(
@@ -449,7 +464,8 @@ impl ChannelDriver for SlackHostDriver {
         let Some(normalized) = ingress.ingress.events.drain(..).next() else {
             return Ok(Inbound::Ignore);
         };
-        let Some((raw, event)) = super::provider::policy_event(normalized.kind, &ingress.context)
+        let Some((raw, event)) =
+            super::provider::policy_event(normalized.kind, &normalized.id, &ingress.context)
         else {
             return Ok(Inbound::Ignore);
         };
