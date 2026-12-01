@@ -553,6 +553,8 @@ pub struct AgentPackage {
     pub legacy_harness_id: Option<HarnessId>,
     // Explicit selection (including []) suppresses legacy files/ discovery.
     pub(super) files_declared: bool,
+    /// See [`AgentPackage::allowing_empty_instructions`].
+    pub(super) empty_instructions_allowed: bool,
 }
 
 impl AgentPackage {
@@ -564,9 +566,20 @@ impl AgentPackage {
             legacy_model_id: None,
             legacy_harness_id: None,
             files_declared: true,
+            empty_instructions_allowed: false,
         };
         package.validate()?;
         Ok(package)
+    }
+
+    /// The package of a declaration the platform compiled from its own
+    /// records, which may carry no instructions: a session on a harness with
+    /// no prompt and no agent runs without one, as it does on the platform's
+    /// workers. Imports and uploads (`parse`, `load`, `from_zip`, `new`)
+    /// still require instructions.
+    pub fn allowing_empty_instructions(mut self) -> Self {
+        self.empty_instructions_allowed = true;
+        self
     }
 
     pub fn parse(content: &str, format: Format) -> Result<Self> {
@@ -686,6 +699,7 @@ impl AgentPackage {
             legacy_model_id,
             legacy_harness_id,
             files_declared,
+            empty_instructions_allowed: false,
         };
         package.validate()?;
         Ok(package)
@@ -1107,6 +1121,7 @@ impl AgentPackage {
                 legacy_model_id: None,
                 legacy_harness_id: None,
                 files_declared: true,
+                empty_instructions_allowed: false,
             };
             if let Err(PackageError(errors)) = member.files() {
                 for error in errors {
@@ -1124,7 +1139,7 @@ impl AgentPackage {
     /// Require fully materialized assets before any execution or API import.
     pub fn files(&self) -> Result<Vec<InitialFile>> {
         self.validate()?;
-        if self.manifest.instructions.trim().is_empty() {
+        if !self.empty_instructions_allowed && self.manifest.instructions.trim().is_empty() {
             return Err(error(
                 "instructions",
                 "required; provide instructions or instructions.md",

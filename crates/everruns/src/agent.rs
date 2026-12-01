@@ -1189,6 +1189,8 @@ fn apply_host_services(
 pub struct AgentBuilder {
     name: Option<String>,
     instructions: Option<String>,
+    /// See [`AgentBuilder::allow_blank_instructions`].
+    blank_instructions_allowed: bool,
     model: Option<Model>,
     request_defaults: Option<everruns_contracts::ModelRequestDefaults>,
     providers: Vec<Provider>,

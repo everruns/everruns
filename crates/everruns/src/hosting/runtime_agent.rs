@@ -93,7 +93,10 @@ impl RuntimeAgent {
                 RUNTIME_AGENT_FORMATS.end()
             )));
         }
-        let package = AgentPackage::parse(&self.agent.to_string(), PackageFormat::Json)
+        // A declaration is compiled, not imported: a harness with no prompt
+        // and no agent makes one with no instructions, which runs as it does
+        // on the platform's workers.
+        let package = AgentPackage::parse_compiled(&self.agent.to_string(), PackageFormat::Json)
             .map_err(|error| AgentLoopError::config(error.to_string()))?;
         refuse_stored_ids(&package)?;
         Ok(package)

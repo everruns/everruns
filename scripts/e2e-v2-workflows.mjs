@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 if (process.argv.includes("--help")) {
   console.log(`Usage: OPENROUTER_API_KEY=... EVERRUNS_TAG=<image tag> node scripts/e2e-v2-workflows.mjs [row ...]
-Rows: moves chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge console.
+Rows: moves noagent chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge console.
 The console row drives Chromium through apps/ui's Playwright (pnpm install; pnpm exec playwright install chromium).
 The moves row runs the admin image (everruns-admin:<tag>) and always runs first.
 Default: every row.
@@ -441,6 +441,22 @@ const rows = {
   },
 
   /** A message streams a reply; `wait=true` returns the reply; cancel stops a turn. */
+  /** A session created without an agent runs on v2 with the org's defaults (no agent, no prompt). */
+  async noagent() {
+    const created = await api("/sessions", "POST", { title: `e2e-noagent-${runId}` }, { ok: false });
+    assert(
+      created.status < 300,
+      `create without an agent: HTTP ${created.status} ${JSON.stringify(created.body).slice(0, 300)}`,
+    );
+    const id = created.body.id;
+    const turn = await turnOf(id, (await say(id, "Reply with the word OK.")).id);
+    assert(
+      turn.some((e) => e.type === "output.message.completed"),
+      `no reply: ${[...new Set(turn.map((e) => e.type))].join(",")}`,
+    );
+    return { session: id };
+  },
+
   async chat() {
     const id = await session(await agent("chat", "You are a helpful assistant. Keep answers short."));
 

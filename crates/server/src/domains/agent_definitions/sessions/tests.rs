@@ -130,14 +130,23 @@ async fn overrides_and_open_turns_stay_on_the_worker_host() {
     );
 }
 
-/// A harness with an empty prompt does not compile: its sessions stay on the
-/// worker's host rather than failing.
+/// A harness whose starter file has an encoding the package format refuses
+/// ("files[0].encoding: expected text or base64", seen in prod) does not
+/// compile: its sessions stay on the worker's host rather than failing. (An
+/// empty prompt used to be the example; a compiled declaration may now
+/// carry none.)
 #[tokio::test]
 async fn an_agent_that_does_not_compile_stays_on_the_worker_host() {
     let db = StorageBackend::test_database();
     enrol(&db).await;
     let harness = uuid::Uuid::new_v4();
     db.create_test_harness(ORG, harness).await;
+    sqlx::query("UPDATE harnesses SET system_prompt = 'Answer.', initial_files = $2 WHERE id = $1")
+        .bind(harness)
+        .bind(serde_json::json!([{"path": "/notes.txt", "content": "hi", "encoding": "utf16"}]))
+        .execute(db.pool())
+        .await
+        .unwrap();
     let (id, fence) = leased(&db, |row| {
         row.harness_id = Some(everruns_contracts::typed_id::HarnessId::from_uuid(harness))
     })

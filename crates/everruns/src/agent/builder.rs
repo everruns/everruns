@@ -50,6 +50,15 @@ impl AgentBuilder {
         self
     }
 
+    /// Build with no instructions of its own, for a host running agents a
+    /// platform compiled from its records (a session on a harness with no
+    /// prompt and no agent), which run with only their capabilities'
+    /// instructions. An agent written in code still needs instructions.
+    pub fn allow_blank_instructions(mut self) -> Self {
+        self.blank_instructions_allowed = true;
+        self
+    }
+
     /// Select the model the agent talks to. Required.
     ///
     /// Live models use their provider-visible string id. [`Model::new`] can
@@ -598,7 +607,7 @@ impl AgentBuilder {
             ));
         }
         let instructions = self.instructions.unwrap_or_default();
-        if instructions.trim().is_empty() {
+        if instructions.trim().is_empty() && !self.blank_instructions_allowed {
             return Err(BuildError::BlankInstructions);
         }
         let model = self.model.ok_or(BuildError::MissingModel)?;

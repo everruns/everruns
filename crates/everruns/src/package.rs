@@ -46,6 +46,22 @@ impl AgentPackage {
         p.files()?;
         Ok(Self(p, None))
     }
+    /// [`Self::new`] for a declaration a platform compiled from its own
+    /// records rather than one a person wrote: it may carry no instructions
+    /// (a harness with no prompt and no agent).
+    pub fn compiled(manifest: AgentManifest) -> Result<Self, PackageError> {
+        let p = everruns_core::agent_package::AgentPackage::new(manifest)?
+            .allowing_empty_instructions();
+        p.files()?;
+        Ok(Self(p, None))
+    }
+    /// [`Self::parse`] for a compiled declaration ([`Self::compiled`]).
+    pub fn parse_compiled(content: &str, format: PackageFormat) -> Result<Self, PackageError> {
+        let p = everruns_core::agent_package::AgentPackage::parse(content, format)?
+            .allowing_empty_instructions();
+        p.files()?;
+        Ok(Self(p, None))
+    }
     /// Authored metadata, including channel descriptions.
     pub fn manifest(&self) -> &AgentManifest {
         &self.0.manifest
