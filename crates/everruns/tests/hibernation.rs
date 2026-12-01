@@ -487,7 +487,8 @@ impl ChatDriver for RefusedThenSilent {
     }
 }
 
-/// `late`: reopen only after the retained window already expired, so the
+/// `late`: reopen only after the retained window and its stall credit (one
+/// more window for a resume that waited on us) already expired, so the
 /// Engine rejects the turn before provider I/O. Otherwise the reopened
 /// attempt itself runs out of the remaining window.
 async fn exhausted_window(status: u16, late: bool) -> (String, String) {
@@ -536,7 +537,8 @@ async fn exhausted_window(status: u16, late: bool) -> (String, String) {
     drop(session);
     drop(first);
     let wait = if late {
-        600
+        // Past the 400 ms window plus 400 ms of stall credit.
+        1_000
     } else {
         (parked.wake_at.unwrap() - parked.now_ms).max(0) as u64 + 20
     };
