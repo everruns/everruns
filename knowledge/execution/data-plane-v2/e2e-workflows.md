@@ -66,6 +66,7 @@ a dispatch names.
 | 10 | Slack | a mention in the test workspace gets a threaded reply (Socket Mode) | in the suite (`slack`: signed Events API mentions start a v2 session bound to the thread, the agent answers, a thread reply reuses it; the post back to a real workspace, later) |
 | 11 | Moves | a v1 session moves to v2 and continues | in the suite (`moves`, always first: the org goes back to v1 with `dataplane to-v1`, runs a v1 turn, `dataplane move` takes the session to v2 with its history, and its next turn runs there) |
 | 12 | Console | chat, the Threads panel and the Files tab render a v2 session | in the suite (`console`: Chromium signs in and opens the session's conversation, Files and Agents pages; the Threads panel inside chat, later) |
+| 13 | Session without an agent | a session created with no `agent_id` (the org's default harness, no prompt) is created on v2 and answers | in the suite (`noagent`: v2 once refused it, 409 `data_plane_unavailable`) |
 
 Done means every row passes on main for a week; then the v1, v2 or hybrid
 decision.
