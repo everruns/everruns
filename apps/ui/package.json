@@ -39,7 +39,7 @@
     "@copilotkit/shared": "1.83.0",
     "@everruns/generative-ui": "file:generative-ui",
     "@everruns/workspace-ui": "file:workspace-ui",
-    "@openuidev/react-headless": "^0.18.1",
+    "@openuidev/react-headless": "^0.18.12",
     "@openuidev/react-lang": "1.1.1",
     "@openuidev/react-ui": "^0.18.1",
     "@pierre/diffs": "1.6.4",
