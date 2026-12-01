@@ -66,6 +66,30 @@ use everruns_contracts::runtime::events::{
     OUTPUT_MESSAGE_STARTED, SESSION_TITLE_UPDATED, TASK_CREATED, TASK_UPDATED, TOOL_COMPLETED,
     TOOL_STARTED, TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_SEALED, TURN_STARTED,
 };
+
+/// Every event type [`TurnDelivery`] reads; it ignores all others. Stored
+/// replays for delivery ask for these only (see
+/// `ChannelSessionPort::delivery_events`), so keep this list and the imports
+/// above in step with `observe_event`.
+pub const DELIVERY_EVENT_TYPES: &[&str] = &[
+    CONVERSATION_MESSAGE,
+    MESSAGE_REACTION_ADDED,
+    MESSAGE_REACTION_REMOVED,
+    OUTPUT_MESSAGE_COMPLETED,
+    OUTPUT_MESSAGE_DELTA,
+    OUTPUT_MESSAGE_REPLACED,
+    OUTPUT_MESSAGE_STARTED,
+    SESSION_TITLE_UPDATED,
+    TASK_CREATED,
+    TASK_UPDATED,
+    TOOL_COMPLETED,
+    TOOL_STARTED,
+    TURN_CANCELLED,
+    TURN_COMPLETED,
+    TURN_FAILED,
+    TURN_SEALED,
+    TURN_STARTED,
+];
 use everruns_contracts::runtime::session_task::SessionTaskState;
 use everruns_contracts::typed_id::SessionId;
 

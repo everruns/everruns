@@ -34,8 +34,9 @@ pub struct PendingDelivery {
     pub session_id: String,
     pub input_message_id: String,
     pub target: DeliveryTarget,
-    /// Last durable sequence seen before the turn started; replay resumes
-    /// after it.
+    /// Lower bound for replay; recovery resumes after it or after the
+    /// position before the turn's first stored event
+    /// (`ChannelSessionPort::turn_resume_after`), whichever is later.
     pub after_sequence: i64,
 }
 

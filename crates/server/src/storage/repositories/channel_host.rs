@@ -8,6 +8,11 @@
 //   channel: no reaper, and the index on (channel_id, seen_at) keeps it cheap.
 // - A pending delivery is claimable once its lease ran out; claiming and
 //   renewing set the holder, so two instances never run one delivery.
+// - Recovery gives up (2026-12-01 incident: one delivery's replay ran every
+//   API server out of memory at boot, and its lease passed from server to
+//   server). Each claim counts an attempt, a release for an unavailable
+//   channel gives it back, and a row claimed too often or too old is marked
+//   abandoned and kept, never deleted.
 
 use super::Database;
 use anyhow::Result;
@@ -23,6 +28,15 @@ pub struct ChannelPendingDeliveryRow {
     pub target: serde_json::Value,
     pub after_sequence: i64,
 }
+
+/// Claims after which a pending delivery is abandoned. A normal restart
+/// during a long turn costs one; a delivery that crashes its process costs
+/// one per crash.
+pub const MAX_RECOVERY_ATTEMPTS: i32 = 5;
+
+/// Age after which a pending delivery is abandoned rather than recovered: a
+/// reply this late is not worth posting.
+pub const MAX_RECOVERY_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn interval_secs(lease: Duration) -> f64 {
     lease.as_secs_f64()
@@ -219,20 +233,43 @@ impl Database {
         Ok(())
     }
 
-    /// Claim every delivery whose lease ran out for `holder`.
+    /// Claim every delivery whose lease ran out for `holder`. A delivery
+    /// claimed [`MAX_RECOVERY_ATTEMPTS`] times, or older than
+    /// [`MAX_RECOVERY_AGE`], is marked abandoned instead and never claimed
+    /// again; its row stays for audit.
     pub async fn claim_channel_pending_deliveries(
         &self,
         holder: &str,
         lease: Duration,
     ) -> Result<Vec<ChannelPendingDeliveryRow>> {
+        // Give up first: a delivery whose recovery keeps failing (or killing
+        // the process doing it) must not be handed to the next server forever.
+        let abandoned: Vec<(Uuid, String, i32)> = sqlx::query_as(
+            r#"
+            UPDATE channel_pending_deliveries
+            SET abandoned_at = NOW()
+            WHERE abandoned_at IS NULL
+              AND lease_until < NOW()
+              AND (recovery_attempts >= $1 OR created_at < NOW() - make_interval(secs => $2))
+            RETURNING session_id, input_message_id, recovery_attempts
+            "#,
+        )
+        .bind(MAX_RECOVERY_ATTEMPTS)
+        .bind(MAX_RECOVERY_AGE.as_secs_f64())
+        .fetch_all(&self.pool)
+        .await?;
+        for (session_id, input_message_id, attempts) in abandoned {
+            tracing::warn!(%session_id, %input_message_id, attempts, "channel: pending delivery abandoned after repeated or late recovery; row kept");
+        }
         Ok(sqlx::query_as::<_, ChannelPendingDeliveryRow>(
             r#"
             UPDATE channel_pending_deliveries AS pending
-            SET holder = $1, lease_until = NOW() + make_interval(secs => $2)
+            SET holder = $1, lease_until = NOW() + make_interval(secs => $2),
+                recovery_attempts = pending.recovery_attempts + 1
             FROM (
                 SELECT session_id, input_message_id
                 FROM channel_pending_deliveries
-                WHERE lease_until < NOW()
+                WHERE lease_until < NOW() AND abandoned_at IS NULL
                 ORDER BY created_at
                 LIMIT 500
                 FOR UPDATE SKIP LOCKED
@@ -259,7 +296,7 @@ impl Database {
         sqlx::query(
             r#"
             UPDATE channel_pending_deliveries
-            SET lease_until = NOW()
+            SET lease_until = NOW(), recovery_attempts = GREATEST(recovery_attempts - 1, 0)
             WHERE session_id = $1 AND input_message_id = $2 AND holder = $3
             "#,
         )

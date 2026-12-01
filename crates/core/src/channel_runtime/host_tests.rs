@@ -29,6 +29,9 @@ struct PortState {
     controls: Vec<(String, ControlAction)>,
     decisions: Vec<(String, String, bool)>,
     reactions: Vec<(LinkedMessage, String, bool)>,
+    /// What `turn_resume_after` answers, and every `after` replay asked for.
+    turn_start: Option<i64>,
+    replays: Vec<Option<i64>>,
 }
 
 impl FakePort {
@@ -180,6 +183,7 @@ impl ChannelSessionPort for FakePort {
     ) -> Result<ChannelEventStream, ChannelError> {
         let (sender, receiver) = mpsc::unbounded();
         let mut state = self.state();
+        state.replays.push(after);
         if let Some(after) = after {
             for event in state.history.get(session_id).into_iter().flatten() {
                 if event.sequence.is_some_and(|sequence| sequence > after) {
@@ -193,6 +197,15 @@ impl ChannelSessionPort for FakePort {
             .or_default()
             .push(sender);
         Ok(receiver.boxed())
+    }
+
+    async fn turn_resume_after(
+        &self,
+        _: &ChannelConfig,
+        _: &str,
+        _: &str,
+    ) -> Result<Option<i64>, ChannelError> {
+        Ok(self.state().turn_start)
     }
 }
 
