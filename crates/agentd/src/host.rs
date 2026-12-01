@@ -142,7 +142,9 @@ pub fn package_with_bindings(
     // of this turn; so they do not reach the Everruns builder.
     manifest.agents.clear();
     manifest.members = Some(Vec::new());
-    let package = AgentPackage::new(manifest).map_err(|e| e.to_string())?;
+    // A definition is the control plane's compiled declaration: it may carry
+    // no instructions (a harness with no prompt and no agent).
+    let package = AgentPackage::compiled(manifest).map_err(|e| e.to_string())?;
     Ok((package, bindings))
 }
 
@@ -274,6 +276,8 @@ impl Host for StandardHost {
         // allow (hidden and sensitive paths stay denied by the policy).
         builder
             .host_services(services)
+            // A compiled declaration may carry no instructions (`package`).
+            .allow_blank_instructions()
             .model(model)
             .package(&package)
             .map_err(|e| e.to_string())?
@@ -356,5 +360,25 @@ mod tests {
 
         assert!(host.agent_with(&definition, Some(&orgs)).is_ok());
         assert!(host.agent(&definition).is_err());
+    }
+
+    /// A session with no agent on a harness with no prompt: the control
+    /// plane's declaration carries no instructions, and the executor still
+    /// builds its agent, as the platform's workers run it.
+    #[test]
+    fn a_definition_without_instructions_builds_an_agent() {
+        let host = StandardHost::new();
+        let definition = serde_json::json!({
+            "schema_version": 1,
+            "name": "generic",
+            "instructions": ""
+        });
+        let orgs = OrgServices {
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
+            mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+        };
+        if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
+            panic!("no agent built: {error}");
+        }
     }
 }

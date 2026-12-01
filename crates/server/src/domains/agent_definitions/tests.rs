@@ -46,6 +46,32 @@ fn a_harness_only_session_compiles() {
     assert_eq!(package.manifest().instructions, "Base rules.");
 }
 
+/// A session with no agent on a harness with no prompt compiles with no
+/// instructions, and runs as it does on the platform's workers: a v2 org
+/// refused it ("instructions: required") and so refused the session.
+#[test]
+fn a_harness_only_session_without_a_prompt_compiles() {
+    let mut layers = layers(false);
+    layers.harness.system_prompt = None;
+    let declaration = compile(&layers).unwrap();
+    let package = declaration.package().unwrap();
+    assert_eq!(package.manifest().name, "generic");
+    assert_eq!(package.manifest().instructions, "");
+}
+
+/// An imported or uploaded package still needs instructions: only the
+/// platform's own compiled declarations may go without.
+#[test]
+fn an_imported_package_without_instructions_is_still_refused() {
+    let error = everruns_core::agent_package::AgentPackage::parse(
+        r#"{"schema_version":1,"name":"empty","instructions":""}"#,
+        everruns_core::agent_package::Format::Json,
+    )
+    .and_then(|package| package.files())
+    .unwrap_err();
+    assert!(error.to_string().contains("instructions"), "{error}");
+}
+
 /// Equal layers compile to equal declarations, and any edit changes it:
 /// what the publisher hashes to skip no-ops.
 #[test]
