@@ -129,8 +129,9 @@ impl ReasonAtom {
                     durable_retry::restore(retry_operation, &self.provider_retry_config).await?;
                 // Heap-allocate the large fallback future so nested foreground
                 // child turns fit Tokio's default worker stack.
-                let call = durable_retry::attempt(Box::pin(
-                    provider_managed_compaction::execute_with_fallback(
+                let call = durable_retry::attempt_numbered(
+                    retry.attempts,
+                    Box::pin(provider_managed_compaction::execute_with_fallback(
                         provider_managed_compaction::Call {
                             atom: self,
                             session_id: context.session_id,
@@ -147,8 +148,8 @@ impl ReasonAtom {
                             prior,
                             credit_check,
                         },
-                    ),
-                ));
+                    )),
+                );
                 // Bound the complete recovered provider phase, including
                 // compaction, on this instance's clock. Never poll a new call
                 // when the authority's recovery budget has already expired.

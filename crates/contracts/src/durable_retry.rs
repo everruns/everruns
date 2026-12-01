@@ -23,6 +23,15 @@ pub struct RetryCheckpoint {
     /// checkpoints written before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure: Option<String>,
+    /// Time added to `expires_at_ms` for resumes that ran late through no
+    /// fault of the provider (a late wake, a queue, a move or a kill), at
+    /// most one window in all. Zero in checkpoints written before it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stall_credit_ms: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 /// The session authority supplies time, fenced persistence and a durable wake.
@@ -39,6 +48,7 @@ pub trait RetryHost: Send + Sync {
 tokio::task_local! {
     static HOST: Arc<dyn RetryHost>;
     static ATTEMPT: bool;
+    static ATTEMPT_INDEX: u32;
 }
 
 pub async fn scope<F: Future>(host: Arc<dyn RetryHost>, future: F) -> F::Output {
@@ -51,6 +61,25 @@ pub async fn attempt<F: Future>(future: F) -> F::Output {
     ATTEMPT
         .scope(HOST.try_with(|_| true).unwrap_or(false), future)
         .await
+}
+
+/// [`attempt`], numbered: `index` is the 0-based provider attempt this call
+/// makes for its operation, from the checkpoint's retry count. Only under a
+/// retry host, where that count is durable.
+pub async fn attempt_numbered<F: Future>(index: u32, future: F) -> F::Output {
+    if HOST.try_with(|_| ()).is_ok() {
+        ATTEMPT_INDEX.scope(index, attempt(future)).await
+    } else {
+        attempt(future).await
+    }
+}
+
+/// The 0-based provider attempt of the call in scope, counted across
+/// processes: a parked retry may resume on another executor, so anything
+/// that varies by attempt (the simulated provider's `fail_first`) must not
+/// count in its own memory. `None` outside a retry host.
+pub fn attempt_index() -> Option<u32> {
+    ATTEMPT_INDEX.try_with(|index| *index).ok()
 }
 
 pub fn single_attempt() -> bool {
@@ -230,6 +259,37 @@ pub async fn prepare(operation: &str) -> Result<Option<AgentLoopError>> {
         ));
     }
     let now = host.now_ms().await?;
+    // Decision: the window bounds the provider's recovery, not ours. Time a
+    // parked retry spent past its wake waiting on us (a late wake, a queue,
+    // a move, a kill) extends the window, up to one more window in all, so an
+    // overloaded or recovering shard does not turn a recoverable 429 into a
+    // failed turn, and a shard that stays stalled still ends it.
+    let mut checkpoint = checkpoint;
+    let late_ms = now.saturating_sub(checkpoint.wake_at_ms).max(0) as u64;
+    let cap_ms = u64::try_from(checkpoint.policy.max_retry_elapsed.as_millis()).unwrap_or(u64::MAX);
+    let credit_ms = late_ms.min(cap_ms.saturating_sub(checkpoint.stall_credit_ms));
+    if credit_ms > 0 {
+        checkpoint.stall_credit_ms += credit_ms;
+        checkpoint.expires_at_ms = checkpoint
+            .expires_at_ms
+            .saturating_add(i64::try_from(credit_ms).unwrap_or(i64::MAX));
+        // Credited once: a later prepare counts lateness from here.
+        checkpoint.wake_at_ms = now;
+        host.save(operation, &checkpoint).await?;
+    }
+    tracing::debug!(
+        target: "everruns_contracts::durable_retry",
+        operation,
+        attempts = checkpoint.attempts,
+        now_ms = now,
+        wake_at_ms = checkpoint.wake_at_ms,
+        late_ms,
+        credit_ms,
+        stall_credit_ms = checkpoint.stall_credit_ms,
+        expires_at_ms = checkpoint.expires_at_ms,
+        started_at_ms = checkpoint.started_at_ms,
+        "provider retry resume"
+    );
     if now >= checkpoint.expires_at_ms {
         let mut retry = metadata(&checkpoint);
         retry.total_retry_elapsed =
@@ -291,6 +351,7 @@ async fn retain_retry(
         total_wait_ms: 0,
         policy: config.clone(),
         last_failure: None,
+        stall_credit_ms: 0,
     });
     if state.version != 1 {
         return Err(AgentLoopError::config(
@@ -300,6 +361,17 @@ async fn retain_retry(
     let remaining = state.expires_at_ms.saturating_sub(now).max(0) as u64;
     let config = &state.policy;
     if state.attempts >= config.max_retries || remaining == 0 {
+        tracing::info!(
+            target: "everruns_contracts::durable_retry",
+            operation,
+            attempts = state.attempts,
+            max_retries = config.max_retries,
+            now_ms = now,
+            started_at_ms = state.started_at_ms,
+            expires_at_ms = state.expires_at_ms,
+            remaining_ms = remaining,
+            "provider retry not taken: retries or window used up"
+        );
         return Ok(error.with_retry_metadata(&metadata(&state)));
     }
     let backoff = config.calculate_backoff(state.attempts);
@@ -311,6 +383,17 @@ async fn retain_retry(
         .unwrap_or(backoff);
     let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX).max(1);
     if wait_ms >= remaining {
+        tracing::info!(
+            target: "everruns_contracts::durable_retry",
+            operation,
+            attempts = state.attempts,
+            max_retries = config.max_retries,
+            now_ms = now,
+            expires_at_ms = state.expires_at_ms,
+            remaining_ms = remaining,
+            wait_ms,
+            "provider retry not taken: the wait does not fit the window"
+        );
         return Ok(error.with_retry_metadata(&metadata(&state)));
     }
     state.attempts += 1;
@@ -319,6 +402,16 @@ async fn retain_retry(
     }
     state.total_wait_ms = state.total_wait_ms.saturating_add(wait_ms);
     state.wake_at_ms = now.saturating_add(i64::try_from(wait_ms).unwrap_or(i64::MAX));
+    tracing::debug!(
+        target: "everruns_contracts::durable_retry",
+        operation,
+        attempts = state.attempts,
+        now_ms = now,
+        wake_at_ms = state.wake_at_ms,
+        wait_ms,
+        expires_at_ms = state.expires_at_ms,
+        "provider retry parked"
+    );
     boundary.await?;
     host.save(operation, &state).await?;
     host.schedule(state.wake_at_ms).await?;
@@ -433,20 +526,78 @@ mod tests {
         .await;
     }
 
+    /// A resume that only waited on us (wake at 1 s, resumed at 30 s) still
+    /// gets its retry: the lateness extends the window.
     #[tokio::test]
-    async fn elapsed_wall_time_prevents_another_send_after_reopen() {
+    async fn a_late_resume_within_one_window_still_retries() {
         let host = Arc::new(Host::default());
         scope(host.clone(), async {
             assert!(is_parked(&retry("turn/1", &policy(), failure()).await));
         })
         .await;
         host.now.store(30_001, Ordering::SeqCst);
+        scope(host.clone(), async {
+            assert!(prepare("turn/1").await.unwrap().is_none());
+        })
+        .await;
+        let saved = host.saved.lock().unwrap().clone().unwrap();
+        assert_eq!(saved.stall_credit_ms, 29_001);
+        assert_eq!(saved.expires_at_ms, 59_001);
+    }
+
+    /// The credit is one window at most: a shard stalled longer than that
+    /// still ends the turn, so retries are never unbounded.
+    #[tokio::test]
+    async fn a_stall_longer_than_the_credit_still_fails_the_turn() {
+        let host = Arc::new(Host::default());
+        scope(host.clone(), async {
+            assert!(is_parked(&retry("turn/1", &policy(), failure()).await));
+        })
+        .await;
+        // Wake at 1 s; the window (30 s) plus one window of credit ends at 60 s.
+        host.now.store(60_001, Ordering::SeqCst);
         scope(host, async {
             let exhausted = prepare("turn/1").await.unwrap().unwrap();
             assert!(exhausted.llm_retry_handled());
             assert_eq!(exhausted.llm_retry_attempts(), 1);
         })
         .await;
+    }
+
+    /// A provider that stays down for the whole window fails the turn even
+    /// when every resume is on time: the credit never stretches the
+    /// provider's own recovery.
+    #[tokio::test]
+    async fn a_provider_down_for_the_whole_window_still_fails() {
+        let host = Arc::new(Host::default());
+        let config = LlmRetryConfig {
+            max_retries: 100,
+            ..policy()
+        };
+        let mut sends = 0;
+        loop {
+            let error = scope(host.clone(), async {
+                match prepare("turn/1").await {
+                    Ok(Some(exhausted)) => Some(exhausted),
+                    Ok(None) => {
+                        let error = retry("turn/1", &config, failure()).await;
+                        (!is_parked(&error)).then_some(error)
+                    }
+                    Err(parked) => panic!("resumed early: {parked}"),
+                }
+            })
+            .await;
+            sends += 1;
+            if let Some(error) = error {
+                assert!(error.llm_retry_handled() || error.llm_retry_attempts() > 0);
+                break;
+            }
+            let saved = host.saved.lock().unwrap().clone().unwrap();
+            assert_eq!(saved.stall_credit_ms, 0, "on-time resumes earn no credit");
+            host.now.store(saved.wake_at_ms, Ordering::SeqCst);
+            assert!(sends < 100, "the window never closed");
+        }
+        assert!(host.now.load(Ordering::SeqCst) <= 30_000);
     }
 
     #[tokio::test]
@@ -458,13 +609,14 @@ mod tests {
             assert!(is_parked(&retry("turn/1", &policy(), refused).await));
         })
         .await;
-        host.now.store(30_001, Ordering::SeqCst);
+        // Past the window and its one window of stall credit.
+        host.now.store(60_001, Ordering::SeqCst);
         scope(host, async {
             let exhausted = prepare("turn/1").await.unwrap().unwrap();
             assert_eq!(exhausted.llm_error_kind(), Some(LlmErrorKind::RateLimited));
             assert_eq!(
                 exhausted.to_string(),
-                "LLM error: provider retry time budget exhausted after 1 retries over 30.0s; \
+                "LLM error: provider retry time budget exhausted after 1 retries over 60.0s; \
                  last provider failure: rate_limited (HTTP 429, code rate_limit_exceeded); \
                  the turn is safe to resume"
             );
@@ -483,6 +635,7 @@ mod tests {
             total_wait_ms: 1,
             policy: policy(),
             last_failure: None,
+            stall_credit_ms: 0,
         })
         .unwrap();
         assert!(stored.get("last_failure").is_none());
