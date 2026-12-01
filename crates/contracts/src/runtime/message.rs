@@ -89,6 +89,35 @@ impl ExternalActor {
     pub fn display_label(&self) -> &str {
         self.actor_name.as_deref().unwrap_or(&self.actor_id)
     }
+
+    /// The speaker label the model sees in front of a channel message, e.g.
+    /// `Alice (slack:U0123456789)`.
+    ///
+    /// Decision: the label carries the platform's stable sender ID, not only
+    /// the display name. Display names are chosen by the sender, so an agent
+    /// that must act only for one person (an owner approving an allow-list
+    /// entry) has nothing unforgeable to check without the ID. The name is
+    /// also stripped of brackets and line breaks, so a crafted display name
+    /// cannot close this label and open a second, forged one.
+    pub fn speaker_label(&self) -> String {
+        let id = format!("{}:{}", self.source, self.actor_id);
+        let name = self.actor_name.as_deref().map(|name| {
+            name.chars()
+                .map(|c| match c {
+                    '[' | ']' | '(' | ')' => ' ',
+                    c if c.is_control() => ' ',
+                    c => c,
+                })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        match name {
+            Some(name) if !name.is_empty() && name != self.actor_id => format!("{name} ({id})"),
+            _ => id,
+        }
+    }
 }
 
 // ============================================

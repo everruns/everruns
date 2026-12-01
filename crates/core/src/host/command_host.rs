@@ -274,7 +274,7 @@ impl StoreCommandHost {
             if message.role == RuntimeMessageRole::User
                 && let Some(actor) = &message.external_actor
             {
-                llm_message.prepend_text_prefix(&format!("[{}] ", actor.display_label()));
+                llm_message.prepend_text_prefix(&format!("[{}] ", actor.speaker_label()));
             }
             llm_messages.push(llm_message);
         }
