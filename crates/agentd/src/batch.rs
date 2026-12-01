@@ -34,6 +34,30 @@ const MAX_BATCH_BYTES: usize = 64 * 1024;
 /// 101 -> 134 turns/s, turn p50 181 -> 84 ms. 1 was no better than 2.
 const IN_FLIGHT: usize = 2;
 
+/// How long the batcher gathers commands before cutting a batch, when the
+/// last batch was cut less than this long ago.
+///
+/// Decision: on the Mac mini soak (10 turns a second per shard) the shard
+/// still wrote about 23.5 Raft entries per turn, one fsync each on every
+/// node: commands rarely met in a batch, because each write finished before
+/// the next command arrived. At the 75k gate's 69 turns a second per shard
+/// that is about 1,600 fsyncs a second per node (4,900 at its 3x peak) on a
+/// gp3 volume with a 3,000 IOPS baseline. A window at the log instead does
+/// not group: openraft appends one entry at a time and waits for its flush.
+/// The wait is adaptive, so light load pays nothing: after a quiet spell the
+/// first command is cut at once; only while batches come back to back is the
+/// next one cut a window after the last, so commands from many sessions share an
+/// entry (still capped by [`MAX_BATCH_BYTES`]). `AGENTD_BATCH_WINDOW_US`
+/// overrides it (0 turns it off).
+pub const BATCH_WINDOW: std::time::Duration = std::time::Duration::from_millis(1);
+
+fn batch_window() -> std::time::Duration {
+    std::env::var("AGENTD_BATCH_WINDOW_US")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map_or(BATCH_WINDOW, std::time::Duration::from_micros)
+}
+
 /// A command whose JSON is longer than this goes to Raft in pieces
 /// (`Command::Part`). Escaped inside a piece it can grow to about twice
 /// this, which still fits one entry of [`MAX_BATCH_BYTES`].
@@ -44,6 +68,26 @@ const PART_BYTES: usize = 32 * 1024;
 
 type Reply = oneshot::Sender<Result<(Response, u64), String>>;
 
+/// Raft entries this node's batcher wrote, and the commands they carried:
+/// their ratio is how well proposals group (`/metrics`).
+static ENTRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static COMMANDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The batcher's counters for `/metrics`.
+pub fn write_metrics(w: &mut crate::prom::Writer) {
+    use std::sync::atomic::Ordering::Relaxed;
+    w.counter(
+        "agentd_shard_batch_entries_total",
+        "Raft entries this node's proposal batcher wrote (as leader).",
+        ENTRIES.load(Relaxed) as f64,
+    );
+    w.counter(
+        "agentd_shard_batch_commands_total",
+        "Commands those entries carried.",
+        COMMANDS.load(Relaxed) as f64,
+    );
+}
+
 #[derive(Clone)]
 pub struct Batcher {
     tx: mpsc::UnboundedSender<(Command, usize, Reply)>,
@@ -51,9 +95,32 @@ pub struct Batcher {
 
 impl Batcher {
     pub fn spawn(raft: Raft) -> Self {
+        Self::spawn_with(
+            move |command| {
+                let raft = raft.clone();
+                async move {
+                    raft.client_write(command)
+                        .await
+                        .map(|written| (written.data, written.log_id.index))
+                        .map_err(|error| error.to_string())
+                }
+            },
+            batch_window(),
+        )
+    }
+
+    /// The batcher over any Raft write (tests use a fake one).
+    fn spawn_with<W, F>(write: W, window: std::time::Duration) -> Self
+    where
+        W: Fn(Command) -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<(Response, u64), String>> + Send + 'static,
+    {
+        let write = Arc::new(write);
         let (tx, mut rx) = mpsc::unbounded_channel::<(Command, usize, Reply)>();
         tokio::spawn(async move {
             let permits = Arc::new(Semaphore::new(IN_FLIGHT));
+            // When the last batch was cut (see [`BATCH_WINDOW`]).
+            let mut last_cut: Option<std::time::Instant> = None;
             while let Some(first) = rx.recv().await {
                 let waited = std::time::Instant::now();
                 // The semaphore is never closed, so acquiring cannot fail.
@@ -61,6 +128,10 @@ impl Batcher {
                     break;
                 };
                 crate::prof::add("permit_wait", waited, 1);
+                if let Some(since) = last_cut.map(|at| at.elapsed()).filter(|s| *s < window) {
+                    tokio::time::sleep(window - since).await;
+                }
+                last_cut = Some(std::time::Instant::now());
                 // Everything that arrived while we waited for a permit joins.
                 let mut bytes = first.1;
                 let mut batch = vec![(first.0, first.2)];
@@ -73,7 +144,9 @@ impl Batcher {
                         Err(_) => break,
                     }
                 }
-                let raft = raft.clone();
+                let write = write.clone();
+                ENTRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                COMMANDS.fetch_add(batch.len() as u64, std::sync::atomic::Ordering::Relaxed);
                 crate::prof::add(
                     "batch_commands",
                     std::time::Instant::now(),
@@ -87,26 +160,22 @@ impl Batcher {
                         Err(commands) => Command::Batch { commands },
                     };
                     let t = std::time::Instant::now();
-                    let written = raft.client_write(command).await;
+                    let written = write(command).await;
                     crate::prof::add("raft_write", t, 1);
                     match written {
-                        Ok(written) => {
-                            let index = written.log_id.index;
-                            match (single, written.data) {
-                                (false, Response::Batch { responses }) => {
-                                    for (reply, response) in replies.into_iter().zip(responses) {
-                                        let _ = reply.send(Ok((response, index)));
-                                    }
-                                }
-                                (_, response) => {
-                                    for reply in replies {
-                                        let _ = reply.send(Ok((response.clone(), index)));
-                                    }
+                        Ok((data, index)) => match (single, data) {
+                            (false, Response::Batch { responses }) => {
+                                for (reply, response) in replies.into_iter().zip(responses) {
+                                    let _ = reply.send(Ok((response, index)));
                                 }
                             }
-                        }
+                            (_, response) => {
+                                for reply in replies {
+                                    let _ = reply.send(Ok((response.clone(), index)));
+                                }
+                            }
+                        },
                         Err(error) => {
-                            let error = error.to_string();
                             for reply in replies {
                                 let _ = reply.send(Err(error.clone()));
                             }
@@ -182,6 +251,81 @@ fn split(text: &str, max: usize) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use everruns_contracts::typed_id::SessionId;
+
+    type Written = std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(Response, u64), String>> + Send>,
+    >;
+
+    /// A Raft write that takes 2 ms and records how many commands each entry
+    /// carried.
+    fn recording(
+        sizes: Arc<parking_lot::Mutex<Vec<usize>>>,
+    ) -> impl Fn(Command) -> Written + Send + Sync + 'static {
+        move |command| {
+            let sizes = sizes.clone();
+            Box::pin(async move {
+                let n = match &command {
+                    Command::Batch { commands } => commands.len(),
+                    _ => 1,
+                };
+                sizes.lock().push(n);
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+                let response = match command {
+                    Command::Batch { commands } => Response::Batch {
+                        responses: commands.iter().map(|_| Response::Ok).collect(),
+                    },
+                    _ => Response::Ok,
+                };
+                Ok((response, 1))
+            })
+        }
+    }
+
+    fn command() -> Command {
+        Command::Tenant {
+            session: SessionId::new(),
+        }
+    }
+
+    /// Commands that keep arriving while writes run back to back share
+    /// entries: with the window, a steady stream costs far fewer Raft
+    /// entries (one fsync each on every node) than commands.
+    #[tokio::test]
+    async fn commands_arriving_back_to_back_share_an_entry() {
+        let sizes = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let batcher = Batcher::spawn_with(
+            recording(sizes.clone()),
+            std::time::Duration::from_millis(20),
+        );
+        let mut waits = Vec::new();
+        // One command every millisecond for 60 ms.
+        for _ in 0..60 {
+            let batcher = batcher.clone();
+            waits.push(tokio::spawn(async move { batcher.submit(command()).await }));
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        for wait in waits {
+            wait.await.expect("joined").expect("written");
+        }
+        let entries = sizes.lock().len();
+        assert!(entries <= 10, "60 commands took {entries} entries");
+    }
+
+    /// After a quiet spell the first command is written at once: light load
+    /// pays no window.
+    #[tokio::test]
+    async fn a_lone_command_is_not_delayed_by_the_window() {
+        let sizes = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let batcher = Batcher::spawn_with(recording(sizes), std::time::Duration::from_secs(5));
+        let started = std::time::Instant::now();
+        batcher.submit(command()).await.expect("written");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "a lone command waited {:?}",
+            started.elapsed()
+        );
+    }
 
     #[test]
     fn split_keeps_characters_whole() {
