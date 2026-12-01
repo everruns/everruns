@@ -1015,8 +1015,15 @@ fn parse_agent_file_as_json(path: &Path, content: &str) -> Result<serde_json::Va
                 let body: String = lines.collect::<Vec<_>>().join("\n");
                 let body = body.trim();
 
-                let mut obj: serde_json::Value = serde_yaml::from_str(&frontmatter)
-                    .context("Failed to parse YAML frontmatter")?;
+                let mut obj: serde_json::Value = serde_saphyr::from_str_with_options(
+                    &frontmatter,
+                    serde_saphyr::options! {
+                        strict_booleans: true,
+                        merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+                        with_snippet: false,
+                    },
+                )
+                .context("Failed to parse YAML frontmatter")?;
 
                 if !obj.is_object() {
                     anyhow::bail!(
@@ -1052,7 +1059,15 @@ fn parse_agent_file_as_json(path: &Path, content: &str) -> Result<serde_json::Va
     }
 
     // YAML
-    let val: serde_json::Value = serde_yaml::from_str(content).context("Failed to parse YAML")?;
+    let val: serde_json::Value = serde_saphyr::from_str_with_options(
+        content,
+        serde_saphyr::options! {
+            strict_booleans: true,
+            merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+            with_snippet: false,
+        },
+    )
+    .context("Failed to parse YAML")?;
     if !val.is_object() {
         anyhow::bail!("Agent file must be a YAML/JSON object");
     }

@@ -96,9 +96,16 @@ impl SlackApiProvisioner {
         for (case, yaml) in cases {
             // Slack's manifest API takes the manifest as a JSON-encoded
             // string, as `create_app` sends it.
-            let manifest = match serde_yaml::from_str::<serde_json::Value>(&yaml)
-                .ok()
-                .and_then(|value| serde_json::to_string(&value).ok())
+            let manifest = match serde_saphyr::from_str_with_options::<serde_json::Value>(
+                &yaml,
+                serde_saphyr::options! {
+                    strict_booleans: true,
+                    merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+                    with_snippet: false,
+                },
+            )
+            .ok()
+            .and_then(|value| serde_json::to_string(&value).ok())
             {
                 Some(json) => json,
                 None => {

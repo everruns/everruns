@@ -36,7 +36,15 @@ fn build_catalog() -> Result<Vec<Skill>, String> {
                 .strip_prefix("---\n")
                 .and_then(|s| s.split_once("\n---").map(|(yaml, _)| yaml))
                 .ok_or_else(|| format!("Missing frontmatter: {path}"))?;
-            let frontmatter: Value = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
+            let frontmatter: Value = serde_saphyr::from_str_with_options(
+                yaml,
+                serde_saphyr::options! {
+                    strict_booleans: true,
+                    merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+                    with_snippet: false,
+                },
+            )
+            .map_err(|e| e.to_string())?;
             if frontmatter["name"].as_str() != root.rsplit('/').next() {
                 return Err(format!("Skill name does not match directory: {path}"));
             }

@@ -129,7 +129,14 @@ pub fn frontmatter(text: &str) -> anyhow::Result<Option<Value>> {
     let mut yaml = String::new();
     for line in lines {
         if line.trim_end() == "---" {
-            let value: Value = serde_yaml::from_str(&yaml)?;
+            let value: Value = serde_saphyr::from_str_with_options(
+                &yaml,
+                serde_saphyr::options! {
+                    strict_booleans: true,
+                    merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+                    with_snippet: false,
+                },
+            )?;
             anyhow::ensure!(value.is_object(), "Frontmatter must be an object");
             return Ok(Some(value));
         }

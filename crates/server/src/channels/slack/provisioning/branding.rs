@@ -364,7 +364,7 @@ mod tests {
             true,
             &[],
         );
-        let mut manifest: Value = serde_yaml::from_str(&yaml).unwrap();
+        let mut manifest: Value = serde_saphyr::from_str(&yaml).unwrap();
         let created = manifest.clone();
         assert_eq!(
             created["features"]["bot_user"]["display_name"],
