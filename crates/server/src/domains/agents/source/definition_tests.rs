@@ -164,7 +164,7 @@ async fn two_way_source_writes_local_triggers_and_adopts_them_by_derived_name() 
     remote.reset().await;
     package_toml(
         &remote,
-        'g',
+        'c',
         "From GitHub",
         "[triggers.webhook]\ntype='webhook'\nenabled=false\n[triggers.webhook.config]\nmessage='Edited in GitHub'\n",
     )
