@@ -1,8 +1,16 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
 import MemoryDetailPage from "@/app/(main)/memory/[memoryId]/page";
+import { api } from "@/lib/api/client";
 import { groupMemoryEntries } from "@/components/memory/memory-store-labels";
 import { memoryEntry, memoryStore } from "@/test-utils/memory-fixtures";
+
+jest.mock("@/components/ui/confirmation-provider", () => ({
+  useConfirmation: () => async () => true,
+}));
+jest.mock("@/lib/api/client", () => ({
+  api: { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() },
+}));
 
 const mockUseMemoryStores = jest.fn();
 const mockUseMemoryEntries = jest.fn();
@@ -118,6 +126,32 @@ describe("Memory detail page", () => {
     expect(screen.getByText("/decisions/broken.md")).toBeTruthy();
     // A team memory is not renamed or archived from here.
     expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull();
+  });
+
+  it("uses the shared file workspace with the platform Memory API", async () => {
+    jest.mocked(api.get).mockImplementation(
+      async (url) =>
+        ({
+          data: String(url).endsWith("/notes.md")
+            ? { content: "Stored memory", encoding: "text" }
+            : { data: [{ path: "/notes.md", is_directory: false }] },
+        }) as never,
+    );
+    jest.mocked(api.put).mockResolvedValue({ data: {} } as never);
+    await renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    fireEvent.click(await screen.findByRole("button", { name: "notes.md" }));
+    expect(await screen.findByText("Stored memory")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "File content" }), {
+      target: { value: "Updated memory" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("status");
+    expect(api.put).toHaveBeenCalledWith(`/v1/platform/memories/${store.id}/fs/notes.md`, {
+      content: "Updated memory",
+      encoding: "text",
+    });
   });
 
   it("shows every kept change in History", async () => {

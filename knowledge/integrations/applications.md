@@ -46,9 +46,18 @@ flowchart LR
     S[Optional Everruns sidebar launcher] --> B
 ```
 
-The consumer overview groups the configured resources into Chats, Rooms and Memory.
+The consumer workspace uses one persistent sidebar for Chats, Rooms and Memory.
+The selected Chat's history and controls render inside that sidebar rather than adding
+a second navigation panel. No theme adds a duplicate icon rail or brand alongside it.
+Chat-scoped Customizations render in the sidebar footer above Sign out, after every
+resource group, and leave the footer when that Chat unmounts. With one Chat, history is shown directly without repeating
+the Chat's resource heading. Mobile uses a dismissible navigation drawer. The overview
+also groups configured resources; Memory uses a stacked masthead and file browser with
+preview, source and publisher-authorized edit modes.
 Each Chat retains the existing Work Chat conversation, thread, file, account and
 plugin interfaces. Rooms let participants read, post, reply and mention agent members.
+Chat message bodies and composers, Room feeds and composers, and the Memory file workspace
+come from [Shared Workspace UI](../ui/shared-workspace-ui.md), also consumed by the console.
 Memory has a directory browser and text editor; the publisher explicitly grants write
 access. Automations have a reserved configuration boundary, rejected when enabled until
 an automation runtime ships. Published browser presentation follows the shared

@@ -1,3 +1,6 @@
+beforeAll(() => {
+  HTMLElement.prototype.scrollIntoView = jest.fn();
+});
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { ChatPanel } from "@/components/chat/chat-panel";
@@ -268,28 +271,6 @@ jest.mock("@/components/chat/image-attachments", () => ({
   MessageImage: () => null,
 }));
 
-jest.mock("@/components/chat/command-autocomplete", () => ({
-  CommandAutocomplete: ({
-    commands,
-    visible,
-    onSelect,
-  }: {
-    commands: Array<{ name: string }>;
-    visible: boolean;
-    onSelect: (command: { name: string }) => void;
-  }) =>
-    visible ? (
-      <div>
-        {commands.map((command) => (
-          <button key={command.name} type="button" onClick={() => onSelect(command)}>
-            /{command.name}
-          </button>
-        ))}
-      </div>
-    ) : null,
-  shouldShowCommandAutocomplete: (input: string) => /^\/\S*$/.test(input),
-}));
-
 jest.mock("@/components/thinking-indicator", () => ({
   ThinkingIndicator: () => null,
 }));
@@ -548,6 +529,9 @@ describe("ChatPanel placeholder", () => {
     render(<ChatPanel />);
 
     expect(screen.getByPlaceholderText("Type a message... (Enter to send)")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Type a message... (Enter to send)")).toHaveAccessibleName(
+      "Type a message... (Enter to send)",
+    );
     expect(
       screen.queryByPlaceholderText("Type a message or / for commands... (Enter to send)"),
     ).not.toBeInTheDocument();
@@ -855,7 +839,7 @@ describe("ChatPanel placeholder", () => {
     };
     rerender(<ChatPanel />);
 
-    expect(await screen.findByRole("button", { name: "/btw" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: /\/btw/ })).toBeInTheDocument();
   });
 
   it("drives one combined model/effort menu with reasoning support from the active model", () => {
@@ -1011,7 +995,7 @@ describe("ChatPanel placeholder", () => {
     render(<ChatPanel />);
     const textarea = screen.getByRole("combobox");
     fireEvent.change(textarea, { target: { value: "/" } });
-    fireEvent.click(await screen.findByRole("button", { name: "/btw" }));
+    fireEvent.click(await screen.findByRole("option", { name: /\/btw/ }));
 
     expect(textarea).toHaveValue("/btw ");
     expect(textarea).toHaveFocus();
@@ -1039,7 +1023,7 @@ describe("ChatPanel placeholder", () => {
     render(<ChatPanel />);
     const textarea = screen.getByRole("combobox");
     fireEvent.change(textarea, { target: { value: "/" } });
-    fireEvent.click(await screen.findByRole("button", { name: "/review" }));
+    fireEvent.click(await screen.findByRole("option", { name: /\/review/ }));
     expect(textarea).toHaveValue("/review ");
 
     fireEvent.change(textarea, { target: { value: "/review inspect this" } });

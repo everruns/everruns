@@ -1,3 +1,4 @@
+import type { PublicationAppearance } from "@/lib/api/applications";
 import type {
   ChannelType,
   SlackConnection,
@@ -17,6 +18,7 @@ export type ChannelFormState = {
   kind: ChannelType;
   email: EmailConfig;
   discord: DiscordConfig;
+  chatAppearance: PublicationAppearance;
   chatInterface: "single_with_threads" | "multi_chat";
   chatMembership: WorkChatMembership;
   chatViewPlacement: "none" | "panel" | "page";

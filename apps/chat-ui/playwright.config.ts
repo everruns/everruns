@@ -12,7 +12,10 @@ export default defineConfig({
   webServer: [
     { command: "pnpm exec tsx e2e/fixture-api.ts", port: 9141, reuseExistingServer: false },
     {
-      command: "pnpm exec next dev --port 9140",
+      command:
+        process.env.CHAT_TEST_PRODUCTION === "1"
+          ? "pnpm exec next start --port 9140"
+          : "pnpm exec next dev --port 9140",
       port: 9140,
       reuseExistingServer: false,
       env: {

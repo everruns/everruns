@@ -1,4 +1,8 @@
 import { api } from "./client";
+export type PublicationAppearance = {
+  theme: "current" | "everruns" | "chatgpt";
+  color_mode: "system" | "light" | "dark";
+};
 export type CollaborationPolicy = {
   external_agents: boolean;
   allow_room_creation: boolean;
@@ -39,6 +43,7 @@ export type ApplicationInput = {
   slug: string;
   description: string;
   config: {
+    appearance?: PublicationAppearance;
     membership: "open" | "invites" | "org_users";
     invites: string[];
     show_in_sidebar: boolean;

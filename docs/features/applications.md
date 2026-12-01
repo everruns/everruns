@@ -73,11 +73,20 @@ The launcher opens the published host and uses the same audience admission rules
 
 ## Appearance and language
 
-Open **Appearance** on the published site to choose **Current**, **Everruns**, or
-**ChatGPT**. Current preserves the original design. Each theme supports **Light**,
-**Dark**, and **System** color modes. System follows your device, including changes
-while the site is open. Your choice is remembered for this published address and
-applies throughout its Chats, Rooms and Memory.
+Authors choose the theme under **Settings → Appearance** in the Application editor.
+**Current** keeps the original visual style. **Everruns** uses a single navigation sidebar,
+square controls and the console's page structure. **ChatGPT** uses a single sidebar,
+a centered chat column and composer, and rounded message surfaces.
+
+The selection applies throughout Chats, Rooms and Memory. Visitors cannot change it.
+Choose **Light** or **Dark** for a consistent color mode, or **System** to follow each
+visitor's device. Old browser theme preferences no longer override the author’s choice.
+
+Chats, Rooms and Memory live in the left sidebar. Chat history expands under the
+selected Chat; with only one Chat, history appears directly. On mobile, open the
+Application menu. Chat Customizations sit at the bottom of the sidebar, above Sign out.
+Memory opens in a document workspace with Preview and Source;
+authors must grant write access before Edit is available.
 
 The interface follows your browser’s preferred supported language: English,
 British English, Ukrainian, French, German, Spanish or Simplified Chinese. Other

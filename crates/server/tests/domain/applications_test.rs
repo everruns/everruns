@@ -1227,3 +1227,51 @@ async fn application_address_migration_preserves_aliases_and_revocation() {
         id.uuid()
     );
 }
+
+#[tokio::test]
+async fn application_publisher_appearance_round_trips_and_is_public_presentation() {
+    let server = TestServer::in_memory().await;
+    let mut value = input(json!([]));
+    let appearance = json!({"theme":"everruns","color_mode":"light"});
+    value["config"]["appearance"] = appearance.clone();
+    let app = publish_fixture(&server, value).await;
+    let id = app["id"].as_str().unwrap();
+    let saved: Value = server
+        .get(&format!("/v1/platform/applications/{id}"))
+        .await
+        .assert_success()
+        .json();
+    assert_eq!(saved["config"]["appearance"], appearance);
+    let public: Value = server
+        .get(&format!("/v1/applications/{id}/config"))
+        .await
+        .assert_success()
+        .json();
+    assert_eq!(public["appearance"], appearance);
+    assert!(public.get("invites").is_none());
+    assert!(public.get("config").is_none());
+}
+
+#[test]
+fn publication_appearance_defaults_and_rejects_unknown_values() {
+    use everruns_server::domains::agent_channels::record::work_chat::{
+        PublicationAppearance, WorkChatConfig,
+    };
+    use everruns_server::domains::applications::ApplicationConfig;
+    let channel: WorkChatConfig = serde_json::from_value(json!({})).unwrap();
+    let app: ApplicationConfig = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(channel.appearance, PublicationAppearance::default());
+    assert_eq!(app.appearance, channel.appearance);
+    for appearance in [
+        json!({"theme":"custom-css"}),
+        json!({"color_mode":"invalid"}),
+        json!({"css":"body{}"}),
+    ] {
+        assert!(
+            serde_json::from_value::<WorkChatConfig>(json!({"appearance":appearance})).is_err()
+        );
+        assert!(
+            serde_json::from_value::<ApplicationConfig>(json!({"appearance":appearance})).is_err()
+        );
+    }
+}

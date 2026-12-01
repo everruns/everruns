@@ -70,6 +70,11 @@ mounted. The server mounts them in `MemoryMountRouter::resolve`
 its harness has `agent_memory`; without it, only the legacy agent and user
 mounts.
 
+The console’s Files tab and published Application Memory share the
+[workspace file components](../ui/shared-workspace-ui.md). Console Entries and History
+remain alongside Files; write controls follow each host’s admitted access, and the
+server remains authoritative for every operation.
+
 ## Entries
 
 An entry is `/<kind folder>/<slug>.md` inside a store, with a `---` header

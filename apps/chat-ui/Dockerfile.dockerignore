@@ -7,6 +7,11 @@
 !apps/ui/
 !apps/ui/generative-ui/
 !apps/ui/generative-ui/**
+!apps/ui/workspace-ui/
+!apps/ui/workspace-ui/**
+!apps/ui/src/
+!apps/ui/src/lib/
+!apps/ui/src/lib/locale-registry.ts
 !apps/ui/scripts/
 !apps/ui/scripts/patch-zod-v3.mjs
 !apps/ui/scripts/zod-v3-compatibility.json
@@ -17,3 +22,4 @@
 **/test-results
 **/playwright-report
 **/coverage
+**/.package

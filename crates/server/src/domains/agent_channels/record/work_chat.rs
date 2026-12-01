@@ -50,10 +50,39 @@ impl WorkChatViewPlacement {
     }
 }
 
+/// Publisher-owned presentation shared by Applications and standalone Work Chat.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PublicationAppearance {
+    pub theme: PublicationTheme,
+    pub color_mode: PublicationColorMode,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicationTheme {
+    #[default]
+    Current,
+    Everruns,
+    Chatgpt,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicationColorMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 /// Hosted interface and its existing Agent execution policies.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkChatConfig {
+    /// Used by the standalone site; an enclosing Application owns its appearance.
+    #[serde(default)]
+    pub appearance: PublicationAppearance,
     /// Explicitly share the Agent view with this channel's signed-in audience.
     #[serde(default, skip_serializing_if = "WorkChatViewPlacement::is_none")]
     pub view_placement: WorkChatViewPlacement,
@@ -230,6 +259,7 @@ pub(crate) fn plausible_email(email: &str) -> bool {
 impl Default for WorkChatConfig {
     fn default() -> Self {
         Self {
+            appearance: PublicationAppearance::default(),
             allowed_model_ids: Vec::new(),
             view_placement: WorkChatViewPlacement::None,
             interface_mode: ChatInterface::MultiChat,

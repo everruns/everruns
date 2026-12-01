@@ -12709,6 +12709,8 @@ export interface components {
        * @example false
        */
       api_only?: boolean;
+      /** @description Presentation across the published workspace, including its embedded Chats. */
+      appearance?: components["schemas"]["PublicationAppearance"];
       /** @description Reserved until the automation runtime is available. Enabling is rejected. */
       automations?: boolean;
       /** @description Bounded participant collaboration; disabled until explicitly configured. */
@@ -29124,6 +29126,17 @@ export interface components {
         [key: string]: boolean;
       };
     };
+    /** @description Publisher-owned presentation shared by Applications and standalone Work Chat. */
+    PublicationAppearance: {
+      /** @default system */
+      color_mode: components["schemas"]["PublicationColorMode"];
+      /** @default current */
+      theme: components["schemas"]["PublicationTheme"];
+    };
+    /** @enum {string} */
+    PublicationColorMode: "system" | "light" | "dark";
+    /** @enum {string} */
+    PublicationTheme: "current" | "everruns" | "chatgpt";
     /** @description The view snapshot available to the current chat viewer. */
     PublishedAgentView: {
       /**

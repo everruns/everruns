@@ -1,20 +1,11 @@
 "use client";
 import { usePresentation } from "../presentation/provider";
 
-import { Appearance } from "./appearance";
 import { apiPath } from "./api-path";
 import { useEffect, useRef, useState } from "react";
 import { MessageContent } from "./message-content";
 import { conversationMessages, originLabel, type ChatEvent } from "./transcript";
-export function SharedChat({
-  token,
-  name,
-  showAppearance = true,
-}: {
-  token: string;
-  name: string;
-  showAppearance?: boolean;
-}) {
+export function SharedChat({ token, name }: { token: string; name: string }) {
   const { t } = usePresentation();
   const [events, setEvents] = useState<ChatEvent[]>([]),
     [title, setTitle] = useState(name),
@@ -64,7 +55,6 @@ export function SharedChat({
           <strong>{title}</strong>
           <small>{t("Public · Read-only")}</small>
         </div>
-        {showAppearance && <Appearance />}
       </header>
       <section className="conversation">
         {error && <p role="alert">{t(error)}</p>}

@@ -1,4 +1,7 @@
 "use client";
+import { ChatMessage, ChatComposer, AttachmentList, CopyButton } from "@everruns/workspace-ui";
+import { createPortal } from "react-dom";
+import { useApplicationNavigation } from "./application-navigation";
 import { usePresentation } from "../presentation/provider";
 
 import { apiPath } from "./api-path";
@@ -16,7 +19,6 @@ import {
   type ReactionsByMessage,
 } from "./reactions";
 import { SharedChat } from "./shared-chat";
-import { Appearance } from "./appearance";
 import { QuestionForm, type Question } from "./question-form";
 import { Account } from "./account";
 import { Customizations } from "./customizations";
@@ -132,14 +134,14 @@ export function Chat({ config, embedded = false }: { config: Config; embedded?: 
     });
   }, []);
   if (!entry) return <p role="status">{t("Loading chat…")}</p>;
-  if (entry.share)
-    return <SharedChat token={entry.share} name={config.name} showAppearance={!embedded} />;
+  if (entry.share) return <SharedChat token={entry.share} name={config.name} />;
   if (config.view_placement === "page" && !entry.chat)
-    return <PublishedLanding name={config.name} showAppearance={!embedded} />;
+    return <PublishedLanding name={config.name} />;
   return <WorkChat config={config} embedded={embedded} />;
 }
 function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   const { t, locale } = usePresentation();
+  const navigation = useApplicationNavigation();
   const [sessions, setSessions] = useState<Session[]>([]),
     [selected, setSelected] = useState<string | null>(null),
     [main, setMain] = useState<string | null>(null);
@@ -674,120 +676,119 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     setUpload([]);
     setNotice("");
     setSidebar(false);
+    navigation?.close();
     setCustomizing(false);
     setWork([]);
   };
-  return (
-    <div
-      className="app"
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => {
-        event.preventDefault();
-        addFiles(event.dataTransfer.files);
+  const customizationAction = signedIn && (
+    <button
+      className={customizing ? "row customize selected" : "row customize"}
+      onClick={() => {
+        setCustomizing(true);
+        setSidebar(false);
+        navigation?.close();
       }}
     >
-      <aside className={sidebar ? "sidebar open" : "sidebar"}>
+      {t("Customizations")}
+    </button>
+  );
+
+  const sidebarContent = (
+    <div className="chat-sidebar-content">
+      {!embedded && (
         <div className="brand">
           <AgentLogo src={config.logo} variant="brand" />
           <span>{config.name}</span>
         </div>
-        {config.interface_mode === "multi_chat" ? (
-          <button className="primary" onClick={create}>
-            {t("＋ New chat")}
-          </button>
-        ) : (
-          <button className="primary" onClick={() => main && choose(main)}>
-            {t("Main chat")}
-          </button>
-        )}
-        <div className="section-label">
-          {config.interface_mode === "multi_chat" ? t("Chats") : t("Threads")}
-        </div>
-        <input
-          aria-label={t("Search chats")}
-          className="conversation-search"
-          placeholder={t("Search chats…")}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        {config.interface_mode === "multi_chat" && (
-          <button className="archive-filter" onClick={() => setArchived(!archived)}>
-            {archived ? t("Show active") : t("Show archived")}
-          </button>
-        )}
-        <nav aria-label={t("Chats")}>
-          {config.interface_mode === "multi_chat"
-            ? sessions
-                .filter(
-                  (chat) =>
-                    Boolean(chat.archived) === archived &&
-                    (chat.title ?? t("New chat")).toLowerCase().includes(search.toLowerCase()),
-                )
-                .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
-                .map((chat) => (
-                  <button
-                    key={chat.id}
-                    className={selected === chat.id ? "row selected" : "row"}
-                    onClick={() => choose(chat.id)}
-                  >
-                    {chat.pinned ? "⌖ " : ""}
-                    {chat.title || t("New chat")}
-                  </button>
-                ))
-            : work
-                .filter(
-                  (task) =>
-                    task.links?.child_session_id &&
-                    (task.title ?? t("Work thread")).toLowerCase().includes(search.toLowerCase()),
-                )
-                .map((task) => (
-                  <button
-                    key={task.id}
-                    className="row"
-                    onClick={() => choose(task.links!.child_session_id!)}
-                  >
-                    {task.title || t("Work thread")}
-                    <small>{t(task.state)}</small>
-                  </button>
-                ))}
-          {nextPage && config.interface_mode === "multi_chat" && (
-            <button
-              onClick={async () => {
-                try {
-                  const page = await api<{
-                    data: Session[];
-                    next_page_token?: string;
-                  }>(
-                    `sessions?include_archived=true&limit=100&page_token=${encodeURIComponent(nextPage)}`,
-                  );
-                  setSessions((old) => [
-                    ...old,
-                    ...page.data.filter(
-                      (item) =>
-                        !item.parent_session_id && !old.some((existing) => existing.id === item.id),
-                    ),
-                  ]);
-                  setNextPage(page.next_page_token ?? null);
-                } catch (error) {
-                  fail(error);
-                }
-              }}
-            >
-              {t("More chats")}
-            </button>
-          )}
-        </nav>
-        {signedIn && (
+      )}
+      {config.interface_mode === "multi_chat" ? (
+        <button className="primary" onClick={create}>
+          {t("＋ New chat")}
+        </button>
+      ) : (
+        <button className="primary" onClick={() => main && choose(main)}>
+          {t("Main chat")}
+        </button>
+      )}
+      <div className="section-label">
+        {config.interface_mode === "multi_chat" ? t("Chats") : t("Threads")}
+      </div>
+      <input
+        aria-label={t("Search chats")}
+        className="conversation-search"
+        placeholder={t("Search chats…")}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      {config.interface_mode === "multi_chat" && (
+        <button className="archive-filter" onClick={() => setArchived(!archived)}>
+          {archived ? t("Show active") : t("Show archived")}
+        </button>
+      )}
+      <nav aria-label={t("Chats")}>
+        {config.interface_mode === "multi_chat"
+          ? sessions
+              .filter(
+                (chat) =>
+                  Boolean(chat.archived) === archived &&
+                  (chat.title ?? t("New chat")).toLowerCase().includes(search.toLowerCase()),
+              )
+              .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+              .map((chat) => (
+                <button
+                  key={chat.id}
+                  className={selected === chat.id ? "row selected" : "row"}
+                  onClick={() => choose(chat.id)}
+                >
+                  {chat.pinned ? "⌖ " : ""}
+                  {chat.title || t("New chat")}
+                </button>
+              ))
+          : work
+              .filter(
+                (task) =>
+                  task.links?.child_session_id &&
+                  (task.title ?? t("Work thread")).toLowerCase().includes(search.toLowerCase()),
+              )
+              .map((task) => (
+                <button
+                  key={task.id}
+                  className="row"
+                  onClick={() => choose(task.links!.child_session_id!)}
+                >
+                  {task.title || t("Work thread")}
+                  <small>{t(task.state)}</small>
+                </button>
+              ))}
+        {nextPage && config.interface_mode === "multi_chat" && (
           <button
-            className={customizing ? "row customize selected" : "row customize"}
-            onClick={() => {
-              setCustomizing(true);
-              setSidebar(false);
+            onClick={async () => {
+              try {
+                const page = await api<{
+                  data: Session[];
+                  next_page_token?: string;
+                }>(
+                  `sessions?include_archived=true&limit=100&page_token=${encodeURIComponent(nextPage)}`,
+                );
+                setSessions((old) => [
+                  ...old,
+                  ...page.data.filter(
+                    (item) =>
+                      !item.parent_session_id && !old.some((existing) => existing.id === item.id),
+                  ),
+                ]);
+                setNextPage(page.next_page_token ?? null);
+              } catch (error) {
+                fail(error);
+              }
             }}
           >
-            {t("Customizations")}
+            {t("More chats")}
           </button>
         )}
+      </nav>
+      {!embedded && customizationAction}
+      {!embedded && (
         <footer>
           {viewer ? <Account viewer={viewer} /> : <span>{t("Work Chat")}</span>}
           {signedIn ? (
@@ -817,14 +818,33 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             </a>
           )}
         </footer>
-      </aside>
+      )}
+    </div>
+  );
+  return (
+    <div
+      className={`app${embedded ? " embedded-chat" : " standalone-chat"}`}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        addFiles(event.dataTransfer.files);
+      }}
+    >
+      {embedded &&
+        navigation?.footerTarget &&
+        createPortal(customizationAction, navigation.footerTarget)}
+      {embedded ? (
+        navigation?.target && createPortal(sidebarContent, navigation.target)
+      ) : (
+        <aside className={sidebar ? "sidebar open" : "sidebar"}>{sidebarContent}</aside>
+      )}
       {customizing && <Customizations onBack={() => setCustomizing(false)} />}
       <main hidden={customizing}>
         <header>
           <button
             className="mobile-menu"
             aria-label={t("Toggle chats")}
-            onClick={() => setSidebar(!sidebar)}
+            onClick={() => (embedded ? navigation?.open() : setSidebar(!sidebar))}
           >
             ☰
           </button>
@@ -833,7 +853,6 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             <small>{running ? t("Working") : t("Ready")}</small>
           </div>
           <div className="header-actions">
-            {!embedded && <Appearance />}
             {selected && (
               <details className="conversation-menu">
                 <summary aria-label={t("Chat actions")}>•••</summary>
@@ -983,17 +1002,36 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             }
             return (
               <div key={message.id}>
-                <article className={message.role === "user" ? "message user" : "message assistant"}>
-                  <span className="sr-only">
-                    {message.role === "user" ? t("You") : t("Assistant")}
-                  </span>
-                  {message.role !== "user" && (
-                    <WorkLog
-                      sessionId={selected ?? undefined}
-                      onDraft={changeDraft}
-                      events={turnWork.logs.get(message.id) ?? []}
-                    />
-                  )}
+                <ChatMessage
+                  role={message.role === "user" ? "user" : "assistant"}
+                  latest={message.id === messages.at(-1)?.id}
+                  speaker={
+                    <span className="sr-only">
+                      {message.role === "user" ? t("You") : t("Assistant")}
+                    </span>
+                  }
+                  work={
+                    message.role !== "user" ? (
+                      <WorkLog
+                        sessionId={selected ?? undefined}
+                        onDraft={changeDraft}
+                        events={turnWork.logs.get(message.id) ?? []}
+                      />
+                    ) : undefined
+                  }
+                  actions={
+                    message.role !== "user" ? (
+                      <CopyButton
+                        value={message.text}
+                        label={t("Copy message")}
+                        copiedLabel={t("Message copied.")}
+                        errorLabel={t("Copy failed")}
+                        onCopied={() => setNotice("Message copied.")}
+                        onError={fail}
+                      />
+                    ) : undefined
+                  }
+                >
                   <MessageContent
                     text={message.text}
                     streaming={running && message.id === messages.at(-1)?.id}
@@ -1011,21 +1049,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                         : undefined
                     }
                   />
-                  {message.role !== "user" && (
-                    <button
-                      className="copy-message"
-                      aria-label={t("Copy message")}
-                      onClick={() =>
-                        navigator.clipboard
-                          .writeText(message.text)
-                          .then(() => setNotice("Message copied."))
-                          .catch(fail)
-                      }
-                    >
-                      {t("Copy")}
-                    </button>
-                  )}
-                </article>
+                </ChatMessage>
                 {message.id.startsWith("message_") && (
                   <ReactionBar
                     reactions={reactions.get(message.id) ?? []}
@@ -1174,93 +1198,85 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               </a>
             </div>
           ) : (
-            <form
-              className="composer"
-              onSubmit={(event) => {
-                event.preventDefault();
-                send();
+            <ChatComposer
+              value={draft}
+              onValueChange={changeDraft}
+              onSubmit={() => send()}
+              disabled={!!session?.archived || recoveryScope === undefined}
+              canSubmit={
+                !busy &&
+                !pending &&
+                !session?.archived &&
+                recoveryScope !== undefined &&
+                (!!draft.trim() || !!upload.length)
+              }
+              busy={busy}
+              active={
+                running ||
+                !!session?.pending_questions?.length ||
+                !!session?.pending_approvals?.length
+              }
+              onStop={() => {
+                void api(`sessions/${selected}/cancel`, "POST", {}).catch(fail);
               }}
-            >
-              {upload.map((file, index) => (
-                <div className="attachment" key={`${file.name}-${index}`}>
-                  {file.name}
-                  <button
-                    type="button"
-                    aria-label={t("Remove {name}", { name: file.name })}
-                    onClick={() => setUpload((old) => old.filter((_, i) => i !== index))}
+              placeholder={t("Ask anything, or describe the work…")}
+              onAddFiles={addFiles}
+              hasAttachments={upload.length > 0}
+              onPaste={(event) => {
+                if (event.clipboardData.files.length) {
+                  event.preventDefault();
+                  addFiles(event.clipboardData.files);
+                }
+              }}
+              attachments={
+                <AttachmentList
+                  attachments={upload.map((file, index) => ({
+                    id: String(index),
+                    name: file.name,
+                    size: file.size,
+                    status: "pending",
+                  }))}
+                  onRemove={(id) =>
+                    setUpload((old) => old.filter((_, index) => index !== Number(id)))
+                  }
+                  labels={{
+                    remove: (name) => t("Remove {name}", { name }),
+                    error: t("Upload failed"),
+                    uploading: t("Sending…"),
+                  }}
+                />
+              }
+              controls={
+                <>
+                  <select
+                    aria-label={t("Reasoning effort")}
+                    value={effort}
+                    onChange={(event) => setEffort(event.target.value)}
                   >
-                    ×
-                  </button>
-                </div>
-              ))}
-              <textarea
-                aria-label={t("Message")}
-                onPaste={(event) => {
-                  if (event.clipboardData.files.length) {
-                    event.preventDefault();
-                    addFiles(event.clipboardData.files);
-                  }
-                }}
-                placeholder={t("Ask anything, or describe the work…")}
-                value={draft}
-                disabled={session?.archived || recoveryScope === undefined}
-                onChange={(event) => changeDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    send();
-                  }
-                }}
-              />
-              <div className="composer-controls">
-                <label className="upload">
-                  {t("＋ Attach")}
-                  <input
-                    type="file"
-                    disabled={busy}
-                    multiple
-                    aria-label={t("Attach files")}
-                    onChange={(event) => {
-                      if (event.target.files) addFiles(event.target.files);
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
-                <select
-                  aria-label={t("Reasoning effort")}
-                  value={effort}
-                  onChange={(event) => setEffort(event.target.value)}
-                >
-                  <option value="">{t("Default effort")}</option>
-                  <option value="low">{t("Low")}</option>
-                  <option value="medium">{t("Medium")}</option>
-                  <option value="high">{t("High")}</option>
-                </select>
-                <span>{t("Enter to send · Shift + Enter for a new line")}</span>
-                {(running ||
-                  !!session?.pending_questions?.length ||
-                  !!session?.pending_approvals?.length) && (
-                  <button
-                    type="button"
-                    onClick={() => api(`sessions/${selected}/cancel`, "POST", {}).catch(fail)}
-                  >
-                    {t("Stop")}
-                  </button>
-                )}
-                <button
-                  className="primary"
-                  disabled={
-                    busy ||
-                    !!pending ||
-                    session?.archived ||
-                    recoveryScope === undefined ||
-                    (!draft.trim() && !upload.length)
-                  }
-                >
-                  {busy ? t("Sending…") : t("Send ↑")}
-                </button>
-              </div>
-            </form>
+                    <option value="">{t("Default effort")}</option>
+                    <option value="low">{t("Low")}</option>
+                    <option value="medium">{t("Medium")}</option>
+                    <option value="high">{t("High")}</option>
+                  </select>
+                  <span>{t("Enter to send · Shift + Enter for a new line")}</span>
+                </>
+              }
+              labels={{
+                message: t("Message"),
+                send: t("Send ↑"),
+                stop: t("Stop"),
+                attach: t("Attach files"),
+                uploading: t("Sending…"),
+                commands: t("Available commands"),
+                noCommands: t("No matching commands"),
+                participants: t("Address a participant"),
+                noParticipants: t("No participants available"),
+                noMatchingParticipants: t("No matching participants"),
+                removeMention: (name) => t("Remove {name}", { name }),
+                startVoice: t("Start voice session"),
+                endVoice: t("End voice session"),
+              }}
+            />
           )}
         </div>
       </main>

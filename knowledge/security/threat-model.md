@@ -60,6 +60,12 @@ provider registration, secrets and ingress isolation are deployment prerequisite
 
 See [Applications](../integrations/applications.md). Application browser routes retain
 TM-WEB-022 Origin/host routing checks and the existing Work Chat broker protections.
+The [shared workspace components](../ui/shared-workspace-ui.md) carry presentation
+only: host adapters retain credentials, routes and authorization. Boundary tests
+reject network and platform dependencies in the package. Publisher appearance is
+an enum-only public projection, never executable CSS or arbitrary script. Shared
+Markdown retains restricted HTML and disables diagram links and images; its
+WebAssembly runtime uses `wasm-unsafe-eval` without enabling JavaScript `unsafe-eval`.
 Organization-local URL slugs are not runtime routing keys. Globally unique host
 bindings resolve generated defaults and retained aliases to one Application;
 every binding follows its live publication and audience checks. Random suffixes

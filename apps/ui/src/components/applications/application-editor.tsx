@@ -1,4 +1,5 @@
 "use client";
+import { PublicationAppearanceFields } from "@/components/publication-appearance-fields";
 import { ApplicationRoomSettings } from "./application-room-settings";
 import { ApplicationCollaboration } from "./application-collaboration";
 import { useOrg } from "@/providers/org-provider";
@@ -577,6 +578,11 @@ export function ApplicationEditor({
         )}
         {tab === "settings" && (
           <section className="max-w-2xl space-y-6 py-6">
+            <PublicationAppearanceFields
+              application
+              value={draft.config.appearance}
+              onChange={(appearance) => change({ config: { ...draft.config, appearance } })}
+            />
             <label className="grid gap-2 text-sm">
               {ui("Name")}
               <Input

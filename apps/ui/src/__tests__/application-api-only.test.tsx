@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ApplicationEditor } from "@/components/applications/application-editor";
-import { type Application, setApplicationStatus } from "@/lib/api/applications";
+import { type Application, setApplicationStatus, updateApplication } from "@/lib/api/applications";
 
 jest.mock("@/hooks", () => ({ usePageTitle: jest.fn() }));
 jest.mock("@/hooks/use-agents", () => ({ useAgents: () => ({ data: [] }) }));
@@ -13,7 +13,10 @@ jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: jest.fn().mockResolvedValue(undefined) }),
   useQuery: () => ({ data: undefined }),
 }));
-jest.mock("@/lib/api/applications", () => ({ setApplicationStatus: jest.fn() }));
+jest.mock("@/lib/api/applications", () => ({
+  setApplicationStatus: jest.fn(),
+  updateApplication: jest.fn(),
+}));
 jest.mock("@/components/applications/application-collaboration", () => ({
   ApplicationCollaboration: () => null,
 }));
@@ -29,7 +32,9 @@ jest.mock("@/components/layout/page-layout", () => ({
       {actions}
     </>
   ),
-  SectionTabs: () => null,
+  SectionTabs: ({ onValueChange }: { onValueChange: (value: string) => void }) => (
+    <button onClick={() => onValueChange("settings")}>Settings</button>
+  ),
 }));
 
 const application = (status: Application["status"], apiOnly: boolean): Application => ({
@@ -67,4 +72,32 @@ it.each([
 it("requires resources before publishing a browser Application", () => {
   render(<ApplicationEditor application={application("draft", false)} onSaved={jest.fn()} />);
   expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+});
+
+it("saves publisher appearance with the Application version guard", async () => {
+  (updateApplication as jest.Mock).mockResolvedValue({});
+  render(<ApplicationEditor application={application("draft", false)} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Theme" }));
+  fireEvent.pointerDown(await screen.findByRole("option", { name: "Everruns" }), {
+    button: 0,
+    pointerType: "mouse",
+  });
+  fireEvent.click(await screen.findByRole("option", { name: "Everruns" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Color mode" }));
+  fireEvent.pointerDown(await screen.findByRole("option", { name: "Dark" }), {
+    button: 0,
+    pointerType: "mouse",
+  });
+  fireEvent.click(await screen.findByRole("option", { name: "Dark" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(updateApplication).toHaveBeenCalledWith(
+      "application_test",
+      expect.objectContaining({
+        config: expect.objectContaining({ appearance: { theme: "everruns", color_mode: "dark" } }),
+      }),
+      1,
+    ),
+  );
 });

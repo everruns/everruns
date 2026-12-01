@@ -1,15 +1,13 @@
 "use client";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { detectInterfaceLocale, translate } from "./locale";
-import { MODE_COOKIE, THEME_COOKIE, parseMode, parseTheme, type Mode, type Theme } from "./theme";
+import { type Mode, type Theme } from "./theme";
 
 const Context = createContext({
   locale: "en",
   theme: "current" as Theme,
   mode: "system" as Mode,
   t: (source: string, values?: Record<string, string | number>) => translate("en", source, values),
-  setTheme: (_value: Theme) => {},
-  setMode: (_value: Mode) => {},
 });
 export const usePresentation = () => useContext(Context);
 export function PresentationProvider({
@@ -24,8 +22,8 @@ export function PresentationProvider({
   initialMode: Mode;
 }) {
   const [locale, setLocale] = useState(initialLocale);
-  const [theme, setTheme] = useState(initialTheme);
-  const [mode, setMode] = useState(initialMode);
+  const theme = initialTheme;
+  const mode = initialMode;
   useEffect(() => {
     const update = () => setLocale(detectInterfaceLocale(navigator));
     update();
@@ -54,16 +52,6 @@ export function PresentationProvider({
       mode,
       t: (source: string, values?: Record<string, string | number>) =>
         translate(locale, source, values),
-      setTheme: (next: Theme) => {
-        const safe = parseTheme(next);
-        document.cookie = `${THEME_COOKIE}=${safe}; Path=/; Max-Age=31536000; SameSite=Lax`;
-        setTheme(safe);
-      },
-      setMode: (next: Mode) => {
-        const safe = parseMode(next);
-        document.cookie = `${MODE_COOKIE}=${safe}; Path=/; Max-Age=31536000; SameSite=Lax`;
-        setMode(safe);
-      },
     }),
     [locale, theme, mode],
   );

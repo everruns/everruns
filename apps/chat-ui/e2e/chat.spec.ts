@@ -324,12 +324,12 @@ test("a sent message is the reply, not a work-log preview", async ({ page, reque
     }),
   );
   await page.goto(origin);
-  const reply = page.locator(".message.assistant");
+  const reply = page.locator('[data-message-role="assistant"]');
   await expect(reply).toContainText("It's the GitHub About panel for Bashkit");
   await expect(reply).toContainText("bashkit.sh");
   await expect(reply).not.toContainText("**");
   await expect(reply).not.toContainText("Sending message");
-  await expect(page.locator(".activity")).toHaveCount(0);
+  await expect(page.locator(".er-work-log")).toHaveCount(0);
 });
 
 test("file editor preserves the revision and explains concurrent changes", async ({
@@ -452,7 +452,7 @@ test("renders inline interactive widgets and sends their message actions", async
   await page.goto(origin);
   await expect(page.getByText("Migrated files")).toBeVisible();
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("Unsent note");
-  await page.getByLabel("Attach files").setInputFiles({
+  await page.locator('input[type="file"][aria-label="Attach files"]').setInputFiles({
     name: "private-draft.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("pending file"),
@@ -639,7 +639,7 @@ test("preserves attachments and draft on failure, then submits effort and all fi
   });
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("Compare these reports");
-  await page.getByLabel("Attach files").setInputFiles([
+  await page.locator('input[type="file"][aria-label="Attach files"]').setInputFiles([
     { name: "before.csv", mimeType: "text/csv", buffer: Buffer.from("count\n796") },
     { name: "after.csv", mimeType: "text/csv", buffer: Buffer.from("count\n0") },
   ]);
@@ -976,7 +976,7 @@ test("A2UI 1.0 renders bound forms, charts, tabs and updates in both themes", as
   await page.mouse.move(0, 0);
   await page.screenshot({ path: "/tmp/everruns-a2ui-light.png", fullPage: true });
   await page
-    .locator(".message.assistant")
+    .locator('[data-message-role="assistant"]')
     .first()
     .screenshot({ path: "/tmp/everruns-a2ui-widget@2x.png" });
   await page.evaluate(() => document.documentElement.classList.add("dark"));
@@ -1195,4 +1195,59 @@ test("hosts an MCP App with confirmation, opaque sandbox and draft messages", as
     page.reload(),
   ]);
   await expect(page.getByRole("region", { name: "App from demo" })).toHaveCount(0);
+});
+
+test("published replies use the original lazy work log and surface failures while folded", async ({
+  page,
+  request,
+}) => {
+  await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  const events = [
+    {
+      id: "user",
+      sequence: 1,
+      type: "input.message",
+      data: {
+        message: {
+          id: "message_user",
+          role: "user",
+          content: [{ type: "text", text: "Check the handbook" }],
+        },
+      },
+    },
+    {
+      id: "start",
+      sequence: 2,
+      type: "tool.started",
+      data: { tool_call: { id: "read", name: "read_file" }, narration: "Read brand handbook" },
+    },
+    {
+      id: "done",
+      sequence: 3,
+      type: "tool.completed",
+      data: { tool_call_id: "read", tool_name: "read_file", success: false, severity: "issue" },
+    },
+    {
+      id: "reply",
+      sequence: 4,
+      type: "conversation.message",
+      data: { message_id: "message_reply", text: "I could not read the handbook yet." },
+    },
+    { id: "turn", sequence: 5, type: "turn.completed", data: { turn_id: "turn_1" } },
+  ];
+  await page.route("**/api/sessions/*/sse**", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+    }),
+  );
+  await page.goto(origin);
+  const log = page.getByRole("button", { name: /Worked.*Steps: 1.*Issues: 1/ });
+  await expect(log).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".er-work-entries-list > div").filter({ hasText: "Read brand handbook" })).toHaveCount(0);
+  await log.click();
+  await expect(page.locator(".er-work-entries-list > div").filter({ hasText: "Read brand handbook" })).toBeVisible();
+  await expect(log).toHaveAttribute("aria-expanded", "true");
+  await log.click();
+  await expect(page.locator(".er-work-entries-list > div").filter({ hasText: "Read brand handbook" })).toHaveCount(0);
 });

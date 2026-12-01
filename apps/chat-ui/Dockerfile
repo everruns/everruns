@@ -3,6 +3,7 @@ WORKDIR /app/apps/chat-ui
 RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 COPY apps/chat-ui/package.json apps/chat-ui/pnpm-lock.yaml apps/chat-ui/pnpm-workspace.yaml ./
 COPY apps/ui/generative-ui/ /app/apps/ui/generative-ui/
+COPY apps/ui/workspace-ui/ /app/apps/ui/workspace-ui/
 COPY apps/ui/scripts/patch-zod-v3.mjs apps/ui/scripts/zod-v3-compatibility.json /app/apps/ui/scripts/
 RUN pnpm install --frozen-lockfile
 COPY apps/ui/src/lib/locale-registry.ts /app/apps/ui/src/lib/locale-registry.ts

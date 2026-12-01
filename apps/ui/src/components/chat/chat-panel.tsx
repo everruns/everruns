@@ -25,7 +25,7 @@ import {
 } from "@/hooks";
 import { getDisplayName } from "@/lib/entity-lifecycle";
 import { getSessionParticipantLabel } from "@/lib/session-participant-label";
-import type { ParticipantMentionOption } from "@/components/chat/participant-mention-autocomplete";
+import type { ParticipantMentionOption } from "@everruns/workspace-ui";
 import { useChatModelSelection } from "@/hooks/use-chat-model-selection";
 import { useChatHandoff } from "@/hooks/use-chat-handoff";
 import { useChatDraft } from "@/hooks/use-chat-draft";

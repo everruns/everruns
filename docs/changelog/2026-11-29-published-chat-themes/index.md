@@ -1,6 +1,6 @@
 ---
 title: Applications and Work Chat add themes and languages
-description: Choose the original, Everruns or ChatGPT theme in published workspaces, with light and dark modes and interface language from your browser.
+description: Authors configure Everruns or ChatGPT layouts for published workspaces, with sidebar navigation, light and dark modes, and browser-selected language.
 date: 2026-11-29
 kind: feature
 significance: notable
@@ -10,17 +10,24 @@ links:
   docs: [/features/applications/#appearance-and-language, /features/channels/#work-chat-interface]
 ---
 
-Published Applications and Work Chats now offer three themes: **Current** preserves
-the original design, **Everruns** uses square corners and the brand palette, and
-**ChatGPT** uses neutral surfaces and rounded controls.
+Authors choose appearance in **Application → Settings** or Work Chat settings.
+Visitors see that choice throughout Chats, Rooms and Memory.
 
-Open **Appearance**, choose a theme, then select **Light**, **Dark**, or **System**.
-Your choice stays with that published address across navigation and reloads.
-System mode follows your device as it changes.
+**Everruns** uses one sidebar and square controls. **ChatGPT** uses a single
+sidebar, centered chat column and rounded composer. **Current** retains the original
+style. Each supports **Light**, **Dark**, or device-following **System** mode.
 
-![Application appearance settings with the Everruns theme and light color mode](./appearance@2x.png)
+The sidebar includes resources and Chat history, simplified for single-Chat Applications.
+The brand and navigation appear once; Chat Customizations sit in the footer above Sign out.
+The console and published workspaces now use the same original Everruns composer,
+reply layout, work log, and Room and Memory components. Memory’s
+file workspace offers Preview, Source and authorized editing; the console includes it
+in the Files tab.
 
-The interface follows your browser’s preferred supported language, with regional
-dates and counts. Names, messages, files and Agent content keep their original
-language. See [Application appearance and language](/features/applications/#appearance-and-language)
-and the [Work Chat interface](/features/channels/#work-chat-interface).
+![Everruns Application layout with resource navigation and chat history](./appearance@2x.png)
+
+![ChatGPT Application layout with a centered chat column and composer](./chatgpt@2x.png)
+
+The interface follows the browser’s supported language. Authored content keeps its
+original language. See [Application appearance](/features/applications/#appearance-and-language)
+and [Work Chat](/features/channels/#work-chat-interface).

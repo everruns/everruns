@@ -1,4 +1,27 @@
 export const messages: Readonly<Record<string, string>> = {
+  "No participants available": "Немає доступних учасників",
+  "No matching participants": "Немає відповідних учасників",
+  "Copy failed": "Не вдалося скопіювати",
+  "Upload failed": "Не вдалося завантажити",
+  "Uploading…": "Завантаження…",
+  "No files in this folder.": "У цій папці немає файлів.",
+  "Create file": "Створити файл",
+  "Delete file": "Видалити файл",
+  "Select a file to read.": "Виберіть файл для читання.",
+  Appearance: "Вигляд",
+  Theme: "Тема",
+  Current: "Поточна",
+  "Color mode": "Колірний режим",
+  System: "Системний",
+  Light: "Світлий",
+  Dark: "Темний",
+  "Applies throughout this application, including its Chats. Visitors cannot change it.":
+    "Застосовується до всього застосунку, зокрема його чатів. Відвідувачі не можуть це змінити.",
+  "Applies to this standalone Work Chat. When used in an Application, the Application’s appearance applies.":
+    "Застосовується до окремого Work Chat. У складі застосунку використовується вигляд застосунку.",
+  "System follows each visitor’s device. Light and Dark use the same color mode for everyone.":
+    "Системний режим відповідає пристрою відвідувача. Світлий і темний режими однакові для всіх.",
+
   "MCP App": "MCP-застосунок",
   "Connect this address in an MCP Apps host. Access follows the published audience.":
     "Підключіть цю адресу в хості MCP Apps. Доступ визначається аудиторією публікації.",

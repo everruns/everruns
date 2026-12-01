@@ -23,6 +23,7 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: true },
   transpilePackages: [
     "@everruns/generative-ui",
+    "@everruns/workspace-ui",
     "@rjsf/core",
     "@rjsf/utils",
     "@rjsf/validator-ajv8",

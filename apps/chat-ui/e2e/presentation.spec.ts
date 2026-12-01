@@ -10,6 +10,7 @@ const config = {
 test.beforeEach(async ({ page, request }) => {
   await request.get("http://127.0.0.1:9141/mode/multi_chat");
   await request.get("http://127.0.0.1:9141/view/none");
+  await request.get("http://127.0.0.1:9141/appearance/current/system");
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     let data: unknown = {};
@@ -34,51 +35,43 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 for (const origin of [chat, app]) {
-  test(`themes persist and explicit color mode overrides the system on ${origin}`, async ({
+  test(`publisher appearance overrides old visitor preferences on ${origin}`, async ({
     page,
+    request,
+    context,
   }, testInfo) => {
+    await context.addCookies([
+      { name: "work_chat_theme", value: "chatgpt", url: origin },
+      { name: "work_chat_mode", value: "dark", url: origin },
+    ]);
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.goto(origin);
+    await request.get("http://127.0.0.1:9141/appearance/everruns/light");
+    const response = await page.goto(origin);
+    expect(await response!.text()).toContain('data-theme="everruns"');
     const html = page.locator("html");
-    await expect(html).toHaveAttribute("data-theme", "current");
-    await expect(html).toHaveClass("dark");
-    await page.getByText("Appearance", { exact: true }).click();
-    for (const theme of ["everruns", "chatgpt"]) {
-      await page.getByLabel("Theme", { exact: true }).selectOption(theme);
-      await page.getByLabel("Color mode").selectOption("light");
-      await expect(html).not.toHaveClass("dark");
-      const light = await page
-        .locator("body")
-        .evaluate((node) => getComputedStyle(node).backgroundColor);
-      await page.screenshot({
-        path: testInfo.outputPath(
-          `${origin === app ? "application" : "work-chat"}-${theme}-light.png`,
-        ),
-      });
-      if (origin === app && theme === "everruns") {
-        await page.screenshot({
-          path: testInfo.outputPath("appearance@2x.png"),
-          clip: { x: 0, y: 0, width: 960, height: 440 },
-        });
-      }
-      await page.getByLabel("Color mode").selectOption("dark");
-      await expect(html).toHaveClass("dark");
-      const dark = await page
-        .locator("body")
-        .evaluate((node) => getComputedStyle(node).backgroundColor);
-      expect(dark).not.toBe(light);
-      await page.screenshot({
-        path: testInfo.outputPath(
-          `${origin === app ? "application" : "work-chat"}-${theme}-dark.png`,
-        ),
-      });
-      await page.reload();
-      await expect(html).toHaveAttribute("data-theme", theme);
-      await expect(html).toHaveClass("dark");
-      await page.getByText("Appearance", { exact: true }).click();
+    await expect(html).toHaveAttribute("data-theme", "everruns");
+    await expect(html).not.toHaveClass("dark");
+    await expect(page.getByText("Appearance", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".publication-rail")).toHaveCount(0);
+    if (origin === chat) {
+      await expect(page.locator(".sidebar .brand")).toHaveCount(1);
+      await expect(page.getByRole("button", { name: "Customizations", exact: true })).toHaveCount(
+        1,
+      );
+      expect((await page.locator(".sidebar").boundingBox())!.x).toBe(0);
     }
-    await page.getByLabel("Color mode").selectOption("system");
+    await page.screenshot({ path: testInfo.outputPath("publisher-appearance@2x.png") });
+    await page.reload();
+    await expect(html).toHaveAttribute("data-theme", "everruns");
+    await expect(html).not.toHaveClass("dark");
+    await request.get("http://127.0.0.1:9141/appearance/chatgpt/dark");
     await page.emulateMedia({ colorScheme: "light" });
+    await page.reload();
+    await expect(html).toHaveAttribute("data-theme", "chatgpt");
+    await expect(html).toHaveClass("dark");
+    await request.get("http://127.0.0.1:9141/appearance/current/system");
+    await page.reload();
+    await expect(html).toHaveAttribute("data-theme", "current");
     await expect(html).not.toHaveClass("dark");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(html).toHaveClass("dark");
@@ -87,25 +80,36 @@ for (const origin of [chat, app]) {
 
 test.describe("browser localization", () => {
   test.use({ locale: "uk-UA" });
-  test("localizes Applications, rooms, memory and embedded Work Chat", async ({ page }) => {
+  test("localizes Applications, rooms, memory and embedded Work Chat", async ({
+    page,
+    request,
+  }) => {
+    await request.get("http://127.0.0.1:9141/appearance/everruns/dark");
     await page.goto(app);
     await expect(page.locator("html")).toHaveAttribute("lang", "uk-UA");
-    await expect(page.getByRole("link", { name: "Огляд", exact: true })).toBeVisible();
-    await page.getByText("Вигляд", { exact: true }).click();
-    await page.getByLabel("Тема", { exact: true }).selectOption("everruns");
-    await page.getByLabel("Колірний режим").selectOption("dark");
-    await page.getByRole("link", { name: /Team/ }).click();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Навігація застосунку", exact: true })
+        .getByRole("link", { name: "Огляд", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Team", exact: true }).click();
     await expect(page.getByLabel("Написати в кімнату")).toBeVisible();
     await expect(page.getByRole("button", { name: "Надіслати повідомлення" })).toBeVisible();
-    await page.getByRole("link", { name: "Огляд", exact: true }).click();
-    await page.getByRole("link", { name: /Notes/ }).click();
+    await page
+      .getByRole("navigation", { name: "Навігація застосунку", exact: true })
+      .getByRole("link", { name: "Огляд", exact: true })
+      .click();
+    await page.getByRole("link", { name: "Notes", exact: true }).click();
     await expect(page.getByLabel("Новий файл")).toBeVisible();
-    await page.getByRole("link", { name: "Огляд", exact: true }).click();
-    await page.getByRole("link", { name: /Research/ }).click();
+    await page
+      .getByRole("navigation", { name: "Навігація застосунку", exact: true })
+      .getByRole("link", { name: "Огляд", exact: true })
+      .click();
+    await page.getByRole("link", { name: "Research", exact: true }).click();
     await expect(page.getByLabel("Повідомлення", { exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "everruns");
     await expect(page.locator("html")).toHaveClass("dark");
-    await expect(page.getByText("Вигляд", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("Вигляд", { exact: true })).toHaveCount(0);
   });
   test("localizes question controls and preserves authored choices and submitted answers", async ({
     page,
@@ -158,16 +162,14 @@ test.describe("browser localization", () => {
         ],
       });
   });
-  test("localizes standalone chat on mobile with keyboard-accessible settings", async ({
+  test("localizes standalone chat on mobile with publisher appearance", async ({
     page,
+    request,
   }, testInfo) => {
+    await request.get("http://127.0.0.1:9141/appearance/chatgpt/dark");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(chat);
     await expect(page.getByLabel("Повідомлення", { exact: true })).toBeVisible();
-    await page.getByText("Вигляд", { exact: true }).focus();
-    await page.keyboard.press("Enter");
-    await page.getByLabel("Тема", { exact: true }).selectOption("chatgpt");
-    await page.getByLabel("Колірний режим").selectOption("dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "chatgpt");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,

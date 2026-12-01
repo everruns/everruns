@@ -1,11 +1,18 @@
 "use client";
 import { usePresentation } from "../presentation/provider";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Appearance } from "./appearance";
 import { Chat } from "./chat";
+import { ApplicationNavigation, type Resource } from "./application-navigation";
+import {
+  FileWorkspace,
+  RoomMessage as SharedRoomMessage,
+  RoomFeed,
+  RoomComposer,
+  type WorkspaceFileSource,
+} from "@everruns/workspace-ui";
+import { MarkdownRenderer } from "@everruns/workspace-ui/markdown";
 
-type Resource = { slug: string; name: string; kind: "chat" | "room" | "memory"; writable: boolean };
 type Manifest = { name: string; description: string; resources: Resource[] };
 type RuntimeRoom = { slug: string; name: string; visibility: string };
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -39,54 +46,12 @@ export function Application({ config }: { config: { name: string; description: s
       ? { slug: roomSlug, name: roomSlug, kind: "room" as const, writable: false }
       : undefined);
   return (
-    <div className="application-shell">
-      <header className="application-header">
-        <a className="application-wordmark" href="/">
-          <span className="application-mark">{config.name.slice(0, 1)}</span>
-          {config.name}
-        </a>
-        <Appearance />
-        <nav aria-label={t("Application navigation")}>
-          <a href="/" aria-current={pathname === "/" ? "page" : undefined}>
-            {t("Overview")}
-          </a>
-          <a href="/rooms" aria-current={pathname === "/rooms" ? "page" : undefined}>
-            {t("Rooms")}
-          </a>
-          {Object.entries(group).map(([kind, label]) => {
-            const resources = manifest?.resources.filter((r) => r.kind === kind) ?? [];
-            return resources.length > 0 ? (
-              <label key={kind} className="application-nav-group">
-                <span>{t(label)}</span>
-                <select
-                  aria-label={t(label)}
-                  value={selected?.kind === kind ? href(selected) : ""}
-                  onChange={(e) => {
-                    if (e.target.value) location.assign(e.target.value);
-                  }}
-                >
-                  <option value="">{t("Choose…")}</option>
-                  {resources.map((r) => (
-                    <option key={r.slug} value={href(r)}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null;
-          })}
-        </nav>
-        {manifest && (
-          <button
-            onClick={async () => {
-              await fetch("/auth/logout", { method: "POST" });
-              location.reload();
-            }}
-          >
-            {t("Sign out")}
-          </button>
-        )}
-      </header>
+    <ApplicationNavigation
+      name={config.name}
+      resources={manifest?.resources ?? []}
+      pathname={pathname}
+      signedIn={!!manifest}
+    >
       {error ? (
         <section className="application-welcome">
           <span className="application-eyebrow">
@@ -106,7 +71,7 @@ export function Application({ config }: { config: { name: string; description: s
       ) : pathname === "/rooms" ? (
         <ApplicationRooms />
       ) : selected?.kind === "chat" ? (
-        <ApplicationChat resource={selected} />
+        <ApplicationChat key={selected.slug} resource={selected} />
       ) : selected?.kind === "room" ? (
         <ApplicationRoom key={selected.slug} resource={selected} />
       ) : selected?.kind === "memory" ? (
@@ -155,7 +120,7 @@ export function Application({ config }: { config: { name: string; description: s
           })}
         </section>
       )}
-    </div>
+    </ApplicationNavigation>
   );
 }
 
@@ -352,8 +317,7 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
       clearInterval(timer);
     };
   }, [route]);
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
+  async function send() {
     if (!text.trim() || busy) return;
     setBusy(true);
     setError("");
@@ -433,109 +397,83 @@ function ApplicationRoom({ resource }: { resource: Resource }) {
             {t("No messages yet. Post a message, or mention an agent using @handle.")}
           </p>
         )}
-        {messages.map((m) => (
-          <article key={m.id} className="application-message">
-            <header>
-              <strong>{m.author?.display_name ?? t("Room")}</strong>
-              {participantKind(m.author?.kind) && (
-                <span className="application-author-kind">
-                  {t(participantKind(m.author?.kind))}
-                </span>
+        <RoomFeed label={t("Messages")}>
+          {messages.map((m) => (
+            <SharedRoomMessage
+              key={m.id}
+              name={m.author?.display_name ?? t("Room")}
+              kind={
+                participantKind(m.author?.kind) ? (
+                  <span className="application-author-kind">
+                    {t(participantKind(m.author?.kind))}
+                  </span>
+                ) : undefined
+              }
+              dateTime={m.created_at}
+              time={new Date(m.created_at).toLocaleString(locale)}
+              actions={
+                !thread &&
+                !m.deleted && (
+                  <button onClick={() => setThread(m)}>
+                    {m.reply_count
+                      ? t("Replies: {count}", {
+                          count: new Intl.NumberFormat(locale).format(m.reply_count),
+                        })
+                      : t("Reply")}
+                  </button>
+                )
+              }
+            >
+              {m.deleted ? (
+                <p>{t("Message deleted")}</p>
+              ) : (
+                <MarkdownRenderer>{m.text}</MarkdownRenderer>
               )}
-              <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleString(locale)}</time>
-            </header>
-            <p>{m.deleted ? t("Message deleted") : m.text}</p>
-            {!thread && !m.deleted && (
-              <button onClick={() => setThread(m)}>
-                {m.reply_count
-                  ? t("Replies: {count}", {
-                      count: new Intl.NumberFormat(locale).format(m.reply_count),
-                    })
-                  : t("Reply")}
-              </button>
-            )}
-          </article>
-        ))}
+            </SharedRoomMessage>
+          ))}
+        </RoomFeed>
       </div>
-      <form onSubmit={send} className="application-composer">
-        <label htmlFor="room-message">
-          {thread ? t("Reply to thread") : t("Message the room")}
-        </label>
-        <textarea
-          id="room-message"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={40000}
-          rows={3}
-          placeholder={t("Write a message. Mention @handle to invite an agent.")}
-        />
-        <button className="primary" disabled={busy || !text.trim()}>
-          {busy ? t("Sending…") : t("Send message")}
-        </button>
-      </form>
+      <RoomComposer
+        className="application-composer"
+        value={text}
+        onValueChange={setText}
+        onSubmit={send}
+        label={thread ? t("Reply to thread") : t("Message the room")}
+        submitLabel={busy ? t("Sending…") : t("Send message")}
+        busy={busy}
+        maxLength={40000}
+        placeholder={t("Write a message. Mention @handle to invite an agent.")}
+      />
     </section>
   );
 }
-type MemoryFile = { path: string; is_directory: boolean; size_bytes: number };
 function ApplicationMemory({ resource }: { resource: Resource }) {
   const { t } = usePresentation();
-  const [directory, setDirectory] = useState("/"),
-    [files, setFiles] = useState<MemoryFile[]>([]),
-    [selected, setSelected] = useState<string>(),
-    [content, setContent] = useState(""),
-    [newName, setNewName] = useState(""),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [saved, setSaved] = useState(false);
-  const base = `memory/${resource.slug}`;
-  const reload = () =>
-    request<{ files: MemoryFile[] }>(`${base}?path=${encodeURIComponent(directory)}`).then((data) =>
-      setFiles(data.files),
-    );
-  useEffect(() => {
-    void reload().catch((e) => setError(e.message));
-  }, [base, directory]);
-  async function open(file: MemoryFile) {
-    setError("");
-    setSaved(false);
-    if (file.is_directory) {
-      setDirectory(file.path);
-      setSelected(undefined);
-      return;
-    }
-    try {
-      const data = await request<{ content: string }>(
-        `${base}?path=${encodeURIComponent(file.path)}&file=true`,
-      );
-      setSelected(file.path);
-      setContent(data.content);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  async function write(create: boolean) {
-    setBusy(true);
-    setError("");
-    setSaved(false);
-    try {
-      const path = create ? `${directory.replace(/\/$/, "")}/${newName}` : selected;
-      if (!path) return;
-      await request(base, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path, content: create ? "" : content, create }),
-      });
-      setNewName("");
-      setSelected(path);
-      if (create) setContent("");
-      setSaved(true);
-      await reload();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const source = useMemo<WorkspaceFileSource>(() => {
+    const base = `memory/${resource.slug}`;
+    return {
+      key: base,
+      list: async (path) =>
+        (
+          await request<{ files: import("@everruns/workspace-ui").WorkspaceFile[] }>(
+            `${base}?path=${encodeURIComponent(path)}`,
+          )
+        ).files,
+      read: (path) => request(`${base}?path=${encodeURIComponent(path)}&file=true`),
+      writes: resource.writable
+        ? {
+            save: (path, content, create) =>
+              request(base, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path, content, create }),
+              }),
+            remove: (path) =>
+              request(`${base}?path=${encodeURIComponent(path)}`, { method: "DELETE" }),
+          }
+        : undefined,
+    };
+  }, [resource.slug, resource.writable]);
   return (
     <section className="application-memory">
       <header>
@@ -545,103 +483,11 @@ function ApplicationMemory({ resource }: { resource: Resource }) {
         <h1>{resource.name}</h1>
         <p>{t("Files shared with this application’s people and agents.")}</p>
       </header>
-      {error && <p role="alert">{t(error)}</p>}
-      <div className="application-memory-browser">
-        <aside>
-          <div className="application-path">
-            <button
-              disabled={directory === "/"}
-              onClick={() => {
-                setDirectory(directory.slice(0, directory.lastIndexOf("/")) || "/");
-                setSelected(undefined);
-              }}
-            >
-              ↑
-            </button>
-            <code>{directory}</code>
-          </div>
-          {files.length === 0 && <p>{t("No files in this folder.")}</p>}
-          {files.map((f) => (
-            <button
-              key={f.path}
-              className={selected === f.path ? "selected" : ""}
-              onClick={() => void open(f)}
-            >
-              {f.is_directory ? "▸ " : ""}
-              {f.path.split("/").pop()}
-            </button>
-          ))}
-          {resource.writable && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void write(true);
-              }}
-            >
-              <label htmlFor="new-file">{t("New file")}</label>
-              <input
-                id="new-file"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="notes.md"
-                maxLength={200}
-              />
-              <button disabled={busy || !newName.trim()}>{t("Create file")}</button>
-            </form>
-          )}
-        </aside>
-        <div className="application-memory-editor">
-          {selected ? (
-            <>
-              <h2>{selected}</h2>
-              <textarea
-                aria-label={t("File content")}
-                readOnly={!resource.writable}
-                value={content}
-                onChange={(e) => {
-                  setContent(e.target.value);
-                  setSaved(false);
-                }}
-                spellCheck={false}
-              />
-              {resource.writable && (
-                <div className="application-actions">
-                  <button className="primary" disabled={busy} onClick={() => void write(false)}>
-                    {t("Save changes")}
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={async () => {
-                      if (!confirm(t("Delete {name}?", { name: selected }))) return;
-                      setBusy(true);
-                      try {
-                        await request(`${base}?path=${encodeURIComponent(selected)}`, {
-                          method: "DELETE",
-                        });
-                        setSelected(undefined);
-                        await reload();
-                      } catch (e) {
-                        setError((e as Error).message);
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    {t("Delete file")}
-                  </button>
-                  {saved && <span role="status">{t("Saved")}</span>}
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="application-empty">
-              {resource.writable
-                ? t("Select a file to read or edit.")
-                : t("Select a file to read.")}
-            </p>
-          )}
-        </div>
-      </div>
+      <FileWorkspace
+        source={source}
+        t={t}
+        confirmDelete={(path) => confirm(t("Delete {name}?", { name: path }))}
+      />
     </section>
   );
 }

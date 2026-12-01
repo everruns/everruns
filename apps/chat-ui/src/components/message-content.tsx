@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useId } from "react";
-import { Streamdown } from "streamdown";
+import { MarkdownRenderer } from "@everruns/workspace-ui/markdown";
 import { artifactPath } from "./artifact-path";
 import "@everruns/generative-ui/styles.css";
 
@@ -23,25 +23,18 @@ export function MessageContent({
 }) {
   const messageId = useId();
   const markdown = (content: string, key: string) => (
-    <Streamdown
+    <MarkdownRenderer
       key={key}
-      components={{
-        a: ({ href, children, ...props }) => {
-          const path = onFile ? artifactPath(href) : null;
-          return path ? (
-            <button className="artifact-link" onClick={() => onFile?.(path)}>
-              {children}
-            </button>
-          ) : (
-            <a {...props} href={href}>
-              {children}
-            </a>
-          );
-        },
+      isAnimating={streaming}
+      onLink={(href) => {
+        const path = onFile ? artifactPath(href) : null;
+        if (!path) return false;
+        onFile?.(path);
+        return true;
       }}
     >
       {content}
-    </Streamdown>
+    </MarkdownRenderer>
   );
   return /^(?:`{3,}|~{3,})(?:openui|a2ui)(?:\s|$)/m.test(text) ? (
     <Widgets
