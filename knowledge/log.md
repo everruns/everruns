@@ -1,5 +1,9 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-01
+
+- [Slack integration](integrations/slack-integration.md): user edits become correction inputs in the original conversation, with per-edit retry deduplication and display-only updates suppressed.
+
 ## 2026-11-30
 
 - [Agent packages](runtime-resources/agent-packages.md) and

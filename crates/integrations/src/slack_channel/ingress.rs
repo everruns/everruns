@@ -114,7 +114,8 @@ impl HttpIngress<'_> {
                 self.api,
             )
             .map_err(ingress_error)?;
-        let ingress = client.receive_with_context(&raw).map_err(ingress_error)?;
+        let mut ingress = client.receive_with_context(&raw).map_err(ingress_error)?;
+        suppress_unchanged_edits(&mut ingress, &value);
         Ok(VerifiedHttpIngress::Events {
             team: team.into(),
             ingress: Box::new(ingress),
@@ -285,4 +286,21 @@ pub fn provider_attachments(
             }
         })
         .collect()
+}
+
+/// Slack also emits message_changed for link unfurls and other display updates.
+/// Only authored text/file changes should prompt another agent turn. Call only
+/// after transport verification; missing previous content keeps a real edit.
+pub fn suppress_unchanged_edits(ingress: &mut channelkit_slack::SlackIngress, envelope: &Value) {
+    let event = &envelope["event"];
+    if event["subtype"] == "message_changed"
+        && event["previous_message"].is_object()
+        && event["message"]["text"] == event["previous_message"]["text"]
+        && event["message"]["files"] == event["previous_message"]["files"]
+    {
+        ingress
+            .ingress
+            .events
+            .retain(|event| !matches!(event.kind, EventKind::Updated(_)));
+    }
 }
