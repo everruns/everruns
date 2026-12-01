@@ -101,3 +101,5 @@ Give the user the agent link (the `ui_link` a read returns), the
 test session link, what the agent can do now, and anything you chose for them
 (model, capabilities). If the agent should live in a repository, continue with
 [agents-as-files.md](agents-as-files.md).
+
+For reusable packages with destination-specific setup, read [agent-templates.md](agent-templates.md).

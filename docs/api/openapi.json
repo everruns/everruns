@@ -10070,6 +10070,135 @@
         }
       }
     },
+    "/v1/platform/agents/{agent_id}/setup": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Inspect an agent adoption",
+        "description": "Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.",
+        "operationId": "get_agent_setup",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      },
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Save or finish an agent adoption with an expected revision",
+        "description": "Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; connect and publish channels and enable schedules through their normal controls.",
+        "operationId": "save_agent_setup",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupAnswers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/agents/{agent_id}/setup/start": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Start a configured agent adoption",
+        "description": "Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.",
+        "operationId": "start_agent_setup",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/agents/{agent_id}/source": {
       "get": {
         "tags": [
@@ -10224,6 +10353,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AgentSourceAccounts"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/agents/{agent_id}/source/adopt": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Adopt a reviewed GitHub template as a new paused agent",
+        "description": "Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",
+        "operationId": "adopt_agent_source",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
                 }
               }
             }
@@ -65826,6 +66004,17 @@
             "description": "Portable format version. Currently 1; omitted values default to 1.",
             "minimum": 0
           },
+          "setup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Setup",
+                "description": "Guided adoption contract. Hosts must resolve it before executing this template."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "short_description": {
             "type": [
               "string",
@@ -74835,6 +75024,13 @@
               "type": "string"
             },
             "description": "Secret names the agent's MCP servers reference."
+          },
+          "service_connections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Connection providers required on the agent's service identity."
           }
         },
         "additionalProperties": false
@@ -82892,6 +83088,106 @@
         },
         "additionalProperties": false
       },
+      "Setup": {
+        "type": "object",
+        "required": [
+          "version",
+          "inputs"
+        ],
+        "properties": {
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupBinding"
+            },
+            "description": "Explicit JSON pointers into authored configuration; never credentials or host bindings."
+          },
+          "conversations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupConversation"
+            },
+            "description": "Local Slack conversation bindings. They are applied by the host, never exported as credentials."
+          },
+          "guidance": {
+            "type": "string",
+            "description": "Optional author guidance displayed as text, never executed."
+          },
+          "inputs": {
+            "description": "Object JSON Schema. Remote references and executable form widgets are forbidden."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupAnswers": {
+        "type": "object",
+        "required": [
+          "revision",
+          "answers"
+        ],
+        "properties": {
+          "answers": {},
+          "finish": {
+            "type": "boolean",
+            "description": "Validate and install configured behavior. The agent stays paused for explicit activation."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupBinding": {
+        "type": "object",
+        "required": [
+          "input",
+          "path"
+        ],
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "repository_access": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Map repository names to repository capability entries with the stated access."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupConversation": {
+        "type": "object",
+        "required": [
+          "input",
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "ShardNodeDetail": {
         "type": "object",
         "description": "One node's detail.",
@@ -83438,6 +83734,23 @@
             "description": "The API value (e.g., \"flex\", \"priority\")"
           }
         }
+      },
+      "StartSetupRequest": {
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "confirm_unchecked": {
+            "type": "boolean",
+            "description": "Acknowledge secure secret setup without ever reading or submitting a secret value."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
       },
       "StatRequest": {
         "type": "object",

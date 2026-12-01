@@ -55,17 +55,6 @@ pub(crate) type MigrationFn =
 type BackgroundTaskFn =
     Box<dyn FnOnce(ServerContext) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
 
-fn spawn_background_tasks(
-    supervisor: &mut TaskSupervisor,
-    server_context: &ServerContext,
-    background_tasks: Vec<BackgroundTaskFn>,
-) {
-    for task_fn in background_tasks {
-        let ctx = server_context.clone();
-        supervisor.track("custom_background_task", tokio::spawn(task_fn(ctx)));
-    }
-}
-
 // =========================================================================
 // ServerContext
 // =========================================================================
@@ -1094,6 +1083,7 @@ impl ServerAppBuilder {
         let mut api_routes = Router::new()
             .merge(api::agent_examples::routes(agent_examples_state))
             .merge(api::agents::routes(agents_state))
+            .merge(api::agent_packages::routes(api_state.clone()))
             .merge(api::agent_credentials::routes(api_state.clone()))
             .merge(api::credentials::routes(api_state.clone()))
             .merge(api::github_apps::agent_routes(api_state.clone()))
@@ -1487,7 +1477,7 @@ impl ServerAppBuilder {
         )
         .await;
         // -- Custom background tasks --
-        spawn_background_tasks(&mut supervisor, &server_context, self.background_tasks);
+        background::spawn_background_tasks(&mut supervisor, &server_context, self.background_tasks);
 
         // =====================================================================
         // Phase 8: Start HTTP server

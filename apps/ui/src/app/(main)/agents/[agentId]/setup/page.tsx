@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useAgent } from "@/hooks/use-agents";
 import { usePageTitle } from "@/hooks";
 import { AgentTemplateSetup } from "@/components/agents/agent-template-setup";
+import { AgentPackageSetup } from "@/components/agents/agent-package-setup";
 import { PageContainer, PageMasthead, BackLink } from "@/components/layout";
 import { getDisplayName } from "@/lib/entity-lifecycle";
 
@@ -30,7 +31,11 @@ export default function AgentSetupPage({ params }: { params: Promise<{ agentId: 
         }
       />
       <div className="max-w-2xl">
-        <AgentTemplateSetup agentId={agentId} templateName={template} />
+        {template ? (
+          <AgentTemplateSetup agentId={agentId} templateName={template} />
+        ) : (
+          <AgentPackageSetup agentId={agentId} />
+        )}
       </div>
     </PageContainer>
   );

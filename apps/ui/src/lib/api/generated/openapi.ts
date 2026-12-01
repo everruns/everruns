@@ -2538,6 +2538,50 @@ export interface paths {
     patch: operations["update_agent_script"];
     trace?: never;
   };
+  "/v1/platform/agents/{agent_id}/setup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Inspect an agent adoption
+     * @description Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.
+     */
+    get: operations["get_agent_setup"];
+    /**
+     * Save or finish an agent adoption with an expected revision
+     * @description Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; connect and publish channels and enable schedules through their normal controls.
+     */
+    put: operations["save_agent_setup"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/agents/{agent_id}/setup/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start a configured agent adoption
+     * @description Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.
+     */
+    post: operations["start_agent_setup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/agents/{agent_id}/source": {
     parameters: {
       query?: never;
@@ -2580,6 +2624,26 @@ export interface paths {
     get: operations["list_agent_source_accounts"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/agents/{agent_id}/source/adopt": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Adopt a reviewed GitHub template as a new paused agent
+     * @description Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.
+     */
+    post: operations["adopt_agent_source"];
     delete?: never;
     options?: never;
     head?: never;
@@ -24729,6 +24793,7 @@ export interface components {
        * @description Portable format version. Currently 1; omitted values default to 1.
        */
       schema_version?: number;
+      setup?: components["schemas"]["Setup"] | null;
       /** @description Optional short description for agent discovery surfaces. */
       short_description?: string | null;
       /** @description Package-relative skill folders including SKILL.md and supporting assets. */
@@ -29770,6 +29835,8 @@ export interface components {
       providers?: string[];
       /** @description Secret names the agent's MCP servers reference. */
       secrets?: string[];
+      /** @description Connection providers required on the agent's service identity. */
+      service_connections?: string[];
     };
     /** @description Response body for the `resolve_org` operation. */
     ResolveOrgResponse: {
@@ -34058,6 +34125,36 @@ export interface components {
       pinned?: boolean | null;
       title?: string | null;
     };
+    Setup: {
+      /** @description Explicit JSON pointers into authored configuration; never credentials or host bindings. */
+      bindings?: components["schemas"]["SetupBinding"][];
+      /** @description Local Slack conversation bindings. They are applied by the host, never exported as credentials. */
+      conversations?: components["schemas"]["SetupConversation"][];
+      /** @description Optional author guidance displayed as text, never executed. */
+      guidance?: string;
+      /** @description Object JSON Schema. Remote references and executable form widgets are forbidden. */
+      inputs: unknown;
+      /** Format: int32 */
+      version: number;
+    };
+    SetupAnswers: {
+      answers: unknown;
+      /** @description Validate and install configured behavior. The agent stays paused for explicit activation. */
+      finish?: boolean;
+      /** Format: int64 */
+      revision: number;
+    };
+    SetupBinding: {
+      input: string;
+      path: string;
+      /** @description Map repository names to repository capability entries with the stated access. */
+      repository_access?: string | null;
+    };
+    SetupConversation: {
+      channel: string;
+      input: string;
+      triggers?: string[];
+    };
     /** @description One node's detail. */
     ShardNodeDetail: {
       /**
@@ -34361,6 +34458,12 @@ export interface components {
       name: string;
       /** @description The API value (e.g., "flex", "priority") */
       value: components["schemas"]["Speed"];
+    };
+    StartSetupRequest: {
+      /** @description Acknowledge secure secret setup without ever reading or submitting a secret value. */
+      confirm_unchecked?: boolean;
+      /** Format: int64 */
+      revision: number;
     };
     StatRequest: {
       path: string;
@@ -47419,6 +47522,83 @@ export interface operations {
       };
     };
   };
+  get_agent_setup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  save_agent_setup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetupAnswers"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  start_agent_setup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartSetupRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
   get_agent_source: {
     parameters: {
       query?: never;
@@ -47511,6 +47691,33 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AgentSourceAccounts"];
+        };
+      };
+    };
+  };
+  adopt_agent_source: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConnectSourceRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Agent"];
         };
       };
     };

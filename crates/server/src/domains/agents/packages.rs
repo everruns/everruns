@@ -300,6 +300,9 @@ async fn export_inner(
     team: TeamExport,
 ) -> Result<AgentPackage, CommandError> {
     let agent = GetAgent { id: id.into() }.run(ctx).await?;
+    if let Some(template) = super::package_setup::original_template(ctx, &agent).await? {
+        return Ok(template);
+    }
     let mut value = serde_json::to_value(&agent).map_err(|e| CommandError::internal(e.into()))?;
     let object = value.as_object_mut().expect("agent object");
     let allowed = [
@@ -1013,6 +1016,9 @@ pub async fn apply(
     package: &AgentPackage,
     target: Option<&str>,
 ) -> Result<(Agent, bool), CommandError> {
+    if package.manifest.setup.is_some() {
+        return super::package_setup::stage(ctx, package, target).await;
+    }
     let m = &package.manifest;
     if m.agents.is_empty() && m.members.as_ref().is_none_or(Vec::is_empty) {
         // Boxed: the import future is large and callers nest it deeply.
@@ -1388,6 +1394,9 @@ impl Command for ValidateAgentPackage {
                 // Preview only authored values and file digests, never asset bodies
                 // or resolved destination credentials. Available even if binding fails.
                 let preview = package.canonical().map_err(package_error)?;
+                if package.manifest.setup.is_some() {
+                    return super::package_setup::preview(ctx, &package, preview).await;
+                }
                 match async {
                     request(ctx, &package).await?;
                     let lead = destination(ctx, &package, self.0.target.as_deref()).await?;

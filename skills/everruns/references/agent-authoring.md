@@ -166,3 +166,5 @@ Use [execution-options.md](execution-options.md) when selecting native tools,
 Bashkit, Monty Python Code Mode or a full session sandbox. Bashkit already
 provides Python; choose Monty for its Python tool interface and durable
 program continuations, not for language availability.
+
+For reusable packages with destination-specific setup, read [agent-templates.md](agent-templates.md).

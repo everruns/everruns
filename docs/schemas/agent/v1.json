@@ -448,6 +448,17 @@
           ],
           "default": 1
         },
+        "setup": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/Setup",
+              "description": "Guided adoption contract. Hosts must resolve it before executing this template."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "short_description": {
           "type": [
             "string",
@@ -788,6 +799,13 @@
             "type": "string"
           },
           "description": "Secret names the agent's MCP servers reference."
+        },
+        "service_connections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Connection providers required on the agent's service identity."
         }
       },
       "additionalProperties": false
@@ -909,6 +927,87 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Setup": {
+      "type": "object",
+      "required": [
+        "version",
+        "inputs"
+      ],
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupBinding"
+          },
+          "description": "Explicit JSON pointers into authored configuration; never credentials or host bindings."
+        },
+        "conversations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupConversation"
+          },
+          "description": "Local Slack conversation bindings. They are applied by the host, never exported as credentials."
+        },
+        "guidance": {
+          "type": "string",
+          "description": "Optional author guidance displayed as text, never executed."
+        },
+        "inputs": {
+          "description": "Object JSON Schema. Remote references and executable form widgets are forbidden."
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "SetupBinding": {
+      "type": "object",
+      "required": [
+        "input",
+        "path"
+      ],
+      "properties": {
+        "input": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "repository_access": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Map repository names to repository capability entries with the stated access."
+        }
+      },
+      "additionalProperties": false
+    },
+    "SetupConversation": {
+      "type": "object",
+      "required": [
+        "input",
+        "channel"
+      ],
+      "properties": {
+        "channel": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

@@ -623,7 +623,19 @@ async fn begin_install(
     // could publish it by hand: publishing is a dangerous agent action and
     // installing is not. Decided now, with the caller in hand, because the
     // callback is unauthenticated.
-    provisioned.publish_on_install = may_publish;
+    // Adoption owns the final publication step. OAuth may finish while setup is
+    // still being filled in; consent must not expose the provisional agent.
+    let adopting = state
+        .slack
+        .db
+        .get_agent_package_setup(org.org_id, app.agent_internal_id)
+        .await
+        .map_err(|_| {
+            ErrorResponse::new("Could not check agent setup")
+                .into_response(StatusCode::SERVICE_UNAVAILABLE)
+        })?
+        .is_some_and(|setup| setup["started"] != true);
+    provisioned.publish_on_install = may_publish && !adopting;
     config.provisioned_app = Some(provisioned);
 
     persist(&state, endpoint.internal_id, &config).await?;

@@ -27,6 +27,8 @@ mod fs;
 pub use assets::{ALLOWED_DOT_ENTRIES, DENIED_DOT_ENTRIES};
 mod diff;
 pub use diff::Change;
+mod setup;
+pub use setup::{Setup, SetupBinding, SetupConversation};
 
 use crate::{InitialFile, ScopedMcpServers, network_access::NetworkAccessList};
 use everruns_contracts::{
@@ -178,6 +180,9 @@ pub struct Requirements {
     /// Organization connections (accounts) the agent uses, such as a Sandbox provider.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<RequiredConnection>,
+    /// Connection providers required on the agent's service identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_connections: Vec<String>,
     /// The GitHub App permissions the agent's capabilities need.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github: Option<RequiredGitHub>,
@@ -247,6 +252,9 @@ fn version() -> u32 {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Manifest {
+    /// Guided adoption contract. Hosts must resolve it before executing this template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Setup>,
     /// Locale-keyed display overlays; identifiers and execution instructions are unchanged.
     #[serde(
         default,
@@ -714,6 +722,13 @@ impl AgentPackage {
             })
         };
         let m = &self.manifest;
+        if let Some(setup) = &m.setup
+            && let Err(error) = setup.validate()
+        {
+            for diagnostic in error.0 {
+                fail(diagnostic.path, &diagnostic.message);
+            }
+        }
         if let Err(message) = m.localizations.validate() {
             fail("localizations".into(), &message);
         }
@@ -898,6 +913,7 @@ impl AgentPackage {
         let requires = &m.requires;
         if requires.providers.len()
             + requires.connections.len()
+            + requires.service_connections.len()
             + requires.channels.len()
             + requires.secrets.len()
             > MAX_REQUIREMENTS
@@ -907,6 +923,7 @@ impl AgentPackage {
         for name in requires
             .providers
             .iter()
+            .chain(requires.service_connections.iter())
             .chain(requires.secrets.iter())
             .chain(requires.connections.iter().map(|c| &c.provider))
             .chain(requires.connections.iter().map(|c| &c.name))
@@ -1101,6 +1118,12 @@ impl AgentPackage {
         }
         for agent in &m.agents {
             let path = format!("agents.{}", agent.name);
+            if agent.setup.is_some() {
+                fail(
+                    path.clone(),
+                    "declare setup on the team lead, not a bundled agent",
+                );
+            }
             if agent.name == m.name {
                 fail(
                     path.clone(),

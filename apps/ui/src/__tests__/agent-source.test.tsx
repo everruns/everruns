@@ -5,6 +5,8 @@ import { AgentSourcePanel } from "@/components/agents/agent-source";
 import * as api from "@/lib/api/agent-source";
 
 jest.mock("@/lib/api/agent-source");
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 let mockCanManage = true;
 jest.mock("@/hooks/use-policies", () => ({
   usePolicies: () => ({ can: () => mockCanManage }),
@@ -86,6 +88,46 @@ beforeEach(() => {
     branches: ["main"],
     paths: ["agents/"],
   });
+});
+it("adopts a reviewed template snapshot and opens setup without enabling sync", async () => {
+  mocked.previewAgentSource.mockResolvedValue({
+    valid: true,
+    preview: {
+      name: "maintenance",
+      instructions: "Maintain",
+      capabilities: {},
+      files: {},
+      setup: {
+        version: 1,
+        guidance: "Choose targets",
+        inputs: { type: "object", properties: {} },
+        bindings: [],
+      },
+    },
+    commit: "b".repeat(40),
+    agent_digest: "base",
+    changes: [],
+  });
+  mocked.adoptAgentSource.mockResolvedValue({ id: "agent_adopted" } as never);
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Sync from GitHub" }));
+  fireEvent.click(await screen.findByLabelText("Repository"));
+  fireEvent.pointerDown(await screen.findByRole("option", { name: "acme/agents" }), {
+    pointerType: "mouse",
+    button: 0,
+  });
+  fireEvent.click(await screen.findByRole("option", { name: "acme/agents" }));
+  await waitFor(() => expect(screen.getByLabelText("Branch")).toHaveValue("main"));
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Adopt template" }));
+  await waitFor(() =>
+    expect(mocked.adoptAgentSource).toHaveBeenCalledWith(
+      "agent_1",
+      expect.objectContaining({ commit: "b".repeat(40), agent_digest: "base" }),
+    ),
+  );
+  expect(mocked.connectAgentSource).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith("/agents/agent_adopted/setup");
 });
 it("requires a valid preview and sends the exact reviewed commit when enabling sync", async () => {
   mocked.previewAgentSource.mockResolvedValue({

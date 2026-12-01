@@ -202,3 +202,101 @@ async fn validation_reports_requirements_without_refusing_the_package() {
     assert_eq!(status("secret"), Some(json!("unchecked")));
     let _ = id;
 }
+
+#[tokio::test]
+async fn github_template_adoption_keeps_provenance_without_binding_sync() {
+    let (ctx, remote, id) = setup().await;
+    package_toml(&remote, 'a', "Use the configured owner", "[setup]\nversion=1\n[setup.inputs]\ntype='object'\nrequired=['owner']\n[setup.inputs.properties.owner]\ntype='string'\n").await;
+    let preview = PreviewAgentSource {
+        agent_id: id.clone(),
+        req: location(),
+        github_account: None,
+    }
+    .run(&ctx)
+    .await
+    .unwrap();
+    assert_eq!(preview["valid"], true, "{preview}");
+    let request = || ConnectSourceRequest {
+        mode: SourceMode::Pull,
+        location: location(),
+        github_account: None,
+        commit: preview["commit"].as_str().unwrap().into(),
+        agent_digest: preview["agent_digest"].as_str().unwrap().into(),
+        expected_generation: None,
+    };
+    let mut stale = request();
+    stale.commit = "0".repeat(40);
+    assert!(
+        AdoptAgentSource {
+            agent_id: id.clone(),
+            req: stale
+        }
+        .run(&ctx)
+        .await
+        .is_err()
+    );
+    let adopted = AdoptAgentSource {
+        agent_id: id,
+        req: request(),
+    }
+    .run(&ctx)
+    .await
+    .unwrap();
+    assert!(adopted.exposures_suspended);
+    assert!(
+        ctx.db
+            .get_agent_source(ctx.org_id(), adopted.internal_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let state = ctx
+        .db
+        .get_agent_package_setup(ctx.org_id(), adopted.internal_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(state["provenance"]["commit"], preview["commit"]);
+    assert!(
+        remote
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .all(|request| { matches!(request.method.as_str(), "GET" | "HEAD") }),
+        "snapshot adoption must not write to GitHub"
+    );
+    let outside = Ctx::minimal_for_test(
+        Caller::internal(everruns_core::DEFAULT_ORG_ID + 1),
+        ctx.db.clone(),
+        None,
+    );
+    let error = super::super::package_setup::GetAgentSetup {
+        agent_id: adopted.public_id.to_string(),
+    }
+    .run(&outside)
+    .await
+    .unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::NOT_FOUND);
+    let readonly = Ctx::minimal_for_test(
+        Caller {
+            read_only: true,
+            is_internal: false,
+            ..ctx.caller.clone()
+        },
+        ctx.db.clone(),
+        None,
+    );
+    let error = super::super::package_setup::SaveAgentSetup {
+        agent_id: adopted.public_id.to_string(),
+        req: super::super::package_setup::SetupAnswers {
+            revision: 1,
+            answers: json!({"owner":"operator"}),
+            finish: false,
+        },
+    }
+    .run(&readonly)
+    .await
+    .unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::FORBIDDEN);
+}

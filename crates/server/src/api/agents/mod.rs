@@ -16,7 +16,7 @@ use crate::storage::StorageBackend;
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{Path, Query, State},
     http::{StatusCode, header},
     response::Response,
     routing::{get, post},
@@ -225,24 +225,6 @@ pub fn routes(state: AppState) -> Router {
         .route("/v1/platform/agents", post(create_agent).get(list_agents))
         .route("/v1/platform/agents/check-name", get(check_agent_name))
         .route("/v1/platform/agents/config", get(agent_config))
-        .route(
-            "/v1/platform/agents/import",
-            post(import_agent).layer(DefaultBodyLimit::max(
-                everruns_core::agent_package::MAX_PACKAGE_BYTES,
-            )),
-        )
-        .route(
-            "/v1/platform/agents/validate",
-            post(validate_agent_package).layer(DefaultBodyLimit::max(
-                everruns_core::agent_package::MAX_PACKAGE_BYTES,
-            )),
-        )
-        .route(
-            "/v1/platform/agents/diff",
-            post(diff_agent_package).layer(DefaultBodyLimit::max(
-                everruns_core::agent_package::MAX_PACKAGE_BYTES,
-            )),
-        )
         .route("/v1/platform/agents/preview", post(preview_agent))
         .route("/v1/platform/agents/analyze", post(analyze_agent))
         .route(
@@ -275,7 +257,6 @@ pub fn routes(state: AppState) -> Router {
         .command::<crate::domains::agents::DestroyAgent>()
         .command::<crate::domains::agents::DraftAgent>()
         .command::<crate::domains::agents::cost_plan::PlanAgentCosts>()
-        .route("/v1/platform/agents/{agent_id}/export", get(export_agent))
         .route("/v1/platform/agents/{agent_id}/copy", post(copy_agent))
         .route("/v1/platform/agents/{agent_id}/pause", post(pause_agent))
         .route("/v1/platform/agents/{agent_id}/resume", post(resume_agent))
@@ -753,7 +734,7 @@ pub struct ExportAgentQuery {
 )]
 pub async fn export_agent(
     org: ResolvedOrg,
-    State(state): State<AppState>,
+    State(state): State<super::state::ApiState>,
     Path(agent_id): Path<String>,
     Query(query): Query<ExportAgentQuery>,
 ) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
@@ -835,7 +816,7 @@ pub async fn export_agent(
 )]
 pub async fn import_agent(
     org: ResolvedOrg,
-    State(state): State<AppState>,
+    State(state): State<super::state::ApiState>,
     Query(query): Query<ImportAgentQuery>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<WithUrls<Agent>>), (StatusCode, Json<ErrorResponse>)> {
@@ -866,7 +847,7 @@ pub async fn import_agent(
 /// command, so REST, CLI and MCP adopt through one path.
 async fn import_from_example(
     org: ResolvedOrg,
-    state: &AppState,
+    state: &super::state::ApiState,
     name: &str,
 ) -> Result<(StatusCode, Json<WithUrls<Agent>>), (StatusCode, Json<ErrorResponse>)> {
     let agent = crate::domains::agents::AdoptAgentExample {
@@ -884,7 +865,7 @@ async fn import_from_example(
 #[utoipa::path(post, path = "/v1/platform/agents/validate", params(ImportAgentQuery), request_body = crate::domains::agents::packages::PackageInput, responses((status = 200, description = "Validation diagnostics", body = serde_json::Value)), tag = "agents")]
 pub async fn validate_agent_package(
     org: ResolvedOrg,
-    State(state): State<AppState>,
+    State(state): State<super::state::ApiState>,
     Query(query): Query<ImportAgentQuery>,
     body: Bytes,
 ) -> ApiResult<serde_json::Value> {
@@ -909,7 +890,7 @@ pub async fn validate_agent_package(
 #[utoipa::path(post, path = "/v1/platform/agents/diff", params(ImportAgentQuery), request_body = crate::domains::agents::packages::PackageInput, responses((status = 200, description = "Semantic changes", body = serde_json::Value)), tag = "agents")]
 pub async fn diff_agent_package(
     org: ResolvedOrg,
-    State(state): State<AppState>,
+    State(state): State<super::state::ApiState>,
     Query(query): Query<ImportAgentQuery>,
     body: Bytes,
 ) -> ApiResult<serde_json::Value> {

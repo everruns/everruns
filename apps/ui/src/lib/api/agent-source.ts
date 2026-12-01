@@ -1,5 +1,19 @@
 import { api, getBackendUrl } from "./client";
 import type { AgentPackagePreview } from "./agents";
+import type { Agent } from "./types";
+
+export async function adoptAgentSource(
+  id: string,
+  request: SourceLocation & {
+    commit: string;
+    agent_digest: string;
+    github_account?: SourceGitHubAccount;
+  },
+): Promise<Agent> {
+  return (
+    await api.post<Agent>(`/v1/platform/agents/${encodeURIComponent(id)}/source/adopt`, request)
+  ).data;
+}
 
 /** Development GitHub account a source reads through, never the Agent's runtime identity. */
 export type SourceGitHubAccount = "personal" | "organization";

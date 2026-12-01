@@ -2337,3 +2337,16 @@ for evidence and source boundaries.
 See [Discord channel ownership](../integrations/discord.md), the
 [bridge](../../crates/integrations/src/discord_channel.rs), and the
 [Gateway supervisor](../../crates/server/src/channels/discord/gateway.rs).
+
+## Portable agent adoption
+
+| Threat | ID | Mitigation | Status |
+|---|---|---|---|
+| An imported template executes before local configuration and consent | TM-ADOPTION-001 | Import stages a paused shell and draft channels; configuration installs disabled triggers; Slack OAuth suppresses publication until the explicit Start command. Normal high-risk capability and publication policies apply. | MITIGATED |
+| A schema or binding executes code, fetches remote schemas, exhausts the form renderer or expands host authority | TM-ADOPTION-002 | Bounded JSON Schema and expanded form size without references, regexes, conditional schema combinators or credential-shaped fields; fixed configuration destinations; ordinary package and host validation after compilation. No executable installers or credential destinations. | MITIGATED |
+| A stale browser, concurrent save or retry overwrites setup or duplicates resources | TM-ADOPTION-003 | Tenant-scoped storage, agent definition locks, expected revisions and command transactions; initial imports serialize by template digest and resume an unfinished installation. Reviewed GitHub commit and digest are rechecked without enabling synchronization. | MITIGATED |
+
+The [compiler](../../crates/core/src/agent_package/setup.rs),
+[setup commands](../../crates/server/src/domains/agents/package_setup.rs) and
+[storage](../../crates/server/src/storage/repositories/agent_package_setups.rs) own the
+enforcement. Local binding and credential setup retain their domain authorization.

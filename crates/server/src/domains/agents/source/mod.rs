@@ -416,6 +416,11 @@ async fn apply(
     uuid: Uuid,
     two_way: bool,
 ) -> Result<(), CommandError> {
+    if package.manifest.setup.is_some() {
+        return Err(CommandError::bad_request(
+            "This package is a template. Adopt a snapshot and finish setup instead of enabling continuous sync",
+        ));
+    }
     let validation = futures::FutureExt::boxed(validate(ctx, package, id)).await?;
     if validation["valid"] != true {
         return Err(CommandError::bad_request(format!(
@@ -601,6 +606,46 @@ pub struct ConnectAgentSource {
     pub agent_id: String,
     #[serde(flatten)]
     pub req: ConnectSourceRequest,
+}
+
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
+pub struct AdoptAgentSource {
+    pub agent_id: String,
+    #[serde(flatten)]
+    pub req: ConnectSourceRequest,
+}
+
+#[command(name="adopt_agent_source",category="agents",description="Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",method="POST",path="/v1/platform/agents/{agent_id}/source/adopt",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "adopt"))]
+impl Command for AdoptAgentSource {
+    type Output = super::record::Agent;
+    async fn execute(mut self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
+        self.req.location.validate()?;
+        agent(ctx, &self.agent_id).await?;
+        if current_digest(ctx, &self.agent_id).await? != self.req.agent_digest {
+            return Err(CommandError::conflict("Agent changed; preview again"));
+        }
+        let access =
+            select_access(ctx, self.req.github_account, &self.req.location.repository).await?;
+        let token = token(ctx, &access, None, &self.req.location.repository, "read").await?;
+        let initial::Start::Package(snapshot) =
+            initial::locate(ctx, &self.req.location, &token).await?
+        else {
+            return Err(CommandError::bad_request("No template at this location"));
+        };
+        if snapshot.commit != self.req.commit {
+            return Err(CommandError::conflict("GitHub changed; preview again"));
+        }
+        if snapshot.package.manifest.setup.is_none() {
+            return Err(CommandError::bad_request(
+                "This package has no setup contract",
+            ));
+        }
+        let (adopted, _) = Box::pin(packages::apply(ctx, &snapshot.package, None)).await?;
+        ctx.db.agent_package_setup_provenance(ctx.org_id(), adopted.internal_id, &json!({
+            "repository":snapshot.repository,"commit":snapshot.commit,"path":self.req.location.path
+        })).await?;
+        Ok(adopted)
+    }
 }
 #[command(name="connect_agent_source",summary="Connect continuous GitHub source sync",category="agents",description="Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.",method="PUT",path="/v1/platform/agents/{agent_id}/source",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "connect").with_examples(&[CliExample::new("Enable continuous sync using the commit and Agent digest returned by preview", "everruns agents source connect --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason \"Deploy the reviewed GitHub package\"")]))]
 impl Command for ConnectAgentSource {

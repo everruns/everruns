@@ -104,6 +104,7 @@ export async function importAgent(input: AgentImport): Promise<Agent> {
 }
 
 export interface AgentPackagePreview {
+  setup?: PackageSetup;
   name: string;
   display_name?: string;
   description?: string;
@@ -133,6 +134,8 @@ export async function inspectAgentPackage(
   target?: string,
 ): Promise<{
   valid?: boolean;
+  setup_required?: boolean;
+  requirements?: PackageRequirement[];
   preview?: AgentPackagePreview;
   diagnostics?: { path: string; message: string }[];
   changes?: { path: string; before: unknown; after: unknown }[];
@@ -147,6 +150,19 @@ export async function inspectAgentPackage(
   );
   if (!response.ok) await throwApiError(response);
   return response.json();
+}
+
+export interface PackageSetup {
+  version: number;
+  guidance: string;
+  inputs: Record<string, unknown>;
+  bindings: { input: string; path: string; repository_access?: "read" | "write" }[];
+  conversations?: { input: string; channel: string; triggers: string[] }[];
+}
+export interface PackageRequirement {
+  kind: string;
+  name: string;
+  status: string;
 }
 
 export async function exportAgentPackage(

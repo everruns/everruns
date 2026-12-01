@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 560">
+  <rect width="520" height="560" fill="#0A1636"/>
+  <g font-family="Geist, sans-serif">
+    <text x="36" y="51" font-size="13" fill="#D4A43A">AGENT TEMPLATE</text>
+    <rect x="36" y="72" width="448" height="94" fill="#0F1D45" stroke="#3A4766"/>
+    <text x="56" y="104" font-size="20" fill="#fff">Housekeeping</text>
+    <text x="56" y="133" font-size="13" fill="#A8B0BE">Worker · Slack · Maintenance schedules</text>
+    <path d="M260 167v28m-6-6 6 6 6-6" fill="none" stroke="#D4A43A" stroke-width="2"/>
+    <rect x="36" y="210" width="448" height="210" fill="#0F1D45" stroke="#3A4766"/>
+    <text x="56" y="240" font-size="16" fill="#fff">Set up your agent</text>
+    <text x="56" y="269" font-size="12" fill="#A8B0BE">Repositories to maintain</text>
+    <rect x="56" y="279" width="408" height="32" fill="#0A1636" stroke="#3A4766"/>
+    <text x="67" y="300" font-family="Geist Mono, monospace" font-size="12" fill="#fff">everruns/everruns</text>
+    <text x="56" y="337" font-size="12" fill="#A8B0BE">Slack reporting channel</text>
+    <rect x="56" y="347" width="408" height="32" fill="#0A1636" stroke="#3A4766"/>
+    <text x="67" y="368" font-family="Geist Mono, monospace" font-size="12" fill="#fff">C0123456789</text>
+    <text x="56" y="401" font-size="11" fill="#A8B0BE">Save for later</text>
+    <path d="M260 421v28m-6-6 6 6 6-6" fill="none" stroke="#D4A43A" stroke-width="2"/>
+    <rect x="36" y="464" width="268" height="56" fill="#0F1D45" stroke="#3A4766"/>
+    <text x="56" y="487" font-size="13" fill="#fff">Configuration saved</text>
+    <text x="56" y="506" font-size="11" fill="#A8B0BE">Paused until you are ready</text>
+    <rect x="320" y="464" width="164" height="56" fill="#D4A43A"/>
+    <text x="352" y="498" font-size="15" fill="#0A1636">Start agent</text>
+  </g>
+</svg>

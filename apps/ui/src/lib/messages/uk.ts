@@ -1,3 +1,4 @@
+import { messages as agentSetup } from "./uk/agent-setup";
 import { messages as agentCost } from "./uk/agent-cost";
 import { messages as agentStats } from "./uk/agent-stats";
 import { messages as catalog0 } from "./uk/agents-01";

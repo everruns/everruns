@@ -1,3 +1,4 @@
+import { messages as agentSetup } from "./en-GB/agent-setup";
 import { messages as discord } from "./en-GB/discord";
 import { messages as modelDefaults } from "./en-GB/model-defaults";
 import { messages as onboardingModels } from "./en-GB/onboarding-models";
@@ -7,6 +8,7 @@ import { messages as qualityMonitoring } from "./en-GB/quality-monitoring";
 import { messages as extractions } from "./en-GB/extractions";
 // British English overrides; identifiers and authored values stay unchanged.
 export const messages: Readonly<Record<string, string>> = {
+  ...agentSetup,
   ...discord,
   ...onboardingModels,
   ...modelDefaults,

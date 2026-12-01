@@ -66,9 +66,19 @@ impl AgentPackage {
     pub fn manifest(&self) -> &AgentManifest {
         &self.0.manifest
     }
+    /// Resolve setup answers into an ordinary executable package without side effects.
+    pub fn configure(&self, answers: &serde_json::Value) -> Result<Self, PackageError> {
+        self.0.configure(answers).map(|package| Self(package, None))
+    }
     /// Apply the definition to a builder with explicitly bound custom tools and
     /// capabilities. Unknown runtime dependencies fail rather than disappear.
     pub fn apply_to(&self, builder: AgentBuilder) -> Result<AgentBuilder, PackageError> {
+        if self.manifest().setup.is_some() {
+            return Err(failure(
+                "setup",
+                "resolve template setup before building an agent",
+            ));
+        }
         builder.package(self)
     }
     /// Start a builder. Bind a provider or override the model before building.

@@ -101,6 +101,7 @@ pub fn agent_routes(state: super::state::ApiState) -> Router {
         .command::<crate::domains::agents::source::ListAgentSourceAccounts>()
         .command::<crate::domains::agents::source::PreviewAgentSource>()
         .command::<crate::domains::agents::source::ConnectAgentSource>()
+        .command::<crate::domains::agents::source::AdoptAgentSource>()
         .command::<crate::domains::agents::source::DisconnectAgentSource>()
         .command::<crate::domains::agents::source::SyncAgentSource>()
         .command::<GetAgentGitHub>()

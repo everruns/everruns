@@ -5,7 +5,7 @@ license: MIT
 compatibility: Framework work needs Rust 1.96+. Platform work needs the everruns CLI, an Everruns MCP connection, or HTTP access to an Everruns deployment.
 metadata:
   category: platform
-  version: "6.3"
+  version: "6.4"
   homepage: https://everruns.com
   docs: https://everruns.com/docs/
   repository: https://github.com/everruns/everruns
@@ -34,6 +34,7 @@ This file is the map. Each task has a guide under `references/`; read the ones
 the task needs before acting, and nothing else.
 
 | The person wants to | Read |
+| Publish or adopt a reusable agent template | [agent-templates.md](references/agent-templates.md) |
 |---|---|
 | Build agents into a Rust application | [framework.md](references/framework.md), then [framework-crates.md](references/framework-crates.md) and [framework-glossary.md](references/framework-glossary.md) for advanced hosts |
 | Install, upgrade, check, or remove their own Everruns | [install.md](references/install.md) |

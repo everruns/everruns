@@ -26,14 +26,15 @@ capability, and the Daytona sandbox.
 
 - **Templates are agent examples with a setup.** They are adopted through the
   same `POST /v1/platform/agents/import?from-example=` path and listed by the same
-  `/v1/platform/agent-examples` endpoint; the only addition is an optional `setup` the UI
-  walks through after import (connect GitHub, pick a repository, choose
-  settings, create the trigger). There is no parallel catalogue. They live in
-  `crates/server/src/agent_templates.rs` because `seed.rs` is at its size limit.
-- **The trigger default is a normal create-trigger body.** It carries a
-  `${repository}` placeholder (distinct from the `{{…}}` the trigger renders at
-  fire time) that the client fills in before posting to the triggers API, so
-  trigger validation has one home.
+  `/v1/platform/agent-examples` endpoint. New imports compile the catalogue's
+  setup intent into the same portable, resumable
+  [package setup](../runtime-resources/agent-packages.md) used by GitHub and file
+  templates. There is no parallel catalogue. The legacy catalogue setup remains
+  readable for agents imported before resumable adoption.
+- **Triggers use ordinary validation.** Setup resolves repository selections and
+  settings before installing disabled triggers through the normal domain commands.
+  Explicit activation checks dependencies before enabling them. Runtime `{{…}}`
+  trigger expressions are never replaced by setup.
 - **Settings are enforced by the capability, not the prompt.** A setting maps to
   one `github` capability config key. Repository content is untrusted and could
   argue a model out of a prompt rule, but not out of a tool it was never given:
@@ -62,7 +63,8 @@ capability, and the Daytona sandbox.
   `crates/server/src/api/agent_examples.rs`
 - Tools and capability config: `crates/integrations/src/github/` (`reviews.rs`,
   `issues.rs`, `fix_pull_requests.rs`, `GitHubConfig` in `lib.rs`)
-- Setup UI: `apps/ui/src/components/agents/agent-template-setup.tsx`
+- Setup UI: `apps/ui/src/components/agents/agent-package-setup.tsx`; legacy setup:
+  `apps/ui/src/components/agents/agent-template-setup.tsx`
 - How-to: `docs/how-to/set-up-review-and-security-agents.md`
 - Threats: TM-GHAPP-008 to TM-GHAPP-011 in
   [threat-model.md](../security/threat-model.md)

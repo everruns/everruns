@@ -444,3 +444,39 @@ Old `files/` contents map to the runtime root when `files`/`initial_files` is
 omitted. Explicit `files = []` disables that discovery. Old `skills/` maps to
 `.agents/skills/`. If both skill roots exist, explicitly choose one using
 `skills = [".agents/skills"]`. New exports use root-relative files.
+
+## Template setup
+
+Schemas that expand into more than 256 form fields are rejected, including
+array minimums and repeated defaults. Keep setup focused on installation choices.
+
+A `setup` object marks a package as a reusable template. It contains `version = 1`,
+an object JSON Schema under `inputs`, optional plain-text `guidance`, explicit
+`bindings`, and optional Slack `conversations`. Validation limits it to 32 inputs,
+64 bindings and 64 KiB; remote references, regexes and executable UI extensions
+are unsupported. Secrets belong in the destination's secure connection setup.
+
+Each binding has an `input` and JSON-pointer `path` to an existing name, display
+name, description, model, harness, members list, capability configuration, or
+supported trigger setting. Bundled-agent paths start with `/agents/<index>/`.
+A repository-capability binding can set `repository_access` to `read` or `write`
+to turn an array of repository names into repository configuration entries.
+
+Conversation bindings name an input containing a Slack channel ID, a declared
+Slack `channel`, and schedule `triggers` to target that conversation. The host
+applies those bindings after installation; no tokens or target IDs are exported
+in trigger configuration.
+
+Import opens guided setup on a paused agent. Answers can be saved and resumed.
+Finishing materializes normal configuration, draft channels and disabled schedules.
+**Start agent** separately checks requirements, publishes channels and enables
+configured triggers. GitHub templates offer snapshot adoption with source
+provenance, without continuous sync.
+
+See the complete [Housekeeping template](https://github.com/everruns/everruns/tree/main/examples/agents/housekeeping-template).
+
+The supported picker annotations are `x-everruns-picker = "github.repositories"`
+and `x-everruns-picker = "agents"` on string-array inputs. Selecting existing
+`members` replaces bundled defaults; leaving that selection empty retains them.
+`requires.service_connections` lists providers needed on the agent’s service
+identity, independently of organization connections.

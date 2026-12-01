@@ -320,7 +320,11 @@ export function AgentsHome() {
           agents={agents ?? []}
           capabilities={allCapabilities ?? []}
           onClose={() => setImportFile(null)}
-          onImported={(agent) => router.push(`/agents/${agent.id}`)}
+          onImported={(agent) =>
+            router.push(
+              `/agents/${agent.id}${agent.tags?.includes("setup:pending") ? "/setup" : ""}`,
+            )
+          }
         />
       )}
 
@@ -587,7 +591,11 @@ function FreshOrganization() {
     setAdopting(name);
     try {
       const agent = await importExample.mutateAsync(name);
-      router.push(importedExampleLanding(examples, name, agent.id));
+      router.push(
+        agent.tags?.includes("setup:pending")
+          ? `/agents/${agent.id}/setup`
+          : importedExampleLanding(examples, name, agent.id),
+      );
     } finally {
       setAdopting(null);
     }

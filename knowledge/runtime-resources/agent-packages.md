@@ -126,3 +126,30 @@ changes before import. Invalid dependencies disable applying the candidate.
 [GitHub Agent sources](agent-sources.md) reconcile this same portable contract into
 a bound Agent. Source ownership is enforced by domain commands; the package stays
 independent of its deployment connection, branch and applied revision.
+
+## Guided template adoption
+
+A package may carry a versioned setup contract. The shared
+[setup compiler](../../crates/core/src/agent_package/setup.rs) validates bounded
+JSON Schema inputs and explicit configuration destinations, then produces a
+normal package. It performs no credential lookup or executable installation.
+Runtime builders refuse unresolved templates. Conversation targets remain host
+bindings; they never enter portable trigger configuration.
+
+The Platform stages a paused shell with draft channels and stores the original
+materialized package, saved answers, source provenance and a revision separately.
+[Setup commands](../../crates/server/src/domains/agents/package_setup.rs) expose
+inspection, partial save, configuration and activation through the ordinary
+command registry, so UI, CLI, MCP and Platform Chat share authorization and
+validation. Stale writes fail; configuration and its receipt commit together.
+Configuration creates disabled schedules and leaves the lead paused. The explicit
+Start action checks requirements, publishes declared enabled channels, binds schedule
+conversations and enables triggers under normal publication authority. Slack
+OAuth during adoption defers its ordinary publish-on-install behavior.
+
+A GitHub template is adopted from the reviewed immutable source snapshot without
+a continuous source binding. Continuous sync refuses unresolved templates:
+ordinary sync ownership would otherwise replace installation-specific values.
+Incomplete exports retain the original template; completed exports describe the
+configured agent with existing credential redaction. Public authoring guidance
+lives in the [template skill](../../skills/everruns/references/agent-templates.md).

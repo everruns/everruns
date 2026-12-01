@@ -291,14 +291,85 @@ impl Command for AdoptAgentExample {
         // Composed under this command's own policy (the same AGENT_MANAGE) and
         // history entry; CreateAgent still enforces TM-AGENT-005 (high-risk
         // capabilities need an admin) and the per-org agent cap.
+        if let Some((_, Some(setup))) =
+            agent_examples().find(|(candidate, _)| candidate.name == seed.name)
+        {
+            let mut req = req;
+            // The portable template identity stays stable so an unfinished retry resumes.
+            req.name = seed.name.to_string();
+            return adopt_guided(ctx, &req, setup).await;
+        }
         CreateAgent(req).execute(ctx).await
     }
 }
 
+async fn adopt_guided(
+    ctx: &Ctx,
+    req: &CreateAgentRequest,
+    setup: &TemplateSetup,
+) -> Result<Agent, CommandError> {
+    use everruns_core::agent_package::{AgentPackage, Format};
+    let mut capabilities = req.capabilities.clone();
+    let mut properties = serde_json::Map::from_iter([(
+        "repositories".into(),
+        json!({
+            "type":"array", "title":"Repositories", "minItems":1,"maxItems":32,"x-everruns-picker":"github.repositories",
+            "items":{"type":"string","minLength":3,"maxLength":255}
+        }),
+    )]);
+    let mut bindings = Vec::new();
+    for setting in setup.settings {
+        let index = capabilities
+            .iter()
+            .position(|cap| cap.capability_id() == setting.capability)
+            .ok_or_else(|| CommandError::bad_request("Template setting capability is missing"))?;
+        let mut config = capabilities[index].config_value().clone();
+        config[setting.config_key] = json!(setting.default);
+        capabilities[index].set_config(config);
+        properties.insert(setting.key.into(), json!({"type":"boolean","title":setting.label,"description":setting.description,"default":setting.default}));
+        bindings.push(json!({"input":setting.key,"path":format!("/capabilities/{index}/config/{}",setting.config_key)}));
+    }
+    let mut trigger = (setup.trigger)();
+    let trigger_type = trigger
+        .as_object_mut()
+        .and_then(|object| object.remove("trigger_type"))
+        .ok_or_else(|| CommandError::bad_request("Template trigger type is missing"))?;
+    if let Some(events) = trigger
+        .as_object_mut()
+        .and_then(|object| object.remove("github_events"))
+    {
+        trigger["events"] = events;
+    }
+    if trigger_type == "github" {
+        bindings.push(json!({"input":"repositories","path":"/triggers/main/config/repositories"}));
+    } else {
+        trigger["message"] =
+            json!("Perform the scheduled job for the repositories in the adoption configuration.");
+    }
+    let value = json!({"name":req.name,"display_name":req.display_name,"description":req.description,
+        "instructions":req.system_prompt,"harness":req.harness_name,"tags":req.tags,"capabilities":capabilities,"localizations":req.localizations,
+        "communication":req.communication,
+        "triggers":{"main":{"type":trigger_type,"config":trigger}},
+        "setup":{"version":1,"inputs":{"type":"object","properties":properties,"required":["repositories"],"additionalProperties":false},"bindings":bindings}
+    });
+    let mut package = AgentPackage::parse(&value.to_string(), Format::Json)
+        .map_err(super::packages::package_error)?;
+    package.manifest.requires = super::package_requirements::derive(ctx, &package.manifest).await?;
+    package.manifest.requires.service_connections = setup
+        .connections
+        .iter()
+        .map(|provider| provider.to_string())
+        .collect();
+    super::packages::apply(ctx, &package, None)
+        .await
+        .map(|(agent, _)| agent)
+}
+
 /// The example's name, or a suffixed variant when it is taken. Several tries
 /// keep a one-shot collision (or a concurrent adoption) from failing.
-async fn unique_name(ctx: &Ctx, base: &str) -> Result<String, CommandError> {
+pub(crate) async fn unique_name(ctx: &Ctx, base: &str) -> Result<String, CommandError> {
     use rand::RngExt;
+    let base = &base[..base.len().min(255)];
 
     for attempt in 0..10 {
         let candidate = if attempt == 0 {
@@ -309,7 +380,10 @@ async fn unique_name(ctx: &Ctx, base: &str) -> Result<String, CommandError> {
                 .take(5)
                 .map(|c| (c as char).to_ascii_lowercase())
                 .collect();
-            format!("{base}-{suffix}")
+            format!(
+                "{}-{suffix}",
+                base[..base.len().min(249)].trim_end_matches('-')
+            )
         };
         if ctx
             .db

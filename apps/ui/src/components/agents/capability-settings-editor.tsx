@@ -239,7 +239,7 @@ function SessionTitleModelWidget(props: WidgetProps) {
   );
 }
 
-const CAPABILITY_CONFIG_WIDGETS = {
+export const CAPABILITY_CONFIG_WIDGETS = {
   SessionTitleModel: SessionTitleModelWidget,
   DecisionModel: DecisionModelWidget,
   ImageModel: ImageModelWidget,
@@ -253,7 +253,7 @@ const CAPABILITY_CONFIG_WIDGETS = {
   UpDownWidget: TextWidget,
 };
 
-function FieldTemplate({
+export function FieldTemplate({
   id,
   label,
   required,

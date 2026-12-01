@@ -64,6 +64,11 @@ impl RuntimeAgent {
 
     /// Compile a portable package.
     pub fn from_package(package: &AgentPackage) -> Result<Self> {
+        if package.manifest().setup.is_some() {
+            return Err(AgentLoopError::config(
+                "Resolve template setup before compiling an agent",
+            ));
+        }
         refuse_stored_ids(package)?;
         let agent = serde_json::from_str(
             &package

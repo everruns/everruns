@@ -20,6 +20,17 @@ use everruns_worker::{TaskWorker, TaskWorkerConfig};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(super) fn spawn_background_tasks(
+    supervisor: &mut TaskSupervisor,
+    server_context: &super::ServerContext,
+    background_tasks: Vec<super::BackgroundTaskFn>,
+) {
+    for task_fn in background_tasks {
+        let ctx = server_context.clone();
+        supervisor.track("custom_background_task", tokio::spawn(task_fn(ctx)));
+    }
+}
+
 /// Services a worker reaches through the server, whichever transport links them.
 #[derive(Clone)]
 pub(super) struct WorkerLinkDeps {
