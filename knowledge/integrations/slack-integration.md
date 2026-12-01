@@ -126,7 +126,7 @@ Slack user identity is carried via the channel-agnostic `ExternalActor` struct (
 
 1. Resolves Slack user ID → display name via `users.info` API (requires `users:read` scope)
 2. Populates `ExternalActor { actor_id, actor_name, source: "slack", metadata }` on the message
-3. The `ReasonAtom` generically prefixes user messages with `[display_label]` so the LLM knows who is speaking
+3. The `ReasonAtom` generically prefixes user messages with `[Name (slack:U0123)]` (`ExternalActor::speaker_label`) so the LLM knows who is speaking. The platform sender ID is included because display names are sender-chosen: an agent that acts only for one person (an owner approving an allow-list entry) checks the ID, never the name. Brackets and line breaks are stripped from the name so it cannot forge a second label.
 
 Display name resolution uses an in-memory cache with:
 - Successful lookups cached permanently (per instance lifetime)

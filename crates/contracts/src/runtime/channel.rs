@@ -157,7 +157,7 @@ impl ThreadContext {
     }
 
     /// Build a summary line for LLM context injection.
-    /// e.g. "Thread participants: Alice, Bob, Charlie"
+    /// e.g. "Thread participants: Alice (slack:U1), Bob (slack:U2)"
     pub fn participants_summary(&self) -> String {
         if self.participants.is_empty() {
             return String::new();
@@ -165,7 +165,7 @@ impl ThreadContext {
         let mut names: Vec<String> = self
             .participants
             .values()
-            .map(|p| p.actor.display_label().to_string())
+            .map(|p| p.actor.speaker_label())
             .collect();
         names.sort();
         format!("Thread participants: {}", names.join(", "))
@@ -1036,7 +1036,7 @@ mod tests {
         }
         assert_eq!(
             ctx.participants_summary(),
-            "Thread participants: Alice, U002, Zoe"
+            "Thread participants: Alice (discord:U001), Zoe (discord:U003), discord:U002"
         );
     }
 
@@ -1205,7 +1205,7 @@ mod tests {
         assert_eq!(restored.participant_count(), 2);
         assert_eq!(
             restored.participants_summary(),
-            "Thread participants: Alice, Bob"
+            "Thread participants: Alice (slack:U1), Bob (slack:U2)"
         );
     }
 

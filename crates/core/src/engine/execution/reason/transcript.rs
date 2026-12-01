@@ -125,7 +125,7 @@ pub(super) fn label_speaker(llm_msg: &mut crate::driver_registry::Message, msg: 
         return;
     }
     if let Some(ref actor) = msg.external_actor {
-        llm_msg.prepend_text_prefix(&format!("[{}] ", actor.display_label()));
+        llm_msg.prepend_text_prefix(&format!("[{}] ", actor.speaker_label()));
     }
     let origin = msg.origin();
     if let Some(header) = origin.as_ref().map(|origin| origin.model_header())
@@ -425,6 +425,18 @@ mod native_tests {
                 excerpt: Some("Deployed.".into()),
             }],
         }
+    }
+
+    #[test]
+    fn channel_speaker_label_names_the_platform_sender_id() {
+        let mut msg = RuntimeMessage::user("approve Eve");
+        msg.external_actor = Some(crate::ExternalActor {
+            actor_id: "U0OWNER".into(),
+            actor_name: Some("Mykhailo".into()),
+            source: "slack".into(),
+            metadata: None,
+        });
+        assert_eq!(labeled(&msg), "[Mykhailo (slack:U0OWNER)] approve Eve");
     }
 
     #[test]
