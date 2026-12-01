@@ -15,6 +15,8 @@ pub use accounts::{
 };
 pub use types::{AgentSourceStatus, SourceGitHubAccount, SourceMode};
 #[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
 mod initial_tests;
 #[cfg(test)]
 mod write_tests;
@@ -64,9 +66,17 @@ pub(crate) async fn ensure_channel_writable(
     agent: AgentId,
     config: &Value,
 ) -> Result<(), CommandError> {
-    // An unnamed destination channel cannot be adopted by a package. Avoid
-    // holding its Agent row while waiting for a local Slack credential edit.
+    // An unnamed channel joins a two-way source at its next write (adoption),
+    // so only two-way sources care about it. Avoid holding the Agent row
+    // otherwise, while waiting for a local Slack credential edit.
     let Some(name) = config.get("package_name").and_then(Value::as_str) else {
+        if let Some(source) = ctx.db.get_agent_source(ctx.org_id(), agent.uuid()).await?
+            && source.mode == "two_way"
+        {
+            ctx.db
+                .mark_agent_source_dirty(ctx.org_id(), agent.uuid())
+                .await?;
+        }
         return Ok(());
     };
     ctx.db
@@ -90,6 +100,33 @@ pub(crate) async fn ensure_channel_writable(
         ctx.db
             .mark_agent_source_dirty(ctx.org_id(), agent.uuid())
             .await?;
+    }
+    Ok(())
+}
+
+/// Triggers follow channels: a named trigger belongs to the source, so a
+/// pull-only source refuses local edits; a two-way source writes every
+/// trigger change back, adopting unnamed ones.
+pub(crate) async fn ensure_trigger_writable(
+    ctx: &Ctx,
+    agent: AgentId,
+    named: bool,
+) -> Result<(), CommandError> {
+    if APPLYING
+        .try_with(|key| *key == (ctx.org_id(), agent.uuid()))
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let Some(source) = ctx.db.get_agent_source(ctx.org_id(), agent.uuid()).await? else {
+        return Ok(());
+    };
+    if source.mode == "two_way" {
+        ctx.db
+            .mark_agent_source_dirty(ctx.org_id(), agent.uuid())
+            .await?;
+    } else if named {
+        return Err(CommandError::conflict(READ_ONLY));
     }
     Ok(())
 }
@@ -377,16 +414,25 @@ async fn apply(
     package: &AgentPackage,
     id: &str,
     uuid: Uuid,
+    two_way: bool,
 ) -> Result<(), CommandError> {
-    let validation = validate(ctx, package, id).await?;
+    let validation = futures::FutureExt::boxed(validate(ctx, package, id)).await?;
     if validation["valid"] != true {
         return Err(CommandError::bad_request(format!(
             "Source package validation failed: {}",
             validation["diagnostics"]
         )));
     }
-    APPLYING
-        .scope((ctx.org_id(), uuid), async {
+    // Boxed as a trait object: importing nests command futures deep enough to
+    // overflow a test stack and the compiler's Send check.
+    futures::FutureExt::boxed(APPLYING.scope((ctx.org_id(), uuid), async {
+        let current = agent(ctx, id).await?;
+        if two_way {
+            // Name local channels and triggers first, so the package
+            // finds the ones it wrote earlier under derived names.
+            super::package_triggers::adopt(ctx, &current).await?;
+        }
+        Box::pin(
             packages::ImportAgent::Package(packages::PackageInput {
                 content: package
                     .to_string(Format::Json)
@@ -395,11 +441,13 @@ async fn apply(
                 format: Some("json".into()),
                 target: Some(id.into()),
             })
-            .run(ctx)
-            .await?;
-            Ok(())
-        })
-        .await
+            .run(ctx),
+        )
+        .await?;
+        super::package_triggers::release_removed(ctx, &current, package, two_way).await?;
+        Ok(())
+    }))
+    .await
 }
 
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
@@ -672,12 +720,23 @@ impl Command for ConnectAgentSource {
                         "The GitHub connection changed. Preview the source again",
                     ));
                 }
-                if !first {
-                    apply(ctx, &snapshot.package, &self.agent_id, a.internal_id).await?;
+                let two_way = self.req.mode == SourceMode::TwoWay;
+                if two_way {
+                    super::package_triggers::adopt(ctx, &fresh).await?;
                 }
-                let local =
-                    packages::export_source(ctx, &self.agent_id, Some(&row.managed_channels))
-                        .await?;
+                if !first {
+                    apply(
+                        ctx,
+                        &snapshot.package,
+                        &self.agent_id,
+                        a.internal_id,
+                        two_way,
+                    )
+                    .await?;
+                }
+                // A two-way source carries every channel; pull owns only its own.
+                let managed = (!two_way).then_some(row.managed_channels.as_slice());
+                let local = packages::export_source(ctx, &self.agent_id, managed).await?;
                 row.local_digest = Some(digest(&local)?);
                 row.local_package = Some(
                     serde_json::to_value(&local.manifest)
@@ -831,7 +890,15 @@ async fn sync(ctx: &Ctx, row: &AgentSourceRow) -> Result<(), CommandError> {
             }
             validate_connection(ctx, &access, row.configured_by).await?;
             if current.package_digest.as_deref() != Some(&package_digest) {
-                apply(&sync_ctx, &snapshot.package, &id, row.agent_id).await?;
+                let two_way = current.mode == "two_way";
+                futures::FutureExt::boxed(apply(
+                    &sync_ctx,
+                    &snapshot.package,
+                    &id,
+                    row.agent_id,
+                    two_way,
+                ))
+                .await?;
             }
             ctx.db
                 .finish_agent_source_sync(

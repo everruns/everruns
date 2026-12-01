@@ -530,12 +530,12 @@ impl AgentPackage {
         Ok(package)
     }
 
-    /// Whether `.agents/agents/` is read; `members = []` turns it off.
+    /// Whether `team/` is read; `members = []` turns it off.
     pub(super) fn discovers_members(&self) -> bool {
         self.manifest.members.as_ref().is_none_or(|m| !m.is_empty())
     }
 
-    /// Read the agents bundled under `.agents/agents/` in a virtual folder:
+    /// Read the agents bundled under `team/` in a virtual folder:
     /// a folder with its own manifest, or a single Markdown agent file.
     pub(super) fn discover_members(
         &self,

@@ -3925,6 +3925,14 @@
               "example": "Run the daily digest",
               "type": "string"
             },
+            "name": {
+              "description": "Name within the agent's package (lowercase letters, digits and\nhyphens). GitHub source sync uses it as the trigger's key.",
+              "example": "daily-report",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "rate_limit_per_minute": {
               "description": "Optional per-ingress, per-IP webhook request limit.",
               "example": 60,
@@ -26533,6 +26541,14 @@
             "message": {
               "description": "Replacement message sent when the trigger fires.",
               "example": "Run the daily digest",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Replacement name within the agent's package.",
+              "example": "daily-report",
               "type": [
                 "string",
                 "null"

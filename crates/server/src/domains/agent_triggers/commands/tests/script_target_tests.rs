@@ -17,6 +17,7 @@ async fn a_trigger_can_target_an_existing_saved_script() {
         wake_agent_on_failure: false,
     };
     let with_script = |script: ScriptRun| CreateAgentTriggerRequest {
+        name: None,
         script: Some(script),
         ..webhook_req(false)
     };
@@ -57,6 +58,7 @@ async fn a_trigger_can_target_an_existing_saved_script() {
     let error = CreateAgentTrigger {
         agent_id: agent_id.clone(),
         req: CreateAgentTriggerRequest {
+            name: None,
             trigger_type: AgentTriggerType::GitHub,
             ..with_script(run("triage"))
         },

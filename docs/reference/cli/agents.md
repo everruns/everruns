@@ -1582,6 +1582,7 @@ everruns agents triggers create [OPTIONS] --agent-id <agent_id> --message <messa
 | `--mcp-event-arguments <MCP_EVENT_ARGUMENTS>` | MCP event only: subscription arguments object (the event's `inputSchema`). |
 | `--mcp-server <MCP_SERVER>` | MCP event only: name of the agent's MCP server attachment to subscribe to. |
 | `--message <MESSAGE>` | Required. Message content or `{{template}}` sent when the trigger fires. |
+| `--name <NAME>` | Name within the agent's package (lowercase letters, digits and hyphens). |
 | `--rate-limit-per-minute <RATE_LIMIT_PER_MINUTE>` | Optional per-ingress, per-IP webhook request limit. |
 | `--repositories <REPOSITORIES>` | GitHub only: repositories (`owner/name`) to accept; empty accepts all. Comma-separated or a JSON array of strings. Repeatable. |
 | `--script <SCRIPT>` |  |
@@ -1713,6 +1714,7 @@ everruns agents triggers update [OPTIONS] --agent-id <agent_id> --trigger-id <tr
 | `--mcp-event-arguments <MCP_EVENT_ARGUMENTS>` | Replacement MCP event subscription arguments. |
 | `--mcp-server <MCP_SERVER>` | Replacement MCP server attachment name. |
 | `--message <MESSAGE>` | Replacement message sent when the trigger fires. |
+| `--name <NAME>` | Replacement name within the agent's package. |
 | `--rate-limit-per-minute <RATE_LIMIT_PER_MINUTE>` | Replacement per-ingress, per-IP webhook request limit. |
 | `--repositories <REPOSITORIES>` | Replacement GitHub repository scope. Comma-separated or a JSON array of strings. Repeatable. |
 | `--script <SCRIPT>` |  |

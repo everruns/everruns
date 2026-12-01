@@ -26,6 +26,8 @@ mod lifecycle;
 mod managed;
 pub mod max_output_tokens;
 pub mod mcp_attachments;
+pub(crate) mod package_requirements;
+pub(crate) mod package_triggers;
 pub mod packages;
 pub mod preview;
 pub mod queries;

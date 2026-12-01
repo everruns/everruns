@@ -35,6 +35,12 @@ intent is upserted, with new channels disabled by default and opt-in draft enabl
 Live changes use the same publication permission preflight as channel updates.
 Existing activation and credential
 bindings remain destination-owned, and omitted channel bindings survive.
+Triggers follow the same split: schedule and event settings travel, while webhook
+tokens, auth and the conversation a trigger posts to stay with the destination.
+`requires` states what the destination must provide (providers, connections by
+provider and name, GitHub App permissions, credentialed channels, secret names);
+[validation](../../crates/server/src/domains/agents/package_requirements.rs)
+reports each as met or missing and never refuses a package for it.
 
 The canonical directory is a definition alongside its declared files. File paths
 stay relative to that directory through export, Agent Files and Session Files;
@@ -46,7 +52,7 @@ file discovery. Ambiguous automatic skill discovery requires an explicit choice.
 
 Disk loaders read declared roots and conventional companion assets. ZIP is the
 folder transport. Platform ZIP downloads bundle all direct team agents, including
-linked agents, under `.agents/agents/`. Import makes those snapshots created
+linked agents, under `team/`. Import makes those snapshots created
 children at the destination; it never copies service connections or grants. Text
 and continuous-source exports retain linked names. The existing one-level
 package limit still applies, and nested teams fail validation rather than being

@@ -564,44 +564,45 @@ async fn export_inner(
     manifest.capabilities = caps;
     manifest.agents.sort_by(|a, b| a.name.cmp(&b.name));
     manifest.members = (!linked.is_empty()).then_some(linked);
-    for channel in (crate::domains::agent_channels::ListAgentChannels {
-        agent_id: agent.name.clone(),
-    })
-    .run(ctx)
-    .await?
-    {
-        let mut config = channel.channel_config;
-        let package_name = config.get("package_name").and_then(Value::as_str);
-        if source_only
-            && package_name
-                .is_none_or(|name| managed.is_some_and(|names| !names.iter().any(|n| n == name)))
-        {
-            continue;
-        }
-        let name = config
-            .get("package_name")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("{}-{}", channel.channel_type, manifest.channels.len() + 1));
+    let channels = super::package_triggers::channels(ctx, &agent.name).await?;
+    for (i, c) in channels.iter().enumerate() {
+        // Pull-only sources own just the channels they declared; two-way
+        // sources and plain exports carry every channel not detached.
+        let name = match (&c.name, managed) {
+            (Some(name), Some(names)) if source_only => {
+                if !names.iter().any(|n| n == name) {
+                    continue;
+                }
+                name.clone()
+            }
+            (Some(name), _) => name.clone(),
+            (None, _) if source_only => continue,
+            (None, _) => format!("{}-{}", c.channel.channel_type, i + 1).replace('_', "-"),
+        };
         if source_only && manifest.channels.contains_key(&name) {
             return Err(CommandError::conflict(
                 "Multiple channels claim the same source name. Remove the duplicate binding before syncing",
             ));
         }
+        let mut config = c.channel.channel_config.clone();
         scrub_channel(&mut config);
         manifest.channels.insert(
             name,
             Channel {
-                channel_type: channel.channel_type.to_string(),
+                channel_type: c.channel.channel_type.to_string(),
                 enabled: false,
                 config,
             },
         );
     }
+    manifest.triggers =
+        super::package_triggers::export(ctx, &agent, &channels, source_only && managed.is_some())
+            .await?;
+    manifest.requires = super::package_requirements::derive(ctx, &manifest).await?;
     AgentPackage::new(manifest).map_err(package_error)
 }
 
-fn scrub_channel(value: &mut Value) {
+pub(crate) fn scrub_channel(value: &mut Value) {
     match value {
         Value::Object(map) => {
             map.retain(|key, _| {
@@ -661,6 +662,10 @@ pub async fn request(
     }
     // Hosted credentials must use catalog bindings, never worker environment variables.
     package.bind_mcp(|_| None).map_err(package_error)?;
+    let mut sandbox_policy = m.sandbox_policy.clone();
+    if let Some(policy) = sandbox_policy.as_mut() {
+        super::package_requirements::remap_connections(ctx, &m.requires, policy).await?;
+    }
     let model_id = if let Some(spec) = &m.model {
         let models = ctx.db.list_all_models(ctx.org_id()).await?;
         let matches: Vec<_> = models
@@ -723,9 +728,7 @@ pub async fn request(
         harness_name: m.harness.clone(),
         tags: m.tags.clone(),
         capabilities: m.capabilities.clone(),
-        sandbox_policy: m
-            .sandbox_policy
-            .clone()
+        sandbox_policy: sandbox_policy
             .map(serde_json::from_value)
             .transpose()
             .map_err(|e| CommandError::bad_request(format!("sandbox_policy: {e}")))?,
@@ -1171,6 +1174,7 @@ async fn apply_agent(
             .await?;
         }
     }
+    futures::FutureExt::boxed(super::package_triggers::apply(ctx, &agent, package)).await?;
     super::source::record_local_channels(
         ctx,
         agent.internal_id,
@@ -1388,12 +1392,12 @@ impl Command for ValidateAgentPackage {
                     request(ctx, &package).await?;
                     let lead = destination(ctx, &package, self.0.target.as_deref()).await?;
                     members(ctx, &package, lead.as_ref()).await?;
-                    Ok::<_, CommandError>(())
+                    super::package_requirements::check(ctx, &package, lead.as_ref()).await
                 }
                 .await
                 {
-                    Ok(_) => Ok(
-                        json!({"valid":true,"diagnostics":[],"name":package.manifest.name,"preview":preview}),
+                    Ok(requirements) => Ok(
+                        json!({"valid":true,"diagnostics":[],"name":package.manifest.name,"preview":preview,"requirements":requirements}),
                     ),
                     Err(e) => Ok(
                         json!({"valid":false,"preview":preview,"diagnostics":[{"path":"dependencies","message":e.message()}]}),

@@ -304,7 +304,7 @@ async fn a_later_local_edit_survives_delivery_of_an_older_queued_snapshot() {
 }
 
 #[tokio::test]
-async fn unnamed_local_channels_are_not_published() {
+async fn unnamed_local_channels_join_a_two_way_package() {
     let (ctx, remote, id) = setup().await;
     package(&remote, 'a', "From GitHub", None).await;
     connect_write(&ctx, &id).await;
@@ -315,17 +315,14 @@ async fn unnamed_local_channels_are_not_published() {
     )
     .await
     .unwrap();
-    tick(&ctx, &id).await;
-    let row = binding(&ctx, &id).await.unwrap();
-    assert_eq!(row.status, "synced", "{:?}", row.error);
-    assert!(row.outbox.is_none());
+    // A two-way source carries every channel: the new one is a local edit
+    // that joins the package under a name derived from its type.
+    assert!(binding(&ctx, &id).await.unwrap().local_dirty);
+    let local = write::local_package(&ctx, &id).await.unwrap();
     assert!(
-        remote
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .all(|r| r.method.as_str() == "GET")
+        local.manifest.channels.contains_key("ag-ui"),
+        "{:?}",
+        local.manifest.channels.keys().collect::<Vec<_>>()
     );
 }
 

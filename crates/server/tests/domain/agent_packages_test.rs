@@ -561,7 +561,7 @@ async fn bundled_agents_import_as_created_here_and_linked_agents_by_name() {
         restored
             .folder_entries()
             .unwrap()
-            .contains_key(".agents/agents/implement/agent.toml")
+            .contains_key("team/implement/agent.toml")
     );
     let destination = TestServer::in_memory().await;
     let imported = destination

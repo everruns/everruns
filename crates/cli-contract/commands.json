@@ -2692,6 +2692,13 @@
         "help": "Message content or `{{template}}` sent when the trigger fires."
       },
       {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": false,
+        "help": "Name within the agent's package (lowercase letters, digits and hyphens)."
+      },
+      {
         "field": "rate_limit_per_minute",
         "long": "rate-limit-per-minute",
         "kind": "integer",
@@ -3136,6 +3143,13 @@
         "kind": "string",
         "required": false,
         "help": "Replacement message sent when the trigger fires."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": false,
+        "help": "Replacement name within the agent's package."
       },
       {
         "field": "rate_limit_per_minute",

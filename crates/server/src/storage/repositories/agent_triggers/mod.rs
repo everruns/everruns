@@ -10,7 +10,7 @@ use anyhow::Result;
 use everruns_server_macros::sql;
 use uuid::Uuid;
 
-const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_virtual_user_id, status, created_at, updated_at, archived_at, deleted_at";
+const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_virtual_user_id, status, created_at, updated_at, archived_at, deleted_at, package_name";
 
 impl Database {
     // ============================================
@@ -163,6 +163,29 @@ impl Database {
         .await?;
 
         Ok(row)
+    }
+
+    /// Name (or unname) a trigger within its agent's package. Fails on a name
+    /// another live trigger of the same agent already has.
+    pub async fn set_agent_trigger_package_name(
+        &self,
+        org_id: i64,
+        id: TriggerId,
+        package_name: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE agent_triggers
+            SET package_name = $3, updated_at = NOW()
+            WHERE org_id = $1 AND id = $2
+            "#,
+        )
+        .bind(org_id)
+        .bind(id)
+        .bind(package_name)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     pub async fn delete_agent_trigger(&self, org_id: i64, id: TriggerId) -> Result<bool> {
