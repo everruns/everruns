@@ -3893,6 +3893,10 @@
               "example": false,
               "type": "boolean"
             },
+            "appearance": {
+              "$ref": "#/$defs/PublicationAppearance",
+              "description": "Presentation across the published workspace, including its embedded Chats."
+            },
             "automations": {
               "description": "Reserved until the automation runtime is available. Enabling is rejected.",
               "type": "boolean"
@@ -4089,6 +4093,37 @@
             "max_agent_posts_hour"
           ],
           "type": "object"
+        },
+        "PublicationAppearance": {
+          "additionalProperties": false,
+          "description": "Publisher-owned presentation shared by Applications and standalone Work Chat.",
+          "properties": {
+            "color_mode": {
+              "$ref": "#/$defs/PublicationColorMode",
+              "default": "system"
+            },
+            "theme": {
+              "$ref": "#/$defs/PublicationTheme",
+              "default": "current"
+            }
+          },
+          "type": "object"
+        },
+        "PublicationColorMode": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "type": "string"
+        },
+        "PublicationTheme": {
+          "enum": [
+            "current",
+            "everruns",
+            "chatgpt"
+          ],
+          "type": "string"
         },
         "RoomTemplate": {
           "additionalProperties": false,
@@ -23764,6 +23799,10 @@
               "example": false,
               "type": "boolean"
             },
+            "appearance": {
+              "$ref": "#/$defs/PublicationAppearance",
+              "description": "Presentation across the published workspace, including its embedded Chats."
+            },
             "automations": {
               "description": "Reserved until the automation runtime is available. Enabling is rejected.",
               "type": "boolean"
@@ -23960,6 +23999,37 @@
             "max_agent_posts_hour"
           ],
           "type": "object"
+        },
+        "PublicationAppearance": {
+          "additionalProperties": false,
+          "description": "Publisher-owned presentation shared by Applications and standalone Work Chat.",
+          "properties": {
+            "color_mode": {
+              "$ref": "#/$defs/PublicationColorMode",
+              "default": "system"
+            },
+            "theme": {
+              "$ref": "#/$defs/PublicationTheme",
+              "default": "current"
+            }
+          },
+          "type": "object"
+        },
+        "PublicationColorMode": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "type": "string"
+        },
+        "PublicationTheme": {
+          "enum": [
+            "current",
+            "everruns",
+            "chatgpt"
+          ],
+          "type": "string"
         },
         "RoomTemplate": {
           "additionalProperties": false,
