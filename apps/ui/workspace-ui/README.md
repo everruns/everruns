@@ -86,8 +86,10 @@ PLAYWRIGHT_BASE_URL=http://localhost:9120 pnpm --dir apps/ui exec playwright tes
 ```
 
 Set `SMOKE_GALLERIES=1` against a **development** server to record the original Chat,
-attachment, work-log and Markdown reference galleries. Restart development servers after
-editing a local file dependency if their bundler retains the previous package contents.
+attachment, work-log and Markdown reference galleries. After editing this local file
+dependency, run `pnpm --dir apps/ui install --frozen-lockfile` and
+`pnpm --dir apps/chat-ui install --frozen-lockfile` to refresh the consumers' installed
+copies, then restart development servers before checking the rendered result.
 Set `SMOKE_LIVE=1` against the canonical `AUTH_MODE=none` local proxy to verify Room and
 Memory persistence without API fixtures. That opt-in check creates uniquely named local
 resources and leaves them available for inspection.
