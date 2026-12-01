@@ -1,4 +1,5 @@
 "use client";
+import { MemoryFiles } from "@/components/memory/memory-files";
 
 // One memory store: its typed entries grouped by kind (open blocked items and
 // dreaming proposals first) and the history every change leaves. Entries are
@@ -47,7 +48,7 @@ import type { UpdateMemoryRequest } from "@/lib/api/types";
 import type { MemoryEntry, MemoryFileVersion } from "@/lib/api/types";
 import { formatRelativeTime } from "@/lib/formatting";
 
-type Tab = "entries" | "history";
+type Tab = "entries" | "history" | "files";
 
 export default function MemoryDetailPage({ params }: { params: Promise<{ memoryId: string }> }) {
   const ui = useUiTranslations();
@@ -136,12 +137,15 @@ export default function MemoryDetailPage({ params }: { params: Promise<{ memoryI
         items={[
           { value: "entries", label: ui("Entries") },
           { value: "history", label: ui("History") },
+          { value: "files", label: ui("Files") },
         ]}
       />
 
       <PageMain>
         {tab === "entries" ? (
           <EntriesTab memoryId={store.id} />
+        ) : tab === "files" ? (
+          <MemoryFiles memoryId={store.id} />
         ) : (
           <HistoryTab memoryId={store.id} />
         )}

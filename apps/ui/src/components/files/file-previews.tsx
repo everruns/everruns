@@ -1,4 +1,5 @@
 "use client";
+import { DocLangPreview } from "./document-preview";
 
 /**
  * File Preview Components
@@ -162,6 +163,7 @@ const EXTENSION_TO_LANG: Record<string, string> = {
 };
 
 export type PreviewType =
+  | "doclang"
   | "code"
   | "csv"
   | "json"
@@ -176,6 +178,7 @@ export type PreviewType =
 
 export function getPreviewType(extension: string, encoding: "text" | "base64"): PreviewType {
   const ext = extension.toLowerCase();
+  if (ext === "dclg") return "doclang";
 
   // SVG previews go through the sandboxed iframe path regardless of how the
   // bytes are delivered; see SVG TRUST BOUNDARY at the top of this module.
@@ -733,6 +736,16 @@ export function FilePreview({
   const previewType = getPreviewType(extension, encoding);
 
   switch (previewType) {
+    case "doclang":
+      return (
+        <DocLangPreview
+          content={
+            encoding === "base64"
+              ? new TextDecoder().decode(Uint8Array.from(atob(content), (c) => c.charCodeAt(0)))
+              : content
+          }
+        />
+      );
     case "code":
       return <CodePreview content={content} extension={extension} />;
     case "csv":

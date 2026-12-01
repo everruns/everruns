@@ -13,12 +13,14 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { File, X, Save, Edit3, Lock, Download, Eye, Code2 } from "lucide-react";
 import { FileIcon } from "./file-icon";
+import { DocumentPreview } from "./document-preview";
 import { FilePreview, canPreview, getPreviewType } from "./file-previews";
 import { formatFileSize, getFileExtension } from "@/lib/api/session-files";
 import type { FileInfo } from "@/lib/api/types";
 import type { FileSource } from "./file-source";
 
 interface FileViewerProps {
+  documentElement?: string;
   /** The filesystem the file lives in; without `writes` it renders read-only. */
   source: FileSource;
   file: FileInfo;
@@ -32,25 +34,39 @@ interface FileViewerProps {
   footer?: ReactNode;
 }
 
-type ViewMode = "preview" | "source";
+type ViewMode = "preview" | "source" | "document";
 
-export function FileViewer({ source, file, onClose, badges, actions, footer }: FileViewerProps) {
+export function FileViewer({
+  source,
+  file,
+  onClose,
+  badges,
+  actions,
+  footer,
+  documentElement,
+}: FileViewerProps) {
   const ui = useUiTranslations();
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState("");
-  const [viewMode, setViewMode] = useState<ViewMode>("preview");
+  const [viewMode, setViewMode] = useState<ViewMode>(documentElement ? "document" : "preview");
   useChatPageFilters({ file_path: file.path });
 
   const readOnly = !source.writes;
+  const version = source.version?.(file.path);
   const {
     data: fileData,
     isLoading,
     error: fileError,
     refetch,
   } = useQuery({
-    queryKey: ["file-source", source.key, "file", file.path],
-    queryFn: () => source.read(file.path),
+    queryKey: ["file-source", source.key, "file", file.path, version],
+    queryFn: () => source.read(file.path, version),
     enabled: !!source.key,
+  });
+  const structured = useQuery({
+    queryKey: ["file-source", source.key, "document", file.path, version],
+    queryFn: () => source.document!(file.path, version),
+    enabled: viewMode === "document" && !!source.document && !!source.key,
   });
   const [saving, setSaving] = useState(false);
   const [downloadError, setDownloadError] = useState<string>();
@@ -98,7 +114,7 @@ export function FileViewer({ source, file, onClose, badges, actions, footer }: F
     }
     // The raw download gives the real bytes: binary content arrives
     // base64-encoded, and some sources only show a text view of the original.
-    const rawUrl = source.downloadUrl(file.path);
+    const rawUrl = source.downloadUrl(file.path, version);
     if (rawUrl && (fileData?.encoding === "base64" || !source.writes)) {
       const a = document.createElement("a");
       a.href = rawUrl;
@@ -130,7 +146,7 @@ export function FileViewer({ source, file, onClose, badges, actions, footer }: F
   const previewType = getPreviewType(extension, encoding);
   const htmlPreviewSrc = previewType === "html" ? source.htmlPreviewUrl?.(file.path) : undefined;
   // Videos stream from the raw download so the player can seek.
-  const videoSrc = previewType === "video" ? source.downloadUrl(file.path) : undefined;
+  const videoSrc = previewType === "video" ? source.downloadUrl(file.path, version) : undefined;
 
   return (
     <Card className="h-full flex flex-col">
@@ -152,6 +168,16 @@ export function FileViewer({ source, file, onClose, badges, actions, footer }: F
             {badges}
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {source.document && source.hasDocument?.(file.path) && !isEditing && (
+              <Button
+                variant={viewMode === "document" ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2"
+                onClick={() => setViewMode(viewMode === "document" ? "preview" : "document")}
+              >
+                {ui("Structured document")}
+              </Button>
+            )}
             {hasPreview && !isEditing && (
               <div className="flex items-center border mr-1">
                 <Button
@@ -248,7 +274,24 @@ export function FileViewer({ source, file, onClose, badges, actions, footer }: F
         </div>
       )}
       <CardContent className="flex-1 p-0 overflow-hidden">
-        {fileError ? (
+        {viewMode === "document" ? (
+          structured.data ? (
+            <DocumentPreview
+              key={structured.data.representation_id}
+              representation={structured.data}
+              focusElement={documentElement}
+              pageUrl={
+                source.pageUrl && structured.data.page_count
+                  ? (page) => source.pageUrl!(file.path, page, version)
+                  : undefined
+              }
+            />
+          ) : (
+            <p className="p-4 text-sm" role={structured.error ? "alert" : undefined}>
+              {ui(structured.error ? "Document preview unavailable" : "Loading...")}
+            </p>
+          )
+        ) : fileError ? (
           <p role="alert" className="p-4 text-sm text-destructive">
             {fileError.message}
           </p>

@@ -133,11 +133,15 @@ export const createKnowledgeIndexer = async (input: {
 export const writeKnowledgeFile = async (id: string, path: string, content: string) => {
   const ext = path.split(".").pop()?.toLowerCase();
   const mime =
-    ext === "json"
-      ? "application/json"
-      : ext === "txt" || ext === "csv" || ext === "yaml" || ext === "yml"
-        ? "text/plain"
-        : "text/markdown";
+    ext === "dclg"
+      ? "application/xml"
+      : ext === "html" || ext === "htm"
+        ? "text/html"
+        : ext === "json"
+          ? "application/json"
+          : ext === "txt" || ext === "csv" || ext === "yaml" || ext === "yml"
+            ? "text/plain"
+            : "text/markdown";
   return api.put(`/v1/platform/knowledge/${id}/files`, { path, content, mime_type: mime });
 };
 export async function uploadKnowledgeFile(id: string, file: File, path: string) {

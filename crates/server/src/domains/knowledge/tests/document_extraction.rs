@@ -11,7 +11,7 @@ fn metadata_and_binary_are_not_lost() {
     );
     assert_eq!(
         extraction::extract(b"%PDF\0\x80", "x.pdf", "application/pdf").status,
-        "unsupported"
+        "failed"
     );
 }
 
@@ -113,4 +113,193 @@ async fn extractor_upgrade_versions_the_view_and_preserves_original_history() {
     let unchanged = write(&s, &c, "/policy.html", bytes).await;
     assert_eq!(unchanged["changed"], false);
     assert_eq!(unchanged["version_id"], next["version_id"]);
+}
+
+#[test]
+fn doclang_retains_a_native_structured_representation() {
+    let source=br#"<doclang version="0.9"><heading>Invoice</heading><text><location value="10"/><location value="20"/><location value="100"/><location value="40"/>Total EUR 42</text></doclang>"#;
+    let result = extraction::extract(source, "invoice.dclg", "application/xml");
+    assert_eq!(result.status, "ready");
+    assert!(result.text.unwrap().contains("Total EUR 42"));
+    let representation = result.representation.unwrap();
+    assert_eq!(representation["document"]["ir_version"], 3);
+    assert_eq!(representation["fragments"][1]["page"], 1);
+    assert_eq!(representation["fragments"][1]["bbox"][0], 10.0 / 512.0);
+}
+
+#[tokio::test]
+async fn structured_views_are_immutable_and_index_hits_name_elements() {
+    let service = fixture();
+    let c = create(&service, IndexMode::Lexical).await;
+    let xml = br#"<doclang><heading>Billing</heading><text>Invoice total EUR 42</text></doclang>"#;
+    let first = write(&service, &c, "/invoice.dclg", xml).await;
+    let version = Uuid::parse_str(first["version_id"].as_str().unwrap()).unwrap();
+    super::drain(&service).await;
+    let file = service.file(&c, "/invoice.dclg").await.unwrap();
+    let v = service.version(c.org_id, file.id, version).await.unwrap();
+    let query = PageQuery {
+        representation: Some("structured".into()),
+        version: Some(version),
+        ..Default::default()
+    };
+    let (_, bytes) = service
+        .read_bytes(&c, "/invoice.dclg", &query)
+        .await
+        .unwrap();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["document"]["ir_version"], 3);
+    let text = doc["markdown"].as_str().unwrap();
+    let ranges = super::super::conversion::structural_ranges(
+        &content::Content::new(service.db.clone()),
+        &v,
+        text,
+    )
+    .await
+    .unwrap();
+    let hits = service
+        .search(
+            c.org_id,
+            KnowledgeQuery {
+                query: "Invoice".into(),
+                collections: vec![c.public_id()],
+                limit: 5,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(hits.results.len(), 1);
+    assert_eq!(hits.results[0].version_id, version.to_string());
+    assert!(hits.results[0].location["element_id"].as_str().is_some());
+    assert_eq!(ranges.len(), 2);
+    assert!(ranges[1].2["element_id"].as_str().is_some());
+    assert_eq!(
+        ranges[1].2["representation_id"],
+        v.metadata["document"]["representation"]["id"]
+    );
+    let next = write(
+        &service,
+        &c,
+        "/invoice.dclg",
+        b"<doclang><text>Invoice total EUR 99</text></doclang>",
+    )
+    .await;
+    assert_ne!(first["version_id"], next["version_id"]);
+    let (_, old) = service
+        .read_bytes(&c, "/invoice.dclg", &query)
+        .await
+        .unwrap();
+    assert_eq!(old, bytes);
+}
+
+#[tokio::test]
+async fn converted_views_publish_once_and_stale_sources_cannot_replace_them() {
+    let service = fixture();
+    let c = create(&service, IndexMode::Off).await;
+    let first = write(
+        &service,
+        &c,
+        "/report.dclg",
+        b"<doclang><text>Source report</text></doclang>",
+    )
+    .await;
+    let input = Uuid::parse_str(first["version_id"].as_str().unwrap()).unwrap();
+    let file = service.file(&c, "/report.dclg").await.unwrap();
+    let v = service.version(c.org_id, file.id, input).await.unwrap();
+    let id = Uuid::new_v4();
+    let lease = Uuid::new_v4();
+    let job:Job=sqlx::query_as("INSERT INTO knowledge_jobs(id,org_id,collection_id,file_id,version_id,kind,revision,status,lease_token,lease_until) VALUES($1,$2,$3,$4,$5,'convert',$6,'running',$7,now()+interval '5 minutes') RETURNING *").bind(id).bind(c.org_id).bind(c.id).bind(file.id).bind(input).bind(c.revision).bind(lease).fetch_one(service.db.pool()).await.unwrap();
+    let document = markkit::doclang::parse(
+        "<doclang><text>Converted report total 42</text></doclang>",
+        &markkit::Limits::default(),
+    )
+    .unwrap();
+    let result = json!({"document":document,"representation_id":"a".repeat(64),"source_digest":v.content_hash,"warnings":[],"fragments":[{"byte_start":999999999}],"markdown":"untrusted offsets"});
+    let mut stale = job.clone();
+    stale.lease_token = Some(Uuid::new_v4());
+    assert!(
+        service
+            .accept_conversion(&c, &stale, &result)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        service
+            .file(&c, "/report.dclg")
+            .await
+            .unwrap()
+            .current_version,
+        Some(input)
+    );
+    assert!(service.accept_conversion(&c, &job, &result).await.unwrap());
+    let published = service
+        .file(&c, "/report.dclg")
+        .await
+        .unwrap()
+        .current_version
+        .unwrap();
+    assert_ne!(published, input);
+    let (_, text) = service
+        .read_bytes(
+            &c,
+            "/report.dclg",
+            &PageQuery {
+                extracted: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&text).unwrap().contains("total 42"));
+    assert!(service.accept_conversion(&c, &job, &result).await.unwrap());
+    assert_eq!(
+        service
+            .file(&c, "/report.dclg")
+            .await
+            .unwrap()
+            .current_version,
+        Some(published)
+    );
+    let (old, original) = service
+        .read_bytes(
+            &c,
+            "/report.dclg",
+            &PageQuery {
+                version: Some(input),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(old.id, input);
+    assert_eq!(original, b"<doclang><text>Source report</text></doclang>");
+}
+
+#[tokio::test]
+async fn pre_migration_postings_keep_their_byte_citations() {
+    let service = fixture();
+    let c = create(&service, IndexMode::Lexical).await;
+    let text = b"Legacy needle in a retained file";
+    write(&service, &c, "/legacy.txt", text).await;
+    super::drain(&service).await;
+    sqlx::query("UPDATE knowledge_fragments SET location='{}'::jsonb WHERE collection_id=$1")
+        .bind(c.id)
+        .execute(service.db.pool())
+        .await
+        .unwrap();
+    let hits = service
+        .search(
+            c.org_id,
+            KnowledgeQuery {
+                query: "needle".into(),
+                collections: vec![c.public_id()],
+                limit: 5,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(hits.results.len(), 1);
+    assert_eq!(hits.results[0].location["byte_start"], 0);
+    assert_eq!(hits.results[0].location["byte_length"], text.len());
 }

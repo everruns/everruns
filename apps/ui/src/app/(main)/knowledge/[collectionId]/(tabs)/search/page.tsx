@@ -103,7 +103,7 @@ export default function KnowledgeSearchPage({
           {results.results.map((hit) => (
             <Card key={hit.id} className="gap-1 p-4">
               <Link
-                href={`/knowledge/${collectionId}?${new URLSearchParams({ file: hit.path })}`}
+                href={`/knowledge/${collectionId}?${new URLSearchParams({ file: hit.path.replace(`/knowledge/${collectionId}`, ""), version: hit.version_id, ...(hit.location && typeof hit.location === "object" && "element_id" in hit.location && typeof hit.location.element_id === "string" ? { element: hit.location.element_id } : {}) })}`}
                 className="break-all font-mono text-xs text-muted-foreground hover:text-foreground hover:underline"
               >
                 {hit.path}

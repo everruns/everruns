@@ -1,4 +1,5 @@
 import { messages as discord } from "./de/discord";
+import { messages as documents } from "./de/documents";
 import { messages as modelDefaults } from "./de/model-defaults";
 import { messages as onboardingModels } from "./de/onboarding-models";
 import { messages as applications } from "./de/applications";
@@ -95,6 +96,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   slackSocketMode,
   providerCredentials,
   chatLayout,
+  documents,
   extractions,
   rooms,
   mcpApps,

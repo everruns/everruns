@@ -1,4 +1,5 @@
 import { messages as discord } from "./en-GB/discord";
+import { messages as documents } from "./en-GB/documents";
 import { messages as modelDefaults } from "./en-GB/model-defaults";
 import { messages as onboardingModels } from "./en-GB/onboarding-models";
 import { messages as applications } from "./en-GB/applications";

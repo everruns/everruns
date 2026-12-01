@@ -14,6 +14,8 @@
   published Channelkit. Server-owned Gateway lifecycle and fenced ownership
   preserve scope; text delivery retains confirmed parts without retrying
   uncertain acceptance.
+- [Unified Knowledge](runtime-resources/knowledge.md): immutable IR/DocLang views, structure-aware locators and lease-fenced optional remote conversion.
+- [Knowledge pages](ui/knowledge-pages.md): shared inert document preview, version-pinned citations, authorized source-page overlays and Memory evidence files.
 
 ## 2026-11-29
 

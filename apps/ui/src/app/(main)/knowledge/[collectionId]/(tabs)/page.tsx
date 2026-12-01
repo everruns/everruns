@@ -63,7 +63,12 @@ export default function KnowledgeFilesPage({
   // A folder listing fills the source's file rows; re-render so the selected
   // file's flags and extraction state show once its folder has loaded.
   const [, listed] = useReducer((count: number) => count + 1, 0);
-  const source = useKnowledgeFileSource(c, canManage, listed);
+  const source = useKnowledgeFileSource(
+    c,
+    canManage,
+    listed,
+    searchParams.get("version") ?? undefined,
+  );
   const [refreshToken, setRefreshToken] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -89,6 +94,8 @@ export default function KnowledgeFilesPage({
 
   const select = (path: string | null) => {
     const next = new URLSearchParams(searchParams.toString());
+    next.delete("version");
+    next.delete("element");
     if (path) next.set("file", path);
     else next.delete("file");
     const query = next.toString();
@@ -223,6 +230,7 @@ export default function KnowledgeFilesPage({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {selected ? (
             <FileViewer
+              documentElement={searchParams.get("element") ?? undefined}
               key={selected.path}
               source={source}
               file={selected}

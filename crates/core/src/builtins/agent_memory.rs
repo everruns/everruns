@@ -354,7 +354,21 @@ impl<'a> MemoryEngine<'a> {
         if file.is_directory || file.encoding != "text" {
             return None;
         }
-        file.content.filter(|c| c.len() <= MAX_SEARCH_FILE_BYTES)
+        let content = file.content.filter(|c| c.len() <= MAX_SEARCH_FILE_BYTES)?;
+        if inner
+            .rsplit('.')
+            .next()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("dclg"))
+        {
+            let limits = markkit::Limits::default()
+                .max_input_size(MAX_SEARCH_FILE_BYTES)
+                .max_nodes(10_000)
+                .max_nesting_depth(64);
+            let document = markkit::doclang::parse(&content, &limits).ok()?;
+            Some(markkit::structured::projection(&document).markdown)
+        } else {
+            Some(content)
+        }
     }
 
     /// Every readable entry of a store. Files that do not parse are skipped

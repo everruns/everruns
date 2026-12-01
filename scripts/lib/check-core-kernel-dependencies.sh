@@ -55,6 +55,7 @@ jsonschema
 jsonwebtoken
 landlock
 libc
+markkit
 moka
 opentelemetry
 opentelemetry-http
@@ -102,6 +103,7 @@ ignore
 jsonwebtoken
 landlock
 libc
+markkit
 moka
 opentelemetry
 opentelemetry-http
@@ -153,6 +155,15 @@ if matches=$(core_kernel_source_files | xargs grep -nE "$SOURCE_PATTERN" 2>/dev/
   echo "$matches"
 fi
 
+# Native document evidence is an audited portable built-in implementation.
+# Keep image/PDF/Office parsing and remote conversion out of the kernel.
+if ! printf '%s' "$CORE_PACKAGE" | jq -e '.dependencies[] | select(.name == "markkit" and .optional and .uses_default_features == false and .features == ["doclang"])' >/dev/null; then
+  fail "Markkit must remain optional, with only its portable DocLang parser enabled"
+fi
+if ! printf '%s' "$CORE_PACKAGE" | jq -e '.features.builtins | index("dep:markkit") != null' >/dev/null; then
+  fail "Markkit document evidence parsing must be owned by the builtins feature"
+fi
+
 # Archive and native disk support must stay explicit. No new publish slot is
 # needed for the authored package module (EVE-1155).
 if [ "$(printf '%s' "$CORE_PACKAGE" | jq -c '.features["agent-package"]')" != '["dep:zip"]' ]; then
@@ -163,7 +174,7 @@ if [ "$(printf '%s' "$CORE_PACKAGE" | jq -c '.features["agent-package-fs"]')" !=
 fi
 
 CORE_TREE=$(guard_cargo_tree -p everruns-core --edges normal,build --prefix none)
-FORBIDDEN_TREE='^(a2a-lf|a2a-client-lf|fs2|ignore|chrono-tz|serde_urlencoded|rustls|rustls-webpki|reqwest|hyper|hyper-util|hyper-rustls|h2|tower-http|eventsource-stream|sqlx|opentelemetry|opentelemetry_sdk|opentelemetry-otlp|opentelemetry-http|opentelemetry-proto|tracing-opentelemetry|tree-sitter|tree-sitter-rust|tree-sitter-typescript|tree-sitter-python|utoipa|zip|mlua|bashkit|deno_core|wasmtime) '
+FORBIDDEN_TREE='^(markkit|a2a-lf|a2a-client-lf|fs2|ignore|chrono-tz|serde_urlencoded|rustls|rustls-webpki|reqwest|hyper|hyper-util|hyper-rustls|h2|tower-http|eventsource-stream|sqlx|opentelemetry|opentelemetry_sdk|opentelemetry-otlp|opentelemetry-http|opentelemetry-proto|tracing-opentelemetry|tree-sitter|tree-sitter-rust|tree-sitter-typescript|tree-sitter-python|utoipa|zip|mlua|bashkit|deno_core|wasmtime) '
 if echo "$CORE_TREE" | grep -qE "$FORBIDDEN_TREE"; then
   fail "everruns-core default tree contains a forbidden implementation dependency:"
   echo "$CORE_TREE" | grep -E "$FORBIDDEN_TREE" | sort -u

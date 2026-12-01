@@ -193,6 +193,9 @@ impl KnowledgeService {
             return Ok(());
         }
         let v = self.version(c.org_id, file.id, version).await?;
+        if v.extraction_status == "pending" {
+            return Ok(());
+        }
         let text = match v.text_key.as_ref() {
             Some(key) => String::from_utf8(
                 Content::new(self.db.clone())
@@ -205,11 +208,16 @@ impl KnowledgeService {
             && file.readable
             && !excluded(c, "read_exclude", &file.path)
             && !excluded(c, "index_exclude", &file.path);
-        let ranges = if allowed {
-            super::extraction::fragments(&text)
+        let located = if allowed {
+            super::conversion::structural_ranges(&Content::new(self.db.clone()), &v, &text).await?
         } else {
             vec![]
         };
+        let locations: std::collections::HashMap<(usize, usize), Value> = located
+            .iter()
+            .map(|(s, l, v)| ((*s, *l), v.clone()))
+            .collect();
+        let ranges: Vec<_> = located.into_iter().map(|(s, l, _)| (s, l)).collect();
         let remote = self.backend(c).await?;
         ensure!(
             c.indexing != "hybrid" || remote.is_some(),
@@ -316,8 +324,8 @@ impl KnowledgeService {
         .fetch_optional(&mut *tx)
         .await?;
         for (ordinal, (start, len)) in ranges.iter().enumerate() {
-            sqlx::query("INSERT INTO knowledge_fragments(id,org_id,collection_id,file_id,version_id,profile,ordinal,byte_start,byte_length,terms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,to_tsvector('simple',$10)) ON CONFLICT(id) DO NOTHING")
-            .bind(fragment_id(version,c.revision,*start,*len)).bind(c.org_id).bind(c.id).bind(file.id).bind(version).bind(c.revision).bind(ordinal as i32).bind(*start as i32).bind(*len as i32).bind(if remote.is_none() { &text[*start..start+len] } else { "" }).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO knowledge_fragments(id,org_id,collection_id,file_id,version_id,profile,ordinal,byte_start,byte_length,terms,location) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,to_tsvector('simple',$10),$11) ON CONFLICT(id) DO NOTHING")
+            .bind(fragment_id(version,c.revision,*start,*len)).bind(c.org_id).bind(c.id).bind(file.id).bind(version).bind(c.revision).bind(ordinal as i32).bind(*start as i32).bind(*len as i32).bind(if remote.is_none() { &text[*start..start+len] } else { "" }).bind(locations.get(&(*start,*len)).cloned().unwrap_or_else(||json!({}))).execute(&mut *tx).await?;
         }
         sqlx::query("INSERT INTO knowledge_file_projections(org_id,collection_id,file_id,revision,version_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(file_id,revision) DO UPDATE SET version_id=EXCLUDED.version_id").bind(c.org_id).bind(c.id).bind(file.id).bind(c.revision).bind(version).execute(&mut *tx).await?;
         sqlx::query("UPDATE knowledge_files SET indexed_version=$3,indexed_revision=$4 WHERE org_id=$1 AND id=$2").bind(c.org_id).bind(file.id).bind(version).bind(c.revision).execute(&mut *tx).await?;
@@ -464,7 +472,28 @@ impl KnowledgeService {
                 let snippet = String::from_utf8(bytes)
                     .map_err(|_| CommandError::unavailable("Text representation unavailable"))?;
                 let score = 1.0 / (60.0 + rank as f64);
-                ranks.push(KnowledgeHit{id:row.get("id"),collection_id:c.public_id(),file_id:file.to_string(),version_id:version.to_string(),path:format!("/knowledge/{}/{p}",c.public_id()).replace("//","/"),title:metadata.pointer("/document/frontmatter/title").and_then(Value::as_str).unwrap_or(&p).into(),source_uri:row.get("source_uri"),location:json!({"representation":"extracted_text","byte_start":start,"byte_length":length}),snippet:snippet.chars().take(1400).collect(),score});
+                ranks.push(KnowledgeHit {
+                    id: row.get("id"),
+                    collection_id: c.public_id(),
+                    file_id: file.to_string(),
+                    version_id: version.to_string(),
+                    path: format!("/knowledge/{}/{p}", c.public_id()).replace("//", "/"),
+                    title: metadata
+                        .pointer("/document/frontmatter/title")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&p)
+                        .into(),
+                    source_uri: row.get("source_uri"),
+                    location: {
+                        let location=row.get::<Value, _>("location");
+                        // Existing postings acquire an empty default during the
+                        // migration; preserve their original byte citations.
+                        if location.as_object().is_some_and(|value| !value.is_empty()) {location}
+                        else {json!({"representation":"extracted_text","byte_start":start,"byte_length":length})}
+                    },
+                    snippet: snippet.chars().take(1400).collect(),
+                    score,
+                });
                 if rank >= query.limit {
                     break;
                 }

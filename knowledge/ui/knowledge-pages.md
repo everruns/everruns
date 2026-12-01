@@ -57,6 +57,18 @@ connected sources stay unchangeable. Managed files in a collection get create, e
 delete; the collection has no `mkdir`, since its folders exist only through their files,
 so the browser hides "New folder" for it.
 
+### Structured documents share one viewer
+
+The optional FileSource document/page methods supply structured IR and authorized
+page images. Knowledge opens version-pinned representations; search URLs retain
+version and element IDs. Native `.dclg` previews also work in session files and
+Memory's read-only Files tab. Render only inert React elements, keep metadata out
+of visible content, and never fetch producer-supplied external image URLs.
+Formulas remain literal TeX; tables retain OTSL merges. Page overlays use supplied
+coordinates and effective resolution; unpaged documents get no synthetic bounds.
+Historical original previews enforce the byte budget against the selected response,
+including unknown-length streams, rather than trusting the current catalog size.
+
 ### The tree loads one folder at a time
 
 The file catalog endpoint takes `tree=true` to return the immediate children of a folder:

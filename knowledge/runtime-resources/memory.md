@@ -160,3 +160,13 @@ versions stay.
   shared ones) instead of `/memory/user/learned` notes.
 - Erasing a secret someone remembered by mistake: versions are never purged,
   so this needs an explicit admin path.
+
+## Native document evidence
+
+Memory entries remain typed notes. Evidence files may be native DocLang; recall projects visible content through Markkit while retaining original bytes and excluding custom metadata. The Memory Files tab reuses the [shared document viewer](../ui/knowledge-pages.md). Knowledge evidence links can retain immutable versions and element locators; conversion does not automatically create or rewrite memory entries.
+
+The optional builtins feature owns DocLang parsing. Markkit is audited with its
+default features off and only the portable XML parser enabled; the core default
+graph stays parser-free. PDF/Office parsing and remote conversion belong to the
+platform. The kernel dependency guard enforces this feature ownership and rejects
+Markkit in the default graph.

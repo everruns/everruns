@@ -20,6 +20,7 @@ import { messages as catalog12 } from "./uk/common-07";
 import { messages as catalog13 } from "./uk/common-08";
 import { messages as costs } from "./uk/costs";
 import { messages as discord } from "./uk/discord";
+import { messages as documents } from "./uk/documents";
 import { messages as email } from "./uk/email";
 import { messages as evalCases } from "./uk/eval-cases";
 import { messages as evals } from "./uk/evals";
@@ -95,6 +96,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   slackSocketMode,
   providerCredentials,
   chatLayout,
+  documents,
   extractions,
   rooms,
   mcpApps,
