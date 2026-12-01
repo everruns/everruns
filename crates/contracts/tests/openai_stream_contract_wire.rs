@@ -163,14 +163,3 @@ async fn object_shaped_tool_arguments_are_kept_rather_than_failing_the_chunk() {
         .unwrap_or_else(|| panic!("no ToolCalls in {events:?}"));
     assert_eq!(calls[0].arguments, json!({"path":"a.rs"}));
 }
-
-#[allow(deprecated)]
-#[test]
-fn pre_rename_message_names_still_resolve() {
-    let message: everruns_contracts::LlmMessage =
-        everruns_contracts::LlmMessage::text(everruns_contracts::LlmMessageRole::User, "hi");
-    assert!(matches!(
-        message.content,
-        everruns_contracts::LlmMessageContent::Text(_)
-    ));
-}

@@ -45,7 +45,7 @@ rustix = { version = "1", default-features = false, features = ["param"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-url = "2"
+url.workspace = true
 
 [lints]
 workspace = true

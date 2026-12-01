@@ -134,13 +134,7 @@ fn optional_str<'a>(options: &'a Value, key: &str) -> Result<Option<&'a str>, St
     }
 }
 
-fn is_normalized_absolute_path(path: &str) -> bool {
-    path.starts_with('/')
-        && path != "/"
-        && !path.ends_with('/')
-        && !path.contains("//")
-        && !path.split('/').any(|part| matches!(part, "." | ".."))
-}
+use crate::is_normalized_absolute_path;
 
 /// An image reference: registry/path[:tag][@digest], no spaces or shell.
 fn valid_image(image: &str) -> bool {

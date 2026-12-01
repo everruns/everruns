@@ -62,7 +62,7 @@ axum-extra.workspace = true
 tokio.workspace = true
 httparse.workspace = true
 tokio-stream.workspace = true
-tokio-util = { version = "0.7", default-features = false }
+tokio-util.workspace = true
 futures.workspace = true
 tower.workspace = true
 tower-http.workspace = true
@@ -109,11 +109,11 @@ metrics.workspace = true
 cron = "0.17"
 inventory.workspace = true
 everruns-server-macros = { path = "../server-macros" }
-libc = "0.2"
+libc.workspace = true
 postgresql_embedded = { version = "0.22", default-features = false, features = ["tokio", "zonky", "tls-rustls-aws-lc-rs"] }
 moka.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
-urlencoding = "2"
+urlencoding.workspace = true
 git2.workspace = true
 tempfile.workspace = true
 mime_guess = "2"
@@ -155,8 +155,8 @@ image.workspace = true  # For image thumbnail generation
 tonic.workspace = true
 prost.workspace = true
 prost-types.workspace = true
-serde_urlencoded = "0.7.1"
-url = "2"
+serde_urlencoded.workspace = true
+url.workspace = true
 
 everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "observability", "openapi", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice"], default-features = false }
 everruns = { workspace = true, default-features = false, features = ["utility-llm", "sql-database"] }
@@ -172,7 +172,7 @@ serde_html_form = "0.4"  # Same deserializer axum-extra::extract::Query uses
 everruns-sdk.workspace = true
 everruns-test-support = { path = "../test-support", default-features = false }
 # Template tests check the `github` capability enforces template settings.
-wiremock = "0.6"
+wiremock.workspace = true
 flate2.workspace = true
 tar.workspace = true
 # Mints ES256 personal-agent keys for the PACT tests (already linked via rustls).

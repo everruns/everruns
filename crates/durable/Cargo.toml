@@ -33,7 +33,7 @@ exclude = ["benches/checkpoints/", "benches/baseline.jsonl"]
 
 # Async runtime
 tokio = { workspace = true }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { workspace = true, features = ["rt"] }
 async-trait.workspace = true
 
 # Database

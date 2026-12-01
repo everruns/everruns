@@ -313,10 +313,19 @@ metrics = "0.24"
 # In-process caching
 moka = { version = "0.12", features = ["future", "sync"] }
 
-# Fault injection testing
+# Fault injection & HTTP testing
 fail = "0.5"
 rstest = "0.28"
 tempfile = "3"
+wiremock = "0.6"
+
+# URL, form encoding, TOML, OS & async utilities
+url = "2"
+urlencoding = "2.1"
+serde_urlencoded = "0.7"
+toml = "1.1"
+libc = "0.2"
+tokio-util = { version = "0.7", default-features = false }
 
 # File watching and gitignore
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }

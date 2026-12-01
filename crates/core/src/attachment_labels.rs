@@ -30,7 +30,7 @@ pub(crate) fn attachment_label(part: &LlmContentPart) -> Option<String> {
         LlmContentPart::Image { url } => Some(match data_url_media_type(url) {
             Some(media_type) => format!("[Attached image ({media_type})]"),
             None if url.starts_with("data:") => "[Attached image]".to_string(),
-            None => format!("[Attached image: {}]", truncate_at_char_boundary(url, 200)),
+            None => format!("[Attached image: {}]", &url[..url.floor_char_boundary(200)]),
         }),
         LlmContentPart::Audio { url } => Some(match data_url_media_type(url) {
             Some(media_type) => format!("[Attached audio ({media_type})]"),
@@ -127,17 +127,6 @@ pub(crate) fn runtime_attachment_label(part: &ContentPart) -> Option<String> {
         }),
         _ => None,
     }
-}
-
-fn truncate_at_char_boundary(content: &str, max_bytes: usize) -> &str {
-    if content.len() <= max_bytes {
-        return content;
-    }
-    let mut end = max_bytes;
-    while end > 0 && !content.is_char_boundary(end) {
-        end -= 1;
-    }
-    &content[..end]
 }
 
 #[cfg(test)]

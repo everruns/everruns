@@ -8,7 +8,7 @@ Vendor integrations for Everruns, grouped in one published crate. Enable only th
 
 ```toml
 [dependencies]
-everruns-integrations = { version = "0.42", default-features = false, features = ["filesystem", "bashkit"] }
+everruns-integrations = { version = "0.53", default-features = false, features = ["filesystem", "bashkit"] }
 ```
 
 ```rust
@@ -24,26 +24,31 @@ let _ = std::any::type_name::<FileSystemCapability>();
 | Feature | Module | Provides |
 |---|---|---|
 | `bashkit` | `bashkit` | Bashkit shell and hook execution |
+| `boxd` | `boxd` | Boxd cloud sandboxes |
 | `brave-search` | `brave_search` | Brave web search |
 | `browserless` | `browserless` | Browserless cloud browser |
 | `cursor` | `cursor` | Cursor cloud agent |
 | `daytona` | `daytona` | Daytona sandboxes |
-| `docker` | `docker` | Docker container sandbox |
+| `discord-channel` | `discord_channel` | Discord Gateway normalization and scoped text delivery through Channelkit |
 | `duckduckgo` | `duckduckgo` | DuckDuckGo search |
 | `e2b` | `e2b` | E2B sandboxes and computer use |
+| `event-webhooks` | `standard_webhooks` | Standard Webhooks signing and verification |
 | `filesystem` | `filesystem` | Session filesystem tools |
 | `github` | `github` | GitHub repository tools and the application-owned `GitHub` Framework adapter |
-| `lua` | `lua` | Lua code mode |
-| `openai-decisions` | `openai_decisions` | OpenAI decision services |
 | `image-generation` | `image_generation` | Image generation (GPT Image, Muse, Gemini; stills, GIF, SVG) |
+| `kubernetes-sandbox` | `kubernetes_sandbox` | Kubernetes pod sandboxes |
+| `lua` | `lua` | Lua code mode |
+| `modal` | `modal` | Modal sandboxes |
+| `monty` | `monty` | Monty sandboxed Python code mode |
+| `openai-decisions` | `openai_decisions` | OpenAI decision services |
 | `openrouter` | `openrouter` | OpenRouter provider integration |
 | `parallel` | `parallel` | Parallel search |
-| `discord-channel` | `discord_channel` | Discord Gateway normalization and scoped text delivery through Channelkit |
+| `sandbox-guest` | `sandbox_guest` | Guest daemon and client for container sandboxes |
 | `slack-channel` | `slack_channel` | Slack channel driver (Events API in, `chat.postMessage` out) |
 | `typesafe` | `typesafe` | TypeSafe decisions |
 | `web-fetch` | `web_fetch` | Authenticated web fetch |
+| `web-search` | `web_search` | Unified web search capability |
 | `webhook-channel` | `webhook_channel` | Generic JSON webhook channel driver |
-| `modal` | `modal` | Modal sandboxes |
 
 Each module exports capability and connector types for direct registration, plus plugin descriptors for the hosted catalog. Fake/demo capabilities remain in `everruns-test-support`; they are not registered by this crate.
 

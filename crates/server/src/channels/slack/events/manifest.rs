@@ -28,7 +28,7 @@ pub(crate) async fn handle_slack_manifest(
     let manifest_yaml = manifest_yaml_for_channel(&state, &app, &slack_channel).await?;
 
     // URL-encode the manifest for the Slack "create from manifest" URL
-    let encoded = urlencoding_encode(&manifest_yaml);
+    let encoded = urlencoding::encode(&manifest_yaml);
     let create_url = format!(
         "https://api.slack.com/apps?new_app=1&manifest_yaml={}",
         encoded
@@ -525,22 +525,6 @@ pub(crate) fn build_long_description(app_name: &str, app_description: Option<&st
     }
 
     shorten_at_word(&desc, SLACK_LONG_DESC_MAX_BYTES)
-}
-
-/// Percent-encode a string for URL query parameters.
-pub(crate) fn urlencoding_encode(s: &str) -> String {
-    let mut result = String::new();
-    for byte in s.as_bytes() {
-        match *byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                result.push(*byte as char);
-            }
-            _ => {
-                result.push_str(&format!("%{:02X}", byte));
-            }
-        }
-    }
-    result
 }
 
 /// Manifests for the agents most likely to break Slack's limits: very long
