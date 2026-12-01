@@ -95,6 +95,7 @@ specified, and testable against a fixed vector.
 | `dirs`, `webbrowser` | `crates/cli/src/user_dirs.rs`, `crates/cli/src/browser.rs` | Resolved paths asserted identical; `credentials_path` is a stable on-disk location |
 | `minijinja` | Single-pass substitution in the durable bench report | Placeholder-coverage test over the real template |
 | `fetchkit`'s `render-rakers` | Removed; browserless and deno serve JS rendering | Product-contract change, recorded under TM-TOOL-024 |
+| `serde_yaml` (`unsafe-libyaml`) | `serde-saphyr` across contracts, core, server, CLI, and `agentd` | YAML 1.2 strict booleans, literal merge keys, bounded parsing, `with_snippet: false`; existing YAML/manifest/OKF/k8s tests pass |
 
 Two of these deserve their reasoning kept:
 
@@ -115,12 +116,6 @@ binary carrying web-fetch, and was the only reason the workspace resolved a
 
 ## Remaining Candidates
 
-- **`serde_yaml`** — upstream and its `unsafe-libyaml` dependency are unmaintained.
-  Contracts skill frontmatter and core agent packages use `serde-saphyr` with YAML 1.2
-  booleans, literal merge keys, resource budgets, and source snippets disabled in errors.
-  Include and interpolation features are disabled. This removes libyaml from framework-only
-  consumers; server and CLI YAML usage still needs a separate migration. Supply-chain
-  hygiene, not size.
 - **`wiremock`** (dev-only, 6 crates) — used by 24 crates' tests. A minimal mock server
   in `everruns-test-support` would remove it, at the cost of reimplementing matchers.
 - **`governor`** (4 crates) — two independent rate limiters in the server. If they are

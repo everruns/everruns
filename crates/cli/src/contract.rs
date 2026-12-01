@@ -265,8 +265,14 @@ fn print(response: &Value, output: OutputFormat) {
                 serde_json::to_string_pretty(response).unwrap_or_else(|_| response.to_string())
             );
         }
-        OutputFormat::Yaml => match serde_yaml::to_string(response) {
-            Ok(text) => print!("{text}"),
+        OutputFormat::Yaml => match serde_saphyr::to_string(response) {
+            Ok(text) => {
+                if text.ends_with('\n') {
+                    print!("{text}");
+                } else {
+                    println!("{text}");
+                }
+            }
             Err(_) => println!("{response}"),
         },
     }

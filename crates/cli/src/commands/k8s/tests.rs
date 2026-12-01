@@ -153,7 +153,7 @@ fn the_generated_secret_unless_one_is_managed() {
 fn every_offered_provider_reaches_the_server() {
     let chart = concat!(env!("CARGO_MANIFEST_DIR"), "/../../charts/everruns");
     let read = |f: &str| std::fs::read_to_string(format!("{chart}/{f}")).unwrap();
-    let values: serde_yaml::Value = serde_yaml::from_str(&read("values.yaml")).unwrap();
+    let values: serde_json::Value = serde_saphyr::from_str(&read("values.yaml")).unwrap();
     let secrets = read("templates/secrets.yaml");
     let server = read("templates/server.yaml");
     for provider in LlmProvider::ALL {

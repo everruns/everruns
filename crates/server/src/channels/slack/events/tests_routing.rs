@@ -75,12 +75,12 @@ fn test_manifest_yaml_parses_as_yaml_with_expected_shape() {
         false,
         &[],
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
 
     let subs = &parsed["settings"]["event_subscriptions"];
     assert_eq!(subs["request_url"].as_str(), Some(TEST_REQUEST_URL));
     let events: Vec<&str> = subs["bot_events"]
-        .as_sequence()
+        .as_array()
         .expect("bot_events sequence")
         .iter()
         .map(|v| v.as_str().expect("event is a string"))
@@ -116,10 +116,10 @@ fn test_manifest_yaml_agent_view_carries_suggested_prompts() {
         true,
         &starters,
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
 
     let prompts = parsed["features"]["agent_view"]["suggested_prompts"]
-        .as_sequence()
+        .as_array()
         .expect("suggested_prompts must be a list");
     assert_eq!(prompts.len(), 2, "{yaml}");
     assert_eq!(prompts[0]["title"].as_str(), Some("Triage the newest P1"));
@@ -150,7 +150,7 @@ fn test_manifest_yaml_omits_suggested_prompts_when_unauthored() {
             !yaml.contains("suggested_prompts"),
             "unauthored starters must emit no key: {yaml}"
         );
-        serde_yaml::from_str::<serde_yaml::Value>(&yaml).expect("manifest is valid YAML");
+        serde_saphyr::from_str::<serde_json::Value>(&yaml).expect("manifest is valid YAML");
     }
 }
 
@@ -170,10 +170,10 @@ fn test_manifest_yaml_caps_suggested_prompts_at_slack_limit() {
         true,
         &starters,
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
 
     let prompts = parsed["features"]["agent_view"]["suggested_prompts"]
-        .as_sequence()
+        .as_array()
         .expect("suggested_prompts must be a list");
     assert_eq!(prompts.len(), SLACK_SUGGESTED_PROMPT_MAX, "{yaml}");
     assert_eq!(prompts[0]["title"].as_str(), Some("Prompt 0"));
@@ -195,7 +195,7 @@ fn test_manifest_yaml_truncates_prompt_title_but_not_message() {
         true,
         &[test_starter(&long)],
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
     let prompt = &parsed["features"]["agent_view"]["suggested_prompts"][0];
 
     assert_eq!(
@@ -219,8 +219,8 @@ fn test_manifest_yaml_escapes_prompt_text() {
         true,
         &[test_starter(r#"Say "hi" \ now"#)],
     );
-    let parsed: serde_yaml::Value =
-        serde_yaml::from_str(&yaml).expect("manifest with quoted starter is valid YAML");
+    let parsed: serde_json::Value =
+        serde_saphyr::from_str(&yaml).expect("manifest with quoted starter is valid YAML");
     assert_eq!(
         parsed["features"]["agent_view"]["suggested_prompts"][0]["message"].as_str(),
         Some(r#"Say "hi" \ now"#)
@@ -286,7 +286,7 @@ fn test_manifest_yaml_agent_surface_on() {
         true,
         &[],
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
 
     // `agent_view`, not the legacy `assistant_view`: Slack only accepts the
     // former for new apps, and every manifest we generate is for a new app.
@@ -304,7 +304,7 @@ fn test_manifest_yaml_agent_surface_on() {
 
     // The channel bot is untouched — the surface is additive.
     let scopes: Vec<&str> = parsed["oauth_config"]["scopes"]["bot"]
-        .as_sequence()
+        .as_array()
         .expect("bot scopes")
         .iter()
         .map(|v| v.as_str().expect("scope is a string"))
@@ -313,7 +313,7 @@ fn test_manifest_yaml_agent_surface_on() {
     assert!(scopes.contains(&"chat:write"), "{scopes:?}");
 
     let events: Vec<&str> = parsed["settings"]["event_subscriptions"]["bot_events"]
-        .as_sequence()
+        .as_array()
         .expect("bot_events")
         .iter()
         .map(|v| v.as_str().expect("event is a string"))
@@ -347,7 +347,7 @@ fn test_agent_description_respects_slack_limit() {
         true,
         &[],
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
 
     let description = parsed["features"]["agent_view"]["agent_description"]
         .as_str()
@@ -376,7 +376,7 @@ fn test_agent_description_is_char_safe() {
         true,
         &[],
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
     let description = parsed["features"]["agent_view"]["agent_description"]
         .as_str()
         .expect("agent_description");
@@ -398,7 +398,7 @@ fn test_manifest_yaml_escapes_request_url() {
         false,
         &[],
     );
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("manifest is valid YAML");
+    let parsed: serde_json::Value = serde_saphyr::from_str(&yaml).expect("manifest is valid YAML");
     assert_eq!(
         parsed["settings"]["event_subscriptions"]["request_url"].as_str(),
         Some(r#"https://x/"evil"#)

@@ -126,11 +126,18 @@ pub fn parse_okf_document(path: &str, content: &str) -> Result<Option<ParsedOkfD
 
     let (frontmatter, body) = split_frontmatter(content);
     let frontmatter = frontmatter.with_context(|| format!("{path}: missing YAML frontmatter"))?;
-    let fm: serde_yaml::Mapping = serde_yaml::from_str(frontmatter)
-        .with_context(|| format!("{path}: invalid frontmatter"))?;
+    let fm: serde_json::Map<String, serde_json::Value> = serde_saphyr::from_str_with_options(
+        frontmatter,
+        serde_saphyr::options! {
+            strict_booleans: true,
+            merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+            with_snippet: false,
+        },
+    )
+    .with_context(|| format!("{path}: invalid frontmatter"))?;
 
     let get_str = |key: &str| -> Option<String> {
-        fm.get(serde_yaml::Value::String(key.to_string()))
+        fm.get(key)
             .and_then(|v| v.as_str())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -168,10 +175,7 @@ pub fn parse_okf_document(path: &str, content: &str) -> Result<Option<ParsedOkfD
 
     // User tags from the `tags` list, lowercased and de-duplicated.
     let mut tags: Vec<String> = Vec::new();
-    if let Some(seq) = fm
-        .get(serde_yaml::Value::String("tags".to_string()))
-        .and_then(|v| v.as_sequence())
-    {
+    if let Some(seq) = fm.get("tags").and_then(|v| v.as_array()) {
         for v in seq {
             if let Some(s) = v.as_str() {
                 let t = s.trim().to_lowercase();
@@ -467,22 +471,30 @@ fn entry_to_okf_file(entry: &KnowledgeEntryRow) -> (String, String) {
         .map(|s| s.as_str())
         .collect();
 
-    let mut fm = serde_yaml::Mapping::new();
-    let s = |v: &str| serde_yaml::Value::String(v.to_string());
-    fm.insert(s("type"), s(&type_str));
-    fm.insert(s("title"), s(&entry.title));
-    if let Some(resource) = &entry.resource {
-        fm.insert(s("resource"), s(resource));
+    #[derive(serde::Serialize)]
+    struct ExportFrontmatter<'a> {
+        #[serde(rename = "type")]
+        kind: &'a str,
+        title: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        resource: Option<&'a str>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        tags: Vec<&'a str>,
+        timestamp: String,
     }
-    if !user_tags.is_empty() {
-        fm.insert(
-            s("tags"),
-            serde_yaml::Value::Sequence(user_tags.iter().map(|t| s(t)).collect()),
-        );
-    }
-    fm.insert(s("timestamp"), s(&entry.updated_at.to_rfc3339()));
 
-    let fm_yaml = serde_yaml::to_string(&fm).unwrap_or_default();
+    let fm = ExportFrontmatter {
+        kind: &type_str,
+        title: &entry.title,
+        resource: entry.resource.as_deref(),
+        tags: user_tags,
+        timestamp: entry.updated_at.to_rfc3339(),
+    };
+
+    let mut fm_yaml = serde_saphyr::to_string(&fm).unwrap_or_default();
+    if !fm_yaml.is_empty() && !fm_yaml.ends_with('\n') {
+        fm_yaml.push('\n');
+    }
     let content = format!("---\n{fm_yaml}---\n\n{}\n", entry.body.trim_end());
     (path, content)
 }

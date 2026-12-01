@@ -3908,8 +3908,8 @@ dependencies = [
  "reqwest",
  "rustls",
  "serde",
+ "serde-saphyr",
  "serde_json",
- "serde_yaml",
  "sha2 0.11.1",
  "tar",
  "tempfile",
@@ -4070,8 +4070,8 @@ dependencies = [
  "reqwest",
  "rustix",
  "serde",
+ "serde-saphyr",
  "serde_json",
- "serde_yaml",
  "sha2 0.11.1",
  "tempfile",
  "tokio",
@@ -4839,10 +4839,10 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "serde",
+ "serde-saphyr",
  "serde_html_form 0.4.1",
  "serde_json",
  "serde_urlencoded",
- "serde_yaml",
  "sha2 0.11.1",
  "sqlx",
  "sqlx-core",
@@ -10003,19 +10003,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_yaml"
-version = "0.9.34+deprecated"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a8b1a1a2ebf674015cc02edccce75287f1a0130d394307b36743c2f5d504b47"
-dependencies = [
- "indexmap",
- "itoa",
- "ryu",
- "serde",
- "unsafe-libyaml",
-]
-
-[[package]]
 name = "serve-example-a2a"
 version = "0.1.0"
 dependencies = [
@@ -11929,12 +11916,6 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
 ]
-
-[[package]]
-name = "unsafe-libyaml"
-version = "0.2.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "unsafe-libyaml-norway"

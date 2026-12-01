@@ -37,7 +37,15 @@ pub fn read_dir(dir: &Path) -> anyhow::Result<Vec<(String, Value)>> {
         let definition: Value = if ext == "json" {
             serde_json::from_str(&text)
         } else {
-            serde_yaml::from_str(&text).map_err(|e| serde_json::Error::io(std::io::Error::other(e)))
+            serde_saphyr::from_str_with_options(
+                &text,
+                serde_saphyr::options! {
+                    strict_booleans: true,
+                    merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+                    with_snippet: false,
+                },
+            )
+            .map_err(|e| serde_json::Error::io(std::io::Error::other(e)))
         }
         .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         let id = path
