@@ -1228,7 +1228,7 @@ async fn recovery_abandons_a_delivery_claimed_too_often_or_too_late() {
     };
     let abandoned = |id: &'static str| {
         let db = fixture.db.clone();
-        let session: Uuid = session.parse().unwrap();
+        let session: Uuid = session.parse::<SessionId>().unwrap().uuid();
         async move {
             sqlx::query_scalar::<_, bool>(
                 "SELECT abandoned_at IS NOT NULL FROM channel_pending_deliveries WHERE session_id=$1 AND input_message_id=$2",
