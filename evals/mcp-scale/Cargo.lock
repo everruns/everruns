@@ -1181,6 +1181,7 @@ dependencies = [
  "ignore",
  "jsonschema",
  "libc",
+ "markkit",
  "rand 0.10.3",
  "regex",
  "reqwest",
@@ -2333,6 +2334,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "markkit"
+version = "0.3.3"
+source = "git+https://github.com/everruns/markkit?rev=5d1aa7f982f0ba6e4a50ab804563a59058a519b6#5d1aa7f982f0ba6e4a50ab804563a59058a519b6"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "maybe-owned"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2931,6 +2943,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
