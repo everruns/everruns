@@ -112,22 +112,16 @@ Tests cover the queue burst and fences, signed HTTP intake, real database delive
 staging, template escaping, scoped reads, terminal aggregation and restart recovery,
 and the UI flow. The opt-in [local round-trip test](../../scripts/e2e-email-agentmail.py)
 uses a real v2 stack, real model and the designated testing inbox. Its default is
-polling with explicit execution/send review. Optional webhook qualification pauses
-local reconciliation and requires the persisted receipt identity to match an
-actual provider callback. A disposable relay exposes only the signed webhook
-route and waits for committed local intake before acknowledging delivery; it
-does not expose the unauthenticated development API. The relay and provider
-subscription are removed after the run. This is separate from the deterministic
-contract tests and does not establish production webhook configuration.
-
-Optional autonomous qualification requires explicit authorization for a disposable
-sender inbox: self-mail is intentionally rejected by loop protection and cannot
-prove positive admission. Success requires provider-authenticated delivery, real
-Jev admission and output decisions, a scoped agent read and a threaded reply with
-both alternatives, without execution or send approval. Noise and instruction-attack
-fixtures must produce neither agent sessions nor replies. Failures of these gates
-are qualification failures; the harness never substitutes fabricated sender
-authentication or relaxes the production policy.
+polling with explicit execution/send review. Optional webhook qualification uses
+an operator-managed reachable endpoint, pauses local reconciliation and requires
+a persisted provider event rather than a reconciliation receipt. The test removes
+its inbox-scoped provider subscription on exit; endpoint hosting and teardown
+remain the operator's responsibility. Only signed webhook ingress should be
+reachable, never the unauthenticated development API. The harness owns no tunnel
+or cloud infrastructure. Both transports require manual execution/send approval;
+self-mail deliberately exercises loop protection rather than positive autonomous
+admission. This is separate from deterministic contract tests and does not
+establish production webhook configuration.
 The live test also requires a successful scoped email read. It covers boundaries
 that component tests missed during implementation: attaching a hosted capability
 after write validation, avoiding verified-identity enrollment for email From,
