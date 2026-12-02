@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Smoke for `agentd k8s` (crates/agentd/src/k8s.rs) on the current kubectl
 # context, with this checkout's chart (charts/agentd): install with a made
-# API key and data plane key, run a turn against a stand-in model, check that
+# API key and data plane key, run a turn against the built-in simulated model, check that
 # `up` again changes no key, that --env-secrets reaches the install, that
 # uninstall then up keeps the sessions, and that destroy removes everything.
 #
@@ -70,52 +70,25 @@ grep -q "Health     ok" "$WORK/status.txt" || fail "status does not report healt
 keys_before="$(secret_of agentd-api-keys)"
 dp_before="$(secret_of agentd-dp-key)"
 
-echo "==> a stand-in model in the cluster"
-kubectl --namespace "$NS" create configmap model --from-file=model.py="$ROOT/scripts/lib/agentd-standin-model.py"
-kubectl --namespace "$NS" apply -f - <<'YAML'
-apiVersion: apps/v1
-kind: Deployment
-metadata: { name: model }
-spec:
-  selector: { matchLabels: { app: model } }
-  template:
-    metadata: { labels: { app: model } }
-    spec:
-      containers:
-        - name: model
-          image: python:3.13-alpine
-          command: ["python", "-u", "/model/model.py"]
-          ports: [{ containerPort: 8080 }]
-          readinessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 2 }
-          volumeMounts: [{ name: model, mountPath: /model }]
-      volumes: [{ name: model, configMap: { name: model } }]
----
-apiVersion: v1
-kind: Service
-metadata: { name: model }
-spec:
-  selector: { app: model }
-  ports: [{ port: 8080 }]
-YAML
-kubectl --namespace "$NS" rollout status deployment/model --timeout=180s
-
+# The model is agentd's built-in LlmSim driver. An in-cluster stand-in
+# would not do: agentd refuses model URLs that resolve to private addresses.
 echo "==> push a model key and an agent, run a turn"
 forward
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/v1/agents")" = 401 ] || fail "anonymous call not refused"
 until_ok PUT /v1/secrets/model-key \
-  "{\"value\":\"key-of-the-smoke\",\"bind\":{\"model\":\"Standin\",\"provider_type\":\"openai\",\"base_url\":\"http://model.$NS.svc:8080/v1\",\"api\":\"chat_completions\"}}" >/dev/null
+  '{"value":"unused","bind":{"model":"Sim","provider_type":"llmsim"}}' >/dev/null
 mkdir -p "$WORK/agents"
-printf '{"name":"helper","instructions":"Answer.","model":{"provider":"Standin","model":"standin-large"}}\n' > "$WORK/agents/helper.json"
+printf '{"name":"helper","instructions":"Answer.","model":{"provider":"Sim","model":"llmsim-default"}}\n' > "$WORK/agents/helper.json"
 AGENTD_URL="$BASE" AGENTD_API_KEY="$KEY" "$AGENTD" push "$WORK/agents" | grep -q helper || fail "agentd push"
 session="$(until_ok POST /v1/sessions '{"agent_id":"helper","labels":{"app":"smoke"}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 reply=""
-for _ in $(seq 1 10); do # the first call can race the model's Service endpoints
+for _ in $(seq 1 10); do # the first turn can race the shard electing
   reply="$(api POST "/v1/sessions/$session/messages?wait=true" '{"text":"ping"}' 2>/dev/null)" || true
-  grep -q '"status":"completed"' <<<"$reply" && grep -q pong <<<"$reply" && break
+  grep -q '"status":"completed"' <<<"$reply" && grep -q simulated <<<"$reply" && break
   sleep 3
 done
 grep -q '"status":"completed"' <<<"$reply" || fail "turn did not complete: $reply"
-grep -q pong <<<"$reply" || fail "no reply from the model: $reply"
+grep -q simulated <<<"$reply" || fail "no reply from the model: $reply"
 
 echo "==> up again changes no key"
 up
@@ -145,7 +118,6 @@ until_ok GET /v1/agents/helper | grep -q '"revision":1' || fail "agent lost acro
 echo "==> destroy removes everything"
 kill "$PF" 2>/dev/null || true
 PF=""
-kubectl --namespace "$NS" delete deployment,service,configmap model --wait >/dev/null
 k destroy --yes
 for _ in $(seq 1 60); do
   kubectl get namespace "$NS" >/dev/null 2>&1 || break

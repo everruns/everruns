@@ -33,7 +33,6 @@ on:
       - 'scripts/smoke-everruns-k8s.sh'
       - 'scripts/smoke-agentd-k8s.sh'
       - 'scripts/smoke-agentd-k8s-ha.sh'
-      - 'scripts/lib/agentd-standin-model.py'
       - 'crates/agentd/src/k8s.rs'
       - 'scripts/lib/smoke-turn.sh'
       - 'crates/cli/src/commands/k8s/**'

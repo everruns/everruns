@@ -34,7 +34,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "==> SeaweedFS and a stand-in model"
+echo "==> SeaweedFS"
 kubectl create namespace "$NS"
 cp "$ROOT/local/seaweedfs-s3-config.json" "$WORK/s3.json"
 kc create configmap seaweedfs --from-file=s3.json="$WORK/s3.json"
@@ -70,34 +70,7 @@ kc create secret generic s3 \
   --from-literal=AWS_ACCESS_KEY_ID=everruns --from-literal=AWS_SECRET_ACCESS_KEY=everruns-secret \
   --from-literal=AWS_REGION=us-east-1 --from-literal=AWS_ENDPOINT="http://seaweedfs.$NS.svc:8333" \
   --from-literal=AWS_ALLOW_HTTP=true
-kc create configmap model --from-file=model.py="$ROOT/scripts/lib/agentd-standin-model.py"
-kc apply -f - <<'YAML'
-apiVersion: apps/v1
-kind: Deployment
-metadata: { name: model }
-spec:
-  selector: { matchLabels: { app: model } }
-  template:
-    metadata: { labels: { app: model } }
-    spec:
-      containers:
-        - name: model
-          image: python:3.13-alpine
-          command: ["python", "-u", "/model/model.py"]
-          ports: [{ containerPort: 8080 }]
-          readinessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 2 }
-          volumeMounts: [{ name: model, mountPath: /model }]
-      volumes: [{ name: model, configMap: { name: model } }]
----
-apiVersion: v1
-kind: Service
-metadata: { name: model }
-spec:
-  selector: { app: model }
-  ports: [{ port: 8080 }]
-YAML
 kc rollout status deployment/seaweedfs --timeout=180s
-kc rollout status deployment/model --timeout=180s
 for _ in $(seq 1 30); do
   if echo 's3.bucket.create -name agentd' | kc exec -i deployment/seaweedfs -- weed shell >/dev/null 2>&1; then
     break
@@ -143,7 +116,7 @@ turn() { # session text -> fails unless the turn completes with the model's repl
   local reply
   for _ in $(seq 1 30); do
     if reply="$(api POST "/v1/sessions/$1/messages?wait=true" "{\"text\":\"$2\"}" 2>/dev/null)" \
-      && grep -q '"status":"completed"' <<<"$reply" && grep -q pong <<<"$reply"; then
+      && grep -q '"status":"completed"' <<<"$reply" && grep -q simulated <<<"$reply"; then
       return 0
     fi
     sleep 3
@@ -152,13 +125,15 @@ turn() { # session text -> fails unless the turn completes with the model's repl
   fail "turn '$2' did not complete: ${reply:-no answer}"
 }
 
+# The model is agentd's built-in LlmSim driver. An in-cluster stand-in
+# would not do: agentd refuses model URLs that resolve to private addresses.
 echo "==> push, create a session, run a turn"
 forward
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/v1/agents")" = 401 ] || fail "anonymous call not refused"
 until_ok PUT /v1/secrets/model-key \
-  "{\"value\":\"key-of-the-smoke\",\"bind\":{\"model\":\"Standin\",\"provider_type\":\"openai\",\"base_url\":\"http://model.$NS.svc:8080/v1\",\"api\":\"chat_completions\"}}" >/dev/null
+  '{"value":"unused","bind":{"model":"Sim","provider_type":"llmsim"}}' >/dev/null
 until_ok PUT /v1/agents/helper \
-  '{"name":"helper","instructions":"Answer.","model":{"provider":"Standin","model":"standin-large"}}' >/dev/null
+  '{"name":"helper","instructions":"Answer.","model":{"provider":"Sim","model":"llmsim-default"}}' >/dev/null
 session="$(until_ok POST /v1/sessions '{"agent_id":"helper","labels":{"app":"smoke"}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 turn "$session" one
 
