@@ -281,13 +281,13 @@ pub(crate) async fn read_events_page(
     session: SessionId,
     after: i32,
     to: i32,
-) -> Result<crate::sm::EventPage, ApiError> {
+) -> Result<crate::event_pages::EventPage, ApiError> {
     let gw = gateway.clone();
     gateway
         .with_shard(session, |shard| {
             let gw = gw.clone();
             async move {
-                gw.call::<Lookup<crate::sm::EventPage>>(
+                gw.call::<Lookup<crate::event_pages::EventPage>>(
                     shard,
                     &format!("/shard/sessions/{session}/events/page?after={after}&to={to}"),
                     None,

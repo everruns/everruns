@@ -40,6 +40,7 @@ pub mod dispatch;
 pub mod dp;
 pub mod edge;
 mod edge_commands;
+pub mod event_pages;
 mod event_previews;
 pub mod exec_api;
 pub mod executor;
