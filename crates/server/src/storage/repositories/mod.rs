@@ -85,6 +85,7 @@ pub use events::ActorLeaseFenceRejected;
 pub(crate) use events::feed;
 pub use events::rows::*;
 mod files;
+mod llm_request_parts;
 pub use files::rows::*;
 mod github_apps;
 pub use github_apps::rows::*;

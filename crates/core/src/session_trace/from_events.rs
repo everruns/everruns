@@ -66,7 +66,11 @@ fn slice(event_type: &str, data: &EventData) -> Value {
                 "usage": pick(&metadata, "usage"),
                 "retry": pick(&metadata, "retry"),
             },
-            "message_count": generation.messages.len(),
+            // A prompt stored apart counts its message parts.
+            "message_count": generation
+                .request
+                .as_ref()
+                .map_or(generation.messages.len(), |request| request.messages.len()),
         });
     }
     if let EventData::ToolCompleted(completed) = data {

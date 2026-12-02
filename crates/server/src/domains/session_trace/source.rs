@@ -283,21 +283,56 @@ impl TraceSource<'_> {
             .collect())
     }
 
+    /// The payload of the event at `sequence`. A model call's prompt is put
+    /// back from the session's request store when the event names it there
+    /// (knowledge/execution/llm-request-store.md), so every Trace reader
+    /// sees the same payload for old and new events.
     pub async fn trace_event_data(
         &self,
         session: Uuid,
         sequence: i32,
     ) -> Result<Option<(String, Value)>> {
-        let trace = match self {
-            Self::Indexed(db) => return db.trace_event_data(session, sequence).await,
-            Self::DataPlane(trace) => trace,
+        let found = match self {
+            Self::Indexed(db) => db.trace_event_data(session, sequence).await?,
+            Self::DataPlane(trace) => trace
+                .events(sequence, sequence)
+                .await?
+                .into_iter()
+                .next()
+                .map(|e| (e.event_type, e.data)),
         };
-        Ok(trace
-            .events(sequence, sequence)
-            .await?
-            .into_iter()
-            .next()
-            .map(|e| (e.event_type, e.data)))
+        let Some((event_type, mut data)) = found else {
+            return Ok(None);
+        };
+        if event_type == "llm.generation" {
+            self.hydrate_generation(session, &mut data).await?;
+        }
+        Ok(Some((event_type, data)))
+    }
+
+    /// Put a stored `llm.generation` payload's prompt back from the
+    /// session's request store; a payload with its prompt inline is left as
+    /// it is. A part that cannot be found leaves the prompt out, logged.
+    async fn hydrate_generation(&self, session: Uuid, data: &mut Value) -> Result<()> {
+        let Some(request) = everruns_core::events::LlmRequestRef::of_event_value(data) else {
+            return Ok(());
+        };
+        let digests: Vec<String> = request.digests().into_iter().map(String::from).collect();
+        let parts = match self {
+            Self::Indexed(db) => {
+                everruns_core::events::parse_parts(db.llm_request_parts(session, &digests).await?)
+            }
+            Self::DataPlane(trace) => trace.plane.request_parts(&digests).await?,
+        };
+        if !everruns_core::events::hydrate_generation_value(data, &parts) {
+            tracing::warn!(
+                session_id = %session,
+                wanted = digests.len(),
+                found = parts.len(),
+                "model call prompt parts missing from the request store"
+            );
+        }
+        Ok(())
     }
 
     pub async fn trace_tool_call_events(

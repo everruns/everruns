@@ -9609,6 +9609,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/sessions/{session_id}/trace/generations/{sequence}/request": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the prompt of one model call
+     * @description Get what one model call was sent: its messages, tools and provider request body, from the session's request store.
+     */
+    get: operations["get_session_generation_request"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/sessions/{session_id}/trace/turns": {
     parameters: {
       query?: never;
@@ -24162,16 +24182,23 @@ export interface components {
     /**
      * @description Data for llm.generation event
      *
-     *     Emitted after each LLM API call to provide full visibility into
-     *     the messages sent to the model and the response received.
+     *     Emitted after each LLM API call: what the call did (`output`, `metadata`)
+     *     and what it was sent. As emitted, the prompt is inline (`messages`,
+     *     `tools`, `request_body`); the store that persists the event moves it to
+     *     the session's request store and leaves a [`LlmRequestRef`] in `request`
+     *     (see `llm_request.rs`). Events stored before that keep it inline.
      */
     LlmGenerationData: {
-      /** @description Messages sent to the LLM (including system prompt) */
-      messages: components["schemas"]["RuntimeMessage"][];
+      /**
+       * @description Messages sent to the LLM (including system prompt). Empty once the
+       *     prompt is stored apart (`request` is set then).
+       */
+      messages?: components["schemas"]["RuntimeMessage"][];
       /** @description Metadata about the generation */
       metadata: components["schemas"]["LlmGenerationMetadata"];
       /** @description Output from the LLM */
       output: components["schemas"]["LlmGenerationOutput"];
+      request?: components["schemas"]["LlmRequestRef"] | null;
       /**
        * @description The request body exactly as the driver serialized it for the
        *     provider, when the driver captures it (see
@@ -24358,6 +24385,15 @@ export interface components {
       /** @description Strategy used to enable prompt caching. */
       strategy: components["schemas"]["PromptCacheStrategy"];
     };
+    /** @description A captured provider body, split into parts. */
+    LlmRequestBodyRef: {
+      /** @description Each split top-level array, by key: one part per element. */
+      arrays?: {
+        [key: string]: components["schemas"]["LlmRequestPart"][];
+      };
+      /** @description The body with each split array left empty. */
+      envelope: components["schemas"]["LlmRequestPart"];
+    };
     /**
      * @description Request options applied to an LLM generation.
      *
@@ -24395,6 +24431,41 @@ export interface components {
        */
       temperature?: number | null;
       tool_search?: components["schemas"]["LlmToolSearchInfo"] | null;
+    };
+    /** @description One stored part of a prompt. */
+    LlmRequestPart: {
+      /**
+       * Format: int64
+       * @description Size of the part's JSON in bytes.
+       */
+      bytes: number;
+      /**
+       * @description SHA-256 (hex) of the part's JSON bytes, which names it in the store.
+       * @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+       */
+      digest: string;
+      /**
+       * @description The session message the part was built from; absent for parts that
+       *     are not messages.
+       */
+      message_id?: string | null;
+      /**
+       * @description The message's role as stored (`system`, `user`, `agent`,
+       *     `tool_result`); absent for parts that are not messages.
+       */
+      role?: string | null;
+    };
+    /** @description Where a model call's prompt is kept: one entry per part, in order. */
+    LlmRequestRef: {
+      body?: components["schemas"]["LlmRequestBodyRef"] | null;
+      /** @description The messages sent, system prompt included, in order. */
+      messages?: components["schemas"]["LlmRequestPart"][];
+      /**
+       * Format: int32
+       * @description How many tools the call offered.
+       */
+      tool_count?: number;
+      tools?: components["schemas"]["LlmRequestPart"] | null;
     };
     /** @description Information about rate limit retries during LLM generation */
     LlmRetryInfo: {
@@ -35949,6 +36020,22 @@ export interface components {
        * @description Turn the gap belongs to.
        */
       turn: number;
+    };
+    /**
+     * @description What one model call was sent, from its `llm.generation` event: the
+     *     prompt the session's request store keeps apart from the event.
+     */
+    TraceGenerationRequest: {
+      /** @description Messages sent, system prompt included, in their publishable form. */
+      messages: Record<string, unknown>[];
+      /**
+       * @description The request body as the driver sent it to the provider, with inline
+       *     media and reasoning replay state replaced; absent when the driver
+       *     does not capture it.
+       */
+      request_body?: unknown;
+      /** @description Tools offered in the call. */
+      tools: Record<string, unknown>[];
     };
     /** @description One row of a turn. */
     TraceItem:
@@ -63941,6 +64028,31 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TraceOverview"];
+        };
+      };
+    };
+  };
+  get_session_generation_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        session_id: string;
+        /** @description Prefixed public identifier */
+        sequence: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TraceGenerationRequest"];
         };
       };
     };

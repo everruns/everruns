@@ -33,6 +33,7 @@
 * [Tool Search Specification](tool-search.md) - OpenAI tool_search deferred tool loading capability.
 * [Large MCP Catalogs](large-mcp-catalogs.md) - Complete bounded MCP discovery and opt-in schema search, with the Rust/Mira study and future Yolop adoption.
 * [Native and CLI Tool Surfaces](tool-surfaces.md) - Implemented surface planning over one operation registry, capability context, and provider-aware tool changes.
+* [Model-Call Prompts Outside Events](llm-request-store.md) - llm.generation keeps what a call did; its prompt goes to a per-session content-addressed store.
 * [Cache-Stable Tool Changes](cache-stable-tool-changes.md) - Stable tool and prompt baselines, recorded incremental changes, and provider-specific cache handling.
 * [fetchkit](fetchkit.md) - fetchkit library powering the `web_fetch` capability.
 * [Secure web_fetch Credentials Implementation Request](web-fetch-credentials-request.md) - Handoff for shared bound credentials, response capture, and durable consent in web_fetch.

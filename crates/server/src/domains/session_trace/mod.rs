@@ -3,12 +3,14 @@
 
 mod cache_reset;
 pub mod commands;
+pub mod generation_request;
 pub mod plan;
 pub mod source;
 mod tool_output;
 pub mod types;
 
 pub use commands::*;
+pub use generation_request::*;
 pub use types::*;
 
 #[cfg(test)]

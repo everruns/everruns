@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { searchSessionEvents } from "@/lib/api/events";
 import {
+  getSessionGenerationRequest,
   getSessionTrace,
   getSessionTraceStep,
   listSessionTraceRequest,
@@ -18,7 +19,13 @@ import {
   listSessionTraceTurns,
   type TraceTurnsCursor,
 } from "@/lib/api/session-trace";
-import type { TraceBatch, TraceGap, TraceStep, TraceTurn } from "@/lib/api/types";
+import type {
+  LlmGenerationData,
+  TraceBatch,
+  TraceGap,
+  TraceStep,
+  TraceTurn,
+} from "@/lib/api/types";
 import {
   batchKey,
   fillGap,
@@ -384,6 +391,40 @@ export function useTraceLifecycle(
 
 /** Messages per page of the full request sheet. */
 const REQUEST_PAGE = 50;
+
+/**
+ * An `llm.generation` event's data with its prompt: events store the prompt
+ * apart (`request` names its parts), so it is fetched when the event is
+ * opened. Events that carry it inline are returned as they are.
+ */
+export function useGenerationWithPrompt(
+  sessionId: string,
+  event: { sequence?: number | null; data: LlmGenerationData } | null,
+): { data: LlmGenerationData | null; loading: boolean } {
+  const { currentOrg } = useOrg();
+  const stored = event?.data ?? null;
+  const needsPrompt = stored !== null && !!stored.request && (stored.messages?.length ?? 0) === 0;
+  const sequence = event?.sequence ?? null;
+  const query = useQuery({
+    queryKey: ["session-trace", currentOrg?.public_id, sessionId, "generation", sequence],
+    queryFn: () => getSessionGenerationRequest(sessionId, sequence!),
+    enabled: needsPrompt && sequence !== null,
+    staleTime: Infinity,
+  });
+  return useMemo(() => {
+    if (!stored || !needsPrompt) return { data: stored, loading: false };
+    if (!query.data) return { data: stored, loading: query.isLoading };
+    return {
+      data: {
+        ...stored,
+        messages: query.data.messages as unknown as LlmGenerationData["messages"],
+        tools: query.data.tools as unknown as LlmGenerationData["tools"],
+        request_body: query.data.request_body ?? undefined,
+      },
+      loading: false,
+    };
+  }, [stored, needsPrompt, query.data, query.isLoading]);
+}
 
 /** Every message a model call was sent, with full content, page by page. */
 export function useTraceRequest(

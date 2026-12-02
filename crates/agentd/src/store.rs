@@ -241,6 +241,35 @@ impl Store {
         Ok(sha256)
     }
 
+    /// Store one part of `session`'s model-call prompts under its digest
+    /// (`prompt_parts.rs`). Idempotent: the key names the content.
+    pub async fn put_prompt_part(
+        &self,
+        session: SessionId,
+        digest: &str,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        self.put(self.prompt_part_key(session, digest)?, bytes)
+            .await
+    }
+
+    /// One stored part of `session`'s model-call prompts, through the cache.
+    pub async fn get_prompt_part(
+        &self,
+        session: SessionId,
+        digest: &str,
+    ) -> anyhow::Result<bytes::Bytes> {
+        self.get_immutable(self.prompt_part_key(session, digest)?)
+            .await
+    }
+
+    fn prompt_part_key(&self, session: SessionId, digest: &str) -> anyhow::Result<Path> {
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            anyhow::bail!("not a prompt part digest: {digest}");
+        }
+        Ok(self.key(&format!("sessions/{session}/prompt/{digest}")))
+    }
+
     /// Write `bytes` at `name` under the store's prefix (exports).
     pub async fn put_object(&self, name: &str, bytes: Vec<u8>) -> anyhow::Result<()> {
         self.put(self.key(name), bytes).await

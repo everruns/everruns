@@ -13,6 +13,7 @@ Command spend-hold v1
 Read events v1
 Read log v1
 Read trace v1
+Read prompt-parts v1
 Read schedules v1
 Read storage v1
 Read secrets v1

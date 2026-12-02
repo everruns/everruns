@@ -18381,6 +18381,42 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "get_session_generation_request",
+    "path": [
+      "sessions",
+      "trace",
+      "generations",
+      "request"
+    ],
+    "verb": "get",
+    "description": "Get what one model call was sent: its messages, tools and provider request body, from the session's request store.",
+    "method": "GET",
+    "http_path": "/v1/platform/sessions/{session_id}/trace/generations/{sequence}/request",
+    "args": [
+      {
+        "field": "sequence",
+        "long": "sequence",
+        "kind": "integer",
+        "required": true,
+        "help": "Sequence of the `llm.generation` event (a path parameter)."
+      },
+      {
+        "field": "session_id",
+        "long": "session-id",
+        "kind": "string",
+        "required": true,
+        "help": "Session's prefixed public identifier (a path parameter)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "See the prompt an llm.generation event points to",
+        "command": "everruns sessions trace generations request get --session-id session_01h9 --sequence 42"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
     "wire_name": "get_session_trace",
     "path": [
       "sessions",

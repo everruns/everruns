@@ -65,13 +65,70 @@ impl SessionEvents {
     /// Last main-model generation, excluding separately billed continuity work.
     /// Platform reads use the indexed lookup; shard reads inspect at most 128
     /// recent generations and return None when no main sample is in that bound.
+    /// Its prompt is put back from the session's request store.
     pub async fn latest_context_generation(&self) -> Result<Option<EventRow>> {
-        match self {
+        let mut row = match self {
             Self::Platform(db, session) => {
-                Ok(db.database().latest_context_generation(*session).await?)
+                db.database().latest_context_generation(*session).await?
             }
-            Self::DataPlane(plane) => latest_context_generation_from(plane.as_ref()).await,
+            Self::DataPlane(plane) => latest_context_generation_from(plane.as_ref()).await?,
+        };
+        if let Some(row) = row.as_mut() {
+            self.hydrate_generation(&mut row.data).await?;
         }
+        Ok(row)
+    }
+
+    /// Put a stored `llm.generation` payload's prompt back from the
+    /// session's request store (knowledge/execution/llm-request-store.md).
+    /// A payload with its prompt inline, or any other payload, is left as it
+    /// is; so is one whose parts cannot all be found (logged). Returns
+    /// whether the prompt was put back.
+    pub async fn hydrate_generation(&self, data: &mut serde_json::Value) -> Result<bool> {
+        let Some(request) = everruns_core::events::LlmRequestRef::of_event_value(data) else {
+            return Ok(false);
+        };
+        let parts = self.request_parts(&request).await?;
+        let done = everruns_core::events::hydrate_generation_value(data, &parts);
+        if !done {
+            tracing::warn!(
+                wanted = request.digests().len(),
+                found = parts.len(),
+                "model call prompt parts missing from the request store"
+            );
+        }
+        Ok(done)
+    }
+
+    /// [`Self::hydrate_generation`] for a typed `llm.generation` payload.
+    pub async fn hydrate_generation_data(
+        &self,
+        data: &mut everruns_core::events::LlmGenerationData,
+    ) -> Result<bool> {
+        let Some(request) = data.request.clone() else {
+            return Ok(false);
+        };
+        if !data.messages.is_empty() {
+            return Ok(true);
+        }
+        let parts = self.request_parts(&request).await?;
+        Ok(data.attach_request(&parts))
+    }
+
+    /// The stored parts `request` names, as JSON by digest.
+    async fn request_parts(
+        &self,
+        request: &everruns_core::events::LlmRequestRef,
+    ) -> Result<std::collections::HashMap<String, serde_json::Value>> {
+        let digests: Vec<String> = request.digests().into_iter().map(String::from).collect();
+        Ok(match self {
+            Self::Platform(db, session) => everruns_core::events::parse_parts(
+                db.database()
+                    .llm_request_parts(session.uuid(), &digests)
+                    .await?,
+            ),
+            Self::DataPlane(plane) => plane.request_parts(&digests).await?,
+        })
     }
 
     /// Whether the session runs on a data plane.

@@ -4,6 +4,7 @@
 import { api } from "./client";
 import type {
   TraceEventsPage,
+  TraceGenerationRequest,
   TraceOverview,
   TraceRequestPage,
   TraceStepDetail,
@@ -106,6 +107,18 @@ export async function listSessionTraceRequest(
       full: options.full || undefined,
       native: options.native || undefined,
     })}`,
+  );
+  return response.data;
+}
+
+/** What one model call was sent: the prompt an `llm.generation` event keeps
+ * in the session's request store, by the event's sequence. */
+export async function getSessionGenerationRequest(
+  sessionId: string,
+  sequence: number,
+): Promise<TraceGenerationRequest> {
+  const response = await api.get<TraceGenerationRequest>(
+    `${base(sessionId)}/generations/${sequence}/request`,
   );
   return response.data;
 }

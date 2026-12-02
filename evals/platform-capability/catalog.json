@@ -15073,6 +15073,35 @@
     "read_only": true
   },
   {
+    "category": "sessions",
+    "cli": "sessions trace generations request get",
+    "description": "Get what one model call was sent: its messages, tools and provider request body, from the session's request store.",
+    "input_schema": {
+      "properties": {
+        "sequence": {
+          "description": "Sequence of the `llm.generation` event (a path parameter).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Session's prefixed public identifier (a path parameter).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "sequence"
+      ],
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "get_session_generation_request",
+    "output_shape": "object",
+    "path": "/v1/platform/sessions/{session_id}/trace/generations/{sequence}/request",
+    "positional_arg": "session_id",
+    "read_only": true
+  },
+  {
     "category": "session_sandbox",
     "cli": "sessions repositories get",
     "description": "List the repositories checked out in a session's sandbox and what the session changed in each.",

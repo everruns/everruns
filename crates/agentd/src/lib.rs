@@ -83,6 +83,7 @@ pub mod platform_store;
 pub mod pressure;
 pub mod prof;
 pub mod prom;
+pub mod prompt_parts;
 pub mod providers;
 pub mod push;
 pub mod remote;

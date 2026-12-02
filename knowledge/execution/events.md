@@ -241,7 +241,8 @@ it twice for one turn; consumers that render it collapse a repeat of the same
 switch rather than treating the second as new history.
 
 `llm.generation` remains the per-call record of which model actually ran. It is
-diagnostic, not conversational, and does not replace this marker.
+diagnostic, not conversational, and does not replace this marker. Its prompt is
+stored apart from it ([Model-Call Prompts Outside Events](llm-request-store.md)).
 
 ### Session tasks
 

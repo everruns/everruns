@@ -35648,6 +35648,54 @@
         }
       }
     },
+    "/v1/platform/sessions/{session_id}/trace/generations/{sequence}/request": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Get the prompt of one model call",
+        "description": "Get what one model call was sent: its messages, tools and provider request body, from the session's request store.",
+        "operationId": "get_session_generation_request",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sequence",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceGenerationRequest"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "sessions-workspaces",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/sessions/{session_id}/trace/turns": {
       "get": {
         "tags": [
@@ -64694,9 +64742,8 @@
       },
       "LlmGenerationData": {
         "type": "object",
-        "description": "Data for llm.generation event\n\nEmitted after each LLM API call to provide full visibility into\nthe messages sent to the model and the response received.",
+        "description": "Data for llm.generation event\n\nEmitted after each LLM API call: what the call did (`output`, `metadata`)\nand what it was sent. As emitted, the prompt is inline (`messages`,\n`tools`, `request_body`); the store that persists the event moves it to\nthe session's request store and leaves a [`LlmRequestRef`] in `request`\n(see `llm_request.rs`). Events stored before that keep it inline.",
         "required": [
-          "messages",
           "output",
           "metadata"
         ],
@@ -64706,7 +64753,7 @@
             "items": {
               "$ref": "#/components/schemas/RuntimeMessage"
             },
-            "description": "Messages sent to the LLM (including system prompt)"
+            "description": "Messages sent to the LLM (including system prompt). Empty once the\nprompt is stored apart (`request` is set then)."
           },
           "metadata": {
             "$ref": "#/components/schemas/LlmGenerationMetadata",
@@ -64715,6 +64762,17 @@
           "output": {
             "$ref": "#/components/schemas/LlmGenerationOutput",
             "description": "Output from the LLM"
+          },
+          "request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LlmRequestRef",
+                "description": "Where the prompt is kept once it is stored apart from the event: the\ndigest, role, size and source message of each message, and the\ndigests of the tool list and the provider body. Absent while the\nprompt is inline."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request_body": {
             "type": [
@@ -64990,6 +65048,32 @@
           }
         }
       },
+      "LlmRequestBodyRef": {
+        "type": "object",
+        "description": "A captured provider body, split into parts.",
+        "required": [
+          "envelope"
+        ],
+        "properties": {
+          "arrays": {
+            "type": "object",
+            "description": "Each split top-level array, by key: one part per element.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/LlmRequestPart"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "envelope": {
+            "$ref": "#/components/schemas/LlmRequestPart",
+            "description": "The body with each split array left empty."
+          }
+        }
+      },
       "LlmRequestOptions": {
         "type": "object",
         "description": "Request options applied to an LLM generation.\n\nThese fields capture request-side intent such as prompt caching or deferred\ntool loading. They complement `usage`, which captures what actually happened.",
@@ -65059,6 +65143,82 @@
               {
                 "$ref": "#/components/schemas/LlmToolSearchInfo",
                 "description": "Deferred tool-loading configuration for this request."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LlmRequestPart": {
+        "type": "object",
+        "description": "One stored part of a prompt.",
+        "required": [
+          "digest",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the part's JSON in bytes.",
+            "minimum": 0
+          },
+          "digest": {
+            "type": "string",
+            "description": "SHA-256 (hex) of the part's JSON bytes, which names it in the store.",
+            "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The session message the part was built from; absent for parts that\nare not messages."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message's role as stored (`system`, `user`, `agent`,\n`tool_result`); absent for parts that are not messages."
+          }
+        }
+      },
+      "LlmRequestRef": {
+        "type": "object",
+        "description": "Where a model call's prompt is kept: one entry per part, in order.",
+        "properties": {
+          "body": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LlmRequestBodyRef",
+                "description": "The provider request body, when the driver captured it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LlmRequestPart"
+            },
+            "description": "The messages sent, system prompt included, in order."
+          },
+          "tool_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many tools the call offered.",
+            "minimum": 0
+          },
+          "tools": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LlmRequestPart",
+                "description": "The tool list the call offered, as one part."
               },
               {
                 "type": "null"
@@ -86120,6 +86280,33 @@
             "type": "integer",
             "format": "int32",
             "description": "Turn the gap belongs to."
+          }
+        }
+      },
+      "TraceGenerationRequest": {
+        "type": "object",
+        "description": "What one model call was sent, from its `llm.generation` event: the\nprompt the session's request store keeps apart from the event.",
+        "required": [
+          "messages",
+          "tools"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Messages sent, system prompt included, in their publishable form."
+          },
+          "request_body": {
+            "description": "The request body as the driver sent it to the provider, with inline\nmedia and reasoning replay state replaced; absent when the driver\ndoes not capture it."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Tools offered in the call."
           }
         }
       },
