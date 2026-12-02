@@ -160,16 +160,15 @@ test("opens a published view without starting chat and includes it alongside thr
   try {
     await page.goto(origin);
     const published = page.getByRole("region", { name: "Repository sweep" });
-    const frame = () => page.frames().find((frame) => frame.url() === "about:srcdoc");
-    const heading = () => frame()?.evaluate(() => document.querySelector("h2")?.textContent);
-    await expect.poll(heading, { timeout: 30_000 }).toBe("Ready for review");
+    const frame = published.frameLocator("iframe");
+    await expect(frame.locator("h2")).toHaveText("Ready for review", { timeout: 30_000 });
     await expect(published.locator("iframe")).toHaveAttribute("sandbox", "");
     expect(chatStarts).toBe(0);
-    expect(await frame()?.evaluate(() => document.title)).toBe("");
+    expect(await frame.locator("html").evaluate((html) => html.ownerDocument.title)).toBe("");
     await published.getByRole("button", { name: "Customize" }).click();
     await published.getByLabel("Personal layout source").fill("<h2>My review queue</h2>");
     await published.getByRole("button", { name: "Preview draft" }).click();
-    await expect.poll(heading).toBe("My review queue");
+    await expect(frame.locator("h2")).toHaveText("My review queue");
     await published.getByRole("button", { name: "Save for me" }).click();
     await expect(published.getByRole("button", { name: "Customize" })).toBeVisible();
     await page.getByRole("link", { name: "Chat", exact: true }).click();
