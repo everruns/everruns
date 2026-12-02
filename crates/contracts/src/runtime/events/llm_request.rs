@@ -286,7 +286,7 @@ impl LlmGenerationData {
         let Some((request, parts)) = self.split_request() else {
             return Vec::new();
         };
-        self.request = Some(request);
+        self.request = Some(Box::new(request));
         self.clear_inline_request();
         parts
     }

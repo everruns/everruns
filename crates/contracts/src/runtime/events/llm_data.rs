@@ -408,7 +408,7 @@ pub struct LlmGenerationData {
     /// digests of the tool list and the provider body. Absent while the
     /// prompt is inline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub request: Option<LlmRequestRef>,
+    pub request: Option<Box<LlmRequestRef>>,
 }
 
 /// Inline media longer than this is replaced in a captured request body.

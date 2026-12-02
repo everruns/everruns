@@ -35,7 +35,7 @@ impl EventService {
             .store_llm_request_parts(request.session_id.uuid(), parts)
             .await
         {
-            Ok(()) => data.request = Some(refs),
+            Ok(()) => data.request = Some(Box::new(refs)),
             Err(error) => tracing::warn!(
                 session_id = %request.session_id,
                 error = %error,
