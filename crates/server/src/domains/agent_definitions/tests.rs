@@ -112,7 +112,7 @@ fn files_with_another_encoding_name_compile_as_text() {
             other => panic!("{other:?}"),
         })
         .collect();
-    assert_eq!(encodings, [("/notes.md", "text"), ("/blob.bin", "base64")]);
+    assert_eq!(encodings, [("notes.md", "text"), ("blob.bin", "base64")]);
 }
 
 /// Free-text platform names become package names; the original is shown.
