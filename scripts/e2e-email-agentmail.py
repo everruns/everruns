@@ -117,8 +117,9 @@ def main():
     org = api("/auth/me")["organizations"][0]["public_id"]
     model_id = os.environ.get("EMAIL_E2E_MODEL_ID", "gpt-6-luna")
     assert model_id in ("gpt-6-luna", "openai/gpt-6-luna"), "Real qualification model required"
-    model = next((m for m in api("/models")["data"] if m["model_id"] == model_id), None)
-    assert model, "Configure the real gpt-6-luna model before running the live test"
+    model = next((m for m in api("/models")["data"]
+                  if m["model_id"] == model_id and m["enabled"] and m["healthy"]), None)
+    assert model, "Enable a healthy real gpt-6-luna model before running the live test"
     nonce = secrets.token_hex(6)
     resume = None
     source_marker = None
