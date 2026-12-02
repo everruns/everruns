@@ -4,23 +4,34 @@
 EMAIL_E2E_LIVE=1 AGENTMAIL_API_KEY=... python3 scripts/e2e-email-agentmail.py
 Requires AUTH_MODE=none, data plane v2 and a configured real gpt-6-luna model. The key is
 encrypted into the local test database. Only everruns-testing@agentmail.to is
-used. No provider webhook is created: this exercises real polling recovery.
+used. By default this exercises real polling recovery.
 Self-mail is deliberately held by loop protection, then explicitly reviewed.
 The created inbox is disabled on exit. Credentials and message bodies are never
 logged. Override EMAIL_E2E_BASE_URL (default http://localhost:27200/api).
+EMAIL_E2E_MODEL_ID may select openai/gpt-6-luna on an OpenRouter provider.
 EMAIL_E2E_RESUME_MESSAGE can select a previously received, held test email to
 qualify backlog resumption without sending another initial email.
+
+For live webhook qualification, set EMAIL_E2E_WEBHOOK_BASE_URL=https://HOST/api
+to an operator-managed endpoint forwarding /v1/email/inboxes/*/webhook to this
+local stack. Expose only that webhook route, never the AUTH_MODE=none admin API.
+The test temporarily registers an inbox-scoped AgentMail webhook, pauses local
+polling and requires non-reconciliation intake. It deletes its subscription on
+exit. Endpoint hosting and teardown belong to the caller; no tunnel is installed.
+Requires psql and the canonical PORT_PREFIX database layout in webhook mode.
 """
 
 import base64
 import json
 import os
 import secrets
+import subprocess
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from email.utils import parseaddr
+import uuid
 
 
 def request(url, method="GET", body=None, headers=None):
@@ -58,11 +69,41 @@ def matches_provider_reply(detail, marker):
     return bool(lines) and lines[0].strip() == marker and marker in (detail.get("html") or "")
 
 
+def local_fixture(base, inbox, action, message=None):
+    """Pause reconciliation and inspect receipt origin in the local test DB."""
+    parsed = urllib.parse.urlsplit(base)
+    assert parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")
+    assert parsed.port and parsed.port % 100 == 0, "Canonical PORT_PREFIX proxy required"
+    inbox = str(uuid.UUID(inbox))
+    if action == "pause":
+        sql = f"UPDATE email_inboxes SET last_polled_at=now()+interval '1 hour' WHERE id='{inbox}'"
+    elif action == "restore":
+        sql = f"UPDATE email_inboxes SET last_polled_at=NULL WHERE id='{inbox}'"
+    elif action == "event":
+        message = str(uuid.UUID(message))
+        sql = f"SELECT event_id FROM email_intake WHERE inbox_id='{inbox}' AND id='{message}'"
+    else:
+        raise ValueError("Unknown local fixture operation")
+    env = dict(os.environ, PGHOST="127.0.0.1", PGPORT=str(parsed.port + 32),
+               PGUSER="everruns", PGPASSWORD="everruns", PGDATABASE="everruns")
+    result = subprocess.run(["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                            env=env, capture_output=True, text=True, timeout=15)
+    if result.returncode:
+        raise RuntimeError("Local email fixture operation failed")
+    return result.stdout.strip()
+
+
 def main():
     assert os.environ.get("EMAIL_E2E_LIVE") == "1", "Set EMAIL_E2E_LIVE=1 for paid live testing"
     base = os.environ.get("EMAIL_E2E_BASE_URL", "http://localhost:27200/api").rstrip("/")
     parsed = urllib.parse.urlsplit(base)
     assert parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1"), "Local stack only"
+    webhook_base = os.environ.get("EMAIL_E2E_WEBHOOK_BASE_URL", "").rstrip("/")
+    if webhook_base:
+        endpoint = urllib.parse.urlsplit(webhook_base)
+        assert endpoint.scheme == "https" and endpoint.hostname, "HTTPS webhook endpoint required"
+        assert not (endpoint.username or endpoint.password or endpoint.query or endpoint.fragment)
+        assert not os.environ.get("EMAIL_E2E_RESUME_MESSAGE"), "Webhook proof requires fresh mail"
     key = os.environ["AGENTMAIL_API_KEY"]
     inbox_address = "everruns-testing@agentmail.to"
     provider_base = "https://api.agentmail.to/v0/inboxes/" + inbox_address
@@ -74,8 +115,11 @@ def main():
 
     assert api("/auth/config")["mode"] == "none", "Disposable AUTH_MODE=none stack required"
     org = api("/auth/me")["organizations"][0]["public_id"]
-    model = next((m for m in api("/models")["data"] if m["model_id"] == "gpt-6-luna"), None)
-    assert model, "Configure the real gpt-6-luna model before running the live test"
+    model_id = os.environ.get("EMAIL_E2E_MODEL_ID", "gpt-6-luna")
+    assert model_id in ("gpt-6-luna", "openai/gpt-6-luna"), "Real qualification model required"
+    model = next((m for m in api("/models")["data"]
+                  if m["model_id"] == model_id and m["enabled"] and m["healthy"]), None)
+    assert model, "Enable a healthy real gpt-6-luna model before running the live test"
     nonce = secrets.token_hex(6)
     resume = None
     source_marker = None
@@ -104,12 +148,13 @@ def main():
     })
     inbox = None
     channel_path = None
+    webhook = None
+    polling_paused = False
     try:
         setup = {
             "name": "Email E2E " + nonce, "account_id": account["id"],
             "address": inbox_address,
-            # Local random secret enables signed ingress, but no external
-            # webhook is registered. The real poller supplies the event.
+            # Webhook mode replaces this with the provider's signing secret.
             "signing_secret": "whsec_" + base64.b64encode(secrets.token_bytes(32)).decode(),
         }
         existing = next((i for i in api("/email/inboxes") if i["address"] == inbox_address), None)
@@ -119,6 +164,18 @@ def main():
             api(f"/email/inboxes/{inbox}", "PATCH", {"enabled": True, "signing_secret": setup["signing_secret"]})
         else:
             inbox = api("/email/inboxes", "POST", setup)["id"]
+        if webhook_base:
+            local_fixture(base, inbox, "pause")
+            polling_paused = True
+            # Reserve a unique cleanup identity before an uncertain response.
+            webhook = "everruns-email-qual-" + nonce
+            created = request("https://api.agentmail.to/v0/webhooks", "POST", {
+                "client_id": webhook,
+                "url": webhook_base + f"/v1/email/inboxes/{inbox}/webhook",
+                "event_types": ["message.received"], "inbox_ids": [inbox_address],
+            }, provider_headers)
+            webhook = created["webhook_id"]
+            api(f"/email/inboxes/{inbox}", "PATCH", {"signing_secret": created["secret"]})
         agent = api("/agents", "POST", {
             "name": "email-e2e-" + nonce + "-" + secrets.token_hex(3),
             "default_model_id": model["id"],
@@ -146,7 +203,11 @@ def main():
                          if m["message_id"] == receipt["message_id"]), None)
 
         mail = wait_for("persisted real-provider backlog resumption" if resume else
-                        "provider plus-address delivery and durable poll intake", incoming)
+                        "provider plus-address delivery and durable intake", incoming)
+        if webhook_base:
+            event = local_fixture(base, inbox, "event", mail["id"])
+            assert event and not event.startswith("reconcile:"), "Polling cannot substitute for webhook delivery"
+            print("PASS provider-origin signed webhook intake with polling paused", flush=True)
         mail = wait_for("incoming review gate", lambda: (m if (m := incoming()) and m["state"] == "held" else None))
         assert parseaddr(mail["sender"])[1] == inbox_address, "Reply only to the designated testing inbox"
         full = api(f'/email/inboxes/{inbox}/messages/{mail["id"]}?view=full')
@@ -185,14 +246,33 @@ def main():
             return False
 
         wait_for("provider threaded reply readback with both alternatives", provider_reply)
-        print("PASS local v2 email round trip (" + ("backlog resume" if resume else "polling") +
+        transport = "webhook" if webhook_base else "polling"
+        print("PASS local v2 email round trip (" + ("backlog resume" if resume else transport) +
               ", scoped read, explicit review, real model, real AgentMail)", flush=True)
     finally:
+        # Attempt every cleanup even if another resource cannot be removed.
+        operations = []
         if inbox:
-            api(f"/email/inboxes/{inbox}", "PATCH", {"enabled": False})
+            operations.append(("disable inbox", lambda: api(f"/email/inboxes/{inbox}", "PATCH", {"enabled": False})))
         if channel_path:
-            api(channel_path + "/unpublish", "POST", {})
-            api(channel_path, "DELETE")
+            operations.extend([
+                ("unpublish channel", lambda: api(channel_path + "/unpublish", "POST", {})),
+                ("delete channel", lambda: api(channel_path, "DELETE")),
+            ])
+        if webhook:
+            operations.append(("delete provider webhook", lambda: request(
+                "https://api.agentmail.to/v0/webhooks/" + urllib.parse.quote(webhook, safe=""),
+                "DELETE", headers=provider_headers)))
+        if polling_paused:
+            operations.append(("restore polling", lambda: local_fixture(base, inbox, "restore")))
+        failures = []
+        for label, operation in operations:
+            try:
+                operation()
+            except Exception:
+                failures.append(label)
+        if failures:
+            raise RuntimeError("Email test cleanup requires attention: " + ", ".join(failures))
 
 
 if __name__ == "__main__":

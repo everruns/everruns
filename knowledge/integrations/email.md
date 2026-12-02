@@ -111,8 +111,17 @@ hold, not evidence of failed delivery.
 Tests cover the queue burst and fences, signed HTTP intake, real database delivery
 staging, template escaping, scoped reads, terminal aggregation and restart recovery,
 and the UI flow. The opt-in [local round-trip test](../../scripts/e2e-email-agentmail.py)
-uses a real v2 stack, real model, the designated testing inbox, polling and explicit
-execution/send review. It is separate from the deterministic contract tests.
+uses a real v2 stack, real model and the designated testing inbox. Its default is
+polling with explicit execution/send review. Optional webhook qualification uses
+an operator-managed reachable endpoint, pauses local reconciliation and requires
+a persisted provider event rather than a reconciliation receipt. The test removes
+its inbox-scoped provider subscription on exit; endpoint hosting and teardown
+remain the operator's responsibility. Only signed webhook ingress should be
+reachable, never the unauthenticated development API. The harness owns no tunnel
+or cloud infrastructure. Both transports require manual execution/send approval;
+self-mail deliberately exercises loop protection rather than positive autonomous
+admission. This is separate from deterministic contract tests and does not
+establish production webhook configuration.
 The live test also requires a successful scoped email read. It covers boundaries
 that component tests missed during implementation: attaching a hosted capability
 after write validation, avoiding verified-identity enrollment for email From,
@@ -135,6 +144,13 @@ readback flow. One earlier fresh delivery exceeded the test's four-minute wait;
 provider transport timing is not a processing latency guarantee. These runs use
 explicit approvals, not autonomous Jev admission/output decisions, and do not
 qualify a provider-origin webhook deployment.
+
+The local provider-origin webhook round trip is also qualified: signed delivery
+committed intake before acknowledgement with reconciliation paused, then explicit
+review allowed a real model's scoped read and a threaded text/HTML reply confirmed
+by AgentMail. This closes the live HTTP transport gap for the local stack. It does
+not establish production webhook wiring or autonomous Jev admission/output;
+those remain distinct qualification requirements.
 
 Markkit resolves from published `0.3.3` with `email-body`, avoiding the unused MIME
 parser and preserving Rust 1.96 compatibility. Channelkit core and AgentMail resolve
