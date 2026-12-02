@@ -26016,6 +26016,7 @@ export interface components {
      * @enum {string}
      */
     ModelVendor:
+      | "amazon"
       | "openai"
       | "anthropic"
       | "google"

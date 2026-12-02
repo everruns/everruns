@@ -103,7 +103,25 @@ impl ModelService {
         )
         .into_iter()
         .find(|e| e.key == key)
-        .map(|e| e.profile)
+        .map(|e| {
+            // Wire aliases can change pricing (Ergo's US profile is 10% more
+            // than global). Keep the stored binding authoritative otherwise.
+            if everruns_contracts::model_profile_data::get_model_profile_key(
+                &row.provider_type,
+                &row.model_id,
+            )
+            .as_deref()
+                == Some(e.key.as_str())
+            {
+                everruns_contracts::model_profile_data::get_model_profile(
+                    &row.provider_type,
+                    &row.model_id,
+                )
+                .unwrap_or(e.profile)
+            } else {
+                e.profile
+            }
+        })
         .or_else(|| crate::domains::models::catalog::profile(row.provider_metadata.as_ref()));
         let discovered = Self::extract_discovered_profile(row);
         let profile = match (stored, discovered) {

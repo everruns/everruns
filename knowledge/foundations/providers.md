@@ -62,6 +62,11 @@ graph LR
 
 Connectors are the user-scoped sibling concept (see "Providers vs Connections" below): **Connector (code) → Connection (user instance)** mirrors **Driver (code) → Provider (org instance)**.
 
+A shared profile key retains model identity across routes with different prices.
+Canonical enumeration reports reference pricing; lookup by the provider and exact
+wire ID applies routing-specific rates. See the
+[Ergo routing contract](llm-drivers.md#amazon-ergo-on-bedrock).
+
 ### Protocol driver and runtime provider
 
 `ChatDriver` is a wire protocol. Each request receives a `ProviderEndpoint`; the

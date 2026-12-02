@@ -86,7 +86,7 @@ function AzureOpenAiIcon({ size }: { size: number }) {
   );
 }
 
-function AwsBedrockIcon({ size }: { size: number }) {
+export function AwsBedrockIcon({ size }: { size: number }) {
   return (
     <svg
       viewBox="0 0 24 24"

@@ -13,6 +13,9 @@ const GEMINI_4_HYDROGEN: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000
 const GEMINI_4_CARBON: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000060d);
 const GEMINI_4_NEON: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000060e);
 
+const BEDROCK_ERGO_GLOBAL: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000707);
+const BEDROCK_ERGO_US: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000708);
+
 /// Seed LLM model definition
 pub(super) struct SeedModel {
     pub(super) id: Uuid,
@@ -582,6 +585,22 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
         is_favorite: false,
     },
     // AWS Bedrock (ConverseStream API).
+    SeedModel {
+        id: BEDROCK_ERGO_GLOBAL,
+        provider_id: seed_ids::BEDROCK_PROVIDER,
+        model_id: "global.amazon.ergo-1.0",
+        display_name: "Amazon Ergo 1.0 (Global)",
+        enabled: false,
+        is_favorite: false,
+    },
+    SeedModel {
+        id: BEDROCK_ERGO_US,
+        provider_id: seed_ids::BEDROCK_PROVIDER,
+        model_id: "us.amazon.ergo-1.0",
+        display_name: "Amazon Ergo 1.0 (US)",
+        enabled: false,
+        is_favorite: false,
+    },
     //
     // Current Claude models have no in-region Bedrock availability at all — only
     // the geo (`us.`/`eu.`/`au.`) and global cross-region inference profiles — so

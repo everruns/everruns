@@ -17,6 +17,17 @@ pub(super) fn native_converse_events(
     for (index, block) in message.content().iter().enumerate() {
         match block {
             ContentBlock::Text(text) => events.push(Ok(LlmStreamEvent::TextDelta(text.clone()))),
+            ContentBlock::ReasoningContent(block) => {
+                if let Some(part) = crate::bedrock::reasoning::from_block(block) {
+                    if let Some(text) = part.display_text() {
+                        events.push(Ok(LlmStreamEvent::ReasoningDelta {
+                            delta: text,
+                            summary: false,
+                        }));
+                    }
+                    events.push(Ok(LlmStreamEvent::ReasoningItem(part)));
+                }
+            }
             ContentBlock::ToolUse(call) => {
                 pending.insert(
                     index,

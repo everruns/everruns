@@ -68347,6 +68347,7 @@
         "type": "string",
         "description": "Vendor / brand that authored a model. Independent of the provider type\nthat serves it (the same model may be offered by several providers or\ngateways). Primarily drives UI iconography.",
         "enum": [
+          "amazon",
           "openai",
           "anthropic",
           "google",

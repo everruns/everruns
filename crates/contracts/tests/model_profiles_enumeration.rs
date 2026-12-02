@@ -99,9 +99,18 @@ fn provider_entries_match_lookup_and_selection_is_a_subset() {
         );
         for entry in entries {
             for id in std::iter::once(&entry.model_id).chain(&entry.aliases) {
+                let mut expected = entry.profile.clone();
+                // Cross-region routing keeps one model identity and capability
+                // profile, but the US wire alias has its own published rates.
+                if provider == "bedrock" && id == "us.amazon.ergo-1.0" {
+                    let mut cost = everruns_contracts::model_profile_data::ModelCost::new(1.1, 3.3);
+                    cost.cache_read = Some(0.033);
+                    cost.cache_write = Some(1.375);
+                    expected.cost = Some(cost);
+                }
                 assert_eq!(
                     get_model_profile(provider, id),
-                    Some(entry.profile.clone()),
+                    Some(expected),
                     "{provider}/{id}"
                 );
                 assert_eq!(get_model_profile_key(provider, id), Some(entry.key.clone()));
