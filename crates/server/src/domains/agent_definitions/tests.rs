@@ -101,7 +101,8 @@ fn files_with_another_encoding_name_compile_as_text() {
         file("/blob.bin", "aGk=", "base64"),
     ];
     let declaration = compile(&layers).unwrap();
-    let files = &declaration.package().unwrap().manifest().initial_files;
+    let package = declaration.package().unwrap();
+    let files = &package.manifest().initial_files;
     let encodings: Vec<_> = files
         .iter()
         .map(|file| match file {
