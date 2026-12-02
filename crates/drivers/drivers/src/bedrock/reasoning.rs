@@ -77,3 +77,54 @@ pub(super) fn replay(part: &ReasoningContentPart) -> Option<ContentBlock> {
     };
     Some(ContentBlock::ReasoningContent(block))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_stream_blocks_round_trip_without_losing_fragmented_signatures() {
+        let mut pending = PendingReasoning::default();
+        pending.push(&ReasoningContentBlockDelta::Text("reason ".into()));
+        pending.push(&ReasoningContentBlockDelta::Text("text".into()));
+        pending.push(&ReasoningContentBlockDelta::Signature("sig-".into()));
+        pending.push(&ReasoningContentBlockDelta::Signature("complete".into()));
+        let part = pending.finish();
+        let Some(ContentBlock::ReasoningContent(block)) = replay(&part) else {
+            panic!("complete signed reasoning must be replayable");
+        };
+        let restored = from_block(&block).unwrap();
+        assert_eq!(restored.display_text().as_deref(), Some("reason text"));
+        assert_eq!(restored.signature.as_deref(), Some("sig-complete"));
+        assert!(restored.encrypted.is_none());
+    }
+
+    #[test]
+    fn opaque_stream_fragments_never_become_display_text() {
+        let mut pending = PendingReasoning::default();
+        pending.push(&ReasoningContentBlockDelta::RedactedContent(Blob::new([
+            0, 255,
+        ])));
+        pending.push(&ReasoningContentBlockDelta::RedactedContent(Blob::new([
+            1, 254,
+        ])));
+        let part = pending.finish();
+        assert!(part.display_text().is_none());
+        let Some(ContentBlock::ReasoningContent(ReasoningContentBlock::RedactedContent(bytes))) =
+            replay(&part)
+        else {
+            panic!("opaque reasoning must remain an opaque block");
+        };
+        assert_eq!(bytes.as_ref(), &[0, 255, 1, 254]);
+    }
+
+    #[test]
+    fn replay_rejects_foreign_artifacts_and_malformed_encoding() {
+        let mut part = ReasoningContentPart::opaque("bedrock");
+        part.encrypted = Some("not base64!".into());
+        assert!(replay(&part).is_none());
+        part.encrypted = Some(BASE64_STANDARD.encode(b"opaque"));
+        part.provider = "other-provider".into();
+        assert!(replay(&part).is_none());
+    }
+}
