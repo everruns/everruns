@@ -1,6 +1,6 @@
 //! The prompt of a model call, kept apart from its `llm.generation` event.
 //!
-//! Decisions (knowledge/execution/llm-request-store.md):
+//! Decisions:
 //! - An `llm.generation` event keeps what the call did (`output`, `metadata`)
 //!   and a [`LlmRequestRef`]: one entry per prompt message (digest, role,
 //!   size, source message id), the tool list's digest, and the provider
