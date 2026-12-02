@@ -312,8 +312,31 @@ fn classify_reason_failure(reason_result: &ReasonResult) -> UserFacingError {
 /// The reason planner branches on this same function, so the rule has exactly
 /// one definition.
 pub fn reason_schedules_act(state: &TurnState, reason_result: &ReasonResult) -> bool {
-    let max_turn_requests_reached = state.iteration >= reason_result.max_iterations as u32;
+    let max_turn_requests_reached = turn_requests_exhausted(state, reason_result);
     reason_result.has_tool_calls && reason_result.success && !max_turn_requests_reached
+}
+
+/// Longest a turn keeps scheduling model calls. A turn that reaches it ends
+/// like one that used its `max_iterations`, at the next reason boundary.
+///
+/// Decision (2026-12-01): a runaway turn ran four hours and wrote 1,185 model
+/// calls (400 MB of events) before anything stopped it. Long work belongs in
+/// background tasks or later turns; one turn of two hours is a runaway.
+pub const MAX_TURN_DURATION: chrono::TimeDelta = chrono::TimeDelta::hours(2);
+
+/// The turn used its model-request budget: `max_iterations` counts reason
+/// steps and, since one step can make several provider calls (native tool
+/// loops), every model call too. Clock-free, so hosts can evaluate it before
+/// resolving act facts; [`plan_after_reason`] adds [`MAX_TURN_DURATION`].
+fn turn_requests_exhausted(state: &TurnState, reason_result: &ReasonResult) -> bool {
+    let max = reason_result.max_iterations as u32;
+    state.iteration >= max || state.with_reason_summary(reason_result).llm_call_count >= max
+}
+
+fn turn_out_of_time(state: &TurnState, now: DateTime<Utc>) -> bool {
+    state
+        .started_at
+        .is_some_and(|started_at| now.signed_duration_since(started_at) >= MAX_TURN_DURATION)
 }
 
 /// Plan the next host step after an activity finishes.
@@ -385,7 +408,8 @@ pub fn plan_after_reason(
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
     let response_id = reason_result.response_id.clone();
     let summarized_state = state.with_reason_summary(&reason_result);
-    let max_turn_requests_reached = state.iteration >= reason_result.max_iterations as u32;
+    let max_turn_requests_reached =
+        turn_requests_exhausted(state, &reason_result) || turn_out_of_time(state, now);
 
     // A remote tool loop paused on a tool call (EVE-1124). Checked before
     // anything else: the provider still holds that call open, so neither a
@@ -402,7 +426,7 @@ pub fn plan_after_reason(
         );
     }
 
-    if reason_schedules_act(state, &reason_result) {
+    if reason_schedules_act(state, &reason_result) && !max_turn_requests_reached {
         let facts = act_scheduling.unwrap_or_default();
         let plan = ActPlan {
             input: ActInput {

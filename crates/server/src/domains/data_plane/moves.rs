@@ -253,30 +253,51 @@ async fn seed(
 ) -> anyhow::Result<Option<i32>> {
     // The v1 table itself, not the events port: the session is already
     // switched, so the port would answer from its (still empty) shard.
-    let rows = cp
-        .db
-        .list_events(session, None, None, &[], &[], None, None)
-        .await?;
-    let from_sequence = rows.iter().map(|row| row.sequence).max();
-    let all: Vec<_> = rows
-        .iter()
-        .filter(|row| row.event_type == INPUT_MESSAGE || row.event_type == OUTPUT_MESSAGE_COMPLETED)
-        .filter_map(|row| conversation_message(&row.event_type, &row.data))
-        .collect();
+    // Read newest first, page by page and only the message events, so a
+    // session with large diagnostic events is never loaded whole.
+    let from_sequence = cp.db.last_event_sequence(session).await?;
+    let mut page = crate::storage::ListEventsParams {
+        session_id: session,
+        before_sequence: from_sequence.map(|last| last.saturating_add(1)),
+        filter_types: vec![INPUT_MESSAGE.into(), OUTPUT_MESSAGE_COMPLETED.into()],
+        order_desc: true,
+        limit: Some(500),
+        ..Default::default()
+    };
     // The newest that fit.
     let mut bytes = 0;
     let mut kept = Vec::new();
-    for message in all.iter().rev() {
-        let size = serde_json::to_vec(message)?.len();
-        if kept.len() == SEED_MESSAGES || bytes + size > SEED_BYTES {
+    let mut total = 0;
+    let mut full = false;
+    loop {
+        let (rows, more) = cp
+            .db
+            .list_events_advanced_page(&page, crate::services::event::EVENT_PAGE_MAX_BYTES)
+            .await?;
+        for row in &rows {
+            page.before_sequence = Some(row.sequence);
+            let Some(message) = conversation_message(&row.event_type, &row.data) else {
+                continue;
+            };
+            total += 1;
+            if full {
+                continue;
+            }
+            let size = serde_json::to_vec(&message)?.len();
+            if kept.len() == SEED_MESSAGES || bytes + size > SEED_BYTES {
+                full = true;
+                continue;
+            }
+            bytes += size;
+            kept.push(message);
+        }
+        if !more {
             break;
         }
-        bytes += size;
-        kept.push(message.clone());
     }
     kept.reverse();
     report.messages = kept.len();
-    report.messages_left = all.len() - kept.len();
+    report.messages_left = total - kept.len();
     if report.messages_left > 0 {
         report.left_behind.push(format!(
             "the {} oldest messages (the seed holds the newest {})",
