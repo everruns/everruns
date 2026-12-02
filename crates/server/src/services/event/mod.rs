@@ -58,6 +58,14 @@ use listener_dispatch::ListenerDispatch;
 pub use listener_dispatch::wait_for_queued_listeners;
 
 const AGENT_METADATA_CACHE_MAX_CAPACITY: u64 = 10_000;
+
+/// Stored event data one page of a paging reader holds at most (always at
+/// least one row). Stored JSONB can be compressed, so memory after decoding
+/// is a small multiple of this.
+pub const EVENT_PAGE_MAX_BYTES: i64 = 4 * 1024 * 1024;
+
+/// Rows of one [`EventService::forward_page`].
+const FORWARD_PAGE_ROWS: i32 = 500;
 const AGENT_METADATA_CACHE_TTL: Duration = Duration::from_secs(30 * 60); // 30 minutes
 
 #[derive(Clone)]
@@ -813,13 +821,43 @@ impl EventService {
             .collect())
     }
 
+    /// One forward page after a sequence or event id, bounded by rows and
+    /// by [`EVENT_PAGE_MAX_BYTES`]: the events, the sequence to continue
+    /// after, and whether more follow. For readers that stream a session
+    /// (SSE replay and catch-up) instead of answering one request.
+    pub async fn forward_page(
+        &self,
+        session_id: Uuid,
+        after_sequence: Option<i32>,
+        after_id: Option<Uuid>,
+        filter_types: &[String],
+        exclude_types: &[String],
+    ) -> Result<(Vec<Event>, Option<i32>, bool)> {
+        self.list_advanced_page(&ListEventsParams {
+            session_id: SessionId::from_uuid(session_id),
+            // An id cursor wins, as in `list`.
+            since_id: after_id.map(EventId::from_uuid),
+            after_sequence: after_id.is_none().then_some(after_sequence).flatten(),
+            filter_types: filter_types.to_vec(),
+            exclude_types: exclude_types.to_vec(),
+            limit: Some(FORWARD_PAGE_ROWS),
+            ..ListEventsParams::default()
+        })
+        .await
+    }
+
     /// Advanced event listing for debugging.
     ///
     /// Filters out unsupported events. Order follows `params.order_desc`
     /// (DESC = newest first; ASC = oldest first; the `around_id` window is
     /// always returned ASC regardless of the flag).
     pub async fn list_advanced(&self, params: &ListEventsParams) -> Result<Vec<Event>> {
-        Ok(self.list_advanced_page(params).await?.0)
+        let rows = self.db.list_events_advanced(params).await?;
+        Ok(rows
+            .into_iter()
+            .map(Self::row_to_event)
+            .filter(|e| !e.is_unsupported())
+            .collect())
     }
 
     /// A forward cursor must advance across private and unsupported events.
@@ -828,9 +866,13 @@ impl EventService {
         &self,
         params: &ListEventsParams,
     ) -> Result<(Vec<Event>, Option<i32>, bool)> {
-        let rows = self.db.list_events_advanced(params).await?;
+        // Pages are also cut by stored bytes, so a caller holds one bounded
+        // page however large the session's rows are; `has_more` says so.
+        let (rows, has_more) = self
+            .db
+            .list_events_advanced_page(params, EVENT_PAGE_MAX_BYTES)
+            .await?;
         let next_sequence = rows.last().map(|row| row.sequence);
-        let has_more = params.limit.is_some_and(|limit| rows.len() as i32 == limit);
         let events = rows
             .into_iter()
             .map(Self::row_to_event)

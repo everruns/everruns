@@ -23,7 +23,8 @@
 
 use super::EventSubscription;
 use crate::services::EventService;
-use crate::storage::StorageBackend;
+use crate::services::event::EVENT_PAGE_MAX_BYTES;
+use crate::storage::{ListEventsParams, StorageBackend};
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::Event;
 use std::collections::VecDeque;
@@ -35,7 +36,7 @@ use uuid::Uuid;
 const MIN_POLL: Duration = Duration::from_millis(100);
 const MAX_POLL: Duration = Duration::from_millis(1000);
 /// Most events one poll reads; the rest come on the next poll.
-const POLL_BATCH: usize = 500;
+const POLL_BATCH: i32 = 500;
 
 pub struct PollingEventDelivery {
     db: Arc<StorageBackend>,
@@ -77,21 +78,22 @@ impl PollingSubscription {
             if let Some(event) = self.pending.pop_front() {
                 return Some(event);
             }
+            // One bounded page per poll: by rows and by stored bytes, so a
+            // session of large events is read a page at a time instead of up
+            // to 10,000 full rows per poll.
+            let page = ListEventsParams {
+                session_id: SessionId::from_uuid(self.session_id),
+                after_sequence: Some(self.after),
+                limit: Some(POLL_BATCH),
+                ..ListEventsParams::default()
+            };
             match self
                 .db
-                .list_events(
-                    SessionId::from_uuid(self.session_id),
-                    Some(self.after),
-                    None,
-                    &[],
-                    &[],
-                    None,
-                    None,
-                )
+                .list_events_advanced_page(&page, EVENT_PAGE_MAX_BYTES)
                 .await
             {
-                Ok(rows) if !rows.is_empty() => {
-                    for row in rows.into_iter().take(POLL_BATCH) {
+                Ok((rows, _)) if !rows.is_empty() => {
+                    for row in rows {
                         self.after = row.sequence;
                         let event = EventService::row_to_event(row);
                         if !event.is_unsupported() {
