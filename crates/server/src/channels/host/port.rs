@@ -35,8 +35,8 @@
 //!   (`data_plane.rs`); participants, thread context and the title stay
 //!   with the control plane, which keeps the session's record.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use async_trait::async_trait;
 use everruns_contracts::runtime::channel::{ChannelError, ControlAction};
@@ -44,8 +44,8 @@ use everruns_contracts::runtime::message::{ContentPart, InputContentPart};
 use everruns_contracts::runtime::message_retriever::InputMessage;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::channel_runtime::{
-    ChannelConfig, ChannelEventStream, ChannelSessionPort, DeliveryEvent, LinkedMessage,
-    NewChannelSession, ReceivedAttachment, SendOutcome,
+    ChannelConfig, ChannelEventStream, ChannelSessionPort, DELIVERY_EVENT_TYPES, DeliveryEvent,
+    LinkedMessage, NewChannelSession, ReceivedAttachment, SendOutcome,
 };
 use futures::StreamExt;
 
@@ -77,7 +77,7 @@ use crate::storage::{ListEventsParams, StorageBackend, UpdateSession};
 use everruns_core::{ReactionActor, ReactionActorKind};
 
 /// Durable events read per replay page.
-const REPLAY_PAGE: i32 = 500;
+pub(super) const REPLAY_PAGE: i32 = 500;
 
 /// Message metadata marking a seeded message as a note about the history
 /// rather than something a person said.
@@ -359,68 +359,38 @@ impl ChannelSessionPort for ServerChannelPort {
         session: &str,
         after: Option<i64>,
     ) -> Result<ChannelEventStream, ChannelError> {
+        self.replay_then_follow(channel, session, after, None).await
+    }
+
+    async fn delivery_events(
+        &self,
+        channel: &ChannelConfig,
+        session: &str,
+        after: Option<i64>,
+    ) -> Result<ChannelEventStream, ChannelError> {
+        self.replay_then_follow(channel, session, after, Some(DELIVERY_EVENT_TYPES))
+            .await
+    }
+
+    async fn turn_resume_after(
+        &self,
+        channel: &ChannelConfig,
+        session: &str,
+        input_message_id: &str,
+    ) -> Result<Option<i64>, ChannelError> {
         let session = session_id(session)?;
         if let Ok(ServerChannelScope { context, .. }) = scope(channel)
-            && let Some(dp) =
-                super::data_plane::find(&self.messages, context.org_id, session).await?
+            && super::data_plane::find(&self.messages, context.org_id, session)
+                .await?
+                .is_some()
         {
-            return dp.events(after).await;
+            return Ok(None);
         }
-        // Subscribe before replaying, so nothing written in between is lost.
-        let subscription = self
-            .messages
-            .event_service()
-            .event_delivery()
-            .subscribe(session.uuid())
+        let sequence = self
+            .db
+            .input_message_sequence(session, input_message_id)
             .await?;
-        let mut replay = VecDeque::new();
-        let mut last = after;
-        if let Some(after) = after {
-            let mut cursor = i32::try_from(after).unwrap_or(i32::MAX);
-            loop {
-                let page = self
-                    .messages
-                    .event_service()
-                    .list_advanced(&ListEventsParams {
-                        session_id: session,
-                        after_sequence: Some(cursor),
-                        limit: Some(REPLAY_PAGE),
-                        ..ListEventsParams::default()
-                    })
-                    .await?;
-                let full = page.len() == REPLAY_PAGE as usize;
-                for event in page {
-                    if let Some(sequence) = event.sequence {
-                        cursor = cursor.max(sequence);
-                        last = Some(i64::from(cursor));
-                    }
-                    replay.extend(delivery_event(&event));
-                }
-                if !full {
-                    break;
-                }
-            }
-        }
-        let live = futures::stream::unfold(subscription, move |mut subscription| async move {
-            loop {
-                let event = subscription.recv().await?;
-                // In-memory delivery shares a partition between sessions.
-                if event.session_id != session {
-                    continue;
-                }
-                let replayed = matches!(
-                    (event.sequence, last),
-                    (Some(sequence), Some(last)) if i64::from(sequence) <= last
-                );
-                if replayed {
-                    continue;
-                }
-                if let Some(event) = delivery_event(&event) {
-                    return Some((event, subscription));
-                }
-            }
-        });
-        Ok(futures::stream::iter(replay).chain(live).boxed())
+        Ok(sequence.map(|sequence| i64::from(sequence) - 1))
     }
 
     async fn discard_session(
@@ -700,6 +670,123 @@ impl ServerChannelPort {
         }
         Ok(())
     }
+}
+
+impl ServerChannelPort {
+    /// Stored events after `after`, then live ones. `types` limits both to
+    /// those event types. The replay is read one page at a time as the
+    /// consumer pulls it, so memory holds one page, never the session.
+    async fn replay_then_follow(
+        &self,
+        channel: &ChannelConfig,
+        session: &str,
+        after: Option<i64>,
+        types: Option<&'static [&'static str]>,
+    ) -> Result<ChannelEventStream, ChannelError> {
+        let wanted = move |event_type: &str| types.is_none_or(|types| types.contains(&event_type));
+        let session = session_id(session)?;
+        if let Ok(ServerChannelScope { context, .. }) = scope(channel)
+            && let Some(dp) =
+                super::data_plane::find(&self.messages, context.org_id, session).await?
+        {
+            let stream = dp.events(after).await?;
+            return Ok(stream
+                .filter(move |event| std::future::ready(wanted(&event.event_type)))
+                .boxed());
+        }
+        // Subscribe before replaying, so nothing written in between is lost.
+        let subscription = self
+            .messages
+            .event_service()
+            .event_delivery()
+            .subscribe(session.uuid())
+            .await?;
+        // Highest sequence replayed; live events at or below it are repeats.
+        let last = Arc::new(AtomicI64::new(after.unwrap_or(i64::MIN)));
+        let replay = match after {
+            None => futures::stream::empty().boxed(),
+            Some(after) => {
+                let params = ListEventsParams {
+                    session_id: session,
+                    after_sequence: Some(i32::try_from(after.max(0)).unwrap_or(i32::MAX)),
+                    limit: Some(REPLAY_PAGE),
+                    filter_types: types
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|event_type| (*event_type).to_string())
+                        .collect(),
+                    ..ListEventsParams::default()
+                };
+                // The first page is read now, so a store that cannot be read
+                // fails the call as before; later pages are read on demand.
+                let first = replay_page(&self.messages, &params, &last).await?;
+                let messages = self.messages.clone();
+                let last = last.clone();
+                futures::stream::unfold(Some(first), move |page| {
+                    let (messages, mut params, last) = (messages.clone(), params.clone(), last.clone());
+                    async move {
+                        let (events, next) = page?;
+                        let following = match next {
+                            None => None,
+                            Some(cursor) => {
+                                params.after_sequence = Some(cursor);
+                                match replay_page(&messages, &params, &last).await {
+                                    Ok(page) => Some(page),
+                                    // Ending the stream leaves the delivery
+                                    // pending; a later recovery resumes it.
+                                    Err(error) => {
+                                        tracing::warn!(session_id = %params.session_id, %error, "channel: event replay stopped");
+                                        return Some((futures::stream::iter(events), None));
+                                    }
+                                }
+                            }
+                        };
+                        Some((futures::stream::iter(events), following))
+                    }
+                })
+                .flatten()
+                .boxed()
+            }
+        };
+        let live = futures::stream::unfold(
+            (subscription, last),
+            move |(mut subscription, last)| async move {
+                loop {
+                    let event = subscription.recv().await?;
+                    // In-memory delivery shares a partition between sessions.
+                    if event.session_id != session || !wanted(event.event_type.as_str()) {
+                        continue;
+                    }
+                    if event
+                        .sequence
+                        .is_some_and(|sequence| i64::from(sequence) <= last.load(Ordering::Acquire))
+                    {
+                        continue;
+                    }
+                    if let Some(event) = delivery_event(&event) {
+                        return Some((event, (subscription, last)));
+                    }
+                }
+            },
+        );
+        Ok(replay.chain(live).boxed())
+    }
+}
+
+/// One replay page as delivery events, and the cursor of the next page when
+/// there is one. The cursor comes from stored rows, so events the public
+/// projection drops cannot end the replay early.
+async fn replay_page(
+    messages: &MessageService,
+    params: &ListEventsParams,
+    last: &AtomicI64,
+) -> Result<(Vec<DeliveryEvent>, Option<i32>), ChannelError> {
+    let (events, next, more) = messages.event_service().list_advanced_page(params).await?;
+    if let Some(next) = next {
+        last.fetch_max(i64::from(next), Ordering::AcqRel);
+    }
+    let events = events.iter().filter_map(delivery_event).collect();
+    Ok((events, next.filter(|_| more)))
 }
 
 fn delivery_event(event: &everruns_core::Event) -> Option<DeliveryEvent> {

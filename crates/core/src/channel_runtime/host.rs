@@ -342,6 +342,34 @@ pub trait ChannelSessionPort: Send + Sync {
         after: Option<i64>,
     ) -> Result<ChannelEventStream, ChannelError>;
 
+    /// [`events`](Self::events) for reply delivery: only the event types a
+    /// [`TurnDelivery`] reads ([`DELIVERY_EVENT_TYPES`](super::DELIVERY_EVENT_TYPES)) need to come back.
+    /// A port backed by stored history overrides this so a replay never loads
+    /// the session's diagnostic events: one long turn's `llm.generation`
+    /// rows reached 400 MB in production (2026-12-01) and every server that
+    /// recovered its delivery ran out of memory. The default reads everything.
+    async fn delivery_events(
+        &self,
+        channel: &ChannelConfig,
+        session_id: &str,
+        after: Option<i64>,
+    ) -> Result<ChannelEventStream, ChannelError> {
+        self.events(channel, session_id, after).await
+    }
+
+    /// The last sequence before the first stored event of the turn
+    /// `input_message_id` started, where recovering its delivery can begin
+    /// instead of the session's start. `None` when unknown (no stored event
+    /// of that turn yet, or a port without stored history).
+    async fn turn_resume_after(
+        &self,
+        _channel: &ChannelConfig,
+        _session_id: &str,
+        _input_message_id: &str,
+    ) -> Result<Option<i64>, ChannelError> {
+        Ok(None)
+    }
+
     /// Drop a session the host created and never used: it lost the race to
     /// bind its conversation. The default keeps it.
     async fn discard_session(
@@ -1260,7 +1288,7 @@ impl ChannelHost {
         let events = self
             .inner
             .port
-            .events(
+            .delivery_events(
                 &channel.config,
                 session_id,
                 driver.durable_intake().then_some(0),

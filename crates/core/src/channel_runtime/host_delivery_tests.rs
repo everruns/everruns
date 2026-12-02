@@ -106,6 +106,44 @@ async fn scheduled_delivery_waits_for_commit_and_recovers_without_original_task(
     .await;
 }
 
+/// A channel session holds every earlier turn; recovery replays from the
+/// recovered turn's start, not the session's (prod 2026-12-01).
+#[tokio::test]
+async fn recovery_replays_from_the_turn_not_the_session_start() {
+    let port = Arc::new(FakePort::default());
+    let driver = Arc::new(TestDriver::default());
+    let store = Arc::new(DeferredDeliveryStore::default());
+    let host = ChannelHost::builder(port.clone())
+        .store(store.clone())
+        .channel(ChannelConfig::new("support"), driver.clone())
+        .build();
+    let (session, _) = host
+        .send_in_conversation(
+            "support",
+            "test:user:U1",
+            InputMessage::user("briefing"),
+            DeliveryTarget::new("D1", ""),
+        )
+        .await
+        .unwrap();
+    // An earlier turn's events, then this turn's.
+    port.reply(&session.session_id, "turn_0", "earlier");
+    port.reply(&session.session_id, "turn_1", "briefing");
+    store.tasks.lock().unwrap().clear();
+    store.inner.expire_leases_for_test();
+    port.state().turn_start = Some(3);
+    port.state().replays.clear();
+    assert_eq!(host.recover().await.unwrap(), 1);
+    assert_eq!(port.state().replays, vec![Some(3)]);
+    for task in std::mem::take(&mut *store.tasks.lock().unwrap()) {
+        tokio::spawn(task);
+    }
+    eventually("recovered reply", || {
+        driver.posts() == vec![(String::new(), "briefing".into())]
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn scheduled_delivery_fails_if_recovery_record_cannot_be_saved() {
     let port = Arc::new(FakePort::default());

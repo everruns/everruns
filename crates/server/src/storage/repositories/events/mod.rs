@@ -684,6 +684,25 @@ impl Database {
         )
     }
 
+    /// The sequence of the stored `input.message` event for message
+    /// `message_id`, through `idx_events_message_id`. Channel recovery
+    /// replays a turn's delivery from here instead of the session's start.
+    pub async fn input_message_sequence(
+        &self,
+        session_id: SessionId,
+        message_id: &str,
+    ) -> Result<Option<i32>> {
+        Ok(sqlx::query_scalar(
+            "SELECT MIN(sequence) FROM events \
+             WHERE session_id = $1 AND event_type = 'input.message' \
+               AND COALESCE(data->'message'->>'id', data->'data'->'message'->>'id') = $2",
+        )
+        .bind(session_id.uuid())
+        .bind(message_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn list_events(
         &self,

@@ -35,8 +35,8 @@ pub use attachments::{
 pub use checkpoint::{DeliveryAttempt, DeliveryCheckpoint};
 
 pub use delivery::{
-    DeliveryEvent, DeliveryOptions, DeliveryStep, STREAM_FLUSH_CHARS, TurnDelivery,
-    is_terminal_turn_event, response_text,
+    DELIVERY_EVENT_TYPES, DeliveryEvent, DeliveryOptions, DeliveryStep, STREAM_FLUSH_CHARS,
+    TurnDelivery, is_terminal_turn_event, response_text,
 };
 pub use delivery_telemetry::{DeliveryKind, DeliveryObserver, DeliveryOutcome};
 pub use host::{

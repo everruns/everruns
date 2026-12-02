@@ -60,7 +60,9 @@ mod a2a_push_configs;
 mod advisory_locks;
 mod channel_host;
 pub mod pool_sizing;
-pub use channel_host::{ChannelPendingDeliveryRow, WorkChatShareEventRow};
+pub use channel_host::{
+    ChannelPendingDeliveryRow, MAX_RECOVERY_AGE, MAX_RECOVERY_ATTEMPTS, WorkChatShareEventRow,
+};
 mod agent_avatars;
 mod agent_trigger_mcp_subscriptions;
 mod command_idempotency;
