@@ -80,7 +80,7 @@ agents = [25_000, 50_000, 75_000]
 [approval]
 # Not fingerprinted. The owner records approval of a full (L4) run here, e.g.
 # full_run = "2026-12-01 one full run approved"
-full_run = ""
+full_run = "2026-12-01 full run approved by the owner in the Everruns project thread: \"go 75k\" (21:52Z), then \"everything pre-authorised, complete the job\" (22:06Z)"
 # Earlier goal fingerprints whose results still count, scored against today's
 # targets. 2026-11-25: U9 0.1 s -> 0.25 s for 100 ms batching; U10 1% -> 10% for 10 s shipping.
 carry_from = ["edc6e32781fa635d"]
