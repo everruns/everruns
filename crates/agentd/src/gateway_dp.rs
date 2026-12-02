@@ -221,6 +221,23 @@ struct OrgSession {
     servers: crate::platform::Servers,
 }
 
+/// A session's own declaration, checked with the codec a node runs it with
+/// ([`crate::host::package`]), as the org's published revisions are.
+///
+/// Decision: not the import rules of `RuntimeAgent::validate`. This route
+/// takes the control plane's token, and the declaration is the control
+/// plane's own compile with its data plane preparation, which names each
+/// OAuth MCP server's grant by its provider id (`mcp.rs` fills it per call).
+/// The import rules refuse that id as a resource id, so every session with
+/// its own settings on an agent with an OAuth MCP server was refused (HTTP
+/// 400) while the same agent by reference ran: seen moving prod orgs to v2
+/// on 2026-12-02.
+fn session_definition(definition: serde_json::Value) -> Result<serde_json::Value, ApiError> {
+    crate::host::package(&definition)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("definition: {e}")))?;
+    Ok(definition)
+}
+
 /// `POST /dp/v1/orgs/{org}/sessions`: the control plane creating an org's
 /// session (its `POST /v1/sessions` for an org on a data plane).
 async fn org_session(
@@ -229,15 +246,7 @@ async fn org_session(
     Json(body): Json<OrgSession>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     let mut package = match body.definition {
-        Some(definition) => {
-            // Checked as a published revision is: a readable format that
-            // names no stored record.
-            let declaration = everruns::hosting::RuntimeAgent::new(definition);
-            declaration
-                .validate()
-                .map_err(|e| (StatusCode::BAD_REQUEST, format!("definition: {e}")))?;
-            declaration.agent
-        }
+        Some(definition) => session_definition(definition)?,
         None => gateway.agent_revision(&org, &body.agent_ref).await?.package,
     };
     if let Some(sandbox) = &body.sandbox {
@@ -910,4 +919,49 @@ async fn shard_tenants(
         taps: state.orgs.policy_taps(),
         limits: state.orgs.turn_limits(),
     }))
+}
+
+#[cfg(test)]
+mod session_definition_tests {
+    use super::*;
+
+    /// The shape prod's control plane sent for main-ci-watcher with a
+    /// session model override: an OAuth MCP server named by its provider id.
+    fn with_oauth_server() -> serde_json::Value {
+        serde_json::json!({
+            "schema_version": 1,
+            "name": "main-ci-watcher",
+            "instructions": "Watch CI.",
+            "mcp_servers": {
+                "visti": {
+                    "type": "http",
+                    "url": "https://visti.sh/mcp",
+                    "actsAs": "service",
+                    "auth_mode": "oauth",
+                    "oauth_provider_id": "mcp_oauth_01a1220d-12a2-739e-af2a-d5fdfb64c7d5"
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn a_control_plane_declaration_naming_an_oauth_grant_is_accepted() {
+        let definition = with_oauth_server();
+        // The import rules refuse it; that is what the route used to apply.
+        assert!(
+            everruns::hosting::RuntimeAgent::new(definition.clone())
+                .validate()
+                .is_err()
+        );
+        assert_eq!(session_definition(definition.clone()).unwrap(), definition);
+    }
+
+    #[test]
+    fn an_unreadable_declaration_is_still_refused() {
+        let mut definition = with_oauth_server();
+        definition["mcp_servers"]["visti"]["password"] = serde_json::json!("x");
+        let (status, message) = session_definition(definition).unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(message.starts_with("definition: "), "{message}");
+    }
 }

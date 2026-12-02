@@ -129,10 +129,17 @@ impl Database {
               WHERE s.org_id = $1 AND s.deleted_at IS NULL
                 AND ($2 OR s.archived_at IS NULL)
                 AND s.id > $3
-                AND NOT EXISTS (
+                -- Not on a data plane yet, or switched by a move that
+                -- stopped before its import: that one is resumed, since it
+                -- refuses messages until the move finishes.
+                AND (NOT EXISTS (
                     SELECT 1 FROM dp_session_summaries d
                      WHERE d.session_id = 'session_' || replace(s.id::text, '-', '')
-                )
+                ) OR EXISTS (
+                    SELECT 1 FROM dp_session_moves m
+                     WHERE m.session_id = 'session_' || replace(s.id::text, '-', '')
+                       AND m.state = 'switched'
+                ))
               ORDER BY s.id
               LIMIT $4",
         )

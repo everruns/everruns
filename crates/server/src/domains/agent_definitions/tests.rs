@@ -83,6 +83,38 @@ fn compilation_is_deterministic() {
     assert_ne!(first, compile(&edited).unwrap());
 }
 
+/// Files stored with another encoding name compile as text, as the platform
+/// always wrote them; base64 stays base64. Prod held `utf-8` on an agent,
+/// and its sessions could not move to a data plane.
+#[test]
+fn files_with_another_encoding_name_compile_as_text() {
+    use everruns_core::InitialFile;
+    let file = |path: &str, content: &str, encoding: &str| InitialFile {
+        path: path.into(),
+        content: content.into(),
+        encoding: encoding.into(),
+        is_readonly: false,
+    };
+    let mut layers = layers(true);
+    layers.agent.as_mut().unwrap().initial_files = vec![
+        file("/notes.md", "hello", "utf-8"),
+        file("/blob.bin", "aGk=", "base64"),
+    ];
+    let declaration = compile(&layers).unwrap();
+    let package = declaration.package().unwrap();
+    let files = &package.manifest().initial_files;
+    let encodings: Vec<_> = files
+        .iter()
+        .map(|file| match file {
+            everruns_core::agent_package::File::Inline(file) => {
+                (file.path.as_str(), file.encoding.as_str())
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(encodings, [("notes.md", "text"), ("blob.bin", "base64")]);
+}
+
 /// Free-text platform names become package names; the original is shown.
 #[test]
 fn platform_names_become_package_names() {

@@ -291,6 +291,9 @@ async fn main() -> Result<()> {
                         if report.skipped + report.failed > 0 {
                             incomplete += 1;
                         }
+                        for failure in &report.failures {
+                            eprintln!("{failure}");
+                        }
                         println!(
                             "{org}{}: {} moved, {} skipped (in a turn), {} failed",
                             if report.enabled { " enabled" } else { "" },

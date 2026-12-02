@@ -372,6 +372,37 @@ async fn a_moving_session_refuses_messages_until_its_import_is_done() {
     assert!(!cp.db.dp_session_moving(&public).await.unwrap());
 }
 
+/// A batch resumes a move that stopped after its switch (the session then
+/// refuses messages), and names each session it could not move with why.
+/// On 2026-12-02 a blocked link left 120 sessions switched, and reruns
+/// skipped them because they already had a data plane record.
+#[tokio::test]
+async fn a_batch_resumes_a_switched_move_and_says_why_one_failed() {
+    let (cp, _, _) = control_plane().await;
+    let session = v1_session(&cp).await;
+    let public = session.id.to_string();
+    assert!(
+        cp.db
+            .dp_begin_session_move(ORG, &public, "dp-1", "agent-key")
+            .await
+            .unwrap()
+    );
+    // A v1 session whose harness is gone cannot move.
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = None;
+    let orphan = cp.db.create_session(row).await.unwrap();
+
+    let reports = moves::move_orgs(&cp, "dp-1", &[ORG], false, Duration::from_secs(5)).await;
+    assert_eq!((reports[0].moved, reports[0].failed), (1, 1), "{reports:?}");
+    assert!(!cp.db.dp_session_moving(&public).await.unwrap());
+    assert_eq!(reports[0].failures.len(), 1, "{reports:?}");
+    let failure = &reports[0].failures[0];
+    assert!(
+        failure.starts_with(&orphan.id.to_string()) && failure.contains("no harness"),
+        "{failure}"
+    );
+}
+
 /// A fork of a v2 session gets its parent's files, as a v1 fork copies its
 /// workspace: from one snapshot, or file by file past a snapshot's limit.
 #[tokio::test]

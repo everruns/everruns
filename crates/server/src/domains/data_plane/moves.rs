@@ -625,6 +625,8 @@ pub struct OrgMoved {
     /// Sessions in a turn, left on v1 for a later run.
     pub skipped: usize,
     pub failed: usize,
+    /// Why each failed session did not move, as `session: error`.
+    pub failures: Vec<String>,
     /// Why the org itself was not moved (it is on another data plane, or
     /// enabling it failed); its sessions were not touched.
     pub error: Option<String>,
@@ -635,7 +637,8 @@ pub struct OrgMoved {
 /// ([`move_org`]). An org already on another data plane is reported and
 /// left alone. A failure in one org never stops the batch; run it again to
 /// pick up what was skipped or failed, since moved sessions and enabled
-/// orgs are skipped the second time.
+/// orgs are skipped the second time and a session switched by a failed
+/// move is resumed.
 pub async fn move_orgs(
     cp: &ControlPlane,
     plane: &str,
@@ -672,11 +675,14 @@ pub async fn move_orgs(
         }
         match move_org(cp, org_id, archived, drain).await {
             Ok(outcomes) => {
-                for (_, outcome) in outcomes {
+                for (session, outcome) in outcomes {
                     match outcome {
                         Ok(Moved::Done(_)) => report.moved += 1,
                         Ok(Moved::Skipped(_)) => report.skipped += 1,
-                        Err(_) => report.failed += 1,
+                        Err(error) => {
+                            report.failed += 1;
+                            report.failures.push(format!("{session}: {error:#}"));
+                        }
                     }
                 }
             }
