@@ -20,4 +20,4 @@ Now nothing that reads a session holds more than a few megabytes of it at a time
   as well as count. The Agent API's event list can return a short page; keep paging while
   `has_more` is true.
 - A turn ends after two hours, and every model call counts against the Agent's
-  `max_iterations`, including the extra calls a single step can make.
+  `max_iterations`.
