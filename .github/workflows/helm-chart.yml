@@ -195,10 +195,17 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/agentd-image
           cp target/debug/agentd /tmp/agentd-image/
-          # The runner's own Ubuntu release: the binary needs its glibc.
+          # The runner's own Ubuntu release: the binary needs its glibc, and
+          # its HTTP client needs the system CA certificates to start.
           . /etc/os-release
-          printf 'FROM ubuntu:%s\nCOPY --chmod=0755 agentd /app/agentd\nUSER 65532:65532\nENTRYPOINT ["/app/agentd"]\n' "$VERSION_ID" \
-            > /tmp/agentd-image/Dockerfile
+          cat > /tmp/agentd-image/Dockerfile <<EOF
+          FROM ubuntu:$VERSION_ID
+          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \\
+            && rm -rf /var/lib/apt/lists/*
+          COPY --chmod=0755 agentd /app/agentd
+          USER 65532:65532
+          ENTRYPOINT ["/app/agentd"]
+          EOF
           docker build -t ghcr.io/everruns/agentd:smoke /tmp/agentd-image
           kind load docker-image ghcr.io/everruns/agentd:smoke --name agentd
 
