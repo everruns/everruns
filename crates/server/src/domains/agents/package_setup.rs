@@ -264,7 +264,7 @@ pub struct GetAgentSetup {
     pub agent_id: String,
 }
 
-#[command(name="get_agent_setup",category="agents",description="Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.",method="GET",path="/v1/platform/agents/{agent_id}/setup",policy=AGENT_VIEW,http=plain,read_only=true,cli=CliRoute::new(&["agents", "setup"], "get"))]
+#[command(name="get_agent_setup",category="agents",description="Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.",method="GET",path="/v1/platform/agents/{agent_id}/setup",policy=AGENT_VIEW,http=plain,read_only=true,cli=CliRoute::new(&["agents", "setup"], "get").with_examples(&[CliExample::new("Review the answers and missing dependencies before starting a template", "everruns agents setup get --agent-id agent_01h9")]))]
 impl Command for GetAgentSetup {
     type Output = Value;
     async fn execute(self, ctx: &Ctx) -> Result<Value, CommandError> {
@@ -292,7 +292,7 @@ pub struct StartAgentSetup {
     pub req: StartSetupRequest,
 }
 
-#[command(name="start_agent_setup",category="agents",description="Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.",method="POST",path="/v1/platform/agents/{agent_id}/setup/start",policy=AGENT_MANAGE,http=plain,request_body(StartSetupRequest),cli=CliRoute::new(&["agents", "setup"], "start"))]
+#[command(name="start_agent_setup",category="agents",description="Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.",method="POST",path="/v1/platform/agents/{agent_id}/setup/start",policy=AGENT_MANAGE,http=plain,request_body(StartSetupRequest),cli=CliRoute::new(&["agents", "setup"], "start").with_examples(&[CliExample::new("Activate a finished installation at the revision shown by setup get", "everruns agents setup start --agent-id agent_01h9 --revision 2 --reason 'Activate the reviewed installation'")]))]
 impl Command for StartAgentSetup {
     type Output = Value;
     async fn execute(self, ctx: &Ctx) -> Result<Value, CommandError> {
@@ -426,7 +426,7 @@ pub struct SaveAgentSetup {
     pub req: SetupAnswers,
 }
 
-#[command(name="save_agent_setup",category="agents",description="Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; connect and publish channels and enable schedules through their normal controls.",method="PUT",path="/v1/platform/agents/{agent_id}/setup",policy=AGENT_MANAGE,http=plain,request_body(SetupAnswers),cli=CliRoute::new(&["agents", "setup"], "save"))]
+#[command(name="save_agent_setup",category="agents",description="Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; Start later to publish channels and enable schedules.",method="PUT",path="/v1/platform/agents/{agent_id}/setup",policy=AGENT_MANAGE,http=plain,request_body(SetupAnswers),cli=CliRoute::new(&["agents", "setup"], "save").with_examples(&[CliExample::new("Save a draft answer before finishing an adopted template", "everruns agents setup save --agent-id agent_01h9 --revision 1 --answers '{\"name\":\"housekeeping\"}' --reason 'Configure housekeeping'")]))]
 impl Command for SaveAgentSetup {
     type Output = Value;
     async fn execute(self, ctx: &Ctx) -> Result<Value, CommandError> {

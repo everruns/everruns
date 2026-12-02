@@ -615,7 +615,7 @@ pub struct AdoptAgentSource {
     pub req: ConnectSourceRequest,
 }
 
-#[command(name="adopt_agent_source",category="agents",description="Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",method="POST",path="/v1/platform/agents/{agent_id}/source/adopt",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "adopt"))]
+#[command(name="adopt_agent_source",category="agents",description="Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",method="POST",path="/v1/platform/agents/{agent_id}/source/adopt",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "adopt").with_examples(&[CliExample::new("Adopt a GitHub template at the commit and digest returned by preview", "everruns agents source adopt --agent-id agent_01h9 --repository acme/agents --branch main --path agents/housekeeping --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason 'Adopt the reviewed template'")]))]
 impl Command for AdoptAgentSource {
     type Output = super::record::Agent;
     async fn execute(mut self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
