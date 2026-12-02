@@ -2552,7 +2552,7 @@ export interface paths {
     get: operations["get_agent_setup"];
     /**
      * Save or finish an agent adoption with an expected revision
-     * @description Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; connect and publish channels and enable schedules through their normal controls.
+     * @description Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; Start later to publish channels and enable schedules.
      */
     put: operations["save_agent_setup"];
     post?: never;
