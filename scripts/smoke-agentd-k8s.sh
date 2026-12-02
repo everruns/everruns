@@ -72,12 +72,31 @@ dp_before="$(secret_of agentd-dp-key)"
 
 echo "==> a stand-in model in the cluster"
 kubectl --namespace "$NS" create configmap model --from-file=model.py="$ROOT/scripts/lib/agentd-standin-model.py"
-kubectl --namespace "$NS" create deployment model --image=python:3.13-alpine --port=8080 \
-  -- python -u /model/model.py
-kubectl --namespace "$NS" patch deployment model --type=json -p '[
-  {"op":"add","path":"/spec/template/spec/volumes","value":[{"name":"model","configMap":{"name":"model"}}]},
-  {"op":"add","path":"/spec/template/spec/containers/0/volumeMounts","value":[{"name":"model","mountPath":"/model"}]}]'
-kubectl --namespace "$NS" expose deployment model --port=8080
+kubectl --namespace "$NS" apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: model }
+spec:
+  selector: { matchLabels: { app: model } }
+  template:
+    metadata: { labels: { app: model } }
+    spec:
+      containers:
+        - name: model
+          image: python:3.13-alpine
+          command: ["python", "-u", "/model/model.py"]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 2 }
+          volumeMounts: [{ name: model, mountPath: /model }]
+      volumes: [{ name: model, configMap: { name: model } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: model }
+spec:
+  selector: { app: model }
+  ports: [{ port: 8080 }]
+YAML
 kubectl --namespace "$NS" rollout status deployment/model --timeout=180s
 
 echo "==> push a model key and an agent, run a turn"
@@ -89,7 +108,12 @@ mkdir -p "$WORK/agents"
 printf '{"name":"helper","instructions":"Answer.","model":{"provider":"Standin","model":"standin-large"}}\n' > "$WORK/agents/helper.json"
 AGENTD_URL="$BASE" AGENTD_API_KEY="$KEY" "$AGENTD" push "$WORK/agents" | grep -q helper || fail "agentd push"
 session="$(until_ok POST /v1/sessions '{"agent_id":"helper","labels":{"app":"smoke"}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
-reply="$(api POST "/v1/sessions/$session/messages?wait=true" '{"text":"ping"}')"
+reply=""
+for _ in $(seq 1 10); do # the first call can race the model's Service endpoints
+  reply="$(api POST "/v1/sessions/$session/messages?wait=true" '{"text":"ping"}' 2>/dev/null)" || true
+  grep -q '"status":"completed"' <<<"$reply" && grep -q pong <<<"$reply" && break
+  sleep 3
+done
 grep -q '"status":"completed"' <<<"$reply" || fail "turn did not complete: $reply"
 grep -q pong <<<"$reply" || fail "no reply from the model: $reply"
 

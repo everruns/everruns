@@ -71,11 +71,31 @@ kc create secret generic s3 \
   --from-literal=AWS_REGION=us-east-1 --from-literal=AWS_ENDPOINT="http://seaweedfs.$NS.svc:8333" \
   --from-literal=AWS_ALLOW_HTTP=true
 kc create configmap model --from-file=model.py="$ROOT/scripts/lib/agentd-standin-model.py"
-kc create deployment model --image=python:3.13-alpine --port=8080 -- python -u /model/model.py
-kc patch deployment model --type=json -p '[
-  {"op":"add","path":"/spec/template/spec/volumes","value":[{"name":"model","configMap":{"name":"model"}}]},
-  {"op":"add","path":"/spec/template/spec/containers/0/volumeMounts","value":[{"name":"model","mountPath":"/model"}]}]'
-kc expose deployment model --port=8080
+kc apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: model }
+spec:
+  selector: { matchLabels: { app: model } }
+  template:
+    metadata: { labels: { app: model } }
+    spec:
+      containers:
+        - name: model
+          image: python:3.13-alpine
+          command: ["python", "-u", "/model/model.py"]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 2 }
+          volumeMounts: [{ name: model, mountPath: /model }]
+      volumes: [{ name: model, configMap: { name: model } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: model }
+spec:
+  selector: { app: model }
+  ports: [{ port: 8080 }]
+YAML
 kc rollout status deployment/seaweedfs --timeout=180s
 kc rollout status deployment/model --timeout=180s
 for _ in $(seq 1 30); do
