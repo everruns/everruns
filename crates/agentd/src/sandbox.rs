@@ -108,6 +108,7 @@ impl OrgSandboxes {
         session: SessionId,
         backends: HostBackends,
         files: ShardFiles,
+        definition: &Value,
     ) -> HostBackends {
         let mut backends = crate::lookups::attach(
             backends,
@@ -119,6 +120,7 @@ impl OrgSandboxes {
             sandboxes: self.clone(),
             files,
         }));
+        let capabilities = workspace_capabilities(definition);
         let embedder = backends.tool_context_extensions_factory.take();
         backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
             let mut extensions = embedder
@@ -126,6 +128,15 @@ impl OrgSandboxes {
                 .map(|factory| factory(org, session))
                 .unwrap_or_default();
             extensions.insert(Arc::new(sync.clone()));
+            // Integration tools that run a command in the sandbox (the
+            // GitHub repository tools, `github_checkout_pull_request`) reach
+            // it through the same extension a v1 worker installs
+            // (`runtime_host.rs`); without it they answered "need a sandbox"
+            // on every v2 session. Its calls go through the sync above.
+            everruns_capabilities::capabilities::install_sandbox_workspace(
+                &mut extensions,
+                &capabilities,
+            );
             extensions
         }));
         backends
@@ -927,6 +938,26 @@ pub const REPLACED: &[&str] = &[
     "bashkit_shell",
     "session_file_system",
 ];
+
+/// The managed sandbox entry of `definition`'s capabilities, the only one
+/// the sandbox workspace reads. None when it has none or does not parse.
+pub(crate) fn workspace_capabilities(
+    definition: &Value,
+) -> Arc<[everruns_contracts::CapabilityRef]> {
+    crate::host::package(definition)
+        .map(|package| {
+            package
+                .manifest()
+                .capabilities
+                .iter()
+                .filter(|c| {
+                    c.id() == everruns_capabilities::session_sandbox::SESSION_SANDBOX_CAPABILITY_ID
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// The sandbox capability's config a control plane pinned for a session
 /// (`OrgSession.sandbox`), as a definition's capability entry.

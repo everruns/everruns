@@ -117,6 +117,36 @@ fn only_a_session_sandbox_entry_is_taken() {
     assert_eq!(capability_entry(&json!({ "ref": "bashkit_shell" })), None);
 }
 
+/// A v2 session's activation gives integration tools the sandbox workspace
+/// a v1 worker gives them: a session with a managed sandbox gets it, one
+/// without does not (the GitHub repository tools answered "need a
+/// sandbox" on every moved session, 2026-12-02).
+#[test]
+fn a_session_with_a_managed_sandbox_gets_the_sandbox_workspace() {
+    use everruns_contracts::runtime::sandbox_workspace::SandboxWorkspaceExt;
+    let definition = |capabilities: Value| {
+        json!({
+            "schema_version": 1,
+            "name": "developer",
+            "instructions": "Work on repositories.",
+            "capabilities": capabilities,
+        })
+    };
+    let sandboxed = definition(json!([
+        { "ref": "github" },
+        { "ref": "session_sandbox", "config": { "provider": "daytona" } },
+    ]));
+    let capabilities = workspace_capabilities(&sandboxed);
+    assert_eq!(capabilities.len(), 1);
+    let mut extensions = everruns_core::tool_context::ToolContextExtensions::default();
+    everruns_capabilities::capabilities::install_sandbox_workspace(&mut extensions, &capabilities);
+    assert!(extensions.get::<SandboxWorkspaceExt>().is_some());
+
+    let plain = definition(json!([{ "ref": "github" }]));
+    assert!(workspace_capabilities(&plain).is_empty());
+    assert!(workspace_capabilities(&json!({ "name": 3 })).is_empty());
+}
+
 #[test]
 fn the_providers_are_linked() {
     for provider in ["daytona", "e2b", "boxd", "modal", "kubernetes"] {
