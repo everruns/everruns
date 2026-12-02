@@ -18,6 +18,9 @@ pub(super) fn model_card_url(canonical: &str) -> Option<&'static str> {
     // A 1M-context variant is the same model and shares its card.
     let id = canonical.strip_suffix("[1m]").unwrap_or(canonical);
     Some(match id {
+        "ergo-1.0" => {
+            "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html"
+        }
         "claude-haiku-5-5" => "https://www.anthropic.com/claude-haiku-5-5-system-card",
         "claude-sonnet-5-5" => "https://www.anthropic.com/claude-sonnet-5-5-system-card",
         "claude-opus-5-5" => "https://www.anthropic.com/claude-opus-5-5-system-card",

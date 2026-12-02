@@ -33,6 +33,8 @@ mod credential;
 #[cfg(feature = "bedrock-default-credentials")]
 mod default_chain;
 mod driver;
+mod ergo;
+mod reasoning;
 
 pub use credential::BedrockCredential;
 #[cfg(feature = "bedrock-default-credentials")]

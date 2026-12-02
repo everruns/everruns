@@ -10,6 +10,11 @@ function model(
 }
 
 describe("ModelIcon vendor selection", () => {
+  it("identifies Amazon models served through a gateway", () => {
+    const ergo = render(<ModelIcon model={model("amazon", "openrouter")} />);
+    expect(ergo.getByTitle("Amazon")).toBeInTheDocument();
+    expect(ergo.queryByTitle("OpenRouter")).not.toBeInTheDocument();
+  });
   it("falls back to the provider icon for first-party and unknown vendors", () => {
     // Claude Opus 4.8 (vendor anthropic) and Gemini (vendor google) use their
     // provider-type icons rather than a dedicated brand icon.

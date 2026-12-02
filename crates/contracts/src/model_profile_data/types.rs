@@ -366,6 +366,7 @@ pub struct VerbosityConfig {
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ModelVendor {
+    Amazon,
     OpenAi,
     Anthropic,
     Google,
@@ -387,6 +388,7 @@ impl ModelVendor {
     /// serde `lowercase` representation.
     pub fn slug(&self) -> &'static str {
         match self {
+            ModelVendor::Amazon => "amazon",
             ModelVendor::OpenAi => "openai",
             ModelVendor::Anthropic => "anthropic",
             ModelVendor::Google => "google",

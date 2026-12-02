@@ -39,6 +39,45 @@ Enable the model access you need in the
 resolves Bedrock model ids to its built-in model profiles for capability and cost
 metadata.
 
+## Amazon Ergo 1.0
+
+Use `global.amazon.ergo-1.0` for global cross-region inference, or
+`us.amazon.ergo-1.0` to keep inference within US regions. The base model ID
+`amazon.ergo-1.0` cannot be invoked directly. Your IAM identity needs
+`bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the selected
+inference profile and its foundation model.
+
+Ergo supports text input, tool calls, JSON Schema output, a 1M-token context, and
+up to 131,072 output tokens. It always reasons: choose **Low**, **Medium**, **High**, **Extra High**, or
+**Max**. **Off** is not supported. Everruns sends the effort through Bedrock's
+`outputConfig.effort` and omits temperature. Native Converse and streamed
+ConverseStream calls preserve encrypted reasoning for subsequent tool turns.
+
+When no output limit is supplied, the driver uses 8,192 tokens. Reasoning consumes
+part of that limit; keep explicit limits at least that large for normal agent
+work. Explicit smaller limits remain in force.
+
+With [prompt caching](/features/prompt-caching/) enabled, Everruns places cache
+points on system instructions. Ergo uses its own 30-minute retention. Everruns
+omits message and tool cache points, which the current Converse service rejects.
+US inference costs 10% more
+than global inference, including cache reads and writes.
+
+For the Rust Framework, enable the `bedrock` Cargo feature:
+
+```rust
+use everruns::{Model, providers::bedrock::Bedrock};
+
+let model = Model::new(
+    "global.amazon.ergo-1.0",
+    Bedrock::default_chain().region("us-east-1"),
+);
+```
+
+Ergo is also available through OpenRouter as `amazon/ergo-1.0`. See
+[AWS's Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+for current regions, capabilities, and pricing.
+
 ## Links
 
 - [Amazon Bedrock](https://aws.amazon.com/bedrock/)

@@ -3,6 +3,9 @@
 ## 2026-12-01
 
 - [Slack integration](integrations/slack-integration.md): user edits become correction inputs in the original conversation, with per-edit retry deduplication and display-only updates suppressed.
+- Add [Amazon Ergo support](foundations/llm-drivers.md#amazon-ergo-on-bedrock):
+  shared model identity, cross-region pricing, required reasoning, opaque replay,
+  system prompt caching, offline catalog review, and live tool-loop qualification.
 
 ## 2026-11-30
 

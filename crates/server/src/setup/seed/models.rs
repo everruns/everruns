@@ -582,6 +582,22 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
         is_favorite: false,
     },
     // AWS Bedrock (ConverseStream API).
+    SeedModel {
+        id: seed_ids::BEDROCK_ERGO_GLOBAL,
+        provider_id: seed_ids::BEDROCK_PROVIDER,
+        model_id: "global.amazon.ergo-1.0",
+        display_name: "Amazon Ergo 1.0 (Global)",
+        enabled: false,
+        is_favorite: false,
+    },
+    SeedModel {
+        id: seed_ids::BEDROCK_ERGO_US,
+        provider_id: seed_ids::BEDROCK_PROVIDER,
+        model_id: "us.amazon.ergo-1.0",
+        display_name: "Amazon Ergo 1.0 (US)",
+        enabled: false,
+        is_favorite: false,
+    },
     //
     // Current Claude models have no in-region Bedrock availability at all — only
     // the geo (`us.`/`eu.`/`au.`) and global cross-region inference profiles — so
