@@ -188,14 +188,16 @@ jobs:
       - name: Create cluster
         run: kind create cluster --name agentd --wait 120s
 
-      # The runner's glibc, so the binary built above runs as is; the
+      # The runner's userland, so the binary built above runs as is; the
       # published image is distroless (docker/Dockerfile.prebuilt).
       - name: Load an agentd image built from this checkout
         run: |
           set -euo pipefail
           mkdir -p /tmp/agentd-image
           cp target/debug/agentd /tmp/agentd-image/
-          printf 'FROM ubuntu:24.04\nCOPY --chmod=0755 agentd /app/agentd\nUSER 65532:65532\nENTRYPOINT ["/app/agentd"]\n' \
+          # The runner's own Ubuntu release: the binary needs its glibc.
+          . /etc/os-release
+          printf 'FROM ubuntu:%s\nCOPY --chmod=0755 agentd /app/agentd\nUSER 65532:65532\nENTRYPOINT ["/app/agentd"]\n' "$VERSION_ID" \
             > /tmp/agentd-image/Dockerfile
           docker build -t ghcr.io/everruns/agentd:smoke /tmp/agentd-image
           kind load docker-image ghcr.io/everruns/agentd:smoke --name agentd
