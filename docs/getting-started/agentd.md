@@ -44,11 +44,14 @@ serves without keys, on localhost only:
 agentd serve --dev --data ./agentd-data
 ```
 
-**Kubernetes**: `agentd k8s up` installs the `agentd` chart into kubectl's
-current context, a StatefulSet with a volume. It needs `kubectl` and `helm`,
-asks before a first install (`--yes` skips the question), makes an API key
-and the data plane key as Secrets in the namespace, and waits until the
-install answers:
+**Kubernetes**: `agentd k8s up` installs the `agentd` chart, the way
+`everruns k8s up` installs the Platform. It needs `kubectl` and `helm`. A
+first install in a terminal asks which context to use when there are several,
+confirms where it goes, then asks what the flags leave open: one pod or high
+availability, the S3 location and its credentials for HA, and whether to copy
+provider keys from your shell. `--yes` asks nothing and takes the current
+context. It makes an API key and the data plane key as Secrets in the
+namespace and waits until the install answers:
 
 ```bash
 agentd k8s up

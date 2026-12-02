@@ -25,6 +25,11 @@
 //! - A subcommand of the `agentd` binary, not a crate or a command of the
 //!   `everruns` CLI: whoever runs agentd on its own has this binary and
 //!   nothing else.
+//! - It looks and asks like `everruns k8s up`: the same banner, sections,
+//!   marks, spinner and closing box, from the same file
+//!   (`crates/cli/src/ui.rs`, included by path so no crate is added). A
+//!   first install asks for the context when there are several, confirms the
+//!   target, then asks what the flags leave open; `--yes` asks nothing.
 
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
@@ -34,6 +39,11 @@ use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
+
+// The `everruns` CLI's terminal look, shared rather than copied.
+#[path = "../../cli/src/ui.rs"]
+#[allow(dead_code)]
+mod ui;
 
 const CHART_OCI: &str = "oci://ghcr.io/everruns/charts/agentd";
 const API_PORT: u16 = 7700;
@@ -159,6 +169,7 @@ pub struct UpArgs {
 }
 
 pub fn run(command: K8sCommand) -> Result<()> {
+    ui::init(ui::ColorChoice::Auto);
     match command {
         K8sCommand::Up(args) => up(*args),
         K8sCommand::Status(target) => status(&Cluster::resolve(target)?),
@@ -307,6 +318,10 @@ impl Cluster {
 
     fn dp_key_secret(&self) -> String {
         format!("{}-dp-key", self.fullname())
+    }
+
+    fn store_secret(&self) -> String {
+        format!("{}-store", self.fullname())
     }
 
     fn provider_keys_secret(&self) -> String {
@@ -485,7 +500,7 @@ impl Cluster {
     }
 }
 
-fn up(args: UpArgs) -> Result<()> {
+fn up(mut args: UpArgs) -> Result<()> {
     for (tool, program) in [("kubectl", kubectl_program()), ("helm", helm_program())] {
         let found = Command::new(&program)
             .arg("version")
@@ -494,25 +509,52 @@ fn up(args: UpArgs) -> Result<()> {
             .status()
             .is_ok();
         if !found {
+            ui::fail(format!("{tool} not found"));
             bail!(
                 "`{tool}` is not installed (or AGENTD_{} names it wrongly)",
                 tool.to_uppercase()
             );
         }
     }
-    let cluster = Cluster::resolve(args.target.clone())?;
+    let interactive =
+        !args.yes && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let mut target = args.target.clone();
+    if target.context.is_none() {
+        target.context = Some(pick_context(&target, interactive)?);
+    }
+    let cluster = Cluster::resolve(target)?;
     let existing = cluster.release_values()?;
     let first = existing.is_none();
-    if first && !args.yes && std::io::stdin().is_terminal() {
-        eprint!(
-            "Install agentd `{}` into context `{}`, namespace `{}`? [y/N] ",
+    ui::banner(
+        "agentd k8s up",
+        &[
+            ("cluster", &cluster.context),
+            ("namespace", &cluster.namespace),
+            ("release", &cluster.name),
+        ],
+    );
+    // Asking is the guard against the wrong cluster: a first install
+    // confirms where it goes, then asks what the flags leave open.
+    if first {
+        let question = format!(
+            "Install agentd '{}' into cluster context '{}', namespace '{}'?",
             cluster.name, cluster.context, cluster.namespace
         );
-        std::io::stderr().flush()?;
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        if !matches!(answer.trim(), "y" | "Y" | "yes") {
-            bail!("not installed");
+        if args.yes {
+            ui::ok(format!("{question} {}", ui::dim("yes (--yes)")));
+        } else if !interactive {
+            bail!("{question} No terminal to ask on; pass --yes to go ahead");
+        } else if !dialoguer::Confirm::with_theme(ui::theme())
+            .with_prompt(question)
+            .default(true)
+            .interact()
+            .context("Failed to read the answer")?
+        {
+            bail!("nothing installed; pick another cluster with --context and --namespace");
+        }
+        ui::section("Setup");
+        if interactive {
+            ask_missing(&mut args, &cluster)?;
         }
     }
     let mut values = existing.clone().unwrap_or_else(|| json!({}));
@@ -563,7 +605,10 @@ fn up(args: UpArgs) -> Result<()> {
                 Value::String(format!("app:{}\n", random_hex(24))),
             );
             cluster.apply_secret(&name, &data)?;
-            println!("Made an API key (Secret {name})");
+            ui::ok(format!(
+                "Made an API key {}",
+                ui::dim(format!("Secret {name}"))
+            ));
         }
         set_path(&mut values, &["apiKeys", "existingSecret"], json!(name));
     }
@@ -576,7 +621,10 @@ fn up(args: UpArgs) -> Result<()> {
         let made = complete_dp_secret(&mut data);
         if made {
             cluster.apply_secret(&name, &data)?;
-            println!("Made the data plane key (Secret {name})");
+            ui::ok(format!(
+                "Made the data plane key {}",
+                ui::dim(format!("Secret {name}"))
+            ));
         }
         set_path(&mut values, &["dpKey", "existingSecret"], json!(name));
     }
@@ -603,7 +651,11 @@ fn up(args: UpArgs) -> Result<()> {
         let name = cluster.provider_keys_secret();
         let found: Vec<String> = data.keys().cloned().collect();
         cluster.apply_secret(&name, &data)?;
-        println!("Copied {} (Secret {name})", found.join(", "));
+        ui::ok(format!(
+            "Copied {} {}",
+            found.join(", "),
+            ui::dim(format!("Secret {name}"))
+        ));
         add_env_from(&mut values, &name);
         set_path(&mut values, &["envSecrets"], json!(true));
     }
@@ -669,33 +721,20 @@ fn up(args: UpArgs) -> Result<()> {
     for value in &args.set {
         cmd.args(["--set", value]);
     }
-    println!(
-        "Applying {}{} and waiting for the pod (up to {})",
-        args.chart,
-        version
-            .as_deref()
-            .map(|v| format!(" {v}"))
-            .unwrap_or_default(),
-        args.timeout
-    );
-    let mut child = cmd
+    ui::section(if first { "Installing" } else { "Updating" });
+    let child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .context("Failed to run helm")?;
-    child
-        .stdin
-        .take()
-        .context("helm has no stdin")?
-        .write_all(values.to_string().as_bytes())?;
-    let out = child.wait_with_output()?;
+    let out = wait_for_rollout(&cluster, child, &values, version.as_deref())?;
     if !out.status.success() {
         eprint!("{}", String::from_utf8_lossy(&out.stdout));
         eprint!("{}", String::from_utf8_lossy(&out.stderr));
         bail!(
             "`helm upgrade --install` failed; see above. `agentd k8s status` and \
-             `agentd k8s logs` show what the pod is doing"
+             `agentd k8s logs` show what the pods are doing"
         );
     }
 
@@ -704,6 +743,7 @@ fn up(args: UpArgs) -> Result<()> {
         .pointer("/tls/secretName")
         .and_then(Value::as_str)
         .is_some_and(|s| !s.is_empty());
+    let spinner = ui::Spinner::start("Waiting for /health");
     let mut health = cluster.health(tls);
     for _ in 0..10 {
         if health.is_ok() {
@@ -713,28 +753,222 @@ fn up(args: UpArgs) -> Result<()> {
         health = cluster.health(tls);
     }
     match health {
-        Ok(_) => println!(
-            "agentd `{}` is healthy in {}/{}",
-            cluster.name, cluster.context, cluster.namespace
+        Ok(_) => spinner.done("agentd answers /health"),
+        Err(e) => {
+            spinner.failed("agentd does not answer /health");
+            bail!("agentd does not answer /health: {e}. See `agentd k8s logs`");
+        }
+    }
+
+    let flags = target_flags(&args.target);
+    let mut rows = vec![
+        (
+            "In cluster",
+            ui::cmd(format!(
+                "http://{}.{}.svc:{API_PORT}",
+                cluster.fullname(),
+                cluster.namespace
+            ))
+            .to_string(),
         ),
-        Err(e) => bail!("agentd does not answer /health: {e}. See `agentd k8s logs`"),
+        (
+            "From here",
+            ui::cmd(format!("agentd k8s port-forward{flags}")).to_string(),
+        ),
+    ];
+    if cluster.api_key()?.is_some() {
+        rows.push((
+            "API key",
+            ui::cmd(format!("agentd k8s key{flags}")).to_string(),
+        ));
     }
-    let target = target_flags(&args.target);
-    let has_key = cluster.api_key()?.is_some();
-    println!();
-    println!("Reach it from this machine:");
-    println!("  agentd k8s port-forward{target} &");
-    println!("  export AGENTD_URL=http://127.0.0.1:{API_PORT}");
-    if has_key {
-        println!("  export AGENTD_API_KEY=$(agentd k8s key{target})");
-    }
-    println!("  agentd push ./agents");
-    println!(
-        "In the cluster: http://{}.{}.svc:{API_PORT}",
-        cluster.fullname(),
-        cluster.namespace
+    rows.push(("Push agents", ui::cmd("agentd push ./agents").to_string()));
+    rows.push((
+        "Status",
+        ui::cmd(format!("agentd k8s status{flags}")).to_string(),
+    ));
+    ui::summary(
+        if ha {
+            "agentd HA is running"
+        } else {
+            "agentd is running"
+        },
+        &format!("in {}/{}", cluster.context, cluster.namespace),
+        &rows,
     );
+    ui::note(format!(
+        "With the port-forward running: {} and {}",
+        ui::cmd(format!("export AGENTD_URL=http://127.0.0.1:{API_PORT}")),
+        ui::cmd(format!("export AGENTD_API_KEY=$(agentd k8s key{flags})"))
+    ));
     Ok(())
+}
+
+/// Feed helm its values and wait for it, with a spinner that shows each
+/// workload's ready pods (as `everruns k8s up` does).
+fn wait_for_rollout(
+    cluster: &Cluster,
+    mut child: std::process::Child,
+    values: &Value,
+    version: Option<&str>,
+) -> Result<std::process::Output> {
+    child
+        .stdin
+        .take()
+        .context("helm has no stdin")?
+        .write_all(values.to_string().as_bytes())?;
+    let spinner = ui::Spinner::start(match version {
+        Some(v) => format!("Applying chart {v} and waiting for the pods"),
+        None => "Applying the chart and waiting for the pods".to_string(),
+    });
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watcher = {
+        let stop = stop.clone();
+        let cluster = Cluster {
+            name: cluster.name.clone(),
+            namespace: cluster.namespace.clone(),
+            context: cluster.context.clone(),
+        };
+        let bar = spinner.handle();
+        let base = bar.message();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                if let Some(now) = workloads(&cluster) {
+                    bar.set_message(format!("{base}  {}", ui::dim(progress_line(&now))));
+                }
+                for _ in 0..20 {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+        })
+    };
+    let out = child.wait_with_output().context("Failed to run helm")?;
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = watcher.join();
+    if !out.status.success() {
+        spinner.failed("helm upgrade --install failed");
+        return Ok(out);
+    }
+    spinner.done("Chart applied");
+    for w in workloads(cluster).unwrap_or_default() {
+        ui::ok(format!(
+            "{:<12} {}",
+            w.name,
+            ui::dim(format!("{}/{} ready", w.ready, w.want))
+        ));
+    }
+    Ok(out)
+}
+
+#[derive(Debug, PartialEq)]
+struct Workload {
+    name: String,
+    ready: u64,
+    want: u64,
+}
+
+fn workloads(cluster: &Cluster) -> Option<Vec<Workload>> {
+    let out = cluster
+        .kubectl()
+        .args([
+            "get",
+            "deployments,statefulsets",
+            "--selector",
+            &cluster.selector(),
+            "--output",
+            "json",
+        ])
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let list: Value = serde_json::from_slice(&out.stdout).ok()?;
+    Some(parse_workloads(&list))
+}
+
+/// Ready counts by component; the one-pod install has none and goes by name.
+fn parse_workloads(list: &Value) -> Vec<Workload> {
+    let mut found: Vec<Workload> = list["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| Workload {
+            name: item["metadata"]["labels"]["app.kubernetes.io/component"]
+                .as_str()
+                .or_else(|| item["metadata"]["name"].as_str())
+                .unwrap_or("?")
+                .to_string(),
+            ready: item["status"]["readyReplicas"].as_u64().unwrap_or(0),
+            want: item["spec"]["replicas"].as_u64().unwrap_or(1),
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
+/// Waiting ones first, so the spinner shows what holds things up.
+fn progress_line(workloads: &[Workload]) -> String {
+    let mut sorted: Vec<&Workload> = workloads.iter().collect();
+    sorted.sort_by_key(|w| w.ready >= w.want);
+    sorted
+        .iter()
+        .map(|w| format!("{} {}/{}", w.name, w.ready, w.want))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// The context to install into: the one given, else the current one when the
+/// release is already there or there is nothing to choose, else a pick
+/// (defaulting to the current one), as `everruns k8s up` does.
+fn pick_context(target: &Target, interactive: bool) -> Result<String> {
+    let out = Command::new(kubectl_program())
+        .args(["config", "get-contexts", "--output", "name"])
+        .output()
+        .context("Failed to run kubectl; is it installed?")?;
+    let contexts: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    let current = Command::new(kubectl_program())
+        .args(["config", "current-context"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|c| contexts.contains(c));
+    if contexts.is_empty() {
+        bail!("No Kubernetes contexts. Create a cluster or add one to kubeconfig");
+    }
+    if let Some(current) = &current {
+        let here = Cluster {
+            name: target.name.clone(),
+            namespace: target.namespace.clone(),
+            context: current.clone(),
+        };
+        if !interactive || contexts.len() == 1 || here.release_values()?.is_some() {
+            return Ok(current.clone());
+        }
+    } else if contexts.len() == 1 {
+        return Ok(contexts[0].clone());
+    } else if !interactive {
+        bail!("No current Kubernetes context. Pick one with --context <name>");
+    }
+    let default = current
+        .as_ref()
+        .and_then(|c| contexts.iter().position(|x| x == c))
+        .unwrap_or(0);
+    let index = dialoguer::Select::with_theme(ui::theme())
+        .with_prompt("Kubernetes context")
+        .items(&contexts)
+        .default(default)
+        .interact()
+        .context("Failed to read the cluster choice")?;
+    Ok(contexts[index].clone())
 }
 
 fn status(cluster: &Cluster) -> Result<()> {
@@ -782,14 +1016,16 @@ fn destroy(cluster: &Cluster, yes: bool) -> Result<()> {
         if !std::io::stdin().is_terminal() {
             bail!("destroy deletes the install's sessions and keys; pass --yes to confirm");
         }
-        eprint!(
-            "Delete agentd `{}` in {}/{} with its sessions, history and keys? [y/N] ",
-            cluster.name, cluster.context, cluster.namespace
-        );
-        std::io::stderr().flush()?;
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        let agreed = dialoguer::Confirm::with_theme(ui::theme())
+            .with_prompt(format!(
+                "Delete agentd '{}' in cluster context '{}', namespace '{}', with its sessions, \
+                 history and keys?",
+                cluster.name, cluster.context, cluster.namespace
+            ))
+            .default(false)
+            .interact()
+            .context("Failed to read the answer")?;
+        if !agreed {
             bail!("nothing deleted");
         }
     }
@@ -900,6 +1136,128 @@ fn first_key_secret(keys: &str) -> Option<String> {
         .map(|(_, secret)| secret.to_string())
 }
 
+/// Ask a first install's shape, its object store and its model keys,
+/// where the flags leave them open. Credentials typed here go straight into
+/// a Secret in the namespace.
+fn ask_missing(args: &mut UpArgs, cluster: &Cluster) -> Result<()> {
+    use dialoguer::{Confirm, Input, Password, Select};
+    if !args.ha && args.store.is_none() {
+        let shape = Select::with_theme(ui::theme())
+            .with_prompt("How should agentd run?")
+            .items([
+                "One pod: simplest; sessions live on its volume",
+                "High availability: a 3-node shard, executors and gateways over S3",
+            ])
+            .default(0)
+            .interact()?;
+        args.ha = shape == 1;
+    }
+    if args.ha && args.store.is_none() {
+        let store: String = Input::with_theme(ui::theme())
+            .with_prompt("S3 location for history and snapshots (s3://bucket/prefix)")
+            .validate_with(|s: &String| {
+                if s.starts_with("s3://") && s.len() > 5 {
+                    Ok(())
+                } else {
+                    Err("an s3://bucket/prefix URL")
+                }
+            })
+            .interact_text()?;
+        args.store = Some(store);
+    }
+    if args
+        .store
+        .as_deref()
+        .is_some_and(|s| s.starts_with("s3://"))
+        && args.store_secret.is_none()
+    {
+        let from_shell = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]
+            .iter()
+            .all(|v| std::env::var(v).is_ok_and(|v| !v.is_empty()));
+        let mut choices = Vec::new();
+        if from_shell {
+            choices.push("Use the AWS_* variables in this shell");
+        }
+        choices.push("Type the access key now");
+        choices.push("None: the pods get credentials another way (IAM role, --set env)");
+        let pick = choices[Select::with_theme(ui::theme())
+            .with_prompt("S3 credentials")
+            .items(&choices)
+            .default(0)
+            .interact()?];
+        let mut data = serde_json::Map::new();
+        let mut put = |k: &str, v: String| {
+            if !v.is_empty() {
+                data.insert(k.into(), Value::String(v));
+            }
+        };
+        if pick.starts_with("Use") {
+            for var in [
+                "AWS_ACCESS_KEY_ID",
+                "AWS_SECRET_ACCESS_KEY",
+                "AWS_SESSION_TOKEN",
+                "AWS_REGION",
+                "AWS_ENDPOINT",
+                "AWS_ENDPOINT_URL",
+                "AWS_ALLOW_HTTP",
+            ] {
+                put(var, std::env::var(var).unwrap_or_default());
+            }
+        } else if pick.starts_with("Type") {
+            let endpoint: String = Input::with_theme(ui::theme())
+                .with_prompt(
+                    "Endpoint (empty for AWS; e.g. https://<account>.r2.cloudflarestorage.com)",
+                )
+                .allow_empty(true)
+                .interact_text()?;
+            let region: String = Input::with_theme(ui::theme())
+                .with_prompt("Region")
+                .default("us-east-1".into())
+                .interact_text()?;
+            let id: String = Input::with_theme(ui::theme())
+                .with_prompt("Access key ID")
+                .interact_text()?;
+            let secret = Password::with_theme(ui::theme())
+                .with_prompt("Secret access key")
+                .interact()?;
+            if endpoint.starts_with("http://") {
+                put("AWS_ALLOW_HTTP", "true".into());
+            }
+            put("AWS_ENDPOINT", endpoint);
+            put("AWS_REGION", region);
+            put("AWS_ACCESS_KEY_ID", id);
+            put("AWS_SECRET_ACCESS_KEY", secret);
+        }
+        if !data.is_empty() {
+            cluster.ensure_namespace()?;
+            let name = cluster.store_secret();
+            cluster.apply_secret(&name, &data)?;
+            ui::ok(format!(
+                "Saved the S3 settings {}",
+                ui::dim(format!("Secret {name}"))
+            ));
+            args.store_secret = Some(name);
+        }
+    }
+    if !args.env_secrets {
+        let found: Vec<&str> = crate::serve::ENV_PROVIDERS
+            .iter()
+            .map(|(v, _)| *v)
+            .filter(|v| std::env::var(v).is_ok_and(|v| !v.is_empty()))
+            .collect();
+        if !found.is_empty() {
+            args.env_secrets = Confirm::with_theme(ui::theme())
+                .with_prompt(format!(
+                    "Copy {} from this shell so agents can call those providers?",
+                    found.join(", ")
+                ))
+                .default(true)
+                .interact()?;
+        }
+    }
+    Ok(())
+}
+
 /// An HA install's store must be one every pod reaches.
 fn ha_store_ok(store: &str) -> bool {
     !store.is_empty() && !store.starts_with("file:") && !store.starts_with("memory:")
@@ -974,6 +1332,25 @@ fn target_flags(target: &Target) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workloads_read_ready_counts_by_component() {
+        let list = json!({ "items": [
+            { "metadata": { "name": "agentd-shard",
+                "labels": { "app.kubernetes.io/component": "shard" } },
+              "spec": { "replicas": 3 }, "status": { "readyReplicas": 3 } },
+            { "metadata": { "name": "agentd-gateway",
+                "labels": { "app.kubernetes.io/component": "gateway" } },
+              "spec": { "replicas": 2 }, "status": {} },
+            { "metadata": { "name": "agentd" }, "spec": {}, "status": {} },
+        ]});
+        let w = parse_workloads(&list);
+        assert_eq!(
+            w.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
+            ["agentd", "gateway", "shard"]
+        );
+        assert_eq!(progress_line(&w), "agentd 0/1 · gateway 0/2 · shard 3/3");
+    }
 
     #[test]
     fn fullname_matches_the_chart() {
