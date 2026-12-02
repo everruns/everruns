@@ -534,8 +534,17 @@ fn up(mut args: UpArgs) -> Result<()> {
         ],
     );
     // Asking is the guard against the wrong cluster: a first install
-    // confirms where it goes, then asks what the flags leave open.
-    if first {
+    // confirms where it goes, then asks what the flags leave open. A
+    // namespace that still holds this install's keys (after `uninstall`) is
+    // not somewhere new, so it is not asked about again.
+    let returning = first && cluster.secret(&cluster.dp_key_secret())?.is_some();
+    if returning {
+        ui::ok(format!(
+            "Reinstalling into the volume and keys `uninstall` kept {}",
+            ui::dim(format!("Secret {}", cluster.dp_key_secret()))
+        ));
+    }
+    if first && !returning {
         let question = format!(
             "Install agentd '{}' into cluster context '{}', namespace '{}'?",
             cluster.name, cluster.context, cluster.namespace
