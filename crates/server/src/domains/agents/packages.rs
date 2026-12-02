@@ -613,6 +613,9 @@ pub(crate) fn scrub_channel(value: &mut Value) {
                     && key != "id"
                     && !key.ends_with("_id")
                     && !key.ends_with("_configured")
+                    // Install and traffic state, never configuration.
+                    && !key.ends_with("_provisioned")
+                    && !key.ends_with("_received_at")
                     && key != "package_name"
                     && key != "api_key_prefix"
             });
@@ -1498,3 +1501,21 @@ impl Command for DiffAgentPackage {
     }
 }
 inventory::submit! { CommandDescriptor::of::<DiffAgentPackage>() }
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::scrub_channel;
+    use serde_json::json;
+
+    #[test]
+    fn scrub_channel_drops_install_and_traffic_state() {
+        let mut config = json!({
+            "channel_id": "C0CLYHKSR38",
+            "session_mode": "per_channel",
+            "slack_app_provisioned": true,
+            "first_message_received_at": "2026-12-02T00:00:00Z",
+        });
+        scrub_channel(&mut config);
+        assert_eq!(config, json!({"session_mode": "per_channel"}));
+    }
+}

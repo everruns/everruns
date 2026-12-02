@@ -144,14 +144,13 @@ async fn triggers(ctx: &Ctx, agent: AgentId) -> Result<Vec<NamedTrigger>, Comman
 pub(crate) async fn adopt(ctx: &Ctx, agent: &Agent) -> Result<(), CommandError> {
     for c in channels(ctx, &agent.name).await? {
         if let (false, Some(name)) = (c.stored, &c.name) {
-            ctx.db
-                .set_agent_channel_package_name(
-                    ctx.org_id(),
-                    agent.internal_id,
-                    &c.channel.public_id.to_string(),
-                    Some(name),
-                )
-                .await?;
+            crate::domains::agent_channels::commands::set_package_name(
+                ctx,
+                agent.internal_id,
+                &c.channel.public_id.to_string(),
+                Some(name),
+            )
+            .await?;
         }
     }
     for t in triggers(ctx, AgentId::from_uuid(agent.internal_id)).await? {
@@ -189,14 +188,13 @@ pub(crate) async fn release_removed(
                 && let Some(name) = &c.name
                 && !m.channels.contains_key(name)
             {
-                ctx.db
-                    .set_agent_channel_package_name(
-                        ctx.org_id(),
-                        agent.internal_id,
-                        &c.channel.public_id.to_string(),
-                        None,
-                    )
-                    .await?;
+                crate::domains::agent_channels::commands::set_package_name(
+                    ctx,
+                    agent.internal_id,
+                    &c.channel.public_id.to_string(),
+                    None,
+                )
+                .await?;
             }
         }
     }
