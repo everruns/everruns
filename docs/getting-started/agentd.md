@@ -36,15 +36,34 @@ curl -fsS http://localhost:7700/health
 A key is `id:secret`, one per line; the secret is at least 24 characters, and
 callers send it as `Authorization: Bearer <secret>`.
 
-**One binary**: each release has `agentd` for Linux (x86_64 and arm64) among
-its assets. For development, `--dev` serves without keys, on localhost only:
+**One binary**: each release has `agentd` for Linux (x86_64 and arm64) and
+macOS (Apple silicon and Intel) among its assets. For development, `--dev`
+serves without keys, on localhost only:
 
 ```bash
 agentd serve --dev --data ./agentd-data
 ```
 
-**Kubernetes**: the `agentd` chart runs the same install as a StatefulSet
-with a volume:
+**Kubernetes**: `agentd k8s up` installs the `agentd` chart into kubectl's
+current context, a StatefulSet with a volume. It needs `kubectl` and `helm`,
+asks before a first install (`--yes` skips the question), makes an API key
+and the data plane key as Secrets in the namespace, and waits until the
+install answers:
+
+```bash
+agentd k8s up
+agentd k8s port-forward &
+export AGENTD_URL=http://127.0.0.1:7700 AGENTD_KEY="$(agentd k8s key)"
+```
+
+Run it again to repair the install or change a setting (`--store`,
+`--group-label`, `--slots`, `--memory-budget-mb`, `--set key=value`): a
+setting given once stays, and the keys never change. `--env-secrets` copies
+the provider keys in your shell (`OPENAI_API_KEY` and the like) into a
+Secret the install reads them from. `agentd k8s status`, `logs`,
+`uninstall` (keeps the volume and keys) and `destroy` (deletes everything,
+after asking) cover the rest; `--name`, `--namespace` (default `agentd`) and
+`--context` pick the install. With Helm alone:
 
 ```bash
 kubectl create secret generic agentd-keys --from-file=api-keys=keys/api-keys

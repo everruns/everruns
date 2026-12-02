@@ -8,6 +8,7 @@
 //!             --node 1=/var/shard/c0n1 [--at 2026-11-12T09:00:00Z | --survivor /var/shard/c0n3]
 //! app restore-org --topology cluster.json --store s3://... --org <org> \
 //!             --at 2026-11-12T09:00:00Z
+//! app k8s up   # agentd on its own in a Kubernetes cluster (k8s.rs)
 //! app edge    --topology cluster.json --listen 127.0.0.1:7100 \
 //!             --control-plane http://127.0.0.1:9000
 //! ```
@@ -277,6 +278,9 @@ enum Mode {
         #[arg(long)]
         prune: bool,
     },
+    /// Run agentd in a Kubernetes cluster with its Helm chart (`k8s.rs`).
+    #[command(subcommand)]
+    K8s(crate::k8s::K8sCommand),
 }
 
 /// What an install is configured with, wherever it runs.
@@ -637,6 +641,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             }
             Ok(())
         }
+        // Blocking: it only waits on kubectl and helm.
+        Mode::K8s(command) => tokio::task::spawn_blocking(move || crate::k8s::run(command)).await?,
     }
 }
 
