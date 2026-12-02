@@ -497,6 +497,14 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
         "A session's trace: turns, steps and failures, for debugging a run.",
     ),
     (
+        "sessions trace generations",
+        "Model calls recorded in a session's trace, by event sequence.",
+    ),
+    (
+        "sessions trace generations request",
+        "The prompt one model call was sent: messages, tools and request body.",
+    ),
+    (
         "sessions trace turns",
         "The turns in a session's trace, with their steps.",
     ),
