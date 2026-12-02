@@ -34125,33 +34125,53 @@ export interface components {
       pinned?: boolean | null;
       title?: string | null;
     };
+    /** @description Declarative inputs and bindings that configure a portable agent package. */
     Setup: {
       /** @description Explicit JSON pointers into authored configuration; never credentials or host bindings. */
       bindings?: components["schemas"]["SetupBinding"][];
       /** @description Local Slack conversation bindings. They are applied by the host, never exported as credentials. */
       conversations?: components["schemas"]["SetupConversation"][];
-      /** @description Optional author guidance displayed as text, never executed. */
+      /**
+       * @description Optional author guidance displayed as text, never executed.
+       * @example Choose the owner and review connections before starting.
+       */
       guidance?: string;
       /** @description Object JSON Schema. Remote references and executable form widgets are forbidden. */
       inputs: unknown;
-      /** Format: int32 */
+      /**
+       * Format: int32
+       * @example 1
+       */
       version: number;
     };
+    /** @description Revisioned setup answers that may be saved as a draft or finished. */
     SetupAnswers: {
       answers: unknown;
-      /** @description Validate and install configured behavior. The agent stays paused for explicit activation. */
+      /**
+       * @description Validate and install configured behavior. The agent stays paused for explicit activation.
+       * @example false
+       */
       finish?: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @example 1
+       */
       revision: number;
     };
+    /** @description Copy one validated setup answer into an authored package destination. */
     SetupBinding: {
+      /** @example agent_name */
       input: string;
+      /** @example /name */
       path: string;
       /** @description Map repository names to repository capability entries with the stated access. */
       repository_access?: string | null;
     };
+    /** @description Route a declared schedule to a destination Slack conversation. */
     SetupConversation: {
+      /** @example housekeeping */
       channel: string;
+      /** @example slack_channel */
       input: string;
       triggers?: string[];
     };
@@ -34459,10 +34479,17 @@ export interface components {
       /** @description The API value (e.g., "flex", "priority") */
       value: components["schemas"]["Speed"];
     };
+    /** @description Current revision and acknowledgement required to start a configured installation. */
     StartSetupRequest: {
-      /** @description Acknowledge secure secret setup without ever reading or submitting a secret value. */
+      /**
+       * @description Acknowledge secure secret setup without ever reading or submitting a secret value.
+       * @example false
+       */
       confirm_unchecked?: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @example 2
+       */
       revision: number;
     };
     StatRequest: {

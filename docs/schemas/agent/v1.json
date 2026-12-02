@@ -933,6 +933,7 @@
     },
     "Setup": {
       "type": "object",
+      "description": "Declarative inputs and bindings that configure a portable agent package.",
       "required": [
         "version",
         "inputs"
@@ -954,7 +955,8 @@
         },
         "guidance": {
           "type": "string",
-          "description": "Optional author guidance displayed as text, never executed."
+          "description": "Optional author guidance displayed as text, never executed.",
+          "example": "Choose the owner and review connections before starting."
         },
         "inputs": {
           "description": "Object JSON Schema. Remote references and executable form widgets are forbidden."
@@ -962,6 +964,7 @@
         "version": {
           "type": "integer",
           "format": "int32",
+          "example": 1,
           "minimum": 0
         }
       },
@@ -969,16 +972,19 @@
     },
     "SetupBinding": {
       "type": "object",
+      "description": "Copy one validated setup answer into an authored package destination.",
       "required": [
         "input",
         "path"
       ],
       "properties": {
         "input": {
-          "type": "string"
+          "type": "string",
+          "example": "agent_name"
         },
         "path": {
-          "type": "string"
+          "type": "string",
+          "example": "/name"
         },
         "repository_access": {
           "type": [
@@ -992,16 +998,19 @@
     },
     "SetupConversation": {
       "type": "object",
+      "description": "Route a declared schedule to a destination Slack conversation.",
       "required": [
         "input",
         "channel"
       ],
       "properties": {
         "channel": {
-          "type": "string"
+          "type": "string",
+          "example": "housekeeping"
         },
         "input": {
-          "type": "string"
+          "type": "string",
+          "example": "slack_channel"
         },
         "triggers": {
           "type": "array",

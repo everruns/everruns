@@ -29,12 +29,19 @@ fn credential_key(key: &str) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// Declarative inputs and bindings that configure a portable agent package.
 pub struct Setup {
+    #[cfg_attr(feature = "openapi", schema(example = 1))]
     pub version: u32,
     /// Object JSON Schema. Remote references and executable form widgets are forbidden.
+    #[cfg_attr(feature = "openapi", schema(example = json!({"type":"object","properties":{"owner":{"type":"string"}}})))]
     pub inputs: Value,
     /// Optional author guidance displayed as text, never executed.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Choose the owner and review connections before starting.")
+    )]
     pub guidance: String,
     /// Explicit JSON pointers into authored configuration; never credentials or host bindings.
     #[serde(default)]
@@ -47,8 +54,11 @@ pub struct Setup {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// Route a declared schedule to a destination Slack conversation.
 pub struct SetupConversation {
+    #[cfg_attr(feature = "openapi", schema(example = "slack_channel"))]
     pub input: String,
+    #[cfg_attr(feature = "openapi", schema(example = "housekeeping"))]
     pub channel: String,
     #[serde(default)]
     pub triggers: Vec<String>,
@@ -57,8 +67,11 @@ pub struct SetupConversation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// Copy one validated setup answer into an authored package destination.
 pub struct SetupBinding {
+    #[cfg_attr(feature = "openapi", schema(example = "agent_name"))]
     pub input: String,
+    #[cfg_attr(feature = "openapi", schema(example = "/name"))]
     pub path: String,
     /// Map repository names to repository capability entries with the stated access.
     #[serde(default, skip_serializing_if = "Option::is_none")]

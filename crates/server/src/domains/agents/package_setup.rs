@@ -278,10 +278,13 @@ impl Command for GetAgentSetup {
 
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+/// Current revision and acknowledgement required to start a configured installation.
 pub struct StartSetupRequest {
+    #[schema(example = 2)]
     pub revision: i64,
     /// Acknowledge secure secret setup without ever reading or submitting a secret value.
     #[serde(default)]
+    #[schema(example = false)]
     pub confirm_unchecked: bool,
 }
 
@@ -296,6 +299,8 @@ pub struct StartAgentSetup {
 impl Command for StartAgentSetup {
     type Output = Value;
     async fn execute(self, ctx: &Ctx) -> Result<Value, CommandError> {
+        super::queries::ensure_not_built_in(&ctx.db, ctx.org_id(), &self.agent_id, "modify")
+            .await?;
         let (agent, state, package) = stored(ctx, &self.agent_id).await?;
         ctx.db
             .lock_agent_definition(ctx.org_id(), agent.internal_id)
@@ -412,11 +417,15 @@ impl Command for StartAgentSetup {
 
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+/// Revisioned setup answers that may be saved as a draft or finished.
 pub struct SetupAnswers {
+    #[schema(example = 1)]
     pub revision: i64,
+    #[schema(example = json!({"owner":"release-team"}))]
     pub answers: Value,
     /// Validate and install configured behavior. The agent stays paused for explicit activation.
     #[serde(default)]
+    #[schema(example = false)]
     pub finish: bool,
 }
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
@@ -430,6 +439,8 @@ pub struct SaveAgentSetup {
 impl Command for SaveAgentSetup {
     type Output = Value;
     async fn execute(self, ctx: &Ctx) -> Result<Value, CommandError> {
+        super::queries::ensure_not_built_in(&ctx.db, ctx.org_id(), &self.agent_id, "modify")
+            .await?;
         let (agent, state, package) = stored(ctx, &self.agent_id).await?;
         ctx.db
             .lock_agent_definition(ctx.org_id(), agent.internal_id)
