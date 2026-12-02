@@ -23405,13 +23405,16 @@
       "$defs": {
         "SetupAnswers": {
           "additionalProperties": false,
+          "description": "Revisioned setup answers that may be saved as a draft or finished.",
           "properties": {
             "answers": {},
             "finish": {
               "description": "Validate and install configured behavior. The agent stays paused for explicit activation.",
+              "example": false,
               "type": "boolean"
             },
             "revision": {
+              "example": 1,
               "format": "int64",
               "type": "integer"
             }
@@ -24276,12 +24279,15 @@
       "$defs": {
         "StartSetupRequest": {
           "additionalProperties": false,
+          "description": "Current revision and acknowledgement required to start a configured installation.",
           "properties": {
             "confirm_unchecked": {
               "description": "Acknowledge secure secret setup without ever reading or submitting a secret value.",
+              "example": false,
               "type": "boolean"
             },
             "revision": {
+              "example": 2,
               "format": "int64",
               "type": "integer"
             }
