@@ -411,8 +411,12 @@ async fn load_event_slices(
                         'duration_ms', data->'metadata'->'duration_ms',
                         'usage', data->'metadata'->'usage',
                         'retry', data->'metadata'->'retry'),
-                    'message_count', CASE jsonb_typeof(data->'messages')
-                        WHEN 'array' THEN jsonb_array_length(data->'messages') END)
+                    -- A prompt stored apart counts its message parts.
+                    'message_count', CASE
+                        WHEN jsonb_typeof(data->'request'->'messages') = 'array'
+                            THEN jsonb_array_length(data->'request'->'messages')
+                        WHEN jsonb_typeof(data->'messages') = 'array'
+                            THEN jsonb_array_length(data->'messages') END)
                 WHEN 'tool.started' THEN jsonb_build_object(
                     'tool_call', jsonb_build_object(
                         'id', data->'tool_call'->'id',
