@@ -83,14 +83,34 @@ pub async fn read(
                         .await?,
                 ));
             }
+            // Paged (2026-12-01 prod OOM): only the matching rows and one
+            // shard page are held, however long the history.
             let after = range.from.saturating_sub(1).max(0);
-            let events = crate::gateway_v1::read_events(gateway, session, after).await?;
-            json(serde_json::to_value(range.select(&events)))
+            let keep = range.last.map(|last| last.min(MAX_EVENTS));
+            let mut rows = std::collections::VecDeque::new();
+            crate::gateway_v1::each_event_page(gateway, session, after, range.to, |page| {
+                for row in range.rows(&page) {
+                    rows.push_back(row);
+                    if keep.is_some_and(|keep| rows.len() > keep) {
+                        rows.pop_front();
+                    }
+                }
+                keep.is_some() || rows.len() < MAX_EVENTS
+            })
+            .await?;
+            rows.truncate(MAX_EVENTS);
+            json(serde_json::to_value(Vec::from(rows)))
         }
         "log" => {
             let after = log_after(query)?;
-            let events = crate::gateway_v1::read_events(gateway, session, after).await?;
-            json(serde_json::to_value(log_page(events)))
+            let mut events = Vec::new();
+            crate::gateway_v1::each_event_page(gateway, session, after, i32::MAX, |page| {
+                events.extend(log_page(page));
+                events.len() < MAX_EVENTS
+            })
+            .await?;
+            events.truncate(MAX_EVENTS);
+            json(serde_json::to_value(events))
         }
         // `sandbox` is the session's sandbox and work, for `sandboxes diagnose`.
         "storage" | "secrets" | "sandbox" => {
@@ -257,9 +277,14 @@ impl Range {
         self.messages.contains(&id)
     }
 
-    /// The events in range, without deltas, in their public form.
-    fn select(&self, events: &[Event]) -> Vec<SessionEventRow> {
-        let chosen: Vec<&Event> = events
+    /// Every event of `events` in range, without deltas, in its public
+    /// form; no count bound (the paged read applies `last` and the cap).
+    fn rows(&self, events: &[Event]) -> Vec<SessionEventRow> {
+        self.matching(events).filter_map(row).collect()
+    }
+
+    fn matching<'a>(&'a self, events: &'a [Event]) -> impl Iterator<Item = &'a Event> + 'a {
+        events
             .iter()
             .filter(|e| {
                 e.sequence
@@ -268,7 +293,12 @@ impl Range {
             .filter(|e| !e.event_type.ends_with(".delta"))
             .filter(|e| self.types.is_empty() || self.types.contains(&e.event_type))
             .filter(|e| self.messages.is_empty() || self.carries_message(e))
-            .collect();
+    }
+
+    /// The events in range, without deltas, in their public form.
+    #[cfg(test)]
+    fn select(&self, events: &[Event]) -> Vec<SessionEventRow> {
+        let chosen: Vec<&Event> = self.matching(events).collect();
         let skip = self
             .last
             .map_or(0, |last| chosen.len().saturating_sub(last));
@@ -276,19 +306,22 @@ impl Range {
             .into_iter()
             .skip(skip)
             .take(MAX_EVENTS)
-            .filter_map(|e| {
-                let public = serde_json::to_value(e.clone().into_public()).ok()?;
-                Some(SessionEventRow {
-                    id: e.id.to_string(),
-                    sequence: e.sequence?,
-                    event_type: e.event_type.clone(),
-                    ts: e.ts,
-                    context: public["context"].clone(),
-                    data: public["data"].clone(),
-                })
-            })
+            .filter_map(row)
             .collect()
     }
+}
+
+/// An event as a public row.
+fn row(e: &Event) -> Option<SessionEventRow> {
+    let public = serde_json::to_value(e.clone().into_public()).ok()?;
+    Some(SessionEventRow {
+        id: e.id.to_string(),
+        sequence: e.sequence?,
+        event_type: e.event_type.clone(),
+        ts: e.ts,
+        context: public["context"].clone(),
+        data: public["data"].clone(),
+    })
 }
 
 #[cfg(test)]

@@ -274,6 +274,53 @@ pub(crate) async fn read_events(
         .await
 }
 
+/// One byte-bounded page of `session`'s committed events in
+/// `after+1..=to` (`Shared::read_events_page`).
+pub(crate) async fn read_events_page(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+    after: i32,
+    to: i32,
+) -> Result<crate::sm::EventPage, ApiError> {
+    let gw = gateway.clone();
+    gateway
+        .with_shard(session, |shard| {
+            let gw = gw.clone();
+            async move {
+                gw.call::<Lookup<crate::sm::EventPage>>(
+                    shard,
+                    &format!("/shard/sessions/{session}/events/page?after={after}&to={to}"),
+                    None,
+                )
+                .await
+            }
+        })
+        .await
+}
+
+/// Visit `session`'s committed events in `after+1..=to` a page at a time,
+/// holding one page; `visit` returns false to stop early.
+pub(crate) async fn each_event_page(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+    after: i32,
+    to: i32,
+    mut visit: impl FnMut(Vec<Event>) -> bool,
+) -> Result<(), ApiError> {
+    let mut cursor = after;
+    loop {
+        let page = read_events_page(gateway, session, cursor, to).await?;
+        let last = page.events.last().and_then(|e| e.sequence);
+        if !visit(page.events) || !page.more {
+            return Ok(());
+        }
+        match last {
+            Some(last) if last > cursor => cursor = last,
+            _ => return Ok(()),
+        }
+    }
+}
+
 /// A message as the control plane lists it, from the event that carries
 /// it (`input.message` is the user's, `output.message.completed` the
 /// agent's).

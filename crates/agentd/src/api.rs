@@ -58,6 +58,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/slots/{slot}/handoff", post(handoff_slot))
         .route("/shard/sessions/{session}", get(session))
         .route("/shard/sessions/{session}/events", get(events))
+        .route("/shard/sessions/{session}/events/page", get(events_page))
         .route("/shard/sessions/{session}/agent", get(agent))
         .route("/shard/sessions/{session}/image", get(image))
         .route("/shard/sessions/{session}/stream", get(stream))
@@ -971,6 +972,44 @@ async fn events(
         }
         Some(Err(error)) => Err((StatusCode::SERVICE_UNAVAILABLE, error.to_string())),
         None => Ok(Json(lookup(&node, id, |_| Vec::new()))),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PageQuery {
+    #[serde(default)]
+    pub after: i32,
+    #[serde(default = "page_to")]
+    pub to: i32,
+    #[serde(default = "page_bytes")]
+    pub max_bytes: usize,
+}
+
+fn page_to() -> i32 {
+    i32::MAX
+}
+
+fn page_bytes() -> usize {
+    crate::sm::EVENT_PAGE_BYTES
+}
+
+/// One byte-bounded page of the session's events in `after+1..=to`,
+/// payloads put back (`Shared::read_events_page`).
+async fn events_page(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Query(q): Query<PageQuery>,
+) -> Result<Json<Lookup<crate::sm::EventPage>>, (StatusCode, String)> {
+    let id = parse(&session)?;
+    let max_bytes = q.max_bytes.clamp(1, crate::sm::EVENT_PAGE_BYTES);
+    match node
+        .shared
+        .read_events_page(id, q.after, q.to, max_bytes)
+        .await
+    {
+        Some(Ok(page)) => Ok(Json(Lookup::Here(page))),
+        Some(Err(error)) => Err((StatusCode::SERVICE_UNAVAILABLE, error.to_string())),
+        None => Ok(Json(lookup(&node, id, |_| crate::sm::EventPage::default()))),
     }
 }
 
