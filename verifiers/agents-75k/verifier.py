@@ -88,6 +88,7 @@ class AgentsVerifier(Hooks):
     def add_args(self, ap):
         ap.add_argument("--size", type=float, default=1.0, help="local runs at this share of goal density")
         ap.add_argument("--spend", help="reason for a paid cloud run (needed by cloud-slice and full)")
+        ap.add_argument("--image", help="agentd image by digest for a paid cloud run (ghcr.io/everruns/agentd@sha256:...)")
         ap.add_argument("--dry-run", action="store_true", help="print the paid dispatch, start nothing")
         ap.add_argument("--import-run", metavar="RUN", help="score a finished saas dataplane-load run (id or dir)")
         ap.add_argument("--commit", help="everruns commit an imported run's image was built from "
@@ -187,7 +188,7 @@ class AgentsVerifier(Hooks):
         from checks import cloud
         level = env["level"]
         if level in ("L3", "L4"):
-            cmd = cloud.dispatch(cfg, level, a.spend, dry_run=a.dry_run)
+            cmd = cloud.dispatch(cfg, level, a.spend, a.image, dry_run=a.dry_run)
             print(("would run: " if a.dry_run else "started: ") + " ".join(cmd))
             print("when it finishes: verify --import-run <run id> --record")
             return 0
