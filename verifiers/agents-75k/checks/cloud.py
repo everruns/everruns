@@ -244,13 +244,33 @@ def is_gate(run, goal_agents):
     return (s.get("peak_sessions") or s.get("sessions") or 0) >= 0.9 * goal_agents
 
 
-def dispatch_inputs(cfg, agents):
+# The workflow stops a drive 9,000 s after the fleet starts and keeps only the
+# drivers' final reports, so every driver has to finish inside that window.
+# Run 46756930668 (2026-12-01): drivers started about 1,800 s into it, and at
+# the goal pace a driver's last session finished its 10th turn 7,550 s after
+# the driver started, about 575 s per turn after the ramp. Two of three drivers
+# were still finishing at the stop, so the run imported as 24,890 agents.
+WORKFLOW_STOP_S = 9_000
+DRIVER_START_S = 1_800
+TAIL_S_PER_TURN = 575
+MARGIN_S = 600
+
+
+def fitting_turns(ramp_s, most=10):
+    """Turns per session whose slowest session still ends before the stop."""
+    room = WORKFLOW_STOP_S - DRIVER_START_S - ramp_s - MARGIN_S
+    return max(1, min(most, room // TAIL_S_PER_TURN))
+
+
+def dispatch_inputs(cfg, agents, image):
     lay, g = cfg.layout, cfg.goal
     shards = math.ceil(agents / g["density"]["sessions_per_shard"])
-    turns = 10
+    ramp = g["pace"]["ramp_minutes"] * 60
+    turns = fitting_turns(ramp)
     return {
+        "image": image,
         "sessions": str(agents),
-        "ramp": str(g["pace"]["ramp_minutes"] * 60),
+        "ramp": str(ramp),
         "turns": str(turns),
         "think": str(max(1, g["pace"]["turn_every_s"] - 100)),  # ~100 s turns in flight at 75k
         "stream": str(g["agents"]["streaming_share"]),
@@ -264,13 +284,17 @@ def dispatch_inputs(cfg, agents):
     }
 
 
-def dispatch(cfg, level, spend, dry_run=False):
+def dispatch(cfg, level, spend, image, dry_run=False):
     if not spend or not spend.strip():
         raise SystemExit(f"{level} costs money: pass --spend \"why this run, now\"")
+    # The workflow refuses anything but an agentd image pinned by digest.
+    if not image or not re.fullmatch(r"ghcr\.io/everruns/agentd@sha256:[0-9a-f]{64}", image):
+        raise SystemExit("pass --image ghcr.io/everruns/agentd@sha256:<digest> (from everruns agentd-image.yml)")
     if level == "L4" and not cfg.goal.get("approval", {}).get("full_run"):
         raise SystemExit("the full run needs the owner's approval recorded in goal.toml [approval] full_run")
-    agents = cfg.goal["agents"]["total"] if level == "L4" else max(125_000, cfg.goal["agents"]["total"] // 8)
-    inputs = dispatch_inputs(cfg, agents)
+    # A slice is one cell at goal density: the per-shard costs at a third of the price.
+    agents = cfg.goal["agents"]["total"] if level == "L4" else cfg.goal["density"]["sessions_per_shard"]
+    inputs = dispatch_inputs(cfg, agents, image)
     cmd = ["gh", "api", "-X", "POST", "repos/everruns/saas/actions/workflows/dataplane-load.yml/dispatches",
            "-f", "ref=main"] + [x for k, v in inputs.items() for x in ("-f", f"inputs[{k}]={v}")]
     if dry_run:
@@ -281,9 +305,10 @@ def dispatch(cfg, level, spend, dry_run=False):
 
 CHECKS = [
     Check("cloud-slice", "L3", ["A1", "A4", "C1", "C2", "C3", "C4", "C5", "C6", "E1", "F3"],
-          minutes=90, cost_usd=20, needs=("gh",),
-          command='verify --level cloud-slice --spend "<reason>", then verify --import-run <run id>'),
+          minutes=150, cost_usd=3, needs=("gh",),
+          command='verify --level cloud-slice --spend "<reason>" --image <digest>, then verify --import-run <run id>'),
     Check("full", "L4", ["A1", "A4", "C1", "C2", "C3", "C4", "C5", "C6", "E1", "F3", "R10"],
-          minutes=150, cost_usd=200, needs=("gh",),
-          command='verify --level full --spend "<reason>" (owner approval in goal.toml)'),
+          # Run 46756930668: $6.02 compute (one 48-vCPU node) and $0.79 store writes.
+          minutes=150, cost_usd=8, needs=("gh",),
+          command='verify --level full --spend "<reason>" --image <digest> (owner approval in goal.toml)'),
 ]
