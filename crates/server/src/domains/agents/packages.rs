@@ -1017,7 +1017,7 @@ pub async fn apply(
     target: Option<&str>,
 ) -> Result<(Agent, bool), CommandError> {
     if package.manifest.setup.is_some() {
-        return super::package_setup::stage(ctx, package, target).await;
+        return Box::pin(super::package_setup::stage(ctx, package, target)).await;
     }
     let m = &package.manifest;
     if m.agents.is_empty() && m.members.as_ref().is_none_or(Vec::is_empty) {

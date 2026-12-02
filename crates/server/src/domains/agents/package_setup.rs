@@ -1,6 +1,8 @@
 //! A template imports as a paused, harmless shell. Its original package and answers
 //! survive browser restarts. Completing setup atomically installs normal configuration;
 //! publication and starting schedules remain explicit existing operations.
+//! The import dispatcher boxes staging so its state machine does not inflate
+//! ordinary import/sync futures on the default task stack.
 use super::{AGENT_MANAGE, AGENT_VIEW, GetAgent, PauseAgent, packages};
 use crate::domains::common::*;
 use everruns_core::agent_package::{AgentPackage, Format};
