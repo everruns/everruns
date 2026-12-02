@@ -138,6 +138,23 @@ async fn an_unknown_example_is_not_found_and_creates_nothing() {
 }
 
 #[tokio::test]
+async fn guided_examples_resume_the_same_paused_installation() {
+    let db = Arc::new(StorageBackend::test_database());
+    seed_conversation_harness(&db).await;
+    let admin = ctx(&db, OrgRole::Admin);
+    let adopt = || run(&admin, "adopt_agent_example", json!({"name":"pr-reviewer"}));
+    let first = adopt().await.unwrap();
+    let second = adopt().await.unwrap();
+    assert_eq!(first["id"], second["id"]);
+    assert_eq!(first["exposures_suspended"], true);
+    let setup = run(&admin, "get_agent_setup", json!({"agent_id":first["id"]}))
+        .await
+        .unwrap();
+    assert_eq!(setup["completed"], false);
+    assert!(setup["setup"]["inputs"]["properties"]["repositories"].is_object());
+}
+
+#[tokio::test]
 async fn a_read_only_caller_cannot_adopt() {
     let db = Arc::new(StorageBackend::test_database());
     let mut read_only = caller(OrgRole::Admin);

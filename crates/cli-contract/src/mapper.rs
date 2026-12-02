@@ -77,7 +77,7 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     ),
     (
         "agents source",
-        "Continuous GitHub source sync, status, and local editing ownership.",
+        "Adopt a GitHub template or manage continuous source sync.",
     ),
     (
         "agents source accounts",
@@ -86,6 +86,10 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     (
         "agents source options",
         "GitHub branches and package paths available for Agent source sync.",
+    ),
+    (
+        "agents setup",
+        "Answer template inputs, check dependencies, and start an adopted agent.",
     ),
     (
         "agents triggers",

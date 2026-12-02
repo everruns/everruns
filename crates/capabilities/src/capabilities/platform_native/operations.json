@@ -362,6 +362,124 @@
     "read_only": false
   },
   {
+    "description": "Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",
+    "input_schema": {
+      "$defs": {
+        "ConnectSourceRequest": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/SourceLocation",
+              "description": "Repository, branch and package path that were previewed."
+            },
+            {
+              "properties": {
+                "agent_digest": {
+                  "description": "Agent package digest returned by preview, protecting concurrent local edits.",
+                  "example": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                  "type": "string"
+                },
+                "commit": {
+                  "description": "Exact source commit returned by preview; a changed branch requires another preview.",
+                  "example": "0123456789abcdef0123456789abcdef01234567",
+                  "type": "string"
+                },
+                "expected_generation": {
+                  "description": "Current binding generation when replacing a source; omit for an unbound Agent.",
+                  "example": "018f30c8-c970-7cb5-a8c9-9348aa71ba8c",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "github_account": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/SourceGitHubAccount",
+                      "description": "Development GitHub account the source reads and writes through; omitted\nprefers the caller's own GitHub, then the organization's link."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mode": {
+                  "$ref": "#/$defs/SourceMode",
+                  "description": "Synchronization direction; two_way requires repository Contents write access."
+                }
+              },
+              "required": [
+                "commit",
+                "agent_digest"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Reviewed package location and concurrency tokens required to enable source sync."
+        },
+        "SourceGitHubAccount": {
+          "description": "Development GitHub account a source reads and writes through. Never the\nAgent's runtime GitHub identity.",
+          "enum": [
+            "personal",
+            "organization"
+          ],
+          "type": "string"
+        },
+        "SourceLocation": {
+          "description": "Repository, branch and package path that define an Agent's GitHub source.",
+          "properties": {
+            "branch": {
+              "description": "Branch whose future commits the Agent follows.",
+              "example": "main",
+              "type": "string"
+            },
+            "path": {
+              "description": "Repository-relative package folder or manifest; empty selects the repository root.",
+              "example": "agents/support",
+              "type": "string"
+            },
+            "repository": {
+              "description": "GitHub repository in owner/name form.",
+              "example": "acme/agents",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repository",
+            "branch"
+          ],
+          "type": "object"
+        },
+        "SourceMode": {
+          "description": "Source direction. Existing bindings remain inbound-only until explicitly changed.",
+          "enum": [
+            "pull",
+            "two_way"
+          ],
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/ConnectSourceRequest"
+        },
+        {
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "name": "adopt_agent_source",
+    "read_only": false
+  },
+  {
     "description": "Create an org harness from a harness example by name (see list_harness_examples), e.g. coding for the Yolop-based coding harness. The harness is named after the example, with a short suffix when that name is taken, and inherits from the example's parent harness. Agents then select it by that name.",
     "input_schema": {
       "description": "Create an org harness from a harness example.",
@@ -12211,6 +12329,22 @@
     "read_only": true
   },
   {
+    "description": "Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.",
+    "input_schema": {
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_agent_setup",
+    "read_only": true
+  },
+  {
     "description": "Show the Agent's continuous GitHub source binding and sync status.",
     "input_schema": {
       "properties": {
@@ -20612,6 +20746,53 @@
     "read_only": true
   },
   {
+    "description": "Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; Start later to publish channels and enable schedules.",
+    "input_schema": {
+      "$defs": {
+        "SetupAnswers": {
+          "additionalProperties": false,
+          "description": "Revisioned setup answers that may be saved as a draft or finished.",
+          "properties": {
+            "answers": {},
+            "finish": {
+              "description": "Validate and install configured behavior. The agent stays paused for explicit activation.",
+              "example": false,
+              "type": "boolean"
+            },
+            "revision": {
+              "example": 1,
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "revision",
+            "answers"
+          ],
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/SetupAnswers"
+        },
+        {
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "name": "save_agent_setup",
+    "read_only": false
+  },
+  {
     "description": "Search selected knowledge collections with immutable citations.",
     "input_schema": {
       "$defs": {
@@ -21328,6 +21509,51 @@
       "type": "object"
     },
     "name": "snooze_health_issue",
+    "read_only": false
+  },
+  {
+    "description": "Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.",
+    "input_schema": {
+      "$defs": {
+        "StartSetupRequest": {
+          "additionalProperties": false,
+          "description": "Current revision and acknowledgement required to start a configured installation.",
+          "properties": {
+            "confirm_unchecked": {
+              "description": "Acknowledge secure secret setup without ever reading or submitting a secret value.",
+              "example": false,
+              "type": "boolean"
+            },
+            "revision": {
+              "example": 2,
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "revision"
+          ],
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/StartSetupRequest"
+        },
+        {
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "name": "start_agent_setup",
     "read_only": false
   },
   {

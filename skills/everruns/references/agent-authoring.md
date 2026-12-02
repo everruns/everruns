@@ -44,9 +44,11 @@ Adopting creates an ordinary org agent or harness named after the example (a
 short suffix is added when the name is taken); check `harnesses list` first so
 you do not adopt the same harness twice. An adopted harness is then selected
 by name like any other. An agent example already pairs a prompt with the
-capabilities it needs; adapt it rather than copying parts of it by hand. A
-template's guided setup (GitHub App, connections, trigger) is not run by
-adoption: do those steps next.
+capabilities it needs; adapt it rather than copying parts of it by hand.
+If an example has no package setup contract, configure any required GitHub App,
+connections and triggers separately. When an example declares
+`setup`, follow its saved form and explicit Start flow in
+[agent-templates.md](agent-templates.md); setup never supplies credentials.
 
 MCP catalog entries are presets, not automatically active tools. Discover the
 agent MCP attachment commands before adding a server. Select `actsAs` according
@@ -166,3 +168,5 @@ Use [execution-options.md](execution-options.md) when selecting native tools,
 Bashkit, Monty Python Code Mode or a full session sandbox. Bashkit already
 provides Python; choose Monty for its Python tool interface and durable
 program continuations, not for language availability.
+
+For reusable packages with destination-specific setup, read [agent-templates.md](agent-templates.md).

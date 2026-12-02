@@ -7,6 +7,11 @@
   shared model identity, cross-region pricing, required reasoning, opaque replay,
   system prompt caching, offline catalog review, and live tool-loop qualification.
 
+- [Agent packages](runtime-resources/agent-packages.md) and
+  [Agent sources](runtime-resources/agent-sources.md): portable template inputs,
+  resumable paused adoption, explicit activation and reviewed GitHub snapshots.
+  Public skills document template authoring and the Housekeeping example.
+
 ## 2026-11-30
 
 - [Agent packages](runtime-resources/agent-packages.md) and

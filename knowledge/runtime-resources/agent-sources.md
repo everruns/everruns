@@ -124,3 +124,12 @@ The [domain and reconciler](../../crates/server/src/domains/agents/source/mod.rs
 and behavior. Acceptance includes full package application, transport-independent
 edit rejection, failed-revision retention, atomic rollback, disconnect fencing,
 connection loss and tenant-scoped push routing.
+
+## Adopting templates
+
+A source preview may identify a package with guided setup. The snapshot-adoption
+command rechecks its reviewed commit and current agent digest, then stages a new
+paused installation with provenance. It neither connects sync nor writes to
+GitHub. The original agent is unchanged. Continuous reconciliation refuses such
+packages, retaining the last successful definition. See
+[template adoption](agent-packages.md#guided-template-adoption).

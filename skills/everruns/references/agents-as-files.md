@@ -69,3 +69,5 @@ left alone, and existing enablement and credentials stay as they are.
   secret to also check references against the organization.
 - **Copy to another org or deployment**: `export` from one, then `import` with
   `--api-url` or another `EVERRUNS_API_KEY` for the other.
+
+For reusable packages with destination-specific setup, read [agent-templates.md](agent-templates.md).

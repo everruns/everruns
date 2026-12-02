@@ -780,6 +780,8 @@ const ALLOWED_PUBLIC: &[&str] = &[
 /// Each has a matching `built_in_agent_rejects_*` test.
 const BUILT_IN_GUARDED_AGENT_COMMANDS: &[&str] = &[
     "connect_agent_source",
+    "save_agent_setup",
+    "start_agent_setup",
     "register_external_agent",
     "delete_agent",
     "destroy_agent",
@@ -821,6 +823,9 @@ const BUILT_IN_EXEMPT_AGENT_COMMANDS: &[&str] = &[
     // Creates a fresh agent from a bundled example through CreateAgent, which
     // never mints a built-in; there is no existing agent to protect.
     "adopt_agent_example",
+    // Uses an existing agent only as the reviewed preview target; installation
+    // creates a fresh, non-built-in agent and leaves the target untouched.
+    "adopt_agent_source",
     // --- Bindings, not definition -------------------------------------------
     // These live in adjacent domains and never touch the agents row. An org
     // must be able to wire a built-in agent into its own environment; a
@@ -966,6 +971,42 @@ async fn built_in_agent_rejects_source_connect() {
         .expect("agent remains");
     assert!(retained.is_built_in);
     assert_eq!(retained.system_prompt, row.system_prompt);
+}
+
+#[tokio::test]
+async fn built_in_agent_rejects_setup_mutations() {
+    let ctx = make_ctx(
+        caller_with_role(OrgRole::Owner),
+        Arc::new(DefaultPermissionResolver),
+    );
+    let agent_id = seed_agent(&ctx, "setup-built-in").await;
+    let row = ctx
+        .db
+        .get_agent_by_public_id(DEFAULT_ORG_ID, &agent_id.to_string())
+        .await
+        .expect("load agent")
+        .expect("agent exists");
+    ctx.db
+        .mark_agent_built_in(DEFAULT_ORG_ID, row.id)
+        .await
+        .expect("mark built-in");
+
+    for (name, args) in [
+        (
+            "save_agent_setup",
+            serde_json::json!({"agent_id": agent_id.to_string(), "revision": 1, "answers": {}}),
+        ),
+        (
+            "start_agent_setup",
+            serde_json::json!({"agent_id": agent_id.to_string(), "revision": 1}),
+        ),
+    ] {
+        let err = dispatch(name, args, &ctx)
+            .await
+            .expect_err("built-in agent setup must be immutable");
+        assert!(err.message().contains("built-in agent"), "{name}: {err:?}");
+        assert!(!matches!(err.kind, CommandErrorKind::Forbidden(_)));
+    }
 }
 
 #[tokio::test]

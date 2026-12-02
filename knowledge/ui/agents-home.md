@@ -71,10 +71,13 @@ replaced the Exposures page. Definitions (prompt, model, harness) stay on the
 - **First reply is the median of each session's first exchange.** The time from a session's first
   `input.message` to its first `output.message.completed`, median per channel over 7 days. The
   strip shows the fastest live channel.
-- **Setup not finished comes from provenance, not a stored flag.** Adopting a guided example tags
-  the agent `example:<name>`. An adopted guided example with no active trigger is a Needs
-  attention item linking back to the setup page. Agents adopted before the tag existed are not
-  flagged.
+- **Unfinished adoption returns to setup.** A portable template has durable setup
+  state and a `setup:pending` tag until explicit activation, so Needs attention
+  links back to its resumable form. Legacy guided examples retain the
+  `example:<name>` and inactive-trigger fallback. See
+  [Agent packages](../runtime-resources/agent-packages.md).
+  Configured portable adoptions do not use that legacy heuristic when their
+  triggers are deliberately paused later.
 - **Describe first, and every path makes a normal agent.** The New agent page opens on the agent
   builder (`POST /v1/platform/agents/draft`), which edits a draft and never creates anything; the
   browser creates the agent with the ordinary calls on confirm. Examples, a Blank form sharing the

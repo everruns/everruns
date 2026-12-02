@@ -27,6 +27,7 @@ mod managed;
 pub mod max_output_tokens;
 pub mod mcp_attachments;
 pub(crate) mod package_requirements;
+pub mod package_setup;
 pub(crate) mod package_triggers;
 pub mod packages;
 pub mod preview;

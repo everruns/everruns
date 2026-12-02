@@ -2312,6 +2312,113 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "get_agent_setup",
+    "path": [
+      "agents",
+      "setup"
+    ],
+    "verb": "get",
+    "description": "Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.",
+    "method": "GET",
+    "http_path": "/v1/platform/agents/{agent_id}/setup",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Review the answers and missing dependencies before starting a template",
+        "command": "everruns agents setup get --agent-id agent_01h9"
+      }
+    ]
+  },
+  {
+    "wire_name": "save_agent_setup",
+    "path": [
+      "agents",
+      "setup"
+    ],
+    "verb": "save",
+    "description": "Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; Start later to publish channels and enable schedules.",
+    "method": "PUT",
+    "http_path": "/v1/platform/agents/{agent_id}/setup",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      },
+      {
+        "field": "answers",
+        "long": "answers",
+        "kind": "json",
+        "required": true
+      },
+      {
+        "field": "finish",
+        "long": "finish",
+        "kind": "boolean",
+        "required": false,
+        "help": "Validate and install configured behavior."
+      },
+      {
+        "field": "revision",
+        "long": "revision",
+        "kind": "integer",
+        "required": true
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Save a draft answer before finishing an adopted template",
+        "command": "everruns agents setup save --agent-id agent_01h9 --revision 1 --answers '{\"name\":\"housekeeping\"}' --reason 'Configure housekeeping'"
+      }
+    ]
+  },
+  {
+    "wire_name": "start_agent_setup",
+    "path": [
+      "agents",
+      "setup"
+    ],
+    "verb": "start",
+    "description": "Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.",
+    "method": "POST",
+    "http_path": "/v1/platform/agents/{agent_id}/setup/start",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      },
+      {
+        "field": "confirm_unchecked",
+        "long": "confirm-unchecked",
+        "kind": "boolean",
+        "required": false,
+        "help": "Acknowledge secure secret setup without ever reading or submitting a secret value."
+      },
+      {
+        "field": "revision",
+        "long": "revision",
+        "kind": "integer",
+        "required": true
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Activate a finished installation at the revision shown by setup get",
+        "command": "everruns agents setup start --agent-id agent_01h9 --revision 2 --reason 'Activate the reviewed installation'"
+      }
+    ]
+  },
+  {
     "wire_name": "list_agent_source_accounts",
     "path": [
       "agents",
@@ -2334,6 +2441,91 @@
       {
         "intent": "See which GitHub accounts and repositories can back this Agent's source",
         "command": "everruns agents source accounts list --agent-id agent_01h9"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "adopt_agent_source",
+    "path": [
+      "agents",
+      "source"
+    ],
+    "verb": "adopt",
+    "description": "Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",
+    "method": "POST",
+    "http_path": "/v1/platform/agents/{agent_id}/source/adopt",
+    "args": [
+      {
+        "field": "agent_digest",
+        "long": "agent-digest",
+        "kind": "string",
+        "required": true,
+        "help": "Agent package digest returned by preview, protecting concurrent local edits."
+      },
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      },
+      {
+        "field": "branch",
+        "long": "branch",
+        "kind": "string",
+        "required": true,
+        "help": "Branch whose future commits the Agent follows."
+      },
+      {
+        "field": "commit",
+        "long": "commit",
+        "kind": "string",
+        "required": true,
+        "help": "Exact source commit returned by preview; a changed branch requires another preview."
+      },
+      {
+        "field": "expected_generation",
+        "long": "expected-generation",
+        "kind": "string",
+        "required": false,
+        "help": "Current binding generation when replacing a source; omit for an unbound Agent."
+      },
+      {
+        "field": "github_account",
+        "long": "github-account",
+        "kind": "string",
+        "required": false
+      },
+      {
+        "field": "mode",
+        "long": "mode",
+        "kind": "string",
+        "required": false,
+        "help": "Source direction.",
+        "choices": [
+          "pull",
+          "two_way"
+        ]
+      },
+      {
+        "field": "path",
+        "long": "path",
+        "kind": "string",
+        "required": false,
+        "help": "Repository-relative package folder or manifest; empty selects the repository root."
+      },
+      {
+        "field": "repository",
+        "long": "repository",
+        "kind": "string",
+        "required": true,
+        "help": "GitHub repository in owner/name form."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Adopt a GitHub template at the commit and digest returned by preview",
+        "command": "everruns agents source adopt --agent-id agent_01h9 --repository acme/agents --branch main --path agents/housekeeping --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason 'Adopt the reviewed template'"
       }
     ],
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."

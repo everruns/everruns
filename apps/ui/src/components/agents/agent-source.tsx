@@ -11,6 +11,8 @@ import {
 
 import { useUiTranslations } from "@/providers/locale-provider";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { adoptAgentSource } from "@/lib/api/agent-source";
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import {
@@ -70,6 +72,7 @@ export function AgentSourcePanel({
   onOpenChange: (open: boolean) => void;
 }) {
   const ui = useUiTranslations();
+  const router = useRouter();
   const { data: source, isLoading, error: loadError } = useAgentSource(agentId);
   const queryClient = useQueryClient();
   const { can } = usePolicies("agents");
@@ -515,6 +518,13 @@ export function AgentSourcePanel({
                   {preview?.preview && (
                     <AgentPackageReview preview={preview.preview} changes={preview.changes} />
                   )}
+                  {preview?.preview?.setup && (
+                    <p className="text-sm text-muted-foreground">
+                      {ui(
+                        "Adopt this snapshot as a new agent with local setup. Continuous sync stays off.",
+                      )}
+                    </p>
+                  )}
                   {preview?.diagnostics?.map((item, index) => (
                     <p key={index} role="alert" className="break-words text-sm text-destructive">
                       {item.path}: {item.message}
@@ -538,6 +548,17 @@ export function AgentSourcePanel({
               onClick={() =>
                 perform(async () => {
                   if (!preview?.valid) return;
+                  if (preview.preview?.setup) {
+                    const adopted = await adoptAgentSource(agentId, {
+                      ...location,
+                      github_account: selectedAccount,
+                      commit: preview.commit,
+                      agent_digest: preview.agent_digest,
+                    });
+                    setOpen(false);
+                    router.push(`/agents/${adopted.id}/setup`);
+                    return;
+                  }
                   await connectAgentSource(agentId, {
                     ...location,
                     mode,
@@ -551,7 +572,11 @@ export function AgentSourcePanel({
                 })
               }
             >
-              {busy ? ui("Applying…") : ui("Enable continuous sync")}
+              {busy
+                ? ui("Applying…")
+                : preview?.preview?.setup
+                  ? ui("Adopt template")
+                  : ui("Enable continuous sync")}
             </Button>
           </DialogFooter>
         </DialogContent>

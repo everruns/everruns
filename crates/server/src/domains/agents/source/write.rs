@@ -257,6 +257,28 @@ async fn publish(
 }
 
 pub(super) async fn sync(ctx: &Ctx, row: &AgentSourceRow, id: &str) -> Result<(), CommandError> {
+    // Importing during two-way reconciliation nests source, package and change
+    // history commands. Poll that chain on a fresh task stack. The join handle
+    // aborts on cancellation so a cancelled lease cannot keep writing.
+    let ctx = ctx.clone();
+    let row = row.clone();
+    let id = id.to_owned();
+    let task = tokio::spawn(async move { sync_inner(&ctx, &row, &id).await });
+    let mut task = AbortSyncOnDrop(task);
+    (&mut task.0)
+        .await
+        .map_err(|error| CommandError::internal(error.into()))?
+}
+
+struct AbortSyncOnDrop(tokio::task::JoinHandle<Result<(), CommandError>>);
+
+impl Drop for AbortSyncOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn sync_inner(ctx: &Ctx, row: &AgentSourceRow, id: &str) -> Result<(), CommandError> {
     let token = token(
         ctx,
         &SourceAccess::of(row),

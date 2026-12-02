@@ -111,6 +111,12 @@ impl AgentBuilder {
     pub fn package(mut self, package: &crate::AgentPackage) -> Result<Self, crate::PackageError> {
         use crate::package::failure;
         let m = package.manifest();
+        if m.setup.is_some() {
+            return Err(failure(
+                "setup",
+                "resolve template setup before building an agent",
+            ));
+        }
         let files = package.0.files()?;
         if m.sandbox_policy.is_some() {
             return Err(failure(

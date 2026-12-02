@@ -1,3 +1,4 @@
+import { messages as agentSetup } from "./fr/agent-setup";
 import { messages as discord } from "./fr/discord";
 import { messages as modelDefaults } from "./fr/model-defaults";
 import { messages as onboardingModels } from "./fr/onboarding-models";
@@ -49,6 +50,7 @@ import { messages as catalog20 } from "./fr/semantic";
 import { messages as externalWorker } from "./fr/external-agent";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  agentSetup,
   onboardingModels,
   modelDefaults,
   applications,

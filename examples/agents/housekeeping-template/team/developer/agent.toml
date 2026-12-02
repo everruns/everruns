@@ -1,0 +1,11 @@
+schema_version = 1
+name = "housekeeping-developer"
+display_name = "Housekeeping Developer"
+harness = "bashkit-worker"
+capabilities = [
+  { ref = "github", config = { allow_merge = false, allow_pull_requests = true } },
+  { ref = "repositories", config = { repositories = [], add_repositories = "off" } },
+]
+[requires.github.permissions]
+contents = "write"
+pull_requests = "write"

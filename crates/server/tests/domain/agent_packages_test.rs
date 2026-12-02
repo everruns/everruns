@@ -761,3 +761,185 @@ async fn agent_portraits_round_trip_root_and_bundled_team_and_legacy_imports_pre
         .await
         .assert_status(StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn template_adoption_is_resumable_revision_guarded_and_keeps_triggers_off() {
+    let server = TestServer::in_memory().await;
+    let package = json!({
+        "name":"adoption-test", "instructions":"Use adoption configuration.", "harness":"base",
+        "channels":{"optional-slack":{"type":"slack","enabled":false}},
+        "setup":{"version":1,"inputs":{"type":"object","required":["owner"],"properties":{"owner":{"type":"string","minLength":1},"targets":{"type":"array","minItems":1,"items":{"type":"string"}},"settings":{"type":"object","properties":{"first":{"type":"string","minLength":1},"second":{"type":"string"}},"required":["first","second"]}}}},
+        "triggers":{"maintenance":{"type":"schedule","enabled":true,"config":{"cron_expression":"0 0 9 * * * *","timezone":"UTC","message":"Maintain repositories"}}}
+    });
+    let body = json!({"content":package.to_string(),"format":"json"});
+    let validation = server
+        .post("/v1/platform/agents/validate", &body)
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(validation["setup_required"], true);
+    let agent = server
+        .post("/v1/platform/agents/import", &body)
+        .await
+        .assert_status(StatusCode::CREATED)
+        .json_value();
+    assert_eq!(agent["exposures_suspended"], true);
+    let id = agent["id"].as_str().unwrap();
+    let resumed = server
+        .post("/v1/platform/agents/import", &body)
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(resumed["id"], agent["id"]);
+    let route = format!("/v1/platform/agents/{id}/setup");
+    let draft = server.get(&route).await.assert_success().json_value();
+    assert_eq!(draft["revision"], 1);
+    assert_eq!(draft["completed"], false);
+    server
+        .put(&route, json!({"revision":1,"answers":{},"finish":true}))
+        .await
+        .assert_status(StatusCode::BAD_REQUEST);
+    let saved = server
+        .put(
+            &route,
+            json!({"revision":1,"answers":{"owner":"U123","targets":[],"settings":{"first":""}}}),
+        )
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(
+        server.get(&route).await.assert_success().json_value()["answers"]["owner"],
+        "U123"
+    );
+    server
+        .put(&route, json!({"revision":1,"answers":{"owner":"stale"}}))
+        .await
+        .assert_status(StatusCode::CONFLICT);
+    let exported = server
+        .get(&format!("/v1/platform/agents/{id}/export?format=json"))
+        .await
+        .assert_success()
+        .json_value();
+    assert!(exported["setup"].is_object());
+    server
+        .put(
+            &route,
+            json!({"revision":2,"answers":{"owner":"U123"},"finish":true}),
+        )
+        .await
+        .assert_success();
+    let configured = server
+        .get(&format!("/v1/platform/agents/{id}"))
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(configured["exposures_suspended"], true);
+    assert!(
+        configured["system_prompt"]
+            .as_str()
+            .unwrap()
+            .contains("U123")
+    );
+    let triggers = server
+        .get(&format!("/v1/platform/agents/{id}/triggers"))
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(triggers[0]["enabled"], false);
+    server
+        .post(&format!("{route}/start"), json!({"revision":3}))
+        .await
+        .assert_success();
+    let active = server
+        .get(&format!("/v1/platform/agents/{id}/triggers"))
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(active[0]["enabled"], true);
+    // Configured exports take the ordinary package path, which also needs the
+    // fully wired durable context when it recreates schedule triggers.
+    let mut configured_package = server
+        .get(&format!("/v1/platform/agents/{id}/export?format=json"))
+        .await
+        .assert_success()
+        .json_value();
+    assert!(configured_package.get("setup").is_none());
+    configured_package.as_object_mut().unwrap().remove("id");
+    configured_package["name"] = json!("adoption-configured-copy");
+    let copy = server
+        .post(
+            "/v1/platform/agents/import",
+            json!({"content":configured_package.to_string(),"format":"json"}),
+        )
+        .await
+        .assert_success()
+        .json_value();
+    let copied_triggers = server
+        .get(&format!(
+            "/v1/platform/agents/{}/triggers",
+            copy["id"].as_str().unwrap()
+        ))
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(copied_triggers[0]["enabled"], true);
+    let channels = server
+        .get(&format!("/v1/platform/agents/{id}/channels"))
+        .await
+        .assert_success()
+        .json_value();
+    assert_eq!(channels[0]["enabled"], false);
+    server
+        .post(&format!("{route}/start"), json!({"revision":3}))
+        .await
+        .assert_status(StatusCode::CONFLICT);
+    server
+        .put(
+            &route,
+            json!({"revision":3,"answers":{"owner":"replay"},"finish":true}),
+        )
+        .await
+        .assert_status(StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn template_adoption_cannot_start_with_an_unconfigured_shared_worker() {
+    let server = TestServer::in_memory().await;
+    let import = |package: Value| json!({"content":package.to_string(),"format":"json"});
+    server.post("/v1/platform/agents/import", import(json!({
+        "name":"unfinished-worker", "instructions":"Use setup values.", "harness":"base",
+        "setup":{"version":1,"inputs":{"type":"object","properties":{"owner":{"type":"string"}},"required":["owner"]}}
+    }))).await.assert_success();
+    let agent = server.post("/v1/platform/agents/import", import(json!({
+        "name":"coordinator", "instructions":"Delegate work.", "harness":"base",
+        "setup":{"version":1,"inputs":{"type":"object","properties":{"worker":{"type":"array","items":{"type":"string"}}},"required":["worker"]},"bindings":[{"input":"worker","path":"/members"}]}
+    }))).await.assert_success().json_value();
+    let route = format!(
+        "/v1/platform/agents/{}/setup",
+        agent["id"].as_str().unwrap()
+    );
+    let configured = server
+        .put(
+            &route,
+            json!({"revision":1,"answers":{"worker":["unfinished-worker"]},"finish":true}),
+        )
+        .await
+        .assert_success()
+        .json_value();
+    assert!(
+        configured["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["kind"] == "agent_setup" && check["status"] == "missing")
+    );
+    server
+        .post(&format!("{route}/start"), json!({"revision":2}))
+        .await
+        .assert_status(StatusCode::BAD_REQUEST);
+    assert_eq!(
+        server.get(&route).await.assert_success().json_value()["started"],
+        false
+    );
+}

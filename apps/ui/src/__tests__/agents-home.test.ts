@@ -334,6 +334,16 @@ describe("setup not finished", () => {
     });
   });
 
+  it("does not send a configured adoption through legacy setup when its triggers are paused", () => {
+    expect(
+      attentionItems({
+        ...inputs,
+        agents: [{ ...adopted, tags: [...adopted.tags, "setup:adopted"] }],
+        activity: new Map(),
+      }),
+    ).toEqual([]);
+  });
+
   it("stays quiet once the trigger exists, for plain examples, and before activity loads", () => {
     const withTrigger = new Map([
       ["agent_a", activity({ triggers: [{ trigger_type: "github", enabled: true }] })],

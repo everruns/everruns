@@ -110,6 +110,12 @@ pub(crate) async fn derive(ctx: &Ctx, manifest: &Manifest) -> Result<Requirement
             .map(|m| m.spec.provider.to_string())
             .collect(),
         connections,
+        service_connections: manifest
+            .capabilities
+            .iter()
+            .filter(|cap| cap.capability_id() == "daytona")
+            .map(|_| "daytona".to_string())
+            .collect(),
         github: github(manifest),
         channels: manifest
             .channels
@@ -206,6 +212,26 @@ pub(crate) async fn check(
             add("connection", format!("{} ({})", c.name, c.provider), met);
         }
     }
+    for provider in &r.service_connections {
+        let met = if let Some(agent) = agent
+            && let Some(row) = ctx
+                .db
+                .get_agent(
+                    ctx.org_id(),
+                    everruns_contracts::typed_id::AgentId::from_uuid(agent.internal_id),
+                )
+                .await?
+            && let Some(identity) = row.virtual_user_id
+        {
+            ctx.db
+                .get_virtual_user_connection(identity, provider)
+                .await?
+                .is_some()
+        } else {
+            false
+        };
+        add("service_connection", provider.clone(), met);
+    }
     if r.github.is_some() {
         // Met once the agent acts through a GitHub App installation.
         let mut met = false;
@@ -224,8 +250,26 @@ pub(crate) async fn check(
                 .get_virtual_user_connection(identity, crate::github_apps::GITHUB_PROVIDER)
                 .await?
                 .is_some_and(|c| {
-                    c.connection_type == crate::github_apps::GITHUB_APP_CONNECTION_TYPE
-                        || c.connection_type == crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE
+                    let app = c.connection_type == crate::github_apps::GITHUB_APP_CONNECTION_TYPE
+                        || c.connection_type == crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE;
+                    let granted: std::collections::HashMap<_, _> = c
+                        .scopes
+                        .as_deref()
+                        .unwrap_or_default()
+                        .split(',')
+                        .filter_map(|scope| scope.trim().split_once(':'))
+                        .collect();
+                    let rank = |level: &str| match level {
+                        "admin" | "write" => 2,
+                        "read" => 1,
+                        _ => 0,
+                    };
+                    app && r.github.as_ref().is_none_or(|github| {
+                        github.permissions.iter().all(|(name, wanted)| {
+                            rank(granted.get(name.as_str()).copied().unwrap_or_default())
+                                >= rank(wanted)
+                        })
+                    })
                 });
         }
         add("github_app", "GitHub App".into(), met);

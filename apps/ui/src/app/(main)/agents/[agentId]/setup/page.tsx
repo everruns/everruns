@@ -7,16 +7,21 @@ import { useSearchParams } from "next/navigation";
 import { useAgent } from "@/hooks/use-agents";
 import { usePageTitle } from "@/hooks";
 import { AgentTemplateSetup } from "@/components/agents/agent-template-setup";
+import { AgentPackageSetup } from "@/components/agents/agent-package-setup";
 import { PageContainer, PageMasthead, BackLink } from "@/components/layout";
 import { getDisplayName } from "@/lib/entity-lifecycle";
 
-/// Guided setup for an agent imported from a template (`?template=<name>`).
+/// Resume saved package setup, retaining legacy example setup URLs.
 export default function AgentSetupPage({ params }: { params: Promise<{ agentId: string }> }) {
   const { displayLocale } = useDisplayLocale();
   const ui = useUiTranslations();
   const { agentId } = use(params);
   const template = useSearchParams()?.get("template") ?? "";
-  const { data: agent } = useAgent(agentId);
+  const { data: agent, isLoading } = useAgent(agentId);
+  // Cached clients can still attach a legacy query to a persisted installation.
+  const packageSetup = agent?.tags.some(
+    (tag) => tag === "setup:pending" || tag === "setup:adopted",
+  );
   usePageTitle(ui("Set up"), ui("Agents"));
 
   return (
@@ -30,7 +35,13 @@ export default function AgentSetupPage({ params }: { params: Promise<{ agentId: 
         }
       />
       <div className="max-w-2xl">
-        <AgentTemplateSetup agentId={agentId} templateName={template} />
+        {template && isLoading ? (
+          <p className="text-muted-foreground">{ui("Loading…")}</p>
+        ) : template && !packageSetup ? (
+          <AgentTemplateSetup agentId={agentId} templateName={template} />
+        ) : (
+          <AgentPackageSetup agentId={agentId} />
+        )}
       </div>
     </PageContainer>
   );

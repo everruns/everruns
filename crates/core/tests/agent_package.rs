@@ -1154,3 +1154,38 @@ fn triggers_never_carry_credentials_targets_or_unknown_channels() {
         assert!(error.contains(expected), "{extra}: {error}");
     }
 }
+
+#[test]
+fn housekeeping_template_materializes_a_complete_team() {
+    let package = AgentPackage::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/agents/housekeeping-template"),
+    )
+    .unwrap();
+    assert_eq!(package.manifest.agents.len(), 1);
+    let configured = package.configure(&serde_json::json!({"repositories":["acme/api"],"owner":"U123","slack_channel":"C123","timezone":"UTC","merge":false})).unwrap();
+    assert!(configured.manifest.setup.is_none());
+    assert_eq!(configured.manifest.triggers.len(), 2);
+    assert_eq!(
+        configured.manifest.agents[0].capabilities[1].config_value()["repositories"][0]["repo"],
+        "acme/api"
+    );
+    for repository in ["../repo", "owner/.."] {
+        assert!(package.configure(&serde_json::json!({"repositories":[repository],"owner":"U123","slack_channel":"C123","timezone":"UTC"})).is_err());
+    }
+}
+
+#[test]
+fn housekeeping_template_can_link_an_existing_worker_without_creating_a_fallback() {
+    let package = AgentPackage::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/agents/housekeeping-template"),
+    )
+    .unwrap();
+    let configured = package.configure(&serde_json::json!({"repositories":["acme/api"],"owner":"U123","slack_channel":"C123","timezone":"UTC","existing_worker":["existing-developer"]})).unwrap();
+    assert!(configured.manifest.agents.is_empty());
+    assert_eq!(
+        configured.manifest.members,
+        Some(vec!["existing-developer".into()])
+    );
+}

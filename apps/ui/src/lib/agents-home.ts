@@ -286,9 +286,28 @@ export function attentionItems({
 
     // A guided example finishes its setup by creating the trigger that wakes
     // it, so an adopted guided example with no trigger never runs on its own.
+    if (agent.tags?.includes("setup:pending")) {
+      items.push({
+        key: `setup:${agent.id}`,
+        kind: "setup",
+        label: KIND_LABEL.setup,
+        title: "Setup not finished",
+        body: "Finish adopting this agent template.",
+        agentId: agent.id,
+        agentName: getDisplayName(agent),
+        severity: "warning",
+      });
+      continue;
+    }
     const exampleName = adoptedExample(agent);
     const example = exampleName ? guidedExamples?.get(exampleName) : undefined;
-    if (exampleName && example && activity && !activity.get(agent.id)?.triggers.length) {
+    if (
+      !agent.tags?.includes("setup:adopted") &&
+      exampleName &&
+      example &&
+      activity &&
+      !activity.get(agent.id)?.triggers.length
+    ) {
       items.push({
         key: `setup:${agent.id}`,
         kind: "setup",

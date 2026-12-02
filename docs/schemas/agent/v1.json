@@ -448,6 +448,17 @@
           ],
           "default": 1
         },
+        "setup": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/Setup",
+              "description": "Guided adoption contract. Hosts must resolve it before executing this template."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "short_description": {
           "type": [
             "string",
@@ -788,6 +799,13 @@
             "type": "string"
           },
           "description": "Secret names the agent's MCP servers reference."
+        },
+        "service_connections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Connection providers required on the agent's service identity."
         }
       },
       "additionalProperties": false
@@ -909,6 +927,96 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Setup": {
+      "type": "object",
+      "description": "Declarative inputs and bindings that configure a portable agent package.",
+      "required": [
+        "version",
+        "inputs"
+      ],
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupBinding"
+          },
+          "description": "Explicit JSON pointers into authored configuration; never credentials or host bindings."
+        },
+        "conversations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupConversation"
+          },
+          "description": "Local Slack conversation bindings. They are applied by the host, never exported as credentials."
+        },
+        "guidance": {
+          "type": "string",
+          "description": "Optional author guidance displayed as text, never executed.",
+          "example": "Choose the owner and review connections before starting."
+        },
+        "inputs": {
+          "description": "Object JSON Schema. Remote references and executable form widgets are forbidden."
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "example": 1,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "SetupBinding": {
+      "type": "object",
+      "description": "Copy one validated setup answer into an authored package destination.",
+      "required": [
+        "input",
+        "path"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "example": "agent_name"
+        },
+        "path": {
+          "type": "string",
+          "example": "/name"
+        },
+        "repository_access": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Map repository names to repository capability entries with the stated access."
+        }
+      },
+      "additionalProperties": false
+    },
+    "SetupConversation": {
+      "type": "object",
+      "description": "Route a declared schedule to a destination Slack conversation.",
+      "required": [
+        "input",
+        "channel"
+      ],
+      "properties": {
+        "channel": {
+          "type": "string",
+          "example": "housekeeping"
+        },
+        "input": {
+          "type": "string",
+          "example": "slack_channel"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
