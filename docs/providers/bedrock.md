@@ -57,7 +57,7 @@ When no output limit is supplied, the driver uses 8,192 tokens. Reasoning consum
 part of that limit; keep explicit limits at least that large for normal agent
 work. Explicit smaller limits remain in force.
 
-With [prompt caching](/features/prompt-caching/) enabled, Everruns places cache
+With [prompt caching](/capabilities/prompt-caching/) enabled, Everruns places cache
 points on system instructions. Ergo uses its own 30-minute retention. Everruns
 omits message and tool cache points, which the current Converse service rejects.
 US inference costs 10% more
