@@ -109,10 +109,22 @@ pub fn compile(layers: &PlatformLayers) -> anyhow::Result<RuntimeAgent> {
         );
     }
     if !merged.initial_files.is_empty() {
-        manifest.insert(
-            "initial_files".into(),
-            serde_json::to_value(&merged.initial_files)?,
-        );
+        // The package takes `text` or `base64`. Stored files may say
+        // otherwise (prod held `utf-8`), and the platform has always written
+        // anything but `base64` as text, so that is what they compile to;
+        // refusing them kept their sessions off the data plane.
+        let files: Vec<_> = merged
+            .initial_files
+            .iter()
+            .cloned()
+            .map(|mut file| {
+                if file.encoding != "base64" {
+                    file.encoding = "text".into();
+                }
+                file
+            })
+            .collect();
+        manifest.insert("initial_files".into(), serde_json::to_value(&files)?);
     }
     if !merged.tools.is_empty() {
         manifest.insert("tools".into(), serde_json::to_value(&merged.tools)?);
