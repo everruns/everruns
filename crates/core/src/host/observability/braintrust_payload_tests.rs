@@ -541,6 +541,7 @@ fn test_llm_output_without_content_recording_omits_text_preview() {
     let listener = BraintrustListener::new(test_config()).unwrap();
     let data = LlmGenerationData {
         request_body: None,
+        request: None,
         messages: vec![RuntimeMessage::user("Hello")],
         tools: vec![],
         output: LlmGenerationOutput {
@@ -567,6 +568,7 @@ fn test_llm_content_recording_respects_tool_payload_modes() {
     let listener = BraintrustListener::new(config).unwrap();
     let data = LlmGenerationData {
         request_body: None,
+        request: None,
         messages: vec![
             RuntimeMessage::assistant_with_tools(
                 "Calling tool",

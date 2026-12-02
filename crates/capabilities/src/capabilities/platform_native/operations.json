@@ -13667,6 +13667,29 @@
     "read_only": true
   },
   {
+    "description": "Get what one model call was sent: its messages, tools and provider request body, from the session's request store.",
+    "input_schema": {
+      "properties": {
+        "sequence": {
+          "description": "Sequence of the `llm.generation` event (a path parameter).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Session's prefixed public identifier (a path parameter).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "sequence"
+      ],
+      "type": "object"
+    },
+    "name": "get_session_generation_request",
+    "read_only": true
+  },
+  {
     "description": "List the repositories checked out in a session's sandbox and what the session changed in each.",
     "input_schema": {
       "properties": {

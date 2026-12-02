@@ -86,6 +86,7 @@ Running and archived sessions, their state and participants.
 | [`sessions tasks push-configs delete`](#sessions-tasks-push-configs-delete) | Delete a per-task push-notification config. |
 | [`sessions tasks push-configs list`](#sessions-tasks-push-configs-list) | List per-task push-notification configs. |
 | [`sessions tool-results submit`](#sessions-tool-results-submit) | Submit client-side tool results back to a waiting session. |
+| [`sessions trace generations request get`](#sessions-trace-generations-request-get) | Get what one model call was sent: its messages, tools and provider request body, from the session's request store. |
 | [`sessions trace get`](#sessions-trace-get) | Summarize a session's trace: turn, step and error totals, a minimap of turn buckets, and the turns that failed. |
 | [`sessions trace turns list`](#sessions-trace-turns-list) | List a page of a session's turns with their steps: model calls, tool calls, approvals, sub-agents and messages, with repeated calls folded into batches. |
 | [`sessions trace turns events list`](#sessions-trace-turns-events-list) | List the raw events of one turn of a session's trace, without deltas; small payloads are inlined. |
@@ -1747,6 +1748,28 @@ Example:
 ```bash
 # Return the result of a client-side tool call to a waiting session
 everruns sessions tool-results submit session_01h9 --tool-results '[{"tool_call_id":"toolu_01","result":{"url":"https://example.com/orders/42"}}]' --reason 'Deliver the tool output'
+```
+
+## sessions trace generations request get
+
+Get what one model call was sent: its messages, tools and provider request body, from the session's request store.
+
+```bash
+everruns sessions trace generations request get [OPTIONS] --sequence <sequence> --session-id <session_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--sequence <SEQUENCE>` | Required. Sequence of the `llm.generation` event (a path parameter). |
+| `--session-id <SESSION_ID>` | Required. Session's prefixed public identifier (a path parameter). |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# See the prompt an llm.generation event points to
+everruns sessions trace generations request get --session-id session_01h9 --sequence 42
 ```
 
 ## sessions trace get

@@ -21,10 +21,25 @@ import { EventFilter } from "@/components/events/event-filter";
 import { RawEventPreview } from "@/components/events/raw-event-preview";
 import { DEFAULT_EXCLUDED_EVENTS } from "@/lib/api/events";
 import { LlmHistoryViewer } from "@/components/llm/llm-history-viewer";
+import { useGenerationWithPrompt } from "@/hooks/use-session-trace";
 import type { LlmGenerationData, Event as SessionEvent } from "@/lib/api/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const EVENTS_PER_PAGE = 50;
+
+/** A model call with its prompt, which the event keeps in the session's
+ * request store and is fetched when the call is opened. */
+function GenerationDetail({ sessionId, event }: { sessionId: string; event: SessionEvent }) {
+  const generation = useMemo(
+    () => ({ sequence: event.sequence, data: event.data as LlmGenerationData }),
+    [event],
+  );
+  const { data, loading } = useGenerationWithPrompt(sessionId, generation);
+  if (loading || !data) {
+    return <Skeleton className="h-64 w-full" />;
+  }
+  return <LlmHistoryViewer data={data} eventId={event.id} timestamp={event.ts} />;
+}
 
 function CopyButton({ data }: { data: unknown }) {
   const ui = useUiTranslations();
@@ -291,11 +306,7 @@ export default function EventsPage() {
           </DialogHeader>
           {selectedGeneration && (
             <div className="flex-1 min-h-0 overflow-y-auto">
-              <LlmHistoryViewer
-                data={selectedGeneration.data as LlmGenerationData}
-                eventId={selectedGeneration.id}
-                timestamp={selectedGeneration.ts}
-              />
+              <GenerationDetail sessionId={sessionId} event={selectedGeneration} />
             </div>
           )}
         </DialogContent>

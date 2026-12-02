@@ -443,7 +443,7 @@ async fn create_slot(
 ) -> anyhow::Result<ExportSlot> {
     let permit = permits.try_acquire_owned()?;
     let config: DestinationConfig = serde_json::from_value(row.config.clone())?;
-    let listener = make_listener(db, encryption, egress, row, scope).await?;
+    let listener = make_listener(db.clone(), encryption, egress, row, scope).await?;
     let (sender, mut receiver) = mpsc::channel::<ExportMessage>(128);
     let capture_reasoning = config.capture_reasoning;
     tokio::spawn(async move {
@@ -475,10 +475,12 @@ async fn create_slot(
                             retained.entry(turn).or_default().push(queued.clone());
                         }
                     }
+                    let with_prompt = with_prompt(&db, &queued.event).await;
+                    let event = with_prompt.as_ref().unwrap_or(&queued.event);
                     if capture_reasoning {
-                        listener.on_event(&queued.event).await;
+                        listener.on_event(event).await;
                     } else {
-                        let mut event = queued.event.clone();
+                        let mut event = event.clone();
                         strip_reasoning(&mut event);
                         listener.on_event(&event).await;
                     }
@@ -496,6 +498,36 @@ async fn create_slot(
     });
     Ok(ExportSlot { sender })
 }
+/// A model call's event with its prompt put back from the session's request
+/// store, for a destination that records content; `None` when the event is
+/// not one or carries its prompt inline. A prompt that cannot be loaded is
+/// left out (logged) rather than holding the export.
+async fn with_prompt(db: &Arc<StorageBackend>, event: &Event) -> Option<Event> {
+    let EventData::LlmGeneration(data) = &event.data else {
+        return None;
+    };
+    if data.request.is_none() || !data.messages.is_empty() {
+        return None;
+    }
+    let mut event = event.clone();
+    let EventData::LlmGeneration(data) = &mut event.data else {
+        return None;
+    };
+    let loaded =
+        match crate::domains::sessions::events::SessionEvents::of(db, event.session_id).await {
+            Ok(events) => events.hydrate_generation_data(data).await,
+            Err(error) => Err(error),
+        };
+    match loaded {
+        Ok(true) => Some(event),
+        Ok(false) => None,
+        Err(error) => {
+            tracing::warn!(error = %error, "trace export: model call prompt not loaded");
+            None
+        }
+    }
+}
+
 fn strip_reasoning(event: &mut Event) {
     match &mut event.data {
         EventData::ReasonThinkingCompleted(data) => data.thinking.clear(),

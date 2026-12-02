@@ -132,6 +132,31 @@ impl SessionPlane {
         }
     }
 
+    /// The stored parts of the session's model-call prompts named by
+    /// `digests`, as JSON by digest (`prompt-parts`). A part the shard does
+    /// not hold is absent.
+    pub async fn request_parts(
+        &self,
+        digests: &[String],
+    ) -> anyhow::Result<std::collections::HashMap<String, Value>> {
+        let mut out = std::collections::HashMap::with_capacity(digests.len());
+        // Digests are 64 characters: a hundred keep the query short.
+        for chunk in digests.chunks(100) {
+            let value = self
+                .plane
+                .session_read(
+                    &self.org,
+                    self.session,
+                    &session_commands::PROMPT_PARTS,
+                    &format!("digests={}", chunk.join(",")),
+                )
+                .await?;
+            let page: std::collections::HashMap<String, Value> = serde_json::from_value(value)?;
+            out.extend(page);
+        }
+        Ok(out)
+    }
+
     /// A read of the session other than its events (`trace`).
     pub async fn read(&self, read: &'static SessionCommand) -> anyhow::Result<Value> {
         self.plane

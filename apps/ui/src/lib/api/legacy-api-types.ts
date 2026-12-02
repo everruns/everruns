@@ -1,6 +1,8 @@
 import type { CompactionStatus, ContextCompactedData, LlmCompactionInfo } from "./compaction-types";
 export type { ContextCompactedData, LlmCompactionInfo } from "./compaction-types";
 import type { EvalRunStatus, EvalRunSummaryView, RunSummary } from "./eval-run-types";
+import type { LlmGenerationData } from "./llm-generation-types";
+export type { LlmGenerationData } from "./llm-generation-types";
 export type { EvalRunStatus, EvalRunSummaryView, RunSummary } from "./eval-run-types";
 export type {
   ArtifactSpec,
@@ -1871,14 +1873,6 @@ export interface ToolDefinitionSummary {
   name: string;
   display_name?: string;
   description: string;
-}
-
-/** Data for llm.generation event */
-export interface LlmGenerationData {
-  messages: Message[];
-  tools?: ToolDefinitionSummary[];
-  output: LlmGenerationOutput;
-  metadata: LlmGenerationMetadata;
 }
 
 /** Data for session.started event */

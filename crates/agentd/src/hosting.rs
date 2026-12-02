@@ -241,6 +241,14 @@ impl RaftHosting {
 }
 
 impl Inner {
+    /// The object store, on a shard node or an executor.
+    fn store(&self) -> Result<crate::store::Store> {
+        match &self.source {
+            Source::Node(_) => Ok(self.node()?.shared.store.clone()),
+            Source::Remote(remote) => Ok(remote.shared.store.clone()),
+        }
+    }
+
     fn node(&self) -> Result<Arc<Node>> {
         match &self.source {
             Source::Node(node) => node
@@ -1039,8 +1047,12 @@ impl Ports {
         }
         let epoch = self.epoch().map_err(|e| backend(e.to_string()))?;
         let fence = epoch.fence;
+        // A model call's prompt goes to the object store by part, before
+        // the event that names it, so neither the log nor this executor's
+        // copy of the event carries it (`prompt_parts.rs`).
         let mut request = request;
-        elide_prompt(&mut request);
+        let store = self.inner.store().map_err(|e| backend(e.to_string()))?;
+        crate::prompt_parts::detach(&store, self.session, &mut request).await;
         let started = std::time::Instant::now();
         if expected.is_none() && background(&request) {
             let event = self
@@ -1239,22 +1251,6 @@ impl Ports {
         events.extend(resident);
         events.truncate(limit + 1);
         Ok((events, high, false))
-    }
-}
-
-/// Drop the copy of the prompt an `llm.generation` event carries.
-///
-/// Decision: Everruns records each model call with the whole prompt it sent
-/// (`messages`, and the provider's `request_body` when captured). That prompt
-/// is the session's own history up to the call, so storing it again makes a
-/// session's log grow with the square of its length: in the llmsim mix these
-/// copies were two thirds of all bytes in memory, in the Raft log and in the
-/// object store. Nothing replays from them (resume folds the turn events),
-/// so the shard keeps the call's output, tools and metadata and drops the copy.
-pub fn elide_prompt(request: &mut EventRequest) {
-    if let everruns_core::events::EventData::LlmGeneration(data) = &mut request.data {
-        data.messages = Vec::new();
-        data.request_body = None;
     }
 }
 

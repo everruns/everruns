@@ -84,6 +84,7 @@ pub fn router(node: Arc<Node>) -> Router {
             get(storage).post(change_storage),
         )
         .route("/shard/sessions/{session}/secrets", get(secrets))
+        .route("/shard/sessions/{session}/prompt-parts", get(prompt_parts))
         .route("/shard/sessions/{session}/sender", post(sender))
         .route("/shard/sessions/{session}/activate", post(activate))
         .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
@@ -512,6 +513,39 @@ async fn secrets(
         id,
         crate::session_storage::sealed_secrets,
     )))
+}
+
+#[derive(Deserialize)]
+struct PromptPartsQuery {
+    /// Comma-separated part digests.
+    #[serde(default)]
+    digests: String,
+}
+
+/// Stored parts of a session's model-call prompts, by digest
+/// (`prompt_parts.rs`), for a session this shard holds.
+async fn prompt_parts(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<PromptPartsQuery>,
+) -> Result<Json<Lookup<Value>>, ApiError> {
+    let id = parse(&session)?;
+    match crate::api::lookup(&node, id, |_| ()) {
+        Lookup::Here(()) => {}
+        Lookup::Moved { shard } => return Ok(Json(Lookup::Moved { shard })),
+        Lookup::Missing => return Ok(Json(Lookup::Missing)),
+    }
+    let digests: Vec<String> = query
+        .digests
+        .split(',')
+        .filter(|d| !d.is_empty())
+        .take(100)
+        .map(str::to_string)
+        .collect();
+    let parts = crate::prompt_parts::read(&node.shared.store, id, &digests).await;
+    Ok(Json(Lookup::Here(serde_json::to_value(parts).map_err(
+        |e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    )?)))
 }
 
 /// A person's change to the session's storage, through the control plane.

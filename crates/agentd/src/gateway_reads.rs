@@ -112,6 +112,26 @@ pub async fn read(
             events.truncate(MAX_EVENTS);
             json(serde_json::to_value(events))
         }
+        // Parts of the session's model-call prompts (`prompt_parts.rs`),
+        // read from the object store by the shard that holds the session.
+        "prompt-parts" => {
+            let gw = gateway.clone();
+            let query = query.unwrap_or_default().to_owned();
+            gateway
+                .with_shard(session, |shard| {
+                    let gw = gw.clone();
+                    let query = query.clone();
+                    async move {
+                        gw.call::<crate::api::Lookup<Value>>(
+                            shard,
+                            &format!("/shard/sessions/{session}/prompt-parts?{query}"),
+                            None,
+                        )
+                        .await
+                    }
+                })
+                .await
+        }
         // `sandbox` is the session's sandbox and work, for `sandboxes diagnose`.
         "storage" | "secrets" | "sandbox" => {
             let gw = gateway.clone();
