@@ -6,6 +6,7 @@ kind: improvement
 significance: notable
 products: [platform, cloud]
 surfaces: [api, operations]
+cloud: 2026-12-02
 links:
   docs: [/event-reference/]
 ---

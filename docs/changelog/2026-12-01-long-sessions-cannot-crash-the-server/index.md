@@ -6,6 +6,7 @@ kind: fix
 significance: minor
 products: [platform, cloud]
 surfaces: [api]
+cloud: 2026-12-02
 ---
 
 A turn that kept calling its model for four hours left about 400 MB of events in one Slack
