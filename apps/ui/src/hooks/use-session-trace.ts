@@ -403,8 +403,7 @@ export function useGenerationWithPrompt(
 ): { data: LlmGenerationData | null; loading: boolean } {
   const { currentOrg } = useOrg();
   const stored = event?.data ?? null;
-  const needsPrompt =
-    stored !== null && !!stored.request && (stored.messages?.length ?? 0) === 0;
+  const needsPrompt = stored !== null && !!stored.request && (stored.messages?.length ?? 0) === 0;
   const sequence = event?.sequence ?? null;
   const query = useQuery({
     queryKey: ["session-trace", currentOrg?.public_id, sessionId, "generation", sequence],
