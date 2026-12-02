@@ -293,8 +293,9 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
 }
 
 /// Enable the install's own group once its shard elects, and push the
-/// environment's provider keys when allowed. Ends when done.
-async fn bootstrap(
+/// environment's provider keys when allowed. Then waits forever. An install's
+/// gateways run it too (`gateway --install`, the Helm chart's HA mode).
+pub(crate) async fn bootstrap(
     gateway: Arc<crate::gateway::Gateway>,
     install: Arc<Install>,
     env_secrets: bool,

@@ -71,31 +71,7 @@ keys_before="$(secret_of agentd-api-keys)"
 dp_before="$(secret_of agentd-dp-key)"
 
 echo "==> a stand-in model in the cluster"
-cat > "$WORK/model.py" <<'PY'
-import http.server, json
-SEEN = []
-class H(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length", 0)))
-        SEEN.append(self.headers.get("authorization", ""))
-        chunks = [
-            {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "pong"}, "finish_reason": None}]},
-            {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-             "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4}},
-        ]
-        body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
-        self.send_response(200)
-        self.send_header("content-type", "text/event-stream")
-        self.send_header("connection", "close")
-        self.end_headers()
-        self.wfile.write(body.encode())
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps(SEEN).encode())
-http.server.ThreadingHTTPServer(("0.0.0.0", 8080), H).serve_forever()
-PY
-kubectl --namespace "$NS" create configmap model --from-file=model.py="$WORK/model.py"
+kubectl --namespace "$NS" create configmap model --from-file=model.py="$ROOT/scripts/lib/agentd-standin-model.py"
 kubectl --namespace "$NS" create deployment model --image=python:3.13-alpine --port=8080 \
   -- python -u /model/model.py
 kubectl --namespace "$NS" patch deployment model --type=json -p '[

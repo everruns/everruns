@@ -15,6 +15,10 @@
 //!   install that already keeps `dp.key` in its volume keeps doing so:
 //!   switching keys would make every secret sealed with the old one
 //!   unreadable.
+//! - Two shapes, chosen at the first install: one pod running `agentd
+//!   serve` (the default), or `--ha`, the chart's split roles (a Raft shard,
+//!   executors, gateways) over a shared object store. They keep their data
+//!   differently, so `up` refuses to switch an existing install.
 //! - Shell out to `kubectl` and `helm`, which already know the kubeconfig and
 //!   its cloud sign-in plugins (as `everruns k8s` does). `AGENTD_KUBECTL` and
 //!   `AGENTD_HELM` name other binaries.
@@ -50,10 +54,12 @@ pub enum K8sCommand {
         #[arg(long, default_value_t = API_PORT)]
         port: u16,
     },
-    /// Show the pod's logs
+    /// Show the pods' logs
     Logs {
         #[command(flatten)]
         target: Target,
+        /// Only this part of an HA install: shard, executor or gateway
+        component: Option<String>,
         /// Print what is there and exit instead of following
         #[arg(long)]
         no_follow: bool,
@@ -130,7 +136,24 @@ pub struct UpArgs {
     /// Extra values file, as with helm --values
     #[arg(long = "values", short = 'f', value_name = "FILE")]
     pub values: Vec<PathBuf>,
-    /// How long to wait for the pod
+    /// High availability: a three-node Raft shard, executors and gateways
+    /// instead of one pod, so the install survives a lost pod or machine.
+    /// Needs --store s3://... (and --store-secret for its credentials). Only
+    /// on a first install: the two modes keep their data differently
+    #[arg(long)]
+    pub ha: bool,
+    /// Executors that run turns (HA)
+    #[arg(long, requires = "ha")]
+    pub executors: Option<u32>,
+    /// Gateways that serve the API (HA)
+    #[arg(long, requires = "ha")]
+    pub gateways: Option<u32>,
+    /// A Secret in the namespace whose entries (AWS_ACCESS_KEY_ID,
+    /// AWS_SECRET_ACCESS_KEY, AWS_REGION, AWS_ENDPOINT, ...) configure the
+    /// object store
+    #[arg(long)]
+    pub store_secret: Option<String>,
+    /// How long to wait for the pods
     #[arg(long, default_value = "5m")]
     pub timeout: String,
 }
@@ -168,10 +191,25 @@ pub fn run(command: K8sCommand) -> Result<()> {
                 .context("Failed to run kubectl")?;
             exit_ok(status, "kubectl port-forward")
         }
-        K8sCommand::Logs { target, no_follow } => {
+        K8sCommand::Logs {
+            target,
+            component,
+            no_follow,
+        } => {
             let cluster = Cluster::resolve(target)?;
+            let mut selector = cluster.selector();
+            if let Some(c) = component {
+                selector.push_str(&format!(",app.kubernetes.io/component={c}"));
+            }
             let mut cmd = cluster.kubectl();
-            cmd.args(["logs", &format!("statefulset/{}", cluster.fullname())]);
+            cmd.args([
+                "logs",
+                "--selector",
+                &selector,
+                "--prefix",
+                "--all-containers",
+            ]);
+            cmd.args(["--max-log-requests", "32", "--tail", "200"]);
             if !no_follow {
                 cmd.arg("--follow");
             }
@@ -253,6 +291,14 @@ impl Cluster {
     /// The chart's `agentd.fullname`.
     fn fullname(&self) -> String {
         fullname(&self.name)
+    }
+
+    /// Every pod, volume and Secret of the install.
+    fn selector(&self) -> String {
+        format!(
+            "app.kubernetes.io/name=agentd,app.kubernetes.io/instance={}",
+            self.name
+        )
     }
 
     fn keys_secret(&self) -> String {
@@ -469,9 +515,30 @@ fn up(args: UpArgs) -> Result<()> {
             bail!("not installed");
         }
     }
+    let mut values = existing.clone().unwrap_or_else(|| json!({}));
+    let was_ha = values.pointer("/ha/enabled").and_then(Value::as_bool) == Some(true);
+    if !first && args.ha && !was_ha {
+        bail!(
+            "`{}` runs as one pod; an install cannot switch to --ha (they keep their data \
+             differently). Install an HA one under another --name",
+            cluster.name
+        );
+    }
+    let ha = args.ha || was_ha;
+    if ha {
+        let store = args
+            .store
+            .as_deref()
+            .or_else(|| values.pointer("/store").and_then(Value::as_str))
+            .unwrap_or_default();
+        if !ha_store_ok(store) {
+            bail!(
+                "--ha needs --store with an object store all pods share, such as s3://bucket/agentd"
+            );
+        }
+    }
     cluster.ensure_namespace()?;
 
-    let mut values = existing.clone().unwrap_or_else(|| json!({}));
     // Credentials: keep whatever the release authenticates with; otherwise an
     // API key in a Secret of ours, made once.
     let has_auth = |v: &Value| {
@@ -501,17 +568,20 @@ fn up(args: UpArgs) -> Result<()> {
         set_path(&mut values, &["apiKeys", "existingSecret"], json!(name));
     }
     // The data plane key: its own Secret on a first install only (see the
-    // decision at the top).
+    // decision at the top), with the link token an HA install's shard and
+    // gateways share. A key already there is never replaced.
     if first {
         let name = cluster.dp_key_secret();
-        if cluster.secret(&name)?.is_none() {
-            let key = base64::engine::general_purpose::STANDARD.encode(rand::random::<[u8; 32]>());
-            let mut data = serde_json::Map::new();
-            data.insert("dp-key".into(), Value::String(key));
+        let mut data = cluster.secret(&name)?.unwrap_or_default();
+        let made = complete_dp_secret(&mut data);
+        if made {
             cluster.apply_secret(&name, &data)?;
             println!("Made the data plane key (Secret {name})");
         }
         set_path(&mut values, &["dpKey", "existingSecret"], json!(name));
+    }
+    if ha {
+        set_path(&mut values, &["ha", "enabled"], json!(true));
     }
     if args.env_secrets {
         let mut data = serde_json::Map::new();
@@ -537,12 +607,36 @@ fn up(args: UpArgs) -> Result<()> {
         add_env_from(&mut values, &name);
         set_path(&mut values, &["envSecrets"], json!(true));
     }
-    let flags: [(&[&str], Option<Value>); 7] = [
+    let flags: [(&[&str], Option<Value>); 10] = [
+        (
+            &["ha", "executor", "replicas"],
+            args.executors.map(Value::from),
+        ),
+        (
+            &["ha", "gateway", "replicas"],
+            args.gateways.map(Value::from),
+        ),
+        (&["storeEnvSecret"], args.store_secret.map(Value::from)),
         (&["image", "tag"], args.image_tag.map(Value::from)),
         (&["store"], args.store.map(Value::from)),
         (&["groupLabel"], args.group_label.map(Value::from)),
-        (&["slots"], args.slots.map(Value::from)),
-        (&["memoryBudgetMb"], args.memory_budget_mb.map(Value::from)),
+        // In HA, slots are per executor and the budget per shard node.
+        (
+            if ha {
+                &["ha", "executor", "slots"]
+            } else {
+                &["slots"]
+            },
+            args.slots.map(Value::from),
+        ),
+        (
+            if ha {
+                &["ha", "shard", "memoryBudgetMb"]
+            } else {
+                &["memoryBudgetMb"]
+            },
+            args.memory_budget_mb.map(Value::from),
+        ),
         (
             &["persistence", "storageClass"],
             args.storage_class.map(Value::from),
@@ -678,15 +772,7 @@ fn status(cluster: &Cluster) -> Result<()> {
     }
     let _ = cluster
         .kubectl()
-        .args([
-            "get",
-            "pods,pvc",
-            "--selector",
-            &format!(
-                "app.kubernetes.io/name=agentd,app.kubernetes.io/instance={}",
-                cluster.name
-            ),
-        ])
+        .args(["get", "pods,pvc", "--selector", &cluster.selector()])
         .status();
     Ok(())
 }
@@ -713,10 +799,7 @@ fn destroy(cluster: &Cluster, yes: bool) -> Result<()> {
             "helm uninstall",
         )?;
     }
-    let selector = format!(
-        "app.kubernetes.io/name=agentd,app.kubernetes.io/instance={}",
-        cluster.name
-    );
+    let selector = cluster.selector();
     run_quiet(
         cluster.kubectl().args([
             "delete",
@@ -817,6 +900,35 @@ fn first_key_secret(keys: &str) -> Option<String> {
         .map(|(_, secret)| secret.to_string())
 }
 
+/// An HA install's store must be one every pod reaches.
+fn ha_store_ok(store: &str) -> bool {
+    !store.is_empty() && !store.starts_with("file:") && !store.starts_with("memory:")
+}
+
+/// Add what the data plane key Secret lacks: `dp-key` (32 random bytes,
+/// base64) and `link-token`. Never replaces an entry; true when it added one.
+fn complete_dp_secret(data: &mut serde_json::Map<String, Value>) -> bool {
+    let mut added = false;
+    for (key, make) in [
+        (
+            "dp-key",
+            (|| base64::engine::general_purpose::STANDARD.encode(rand::random::<[u8; 32]>()))
+                as fn() -> String,
+        ),
+        ("link-token", || random_hex(32)),
+    ] {
+        if data
+            .get(key)
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            data.insert(key.into(), Value::String(make()));
+            added = true;
+        }
+    }
+    added
+}
+
 fn random_hex(bytes: usize) -> String {
     (0..bytes)
         .map(|_| format!("{:02x}", rand::random::<u8>()))
@@ -915,6 +1027,33 @@ mod tests {
         assert_eq!(key.len(), 48);
         assert!(key.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(key, random_hex(24));
+    }
+
+    #[test]
+    fn dp_secret_is_completed_never_replaced() {
+        let mut data = serde_json::Map::new();
+        data.insert("dp-key".into(), json!("kept"));
+        assert!(complete_dp_secret(&mut data));
+        assert_eq!(data["dp-key"], json!("kept"));
+        assert_eq!(data["link-token"].as_str().unwrap().len(), 64);
+        let before = data.clone();
+        assert!(!complete_dp_secret(&mut data));
+        assert_eq!(data, before);
+
+        let mut empty = serde_json::Map::new();
+        assert!(complete_dp_secret(&mut empty));
+        let key = base64::engine::general_purpose::STANDARD
+            .decode(empty["dp-key"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(key.len(), 32);
+    }
+
+    #[test]
+    fn ha_needs_a_shared_store() {
+        assert!(ha_store_ok("s3://bucket/agentd"));
+        assert!(!ha_store_ok(""));
+        assert!(!ha_store_ok("file:///data/store"));
+        assert!(!ha_store_ok("memory://"));
     }
 
     #[test]

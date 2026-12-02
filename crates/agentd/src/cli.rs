@@ -674,12 +674,22 @@ fn install_gateway(
         store.clone(),
         auth.clone(),
     );
-    gateway.set_install(install);
+    gateway.set_install(install.clone());
     if let Some(store) = store {
         tokio::spawn(crate::install_stream::trim_loop(gateway.clone(), store));
     }
+    // As `serve` does: the install's own group, and the environment's
+    // provider keys with --env-secrets. Every gateway runs it; both steps
+    // are idempotent.
+    tokio::spawn(crate::serve::bootstrap(
+        gateway.clone(),
+        install,
+        options.env_secrets,
+    ));
     let token = crate::node_control::link_token().map(Arc::from);
     Ok(crate::gateway::router(gateway.clone())
+        // Open, like `serve`'s: probes and `agentd k8s up` read it.
+        .route("/health", axum::routing::get(|| async { "ok" }))
         .layer(axum::middleware::from_fn_with_state(
             auth,
             crate::install_auth::check,

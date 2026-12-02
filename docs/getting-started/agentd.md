@@ -232,5 +232,22 @@ covers what each setup survives and how to restore.
 keep the container's limit about 1.5 times it).
 
 `agentd serve` is one node. To keep running through a lost machine, run the
-roles apart, as the Platform does: three shard nodes, executors and a gateway
-with `--install` (see the [Kubernetes guide](/getting-started/kubernetes/#choose-the-data-plane)).
+roles apart: a three-node Raft shard that keeps the sessions, executors that
+run turns, and gateways (`agentd gateway --install`) that serve this same
+API, all over one object store. On Kubernetes, `agentd k8s up --ha` does it:
+
+```bash
+kubectl create namespace agentd
+kubectl -n agentd create secret generic s3 \
+  --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
+  --from-literal=AWS_REGION=us-east-1
+agentd k8s up --ha --store s3://my-bucket/agentd --store-secret s3 --executors 2 --gateways 2
+```
+
+`--store-secret` names a Secret whose entries become the pods' environment:
+the `AWS_*` settings of any S3-compatible store (add `AWS_ENDPOINT` and
+`AWS_ALLOW_HTTP=true` for one such as SeaweedFS). `--slots` is then per
+executor and `--memory-budget-mb` per shard node. The API, keys and commands
+are the same as for one pod. An install is one shape or the other from its
+first `up`: they keep their data differently, so a one-pod install does not
+switch to `--ha`; install the HA one under another `--name`.
