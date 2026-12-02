@@ -112,6 +112,22 @@ async fn busy(cp: &ControlPlane, row: &SessionRow) -> anyhow::Result<Option<Stri
     Ok(None)
 }
 
+/// The last v1 event of a session moved from v1, whose earlier events,
+/// trace and cost stay in the control plane; `None` for a session that
+/// started on the data plane, or one not moved yet. Reads that answer for
+/// the whole session (Trace, Cost, spend) put that history first.
+pub async fn v1_history_end(
+    db: &crate::storage::Database,
+    session: SessionId,
+) -> anyhow::Result<Option<i32>> {
+    Ok(db
+        .dp_session_move(&session.to_string())
+        .await?
+        .filter(|moved| moved.state == "done")
+        .and_then(|moved| moved.from_sequence)
+        .filter(|last| *last > 0))
+}
+
 /// Move `session` of `org_id` onto its data plane, waiting up to `drain`
 /// for a turn that started just before the switch.
 pub async fn move_session(

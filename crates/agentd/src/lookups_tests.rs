@@ -152,7 +152,7 @@ async fn a_shard_without_a_control_plane_answers_as_a_host_without_org_settings(
     );
 }
 
-/// Anything but the four credential lookups is refused before it leaves
+/// Anything but the credential lookups is refused before it leaves
 /// the executor.
 #[tokio::test]
 async fn only_credential_lookups_cross_to_the_control_plane() {
@@ -380,6 +380,59 @@ mod credentials_server {
             .unwrap_err();
         assert_eq!(refused.kind, 3);
         assert_eq!(refused.message, "no connection");
+    }
+
+    /// A tool's scoped credentials (web_fetch's `$NAME` bindings) are the
+    /// credentials server's `credential_service` call, acting as the sender
+    /// of the message the invocation names; the values go back to the tool.
+    #[tokio::test]
+    async fn scoped_credentials_are_asked_as_the_sender_of_the_invocations_message() {
+        use everruns_contracts::runtime::credential_services::{
+            CredentialInvocation, CredentialService,
+        };
+        use everruns_contracts::runtime::resource_access::CredentialUsage;
+
+        let fixture = Fixture::new(CREDENTIALS, URL, &[(CREDENTIAL_TOOL, json!({ "ok": [] }))]);
+        let session = SessionId::new();
+        let message = MessageId::new();
+        fixture
+            .executor
+            .senders
+            .lock()
+            .insert(message, "usr_2".into());
+        let credentials = super::super::ShardCredentials {
+            material: fixture.material.clone(),
+        };
+        let listed = credentials
+            .list(
+                CredentialInvocation {
+                    session_id: session,
+                    input_message_id: message.uuid(),
+                },
+                CredentialUsage::User,
+            )
+            .await
+            .unwrap();
+        assert!(listed.is_empty());
+
+        let asked = fixture.asked.lock();
+        let (tool, arguments, act) = &asked[0];
+        assert_eq!(tool, CREDENTIAL_TOOL);
+        assert_eq!(arguments["call"], "credential_service");
+        assert_eq!(
+            arguments["params"],
+            json!({
+                "operation": "list",
+                "params": { "usage": "user" },
+            })
+        );
+        assert_eq!(
+            act.as_ref(),
+            Some(&SessionActor {
+                sub: "usr_2".into(),
+                turn: Some(message.uuid().to_string()),
+            })
+        );
     }
 
     /// A per-turn MCP grant's token is asked for the session's open turn,

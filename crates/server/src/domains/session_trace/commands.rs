@@ -71,7 +71,7 @@ pub(super) async fn session_uuid<'a>(
     )
     .await?
     {
-        let trace = DataPlaneTrace::read(plane).await?;
+        let trace = DataPlaneTrace::read(plane, ctx.db.database(), id).await?;
         return Ok((id, TraceSource::DataPlane(Box::new(trace))));
     }
     ctx.db.database().catch_up_session_trace_fully(id).await?;

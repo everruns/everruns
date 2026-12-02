@@ -138,6 +138,14 @@ fn key_info(key: &str) -> KeyInfo {
 
 #[async_trait]
 impl SessionStorageStore for Ports {
+    /// Scoped credentials come from the control plane over the session's
+    /// credentials server; a standalone shard has none.
+    fn credential_service(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::credential_services::CredentialService>> {
+        let material = self.inner.material.get()?.clone();
+        Some(Arc::new(crate::lookups::ShardCredentials { material }))
+    }
     async fn set_value(&self, session: SessionId, key: &str, value: &str) -> Result<()> {
         self.scope(session)?;
         self.write(WriteOp::SetValue {

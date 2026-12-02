@@ -136,8 +136,34 @@ async fn spend_inputs(ctx: &Ctx, session_id: SessionId) -> Result<SpendInputs, C
             .read(&session_commands::SPEND)
             .await
             .map_err(CommandError::internal)?;
-        return serde_json::from_value(value).map_err(|e| CommandError::internal(e.into()));
+        let plane: SpendInputs =
+            serde_json::from_value(value).map_err(|e| CommandError::internal(e.into()))?;
+        // A session moved from v1 keeps what it spent there in the control
+        // plane (`data_plane::moves`).
+        if !super::commands::moved_from_v1(ctx, session_id).await? {
+            return Ok(plane);
+        }
+        let mut inputs = indexed_spend_inputs(ctx, session_id).await?;
+        inputs.calls.extend(plane.calls);
+        inputs.turns.extend(plane.turns);
+        inputs.image_results.extend(plane.image_results);
+        for child in plane.children {
+            if !inputs.children.contains(&child) {
+                inputs.children.push(child);
+            }
+        }
+        return Ok(inputs);
     }
+    indexed_spend_inputs(ctx, session_id).await
+}
+
+/// The control plane's own spend rows of the session: all of a v1 session,
+/// and the part before the move of a session moved to v2.
+async fn indexed_spend_inputs(
+    ctx: &Ctx,
+    session_id: SessionId,
+) -> Result<SpendInputs, CommandError> {
+    let org = ctx.org_id();
     let id = session_id.uuid();
     ctx.db.database().catch_up_session_trace_fully(id).await?;
     let mut calls: Vec<SpendCall> = ctx

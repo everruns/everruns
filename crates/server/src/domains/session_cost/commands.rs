@@ -129,22 +129,16 @@ impl Command for GetSessionCost {
                     .into_iter()
                     .filter(|s| s.kind == "tool" && in_window(s.started_at)),
             );
-            (inputs.generations, turns, inputs.origins, tools)
-        } else {
-            ctx.db.database().catch_up_session_trace_fully(id).await?;
-            let tools = if self.from.is_some() || self.to.is_some() {
-                window_tools(ctx, id, self.from, self.to).await?
+            let plane = (inputs.generations, turns, inputs.origins, tools);
+            // A session moved from v1 keeps its history in the control
+            // plane (`data_plane::moves`).
+            if moved_from_v1(ctx, session_id).await? {
+                with_history(self.indexed_parts(ctx, org, id).await?, plane)
             } else {
-                ctx.db.session_cost_tools(id).await?
-            };
-            (
-                ctx.db
-                    .session_cost_generations_between(org, id, self.from, self.to)
-                    .await?,
-                ctx.db.session_cost_turns(id).await?,
-                ctx.db.session_cost_turn_origins(id).await?,
-                tools,
-            )
+                plane
+            }
+        } else {
+            self.indexed_parts(ctx, org, id).await?
         };
         generations.retain(|g| in_window(g.created_at));
         let charged_turns: std::collections::HashSet<_> =
@@ -483,6 +477,80 @@ fn tool_rows(
         row.duration_ms += step.duration_ms.unwrap_or(0);
     }
     tools.into_values().collect()
+}
+
+/// Model calls, turns, origins and tool totals of one session.
+pub(super) type CostParts = (
+    Vec<CostGenerationRow>,
+    Vec<CostTurnRow>,
+    Vec<CostTurnOriginRow>,
+    Vec<CostToolRow>,
+);
+
+impl GetSessionCost {
+    /// The control plane's own rows of the session: all of a v1 session,
+    /// and the part before the move of a session moved to v2.
+    async fn indexed_parts(
+        &self,
+        ctx: &Ctx,
+        org: i64,
+        id: Uuid,
+    ) -> Result<CostParts, CommandError> {
+        ctx.db.database().catch_up_session_trace_fully(id).await?;
+        let tools = if self.from.is_some() || self.to.is_some() {
+            window_tools(ctx, id, self.from, self.to).await?
+        } else {
+            ctx.db.session_cost_tools(id).await?
+        };
+        Ok((
+            ctx.db
+                .session_cost_generations_between(org, id, self.from, self.to)
+                .await?,
+            ctx.db.session_cost_turns(id).await?,
+            ctx.db.session_cost_turn_origins(id).await?,
+            tools,
+        ))
+    }
+}
+
+/// Whether `session` was moved from v1, so the control plane holds the
+/// part of it before the move.
+pub(super) async fn moved_from_v1(ctx: &Ctx, session: SessionId) -> Result<bool, CommandError> {
+    Ok(
+        crate::domains::data_plane::moves::v1_history_end(ctx.db.database(), session)
+            .await
+            .map_err(CommandError::internal)?
+            .is_some(),
+    )
+}
+
+/// A moved session's cost: its v1 history, then what its data plane ran.
+/// The data plane numbers turns from 1 again, so its turns follow the last
+/// v1 turn; tool totals add up by tool. Model calls and origins belong to
+/// their turn by id, which neither side reuses.
+pub(super) fn with_history(history: CostParts, plane: CostParts) -> CostParts {
+    let (mut generations, mut turns, mut origins, tools) = history;
+    let (plane_generations, plane_turns, plane_origins, plane_tools) = plane;
+    let offset = turns.iter().map(|t| t.turn_no).max().unwrap_or(0);
+    turns.extend(plane_turns.into_iter().map(|mut turn| {
+        turn.turn_no += offset;
+        turn
+    }));
+    generations.extend(plane_generations);
+    origins.extend(plane_origins);
+    let mut by_name: BTreeMap<String, CostToolRow> = BTreeMap::new();
+    for tool in tools.into_iter().chain(plane_tools) {
+        let row = by_name.entry(tool.name.clone()).or_insert(CostToolRow {
+            name: tool.name,
+            calls: 0,
+            failed: 0,
+            duration_ms: 0,
+        });
+        row.calls += tool.calls;
+        row.failed += tool.failed;
+        row.duration_ms += tool.duration_ms;
+    }
+    (generations, turns, origins, by_name.into_values().collect())
 }
 
 async fn window_tools(
