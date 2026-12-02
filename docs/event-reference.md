@@ -677,10 +677,17 @@ out of the session log.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `messages` | Message[] | Messages sent to LLM |
-| `tools` | ToolDefinitionSummary[] | Available tools |
+| `request` | LlmRequestRef | The prompt's stored parts: one digest per message (with role and source message id), the tool list, and the provider request body |
+| `messages` | Message[] | Messages sent to LLM; empty when `request` is set |
+| `tools` | ToolDefinitionSummary[] | Available tools; empty when `request` is set |
 | `output` | LlmGenerationOutput | LLM response |
 | `metadata` | LlmGenerationMetadata | Call metadata |
+
+The prompt is stored once per part per session, not copied into every event.
+Read the whole prompt of one call with
+`GET /v1/platform/sessions/{session_id}/trace/generations/{sequence}/request`
+(`everruns sessions trace generations request get`). Events written before
+prompts were stored apart carry `messages` and `tools` inline.
 
 `metadata.finish_reasons` holds the normalized reason (`stop`, `tool_calls`,
 `length`, `content_filter`). When the call was cut off, `metadata` also carries

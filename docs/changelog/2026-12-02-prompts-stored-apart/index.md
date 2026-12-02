@@ -6,25 +6,25 @@ kind: improvement
 significance: notable
 products: [platform, cloud]
 surfaces: [api, operations]
+links:
+  docs: [/event-reference/]
 ---
 
-A long agent turn used to copy its entire conversation into every model-call
-event: a 40-call turn stored the same history 40 times, and every event stream
-carried it. Now each part of a prompt (one message, the tool list, the
-provider request body) is stored once per session, addressed by its content
-hash, and the `llm.generation` event lists only the parts it used. The next
-call in a turn adds just its new messages.
+A long agent turn used to copy its whole conversation into every model-call
+event, so a 40-call turn stored the same history 40 times. Now each prompt
+part (a message, the tool list, the provider request body) is stored once per
+session, and the `llm.generation` event lists only the parts it used. Parts
+live in object storage when one is configured, otherwise in PostgreSQL; on
+data plane v2, in the cell's store.
 
-Parts live in object storage when one is configured, and inline in PostgreSQL
-otherwise. On data plane v2 they live in the cell's own store.
+**In the UI**, the Events view loads a call's prompt when you open it.
 
-**In the UI**, the Events view loads a model call's prompt when you open it,
-so the event list stays light.
+**In the API**, new events carry `request` instead of an inline prompt. Read
+one call's full prompt with:
 
-**In the API**, `llm.generation` events carry a `request` field with the part
-references instead of `messages`, `tools` and `request_body`. Read the full
-prompt of one call with
-`GET /v1/platform/sessions/{session_id}/trace/generations/{sequence}/request`
-(CLI: `everruns sessions trace generations request get`). Trace views, trace
-exports and observability listeners get the full prompt as before. Events
-written before this change keep their inline prompt and read the same way.
+```bash
+everruns sessions trace generations request get --session-id session_01h9 --sequence 42
+```
+
+Trace views and exporters see the full prompt as before, and older events
+read the same way. See the [event reference](/event-reference/).
