@@ -157,7 +157,7 @@ impl Shared {
         Ok(())
     }
 
-    fn holds_blobs(&self, session: SessionId) -> bool {
+    pub(crate) fn holds_blobs(&self, session: SessionId) -> bool {
         self.state
             .read()
             .sessions
