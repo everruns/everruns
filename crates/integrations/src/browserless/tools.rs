@@ -1238,7 +1238,7 @@ impl Tool for BrowserlessNavigateTool {
         if let Some(sel) = wait_for_selector {
             code.push_str(&format!(
                 "  await page.waitForSelector({}, {{ timeout: 30000 }});\n",
-                serde_json::to_string(sel).unwrap()
+                Value::from(sel)
             ));
         }
         if let Some(timeout) = wait_for_timeout {

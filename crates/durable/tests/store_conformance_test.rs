@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! One behavioural contract, run against every `WorkflowEventStore`.
 //!
 //! Decision: the in-memory store is the test double for PostgreSQL, so the two

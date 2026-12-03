@@ -767,11 +767,9 @@ impl InMemoryAgenticLoop {
         let mut request = EventReadRequest::new(self.session_id, limit);
         let mut events = Vec::new();
         loop {
-            let page = self
-                .event_log
-                .read_page(request)
-                .await
-                .expect("in-memory canonical event reads are infallible");
+            let Ok(page) = self.event_log.read_page(request).await else {
+                return events;
+            };
             events.extend(page.events);
             let Some(cursor) = page.next_cursor else {
                 return events;

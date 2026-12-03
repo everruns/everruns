@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Workflow throughput benchmark with PostgreSQL backend
 //!
 //! Tests the target scenario with real database persistence: thousands of parallel

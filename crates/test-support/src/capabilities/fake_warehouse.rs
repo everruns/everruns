@@ -242,7 +242,8 @@ impl Tool for WarehouseGetInventoryTool {
                 ];
 
                 // Save initial data
-                let content = serde_json::to_string_pretty(&initial).unwrap();
+                let content =
+                    serde_json::to_string_pretty(&initial).unwrap_or_else(|_| "[]".to_string());
                 let _ = file_store
                     .write_file(
                         context.session_id,
@@ -386,7 +387,7 @@ impl Tool for WarehouseUpdateInventoryTool {
         let new_quantity = item.quantity;
         let reorder_point = item.reorder_point;
         // Save updated inventory
-        let content = serde_json::to_string_pretty(&inventory).unwrap();
+        let content = serde_json::to_string_pretty(&inventory).unwrap_or_else(|_| "[]".to_string());
         match file_store
             .write_file(
                 context.session_id,
@@ -515,7 +516,7 @@ impl Tool for WarehouseCreateShipmentTool {
         shipments.push(shipment.clone());
 
         // Save shipments
-        let content = serde_json::to_string_pretty(&shipments).unwrap();
+        let content = serde_json::to_string_pretty(&shipments).unwrap_or_else(|_| "[]".to_string());
         match file_store
             .write_file(
                 context.session_id,
@@ -726,7 +727,7 @@ impl Tool for WarehouseUpdateShipmentStatusTool {
         shipment.updated_at = chrono::Utc::now().to_rfc3339();
 
         // Save updated shipments
-        let content = serde_json::to_string_pretty(&shipments).unwrap();
+        let content = serde_json::to_string_pretty(&shipments).unwrap_or_else(|_| "[]".to_string());
         match file_store
             .write_file(
                 context.session_id,
@@ -835,7 +836,7 @@ impl Tool for WarehouseCreateOrderTool {
 
         orders.push(order);
 
-        let content = serde_json::to_string_pretty(&orders).unwrap();
+        let content = serde_json::to_string_pretty(&orders).unwrap_or_else(|_| "[]".to_string());
         let _ = file_store
             .write_file(
                 context.session_id,

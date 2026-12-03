@@ -548,7 +548,10 @@ impl ChatDriver for AnthropicChatDriver {
                 &thread,
             )
         };
-        let native_json = !request.lock().unwrap().stream;
+        let native_json = !request
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .stream;
         let (event_stream, retry_metadata) = if native_json {
             let (response, retries) = send(0).await?;
             let message: Value = response.json().await.map_err(|error| {
@@ -569,9 +572,18 @@ impl ChatDriver for AnthropicChatDriver {
         let captured_request = config
             .capture_request
             .then(|| {
-                let sent = thread.lock().unwrap().sent_body.clone();
+                let sent = thread
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .sent_body
+                    .clone();
                 if sent.is_null() {
-                    serde_json::to_value(&*request.lock().unwrap()).ok()
+                    serde_json::to_value(
+                        &*request
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner),
+                    )
+                    .ok()
                 } else {
                     Some(sent)
                 }
@@ -643,11 +655,11 @@ impl ChatDriver for AnthropicChatDriver {
                                 {
                                     if let Some(id) = data.message.id {
                                         // Following requests use this for prompt-cache diagnostics.
-                                        *response_id.lock().unwrap() = Some(id);
+                                        *response_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id);
                                     }
                                     let transformations = &data.message.input_transformations;
                                     layout::log_input_transformations(data.message.model.as_deref(), transformations);
-                                    *response_model.lock().unwrap() = data.message.model;
+                                    *response_model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = data.message.model;
                                     if let Some(diagnostics) =
                                         data.message.diagnostics.or(data.diagnostics)
                                     {
@@ -660,24 +672,24 @@ impl ChatDriver for AnthropicChatDriver {
                                         if let Some(searches) = crate::anthropic::web_search::reported_searches(
                                             usage.server_tool_use.as_ref(),
                                         ) {
-                                            *web_search_requests.lock().unwrap() = searches;
+                                            *web_search_requests.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = searches;
                                         }
-                                        *input_tokens.lock().unwrap() = usage.input_tokens;
+                                        *input_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = usage.input_tokens;
                                         if let Some(cache_read) = usage.cache_read_input_tokens {
-                                            *cache_read_tokens.lock().unwrap() = Some(cache_read);
+                                            *cache_read_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cache_read);
                                         }
                                         if let Some(cache_creation) =
                                             usage.cache_creation_input_tokens
                                         {
-                                            *cache_creation_tokens.lock().unwrap() =
+                                            *cache_creation_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                                 Some(cache_creation);
                                         }
                                         if let Some(split) = usage.cache_creation {
-                                            *cache_creation_1h_tokens.lock().unwrap() =
+                                            *cache_creation_1h_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                                 split.ephemeral_1h_input_tokens;
                                         }
                                         if usage.speed.is_some() {
-                                            *served_speed.lock().unwrap() = usage.speed;
+                                            *served_speed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = usage.speed;
                                         }
                                     }
                                 }
@@ -688,8 +700,7 @@ impl ChatDriver for AnthropicChatDriver {
                                     serde_json::from_str::<AnthropicContentBlockStart>(&event.data)
                                 {
                                     response_content
-                                        .lock()
-                                        .unwrap()
+                                        .lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                                         .insert(data.index, data.content_block.clone());
                                     // Native web search: the server call and
                                     // its result are hosted calls, never client
@@ -699,8 +710,7 @@ impl ChatDriver for AnthropicChatDriver {
                                             &data.content_block,
                                             |id| {
                                                 response_content
-                                                    .lock()
-                                                    .unwrap()
+                                                    .lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                                                     .values()
                                                     .find(|block| {
                                                         block.get("id").and_then(Value::as_str)
@@ -722,8 +732,8 @@ impl ChatDriver for AnthropicChatDriver {
                                     };
                                     match content_block {
                                         AnthropicContentBlockDelta::ToolUse { id, name } => {
-                                            *current_is_member.lock().unwrap() = member;
-                                            let mut current = current_tool_call.lock().unwrap();
+                                            *current_is_member.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = member;
+                                            let mut current = current_tool_call.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                             *current = Some(ToolCall {
                                                 id,
                                                 name,
@@ -734,14 +744,14 @@ impl ChatDriver for AnthropicChatDriver {
                                             // Opens a block; text arrives as
                                             // thinking_delta and the signature
                                             // as signature_delta.
-                                            *current_thinking.lock().unwrap() =
+                                            *current_thinking.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                                 Some(OpenThinkingBlock {
                                                     text: thinking,
                                                     ..Default::default()
                                                 });
                                         }
                                         AnthropicContentBlockDelta::RedactedThinking { data } => {
-                                            *current_thinking.lock().unwrap() =
+                                            *current_thinking.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                                 Some(OpenThinkingBlock {
                                                     redacted_payload: Some(data),
                                                     ..Default::default()
@@ -777,8 +787,7 @@ impl ChatDriver for AnthropicChatDriver {
                                         }
                                         AnthropicDelta::InputJsonDelta { partial_json } => {
                                             input_json
-                                                .lock()
-                                                .unwrap()
+                                                .lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                                                 .entry(data.index)
                                                 .or_default()
                                                 .push_str(&partial_json);
@@ -786,7 +795,7 @@ impl ChatDriver for AnthropicChatDriver {
                                             // push_str (amortized O(total)) instead of
                                             // re-copying + re-boxing into a Value per delta
                                             // (O(n^2)). Parsed once at content_block_stop.
-                                            let mut current = current_tool_call.lock().unwrap();
+                                            let mut current = current_tool_call.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                             if let Some(ref mut tc) = *current {
                                                 append_tool_input_delta(tc, &partial_json);
                                             }
@@ -799,7 +808,7 @@ impl ChatDriver for AnthropicChatDriver {
                                                 "thinking",
                                                 &thinking,
                                             );
-                                            let mut open = current_thinking.lock().unwrap();
+                                            let mut open = current_thinking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                             open.get_or_insert_with(OpenThinkingBlock::default)
                                                 .text
                                                 .push_str(&thinking);
@@ -821,7 +830,7 @@ impl ChatDriver for AnthropicChatDriver {
                                                 signature_len = signature.len(),
                                                 "AnthropicDriver: received signature_delta from API"
                                             );
-                                            let mut open = current_thinking.lock().unwrap();
+                                            let mut open = current_thinking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                             open.get_or_insert_with(OpenThinkingBlock::default)
                                                 .signature = Some(signature);
                                             return Ok(LlmStreamEvent::TextDelta(String::new()));
@@ -830,7 +839,7 @@ impl ChatDriver for AnthropicChatDriver {
                                             // Kept on the raw text block: web search
                                             // citations carry an `encrypted_index`
                                             // the next turn sends back.
-                                            let mut blocks = response_content.lock().unwrap();
+                                            let mut blocks = response_content.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                             if let Some(Value::Object(block)) =
                                                 blocks.get_mut(&data.index)
                                             {
@@ -881,12 +890,12 @@ impl ChatDriver for AnthropicChatDriver {
 
                                 // Finalize current tool call if any
                                 {
-                                    let mut current = current_tool_call.lock().unwrap();
+                                    let mut current = current_tool_call.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                     if let Some(mut tc) = current.take() {
                                         // EVE-636: parse the accumulated JSON string exactly once.
                                         finalize_tool_arguments(&mut tc);
-                                        let mut accumulated = accumulated_tool_calls.lock().unwrap();
-                                        match current_is_member.lock().unwrap().take() {
+                                        let mut accumulated = accumulated_tool_calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        match current_is_member.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
                                             Some(Toolset::Computer) => {
                                                 crate::anthropic::computer_toolset::into_computer_call(
                                                     &mut tc,
@@ -912,7 +921,7 @@ impl ChatDriver for AnthropicChatDriver {
                                 let completed = stop.as_ref().and_then(|data| {
                                     let index = data.index;
                                     if let Some(partial_json) =
-                                        input_json.lock().unwrap().remove(&index)
+                                        input_json.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&index)
                                     {
                                         match serde_json::from_str(&partial_json) {
                                             Ok(input) => set_raw_block_field(
@@ -930,13 +939,11 @@ impl ChatDriver for AnthropicChatDriver {
                                     }
                                     if let Some(content_block) = &data.content_block {
                                         response_content
-                                            .lock()
-                                            .unwrap()
+                                            .lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                                             .insert(index, content_block.clone());
                                     }
                                     response_content
-                                        .lock()
-                                        .unwrap()
+                                        .lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                                         .get(&index)
                                         .cloned()
                                         .and_then(|value| serde_json::from_value(value).ok())
@@ -945,7 +952,7 @@ impl ChatDriver for AnthropicChatDriver {
                                 // A native web search's query is complete:
                                 // report it on the in-progress hosted call.
                                 if let Some(index) = stop.as_ref().map(|data| data.index) {
-                                    let mut blocks = response_content.lock().unwrap();
+                                    let mut blocks = response_content.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                     if let Some(event) = blocks
                                         .get_mut(&index)
                                         .and_then(crate::anthropic::web_search::hosted_call_at_stop)
@@ -954,7 +961,7 @@ impl ChatDriver for AnthropicChatDriver {
                                     }
                                 }
 
-                                let mut open = current_thinking.lock().unwrap();
+                                let mut open = current_thinking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 if let Some(mut block) = open.take() {
                                     match completed {
                                         Some(AnthropicCompletedContentBlock::Thinking {
@@ -1004,24 +1011,24 @@ impl ChatDriver for AnthropicChatDriver {
                                         if let Some(searches) = crate::anthropic::web_search::reported_searches(
                                             usage.server_tool_use.as_ref(),
                                         ) {
-                                            *web_search_requests.lock().unwrap() = searches;
+                                            *web_search_requests.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = searches;
                                         }
-                                        *output_tokens.lock().unwrap() = usage.output_tokens;
+                                        *output_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = usage.output_tokens;
                                         // Cache tokens may also appear in delta
                                         if usage.cache_read_input_tokens.is_some() {
-                                            *cache_read_tokens.lock().unwrap() =
+                                            *cache_read_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                                 usage.cache_read_input_tokens;
                                         }
                                         if usage.cache_creation_input_tokens.is_some() {
-                                            *cache_creation_tokens.lock().unwrap() =
+                                            *cache_creation_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                                 usage.cache_creation_input_tokens;
                                         }
                                         if let Some(split) = usage.cache_creation {
-                                            *cache_creation_1h_tokens.lock().unwrap() =
+                                            *cache_creation_1h_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                                 split.ephemeral_1h_input_tokens;
                                         }
                                         if usage.speed.is_some() {
-                                            *served_speed.lock().unwrap() = usage.speed;
+                                            *served_speed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = usage.speed;
                                         }
                                     }
 
@@ -1036,14 +1043,14 @@ impl ChatDriver for AnthropicChatDriver {
                                             "refusal" => "refusal",
                                             _ => "stop",
                                         };
-                                        *finish_reason.lock().unwrap() =
+                                        *finish_reason.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                             Some(normalized.to_string());
-                                        *raw_stop_reason.lock().unwrap() =
+                                        *raw_stop_reason.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                                             Some(stop_reason.clone());
 
                                         if stop_reason == "tool_use" {
                                             let tool_calls =
-                                                accumulated_tool_calls.lock().unwrap().clone();
+                                                accumulated_tool_calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                                             if !tool_calls.is_empty() {
                                                 return Ok(LlmStreamEvent::ToolCalls(tool_calls));
                                             }
@@ -1053,13 +1060,12 @@ impl ChatDriver for AnthropicChatDriver {
                                 Ok(LlmStreamEvent::TextDelta(String::new()))
                             }
                             "message_stop" => {
-                                let in_tokens = *input_tokens.lock().unwrap();
-                                let out_tokens = *output_tokens.lock().unwrap();
-                                let cache_read = *cache_read_tokens.lock().unwrap();
-                                let cache_creation = *cache_creation_tokens.lock().unwrap();
+                                let in_tokens = *input_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                let out_tokens = *output_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                let cache_read = *cache_read_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                let cache_creation = *cache_creation_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 let content = response_content
-                                    .lock()
-                                    .unwrap()
+                                    .lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                                     .values()
                                     .cloned()
                                     .collect::<Vec<_>>();
@@ -1071,17 +1077,17 @@ impl ChatDriver for AnthropicChatDriver {
                                 // Calls run only on a `tool_use` stop. Any other
                                 // stop (`max_tokens`, `refusal`, none at all)
                                 // discards what the model started: count it.
-                                let stop = raw_stop_reason.lock().unwrap().clone();
-                                thread.lock().unwrap().complete(
-                                    response_id.lock().unwrap().as_deref(),
+                                let stop = raw_stop_reason.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                                thread.lock().unwrap_or_else(std::sync::PoisonError::into_inner).complete(
+                                    response_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_deref(),
                                     stop.as_deref(),
                                     &content,
                                 );
                                 let tool_calls_dropped = if stop.as_deref() == Some("tool_use") {
                                     0
                                 } else {
-                                    let started = accumulated_tool_calls.lock().unwrap().len()
-                                        + usize::from(current_tool_call.lock().unwrap().is_some());
+                                    let started = accumulated_tool_calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
+                                        + usize::from(current_tool_call.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some());
                                     u32::try_from(started).unwrap_or(u32::MAX)
                                 };
                                 everruns_contracts::llm_telemetry::warn_tool_calls_dropped(
@@ -1092,7 +1098,7 @@ impl ChatDriver for AnthropicChatDriver {
                                 );
 
                                 let searches = crate::anthropic::web_search::search_count(
-                                    *web_search_requests.lock().unwrap(),
+                                    *web_search_requests.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
                                     &content,
                                 );
 
@@ -1104,22 +1110,21 @@ impl ChatDriver for AnthropicChatDriver {
                                     metadata.cache_read_tokens = cache_read;
                                     metadata.cache_creation_tokens = cache_creation;
                                     metadata.cache_creation_1h_tokens =
-                                        *cache_creation_1h_tokens.lock().unwrap();
-                                    metadata.service_tier = served_tier(served_speed.lock().unwrap().as_deref());
+                                        *cache_creation_1h_tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    metadata.service_tier = served_tier(served_speed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_deref());
                                     metadata.model = Some(model);
-                                    metadata.response_model = response_model.lock().unwrap().clone();
+                                    metadata.response_model = response_model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                                     // `None` when no `stop_reason` arrived: kept
                                     // distinct from an explicit stop.
                                     metadata.finish_reason =
-                                        finish_reason.lock().unwrap().clone();
+                                        finish_reason.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                                     metadata.provider_finish_reason = stop;
                                     metadata.tool_calls_dropped = tool_calls_dropped;
                                     metadata.retry_metadata = retry_metadata_for_done
                                         .map(|arc| (*arc).clone());
-                                    metadata.response_id = response_id.lock().unwrap().clone();
+                                    metadata.response_id = response_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                                     metadata.cache_diagnostics = diagnostics_payload
-                                        .lock()
-                                        .unwrap()
+                                        .lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                                         .clone();
                                     metadata.web_citations =
                                         crate::anthropic::web_search::citations(&content);
@@ -1140,7 +1145,7 @@ impl ChatDriver for AnthropicChatDriver {
                                 })))
                             }
                             "error" => {
-                                thread.lock().unwrap().invalidate();
+                                thread.lock().unwrap_or_else(std::sync::PoisonError::into_inner).invalidate();
                                 Ok(LlmStreamEvent::Error(
                                     format!("Anthropic stream error: {}", event.data).into(),
                                 ))
@@ -1156,7 +1161,7 @@ impl ChatDriver for AnthropicChatDriver {
                         }
                     }
                     Err(e) => {
-                        thread.lock().unwrap().invalidate();
+                        thread.lock().unwrap_or_else(std::sync::PoisonError::into_inner).invalidate();
                         Ok(LlmStreamEvent::Error(format!("Stream error: {}", e).into()))
                     },
                 }

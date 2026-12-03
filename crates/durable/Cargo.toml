@@ -26,6 +26,9 @@ categories = ["asynchronous", "database", "development-tools"]
 # manifest's [[bench]] targets resolve.
 exclude = ["benches/checkpoints/", "benches/baseline.jsonl"]
 
+[lints]
+workspace = true
+
 [dependencies]
 # Decision: no `everruns-*` normal dependencies. This crate is a generic
 # durable-execution engine; agent/turn semantics live in the worker and server.

@@ -14,7 +14,7 @@ pub async fn register_bench_worker<S: WorkflowEventStore + ?Sized>(
     worker_id: &str,
     activity_type: &str,
 ) {
-    store
+    if let Err(err) = store
         .register_worker(WorkerInfo {
             id: worker_id.to_string(),
             worker_group: Some("bench".to_string()),
@@ -34,5 +34,7 @@ pub async fn register_bench_worker<S: WorkflowEventStore + ?Sized>(
             avg_task_duration_ms: None,
         })
         .await
-        .expect("failed to register benchmark worker");
+    {
+        panic!("failed to register benchmark worker: {err}");
+    }
 }

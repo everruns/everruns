@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Workflow throughput benchmark
 //!
 //! Tests the target scenario: thousands of parallel workflows,

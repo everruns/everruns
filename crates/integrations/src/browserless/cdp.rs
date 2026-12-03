@@ -730,7 +730,7 @@ impl CdpSession {
     /// Type text into a specific element (focus + type).
     pub async fn type_into_selector(&mut self, selector: &str, text: &str) -> Result<(), String> {
         // Focus the element
-        let selector_js = serde_json::to_string(selector).unwrap();
+        let selector_js = Value::from(selector);
         self.send_command(
             "Runtime.evaluate",
             json!({
@@ -814,7 +814,7 @@ impl CdpSession {
         selector: &str,
         timeout_ms: u64,
     ) -> Result<(), String> {
-        let selector_js = serde_json::to_string(selector).unwrap();
+        let selector_js = Value::from(selector);
         let result = self
             .send_command(
                 "Runtime.evaluate",

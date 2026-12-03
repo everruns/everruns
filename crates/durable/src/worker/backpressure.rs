@@ -153,7 +153,7 @@ pub struct BackpressureState {
     current_load: AtomicUsize,
     max_concurrency: usize,
     accepting_tasks: AtomicBool,
-    backpressure_reason: std::sync::RwLock<Option<String>>,
+    backpressure_reason: parking_lot::RwLock<Option<String>>,
     /// Current memory usage in bytes (updated by resource monitor)
     memory_used_bytes: AtomicU64,
     /// Current CPU usage stored as f64 bits (updated by resource monitor)
@@ -174,7 +174,7 @@ impl BackpressureState {
             current_load: AtomicUsize::new(0),
             max_concurrency,
             accepting_tasks: AtomicBool::new(true),
-            backpressure_reason: std::sync::RwLock::new(None),
+            backpressure_reason: parking_lot::RwLock::new(None),
             memory_used_bytes: AtomicU64::new(0),
             cpu_usage_bits: AtomicU64::new(0),
             resource_pressure: AtomicBool::new(false),
@@ -200,7 +200,7 @@ impl BackpressureState {
             // If accepting, check if we should stop (high watermark)
             if load_ratio >= self.config.high_watermark {
                 self.accepting_tasks.store(false, Ordering::Relaxed);
-                *self.backpressure_reason.write().unwrap() = Some(format!(
+                *self.backpressure_reason.write() = Some(format!(
                     "load ratio {:.1}% exceeds high watermark",
                     load_ratio * 100.0
                 ));
@@ -211,7 +211,7 @@ impl BackpressureState {
             // If not accepting, check if we should resume (low watermark)
             if load_ratio <= self.config.low_watermark {
                 self.accepting_tasks.store(true, Ordering::Relaxed);
-                *self.backpressure_reason.write().unwrap() = None;
+                *self.backpressure_reason.write() = None;
                 return true;
             }
             false
@@ -253,7 +253,7 @@ impl BackpressureState {
             let resume_threshold = (threshold as f64 * RESOURCE_RESUME_FACTOR) as u64;
             if !was_pressured && mem >= threshold as u64 {
                 self.resource_pressure.store(true, Ordering::Relaxed);
-                *self.backpressure_reason.write().unwrap() = Some(format!(
+                *self.backpressure_reason.write() = Some(format!(
                     "memory {:.0} MB exceeds threshold {:.0} MB",
                     mem as f64 / 1_048_576.0,
                     threshold as f64 / 1_048_576.0,
@@ -270,7 +270,7 @@ impl BackpressureState {
             let resume_threshold = threshold * RESOURCE_RESUME_FACTOR;
             if !was_pressured && cpu >= threshold {
                 self.resource_pressure.store(true, Ordering::Relaxed);
-                *self.backpressure_reason.write().unwrap() = Some(format!(
+                *self.backpressure_reason.write() = Some(format!(
                     "CPU {:.1}% exceeds threshold {:.1}%",
                     cpu * 100.0,
                     threshold * 100.0,
@@ -287,7 +287,7 @@ impl BackpressureState {
             self.resource_pressure.store(false, Ordering::Relaxed);
             // Only clear reason if task-load backpressure isn't also active
             if self.accepting_tasks.load(Ordering::Relaxed) {
-                *self.backpressure_reason.write().unwrap() = None;
+                *self.backpressure_reason.write() = None;
             }
         }
         false
@@ -315,7 +315,7 @@ impl BackpressureState {
 
     /// Get the backpressure reason (if any)
     pub fn backpressure_reason(&self) -> Option<String> {
-        self.backpressure_reason.read().unwrap().clone()
+        self.backpressure_reason.read().clone()
     }
 
     /// Record that a task has been started
@@ -337,7 +337,7 @@ impl BackpressureState {
     /// Force the worker to stop accepting tasks
     pub fn pause(&self, reason: &str) {
         self.accepting_tasks.store(false, Ordering::Relaxed);
-        *self.backpressure_reason.write().unwrap() = Some(reason.to_string());
+        *self.backpressure_reason.write() = Some(reason.to_string());
     }
 
     /// Resume accepting tasks (if below low watermark and no resource pressure)
@@ -346,7 +346,7 @@ impl BackpressureState {
             && !self.resource_pressure.load(Ordering::Relaxed)
         {
             self.accepting_tasks.store(true, Ordering::Relaxed);
-            *self.backpressure_reason.write().unwrap() = None;
+            *self.backpressure_reason.write() = None;
         }
     }
 

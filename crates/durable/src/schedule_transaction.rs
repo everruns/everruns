@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, OwnedMappedMutexGuard, OwnedMutexGuard};
 
 type SharedConnection = Arc<Mutex<Option<PoolConnection<Postgres>>>>;
 #[derive(Clone)]
@@ -41,14 +41,14 @@ pub async fn scope<F: Future>(
 }
 pub(crate) enum ScheduleConnection {
     Owned(PoolConnection<Postgres>),
-    Shared(OwnedMutexGuard<Option<PoolConnection<Postgres>>>),
+    Shared(OwnedMappedMutexGuard<Option<PoolConnection<Postgres>>, PoolConnection<Postgres>>),
 }
 impl Deref for ScheduleConnection {
     type Target = PgConnection;
     fn deref(&self) -> &PgConnection {
         match self {
             Self::Owned(connection) => connection,
-            Self::Shared(guard) => guard.as_ref().expect("checked open transaction"),
+            Self::Shared(guard) => guard,
         }
     }
 }
@@ -56,7 +56,7 @@ impl DerefMut for ScheduleConnection {
     fn deref_mut(&mut self) -> &mut PgConnection {
         match self {
             Self::Owned(connection) => connection,
-            Self::Shared(guard) => guard.as_mut().expect("checked open transaction"),
+            Self::Shared(guard) => guard,
         }
     }
 }
@@ -70,11 +70,8 @@ pub(crate) async fn connection(pool: &PgPool) -> Result<ScheduleConnection, sqlx
             ));
         }
         let guard = scope.connection.lock_owned().await;
-        if guard.is_none() {
-            return Err(sqlx::Error::Protocol(
-                "Schedule transaction is closed".into(),
-            ));
-        }
+        let guard = OwnedMutexGuard::try_map(guard, Option::as_mut)
+            .map_err(|_| sqlx::Error::Protocol("Schedule transaction is closed".into()))?;
         return Ok(ScheduleConnection::Shared(guard));
     }
     Ok(ScheduleConnection::Owned(pool.acquire().await?))

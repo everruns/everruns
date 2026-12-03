@@ -1,10 +1,11 @@
+use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rustc-check-cfg=cfg(everruns_has_workspace_docs)");
 
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set");
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
     let docs_dir = Path::new(&manifest_dir).join("../../docs");
 
     println!("cargo:rerun-if-changed={}", docs_dir.display());
@@ -12,31 +13,32 @@ fn main() {
         println!("cargo:rustc-cfg=everruns_has_workspace_docs");
     }
 
-    embed_platform_skills(Path::new(&manifest_dir));
+    embed_platform_skills(Path::new(&manifest_dir))?;
     let mut files = Vec::new();
     if docs_dir.is_dir() {
-        collect_files(&docs_dir, &mut files);
+        collect_files(&docs_dir, &mut files)?;
     }
     files.sort();
     let mut embedded = String::from("&[\n");
     for path in files {
         if path.extension().is_some_and(|e| e == "md") {
-            let name = path.strip_prefix(&docs_dir).unwrap().to_str().unwrap();
-            let text = fs::read_to_string(&path).expect("documentation must be UTF-8");
+            let name = path
+                .strip_prefix(&docs_dir)?
+                .to_str()
+                .ok_or("documentation path must be UTF-8")?;
+            let text = fs::read_to_string(&path)?;
             embedded.push_str(&format!("({name:?},{text:?}),\n"));
         }
     }
     embedded.push(']');
-    fs::write(
-        PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("knowledge_docs.rs"),
-        embedded,
-    )
-    .expect("embed knowledge docs");
+    let out_dir = std::env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?;
+    fs::write(PathBuf::from(out_dir).join("knowledge_docs.rs"), embedded)?;
+    Ok(())
 }
 
 /// Keep product skills in their authored tree, shared with the MCP catalog.
 /// Like embedded docs, workspace skills are absent in standalone crate builds.
-fn embed_platform_skills(manifest_dir: &Path) {
+fn embed_platform_skills(manifest_dir: &Path) -> Result<(), Box<dyn Error>> {
     println!("cargo:rustc-check-cfg=cfg(everruns_has_workspace_skills)");
     let root = manifest_dir.join("../../skills");
     println!("cargo:rerun-if-changed={}", root.display());
@@ -49,35 +51,41 @@ fn embed_platform_skills(manifest_dir: &Path) {
             dir.join("SKILL.md").is_file(),
             "missing platform skill: everruns"
         );
-        collect_files(&dir, &mut files);
+        collect_files(&dir, &mut files)?;
     }
     files.sort();
     let mut source = String::from("&[\n");
     for path in files {
-        let relative = path.strip_prefix(&root).unwrap().to_str().unwrap();
-        let content = fs::read_to_string(&path).expect("platform skill files are UTF-8");
+        let relative = path
+            .strip_prefix(&root)?
+            .to_str()
+            .ok_or("platform skill path must be UTF-8")?;
+        let content = fs::read_to_string(&path)?;
         source.push_str(&format!("({relative:?}, {content:?}),\n"));
     }
     source.push_str("]\n");
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("platform_skills.rs");
-    fs::write(out, source).expect("write embedded platform skills");
+    let out_dir = std::env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?;
+    let out = PathBuf::from(out_dir).join("platform_skills.rs");
+    fs::write(out, source)?;
+    Ok(())
 }
 
-fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) {
+fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={}", dir.display());
-    for entry in fs::read_dir(dir).expect("read platform skill directory") {
-        let entry = entry.expect("read platform skill entry");
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
         let path = entry.path();
-        let kind = entry.file_type().expect("read platform skill file type");
+        let kind = entry.file_type()?;
         assert!(
             !kind.is_symlink(),
             "platform skill symlink: {}",
             path.display()
         );
         if kind.is_dir() {
-            collect_files(&path, files);
+            collect_files(&path, files)?;
         } else if kind.is_file() {
             files.push(path);
         }
     }
+    Ok(())
 }
