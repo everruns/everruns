@@ -124,6 +124,12 @@ pub trait OrgMaterial: Send + Sync {
         let _ = session;
         None
     }
+    /// The input message of the turn `session` has open, from its own
+    /// record, whoever sent it; `None` when no turn is open.
+    fn open_turn(&self, session: SessionId) -> Option<everruns_contracts::typed_id::MessageId> {
+        let _ = session;
+        None
+    }
     /// The person who sent `message` in `session`, with that message, from
     /// the session's own record (`senders.rs`); `None` when no person did.
     fn message_actor(

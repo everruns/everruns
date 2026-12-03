@@ -134,6 +134,19 @@ impl SessionTokenSigner {
         group: Option<String>,
         actor: Option<SessionActor>,
     ) -> Result<String> {
+        let turn = actor.as_ref().and_then(|actor| actor.turn.clone());
+        self.sign_for_turn(request, group, actor, turn)
+    }
+
+    /// Sign a token for one call of turn `turn` (its input message), opened
+    /// by `actor` or by no person.
+    pub fn sign_for_turn(
+        &self,
+        request: &SessionTokenRequest,
+        group: Option<String>,
+        actor: Option<SessionActor>,
+        turn: Option<String>,
+    ) -> Result<String> {
         let now = now_secs();
         let claims = SessionTokenClaims {
             iss: self.issuer.clone(),
@@ -142,6 +155,7 @@ impl SessionTokenSigner {
             cap: request.capability_id.clone(),
             grp: group,
             act: actor,
+            turn,
             iat: now,
             exp: now + SESSION_TOKEN_TTL_SECS,
             jti: uuid::Uuid::now_v7().to_string(),
@@ -391,6 +405,7 @@ mod tests {
             cap: CAP.into(),
             grp: None,
             act: None,
+            turn: None,
             iat: past,
             exp: past + 60,
             jti: "j".into(),

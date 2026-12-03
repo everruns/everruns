@@ -555,6 +555,35 @@ mod credentials_server {
             json!({ "server_prefix": "my_notes", "provider": "mcp_oauth_notes", "acts_as": "user" })
         );
         assert_eq!(act.as_ref(), Some(&open));
+        assert_eq!(fixture.turns.lock()[0], open.turn);
+    }
+
+    /// A turn no person opened (a channel message, a trigger) still names
+    /// its message, so the control plane finds the invocation an agent-acting
+    /// grant resolves through, as for a v1 worker (2026-12-03: Housekeeping's
+    /// GitHub server, acting as the service, got no token on v2).
+    #[tokio::test]
+    async fn an_mcp_grant_token_names_a_turn_no_person_opened() {
+        let fixture = Fixture::new(
+            CREDENTIALS,
+            URL,
+            &[(CREDENTIAL_TOOL, json!({ "ok": "svc-t0k" }))],
+        );
+        let session = SessionId::new();
+        let message = MessageId::new();
+        fixture.executor.open_turns.lock().insert(session, message);
+        let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
+        let token = lookups
+            .open_turn_mcp_token(session, "github", "mcp_oauth_github", "service")
+            .await
+            .unwrap();
+        assert_eq!(token.as_deref(), Some("svc-t0k"));
+        let (_, _, act) = &fixture.asked.lock()[0];
+        assert_eq!(act, &None, "no person is named");
+        assert_eq!(
+            fixture.turns.lock()[0].as_deref(),
+            Some(message.uuid().to_string().as_str())
+        );
     }
 }
 

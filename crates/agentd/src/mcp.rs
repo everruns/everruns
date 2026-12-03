@@ -623,12 +623,17 @@ impl OrgMcp {
             .ok_or_else(|| anyhow::anyhow!("session token for a session not running here"))?;
         // The person comes from the session's own record of who sent the
         // turn's message, never from the turn's tools (THREAT[TM-AGENT-017]).
-        let actor = match acting {
-            Acting::Open => material.turn_actor(session),
-            Acting::Message(message) => material.message_actor(session, message),
-            Acting::NoOne => None,
+        // The turn is named even when no person opened it (a channel
+        // message, a trigger): lookups that act as the agent find its
+        // invocation through it, as a v1 worker's do.
+        let (actor, turn) = match acting {
+            Acting::Open => (material.turn_actor(session), material.open_turn(session)),
+            Acting::Message(message) => (material.message_actor(session, message), Some(message)),
+            Acting::NoOne => (None, None),
         };
-        self.signer(&material)?.sign_as(request, Some(org), actor)
+        let turn = turn.map(|message| message.uuid().to_string());
+        self.signer(&material)?
+            .sign_for_turn(request, Some(org), actor, turn)
     }
 }
 

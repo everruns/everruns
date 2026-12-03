@@ -344,6 +344,47 @@ async fn expired_grants_are_settled_and_replaced() {
     assert_eq!(cp.balance(ORG) + cp.outstanding(ORG), 10_000_000);
 }
 
+/// A grant that expires while a turn runs is replaced before the turn's
+/// next provider call gives up, however slowly the control plane answers:
+/// the turn waits instead of ending as out of money (2026-12-03: a
+/// Housekeeping turn ended with "0.03 usd spent reached the 1.00 usd
+/// limit" on an org with no usage policy, while prod's allowance answers
+/// took 2 s each).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_expiring_mid_turn_waits_for_a_slow_replacement() {
+    let cp = FakeCp::start().await.unwrap();
+    cp.set_balance(ORG, 10_000_000);
+    cp.set_grant_ttl_ms(1_500);
+    let mut fleet = Fleet::start_with(Some(cp.url.clone())).await;
+    fleet.executor(1);
+    // Two provider calls (a tool, then the answer), each 3 s.
+    let mut slow = everruns_agentd_testkit::definition("slow").unwrap();
+    slow["name"] = json!("helper");
+    let first = json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": slow });
+    let ack = cp
+        .push_config(&fleet.base(), ORG, &update(1, 1, 0, vec![first]))
+        .await
+        .unwrap();
+    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    let session = create(&fleet, 0).await;
+    fleet.say(&session, "go").await;
+    fleet
+        .until("the turn is running", || async {
+            types(&fleet.events(&session).await).contains(&"turn.started")
+        })
+        .await;
+    // The first grant expires during the first call; its replacement
+    // takes 4 s (under the shard's 5 s request timeout), seconds the call
+    // on the executor never used to wait.
+    cp.set_allowance_delay_ms(4_000);
+    fleet.turns(&session, 1).await;
+    let events = fleet.events(&session).await;
+    let kinds = types(&events);
+    assert!(!kinds.contains(&"budget.exhausted"), "{kinds:?}");
+    assert!(kinds.contains(&"turn.completed"), "{kinds:?}");
+    assert_eq!(generations(&events), 2, "{kinds:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delayed_feed_arrives_once_across_a_leader_change() {
     let (mut fleet, cp) = setup(10_000_000).await;

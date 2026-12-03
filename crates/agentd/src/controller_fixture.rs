@@ -41,6 +41,8 @@ struct Echo {
     answer: Value,
     asked: Arc<Mutex<Vec<Call>>>,
     actor: Option<SessionActor>,
+    turn: Option<String>,
+    turns: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 #[async_trait]
@@ -58,6 +60,7 @@ impl Tool for Echo {
         self.asked
             .lock()
             .push((self.name.clone(), arguments, self.actor.clone()));
+        self.turns.lock().push(self.turn.clone());
         ToolExecutionResult::success(Value::String(self.answer.to_string()))
     }
 }
@@ -66,6 +69,7 @@ struct Service {
     definition: InjectedCapabilityDefinition,
     tools: Vec<(String, Value)>,
     asked: Arc<Mutex<Vec<Call>>>,
+    turns: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 #[async_trait]
@@ -83,6 +87,8 @@ impl InjectedCapabilityService for Service {
                     answer: answer.clone(),
                     asked: self.asked.clone(),
                     actor: session.claims.act.clone(),
+                    turn: session.claims.turn().map(str::to_owned),
+                    turns: self.turns.clone(),
                 })
             })
             .collect())
@@ -155,6 +161,8 @@ pub(crate) struct Executor {
     url: String,
     /// Each session's open turn's person.
     pub open: Mutex<HashMap<SessionId, SessionActor>>,
+    /// Each session's open turn's message, when no person sent it.
+    pub open_turns: Mutex<HashMap<SessionId, MessageId>>,
     /// Who sent each message.
     pub senders: Mutex<HashMap<MessageId, String>>,
     mcp: OnceLock<Arc<OrgMcp>>,
@@ -177,6 +185,14 @@ impl OrgMaterial for Executor {
     fn turn_actor(&self, session: SessionId) -> Option<SessionActor> {
         self.open.lock().get(&session).cloned()
     }
+    fn open_turn(&self, session: SessionId) -> Option<MessageId> {
+        let open = self.open.lock();
+        let person = open.get(&session).and_then(|actor| actor.turn.as_deref());
+        person
+            .and_then(|turn| uuid::Uuid::parse_str(turn).ok())
+            .map(MessageId::from_uuid)
+            .or_else(|| self.open_turns.lock().get(&session).copied())
+    }
     fn message_actor(&self, _: SessionId, message: MessageId) -> Option<SessionActor> {
         self.senders.lock().get(&message).map(|sub| SessionActor {
             sub: sub.clone(),
@@ -196,6 +212,8 @@ pub(crate) struct Fixture {
     pub executor: Arc<Executor>,
     pub material: Weak<dyn OrgMaterial>,
     pub asked: Arc<Mutex<Vec<Call>>>,
+    /// Each call's token turn (`SessionTokenClaims::turn`).
+    pub turns: Arc<Mutex<Vec<Option<String>>>>,
     _kept: Arc<dyn OrgMaterial>,
 }
 
@@ -207,6 +225,7 @@ impl Fixture {
         )
         .unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));
+        let turns = Arc::new(Mutex::new(Vec::new()));
         let endpoint = Arc::new(Endpoint {
             name: name.to_owned(),
             url: url.to_owned(),
@@ -222,6 +241,7 @@ impl Fixture {
                     .map(|(tool, answer)| ((*tool).to_owned(), answer.clone()))
                     .collect(),
                 asked: asked.clone(),
+                turns: turns.clone(),
             },
             verifier: SessionTokenVerifier::from_jwks(&signer.jwks(), vec![signer.issuer().into()])
                 .unwrap(),
@@ -230,6 +250,7 @@ impl Fixture {
             name: name.to_owned(),
             url: url.to_owned(),
             open: Mutex::default(),
+            open_turns: Mutex::default(),
             senders: Mutex::default(),
             mcp: OnceLock::new(),
         });
@@ -242,6 +263,7 @@ impl Fixture {
             executor,
             material,
             asked,
+            turns,
             _kept: kept,
         }
     }

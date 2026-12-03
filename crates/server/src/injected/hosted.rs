@@ -161,6 +161,28 @@ impl InjectedCapabilityService for HostedService {
 
 /// Poppy calls made here, with the session owner's keys and Session Tokens
 /// that never leave the control plane. Same answers as a shard's.
+/// A v1 command's `acting_user` and `input_message_id` from a session
+/// token: the turn's person when one opened it, and the turn itself either
+/// way.
+///
+/// Decision (2026-12-03): the turn is bound even when no person opened it
+/// (a channel message, a trigger). A v1 worker names its invocation for
+/// every turn, and the lookups that act as the agent (an MCP server acting
+/// as the service, the agent's GitHub token) find the responder through
+/// it; without it Housekeeping's GitHub server on v2 got no token at all.
+fn bind_turn(
+    params: &mut Value,
+    actor: Option<&everruns_contracts::runtime::capabilities::injected::SessionActor>,
+    turn: Option<&str>,
+) {
+    if let Some(actor) = actor {
+        params["acting_user"] = Value::String(actor.sub.clone());
+    }
+    if let Some(turn) = turn {
+        params["input_message_id"] = Value::String(turn.to_owned());
+    }
+}
+
 pub mod poppy {
     use super::*;
     use crate::domains::data_plane::calls::POPPY_CALL;
@@ -629,6 +651,7 @@ pub mod platform {
         org: OrgId,
         session: SessionId,
         actor: Option<SessionActor>,
+        turn: Option<String>,
     }
 
     impl Command {
@@ -689,12 +712,7 @@ pub mod platform {
                         "acting_user": Value::Null,
                         "input_message_id": Value::Null,
                     });
-                    if let Some(actor) = &self.actor {
-                        params["acting_user"] = Value::String(actor.sub.clone());
-                        if let Some(turn) = &actor.turn {
-                            params["input_message_id"] = Value::String(turn.clone());
-                        }
-                    }
+                    bind_turn(&mut params, self.actor.as_ref(), self.turn.as_deref());
                     (SESSION_CREATION, params)
                 }
                 "save_script" => {
@@ -706,12 +724,7 @@ pub mod platform {
                     for key in ["name", "description", "input_schema", "body"] {
                         params[key] = arguments.get(key).cloned().unwrap_or(Value::Null);
                     }
-                    if let Some(actor) = &self.actor {
-                        params["acting_user"] = Value::String(actor.sub.clone());
-                        if let Some(turn) = &actor.turn {
-                            params["input_message_id"] = Value::String(turn.clone());
-                        }
-                    }
+                    bind_turn(&mut params, self.actor.as_ref(), self.turn.as_deref());
                     (AGENT_SCRIPT_SAVE, params)
                 }
                 _ => return None,
@@ -834,6 +847,7 @@ pub mod platform {
                 org: HostedService::org(session)?,
                 session: SessionId::from_uuid(session.session_id),
                 actor: session.claims.act.clone(),
+                turn: session.claims.turn().map(str::to_owned),
             })])
         }
 
@@ -1148,6 +1162,7 @@ pub mod credentials {
         org: OrgId,
         session: SessionId,
         actor: Option<SessionActor>,
+        turn: Option<String>,
     }
 
     fn text(answer: Value) -> ToolExecutionResult {
@@ -1187,12 +1202,7 @@ pub mod credentials {
             params["session_id"] = Value::String(self.session.to_string());
             params["acting_user"] = Value::Null;
             params["input_message_id"] = Value::Null;
-            if let Some(actor) = &self.actor {
-                params["acting_user"] = Value::String(actor.sub.clone());
-                if let Some(turn) = &actor.turn {
-                    params["input_message_id"] = Value::String(turn.clone());
-                }
-            }
+            bind_turn(&mut params, self.actor.as_ref(), self.turn.as_deref());
             match self.calls.answer(self.org, call, params).await {
                 Ok(Answer::Value(value)) => text(serde_json::json!({ "ok": value })),
                 Ok(Answer::Error { kind, message }) => {
@@ -1244,6 +1254,7 @@ pub mod credentials {
                 org: HostedService::org(session)?,
                 session: SessionId::from_uuid(session.session_id),
                 actor: session.claims.act.clone(),
+                turn: session.claims.turn().map(str::to_owned),
             })])
         }
 
