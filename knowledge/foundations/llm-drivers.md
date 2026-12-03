@@ -105,8 +105,10 @@ bounded retries. See [Engine parking](../framework/engine-durable-sessions.md#pa
 The driver supplies a pure request projection using the same endpoint/model/feature
 selection as serialization. Runtime budgeting does not assume that serving a
 vendor's model implies supporting that vendor's inline protocol. Bound providers
-forward their real endpoint; wrappers preserve both projection and summarization
-refusal. The default remains conservative for open extensions. Exact SPI types
+forward their real endpoint; wrappers preserve projection, local-summary policy
+filtering and summarization refusal. Provider-owned summary policy stays typed
+inside the driver; see [compaction](../runtime-resources/compaction.md#local-summary-request-policy).
+The default remains conservative for open extensions. Exact SPI types
 live in [request projection](../../crates/contracts/src/request_projection.rs).
 
 [Completion outcomes](../../crates/contracts/src/completion_outcome.rs) normalize

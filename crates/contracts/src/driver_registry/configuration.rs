@@ -242,6 +242,23 @@ pub struct LlmCallConfig {
 }
 
 impl LlmCallConfig {
+    /// Start an independent history summary on the same bound provider.
+    /// Only same-model cache policy is portable here; provider-owned options
+    /// belong in [`ChatDriver::history_summary_config`]. Cache resource names
+    /// are conversation state, so they never enter a new summary transcript.
+    pub fn for_history_summary(&self, model: &str) -> Self {
+        let mut summary = Self::new(model);
+        if self.model == model {
+            summary.prompt_cache = self.prompt_cache.as_ref().map(|cache| PromptCacheConfig {
+                enabled: cache.enabled,
+                strategy: cache.strategy,
+                retention: cache.retention,
+                gemini_cached_content: None,
+            });
+        }
+        summary
+    }
+
     /// Create a config for `model`, leaving every other knob at its default.
     pub fn new(model: impl Into<String>) -> Self {
         Self {

@@ -43,6 +43,25 @@ Fallback reasons, replay provenance and observed compaction blocks live in a
 not in provider call configuration. Generation events retain these observations;
 provider options contain only options the provider can use.
 
+## Local summary request policy
+
+Local summaries carry raw history, so an explicit data-handling policy must
+survive a same-model call on the same configured provider. The
+[driver contract](../../crates/contracts/src/driver_registry.rs) owns a pure
+policy projection; typed cache policy is shared and provider-specific policy
+stays in its driver. The [OpenRouter projection](../../crates/drivers/drivers/src/openrouter/request_ext.rs)
+resolves existing preset precedence before selecting its narrow policy fields.
+The Gemini driver likewise preserves its typed interaction-storage preference,
+without restoring an interaction ID or treating it as a logging/training policy.
+Changing the summary model opts out of inheritance. Summarizer budgets remain
+independent, and tools, arbitrary options, per-call headers and conversation
+state do not propagate. Native compaction is unchanged.
+
+The [offline wire regression](../../crates/everruns/tests/host/integration/summary_policy_wire.rs)
+drives the public runtime through actual local compaction. It establishes the
+request shape and model/provider isolation, not a provider's actual retention
+or an assertion about historical Cloud storage.
+
 ## Inspection and defaults
 
 The shared Base preset supplies compaction to its children; Framework's
