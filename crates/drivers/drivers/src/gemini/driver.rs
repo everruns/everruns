@@ -586,6 +586,30 @@ impl GeminiChatDriver {
 
 #[async_trait]
 impl ChatDriver for GeminiChatDriver {
+    fn history_summary_config(
+        &self,
+        _endpoint: &everruns_contracts::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        use super::options::{GEMINI_INTERACTIONS_OPTION_KEY, GeminiInteractionOptions};
+        let mut summary = source.for_history_summary(model);
+        if source.model == model
+            && source
+                .driver_options
+                .contains_key(GEMINI_INTERACTIONS_OPTION_KEY)
+        {
+            let storage = GeminiInteractionOptions::for_call(source)?;
+            // Conversation storage policy is independent of interaction IDs.
+            // Select the supported boolean, never other per-call options.
+            summary.driver_options.insert(
+                GEMINI_INTERACTIONS_OPTION_KEY.into(),
+                json!({"store": storage.store}),
+            );
+        }
+        Ok(summary)
+    }
+
     fn tool_request_projection(
         &self,
         _endpoint: &everruns_contracts::ProviderEndpoint,

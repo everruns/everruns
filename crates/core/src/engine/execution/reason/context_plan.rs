@@ -173,6 +173,7 @@ pub(super) struct Planner<'a> {
     pub provider: &'a str,
     pub provider_id: &'a str,
     pub model: &'a str,
+    pub source_config: &'a LlmCallConfig,
     pub reason: crate::events::CompactionReason,
     /// Fixed for the whole operation; arrivals after this remain in the suffix.
     pub source_sequence: i64,
@@ -750,12 +751,16 @@ impl Planner<'_> {
                 candidate.model = MODEL.to_string();
                 candidate
             } else {
-                let mut config = LlmCallConfig::new(
-                    self.policy
-                        .settings()
-                        .summarization_model
-                        .unwrap_or_else(|| self.model.to_string()),
-                );
+                let model = self
+                    .policy
+                    .settings()
+                    .summarization_model
+                    .unwrap_or_else(|| self.model.to_string());
+                let mut config = self.driver.history_summary_config(
+                    &everruns_contracts::ProviderEndpoint::default(),
+                    self.source_config,
+                    &model,
+                )?;
                 config
                     .metadata
                     .insert("session_id".into(), self.session_id.to_string());

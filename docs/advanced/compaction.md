@@ -11,6 +11,18 @@ Internal summary calls use the model's default sampling settings, including on
 reasoning models that do not accept a temperature parameter. Summaries can vary
 between runs; verify consequential details against the original journal.
 
+Local summaries on the same model and configured provider retain explicit
+prompt-cache enablement, strategy and retention. OpenRouter summaries also
+retain data-collection/ZDR policy and upstream provider selection, including
+policy presets and BYOK restrictions. Gemini retains its explicit Interactions
+conversation-storage preference (`gemini_stateless` sets `store: false`); this
+does not control provider logging or training. A different `summarization.model` starts
+with independent request settings. Summary output limits still take precedence;
+tools, plugins, model fallbacks, arbitrary driver options, per-call headers and
+conversation/cache resource identifiers are never inherited. Provider-native
+compaction keeps its existing behavior. These controls describe the request;
+they do not independently verify a provider's retention practices.
+
 Everruns provides multiple compaction strategies that can be combined. The default `auto` strategy selects provider-native compaction when supported and portable continuity on local paths, with cheap masking and overflow recovery where appropriate.
 
 ![Context Window](../images/advanced/context-window.svg)

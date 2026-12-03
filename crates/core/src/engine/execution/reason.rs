@@ -212,6 +212,8 @@ impl ReasonAtom {
                 .system_prompt
                 .push_str(&active_workers::load(registry, session_id).await?);
         }
+        let base_llm_config =
+            crate::engine::llm_conversions::llm_call_config_from_agent(&turn_agent);
         let embedder_metadata = assembled.embedder_metadata;
 
         emit_capability_usage_snapshot(
@@ -328,6 +330,7 @@ impl ReasonAtom {
                     provider: model_with_provider.provider_type.as_str(),
                     provider_id: model_with_provider.provider.as_str(),
                     model: &model_with_provider.model,
+                    source_config: &base_llm_config,
                     reason: crate::events::CompactionReason::ProactiveBudget,
                     source_sequence,
                     budget,
@@ -525,7 +528,7 @@ impl ReasonAtom {
 
         // 12. Build LLM call config with reasoning effort and metadata
         let mut llm_config_builder =
-            crate::engine::llm_conversions::llm_call_config_builder_from_agent(&turn_agent);
+            crate::engine::driver_registry::LlmCallConfigBuilder::from_config(base_llm_config);
         if let Some(effort) = reasoning_effort {
             llm_config_builder = llm_config_builder.reasoning_effort(effort);
         }

@@ -468,6 +468,74 @@ async fn stateless_storage_policy_reaches_both_transports() {
     }
 }
 
+#[tokio::test]
+async fn independent_summary_preserves_explicit_storage_opt_out_on_the_wire() {
+    let server = MockServer::start().await;
+    let finished = json!({"id":"fixture-only", "status":"completed", "steps":[{"type":"model_output","content":[{"type":"text","text":"Bounded summary."}]}]});
+    Mock::given(method("POST"))
+        .and(path("/v1beta/interactions"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("connection", "close")
+                .set_body_json(finished),
+        )
+        .expect(3)
+        .mount(&server)
+        .await;
+    let driver = driver();
+    let endpoint = endpoint(&server);
+    let mut source = LlmCallConfig::new("gemini-4-hydrogen");
+    source
+        .driver_options
+        .insert("gemini/interactions".into(), json!({"store":false}));
+    source
+        .driver_options
+        .insert("fixture/unrelated".into(), json!({"secret":"excluded"}));
+    source
+        .extra_headers
+        .push(("x-private".into(), "excluded".into()));
+    source.previous_response_id = Some("must-not-reuse".into());
+    source.tools = vec![weather_tool()];
+    let summary = driver
+        .history_summary_config(&endpoint, &source, &source.model)
+        .unwrap();
+    assert_eq!(summary.driver_options.len(), 1);
+    assert!(summary.extra_headers.is_empty());
+    let messages = vec![Message::text(MessageRole::User, "Synthetic history.")];
+    // Reproduce the old fresh-config behavior, followed by normal and fixed
+    // summary requests. All three destinations are the local mock server.
+    for config in [&LlmCallConfig::new(&source.model), &source, &summary] {
+        driver
+            .chat_completion_non_streaming(&endpoint, messages.clone(), config)
+            .await
+            .unwrap();
+    }
+    let requests = server.received_requests().await.unwrap();
+    let bodies: Vec<Value> = requests.iter().map(|r| r.body_json().unwrap()).collect();
+    assert_eq!(
+        bodies[0]["store"], true,
+        "fresh config dropped the explicit opt-out"
+    );
+    assert_eq!(bodies[1]["store"], false, "normal request");
+    assert_eq!(bodies[2]["store"], false, "local summary request");
+    assert!(bodies[2].get("previous_interaction_id").is_none());
+    assert!(bodies[2].get("tools").is_none());
+    assert!(!requests[2].headers.contains_key("x-private"));
+
+    let other = driver
+        .history_summary_config(&endpoint, &source, "different-model")
+        .unwrap();
+    assert!(other.driver_options.is_empty());
+    source
+        .driver_options
+        .insert("gemini/interactions".into(), json!({"store":"false"}));
+    assert!(
+        driver
+            .history_summary_config(&endpoint, &source, &source.model)
+            .is_err()
+    );
+}
+
 /// Gemini documents the array form as the *multimodal* function response and
 /// only Gemini 3 and later models accept it, so a text-only tool result must go
 /// back as a plain string. Media results keep the content-block array.

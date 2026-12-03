@@ -835,6 +835,7 @@ pub(super) async fn apply_reactive_compaction(
             provider: context.provider_type,
             provider_id: context.provider_id,
             model: context.model,
+            source_config: config,
             reason: CompactionReason::RequestTooLarge,
             source_sequence,
             budget: working
@@ -926,12 +927,15 @@ pub(super) async fn apply_reactive_compaction(
                     tool_changes: None,
                 },
             ];
-            let mut summary_config = crate::engine::driver_registry::LlmCallConfig::new(
-                settings
-                    .summarization_model
-                    .clone()
-                    .unwrap_or_else(|| context.summarization_model_fallback.to_string()),
-            );
+            let summary_model = settings
+                .summarization_model
+                .clone()
+                .unwrap_or_else(|| context.summarization_model_fallback.to_string());
+            let mut summary_config = context.chat_driver.history_summary_config(
+                &crate::engine::ProviderEndpoint::default(),
+                config,
+                &summary_model,
+            )?;
             // Match portable continuity: internal summaries must also work on
             // models that do not accept a temperature override.
             summary_config.max_tokens = Some(2000);
