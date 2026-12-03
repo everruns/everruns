@@ -157,3 +157,78 @@ fn the_providers_are_linked() {
         );
     }
 }
+
+/// An org whose only secret is one sandbox key, sealed under `secret`.
+struct OneKey {
+    secret: String,
+}
+
+#[async_trait]
+impl OrgMaterial for OneKey {
+    fn tenant(&self, _: SessionId) -> Option<String> {
+        Some("org_1".into())
+    }
+    async fn connection(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> anyhow::Result<Option<everruns_contracts::dataplane::Connection>> {
+        Ok(None)
+    }
+    async fn secret(&self, _: &str, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("not used")
+    }
+    async fn open_secret(
+        &self,
+        _: &str,
+        secret_id: &str,
+    ) -> anyhow::Result<Option<crate::mcp::OpenedSecret>> {
+        Ok(
+            (secret_id == self.secret).then(|| crate::mcp::OpenedSecret {
+                revision: 1,
+                plain: b"dtn-key".to_vec(),
+                data_key: [0; 32],
+                data_key_id: "k".into(),
+            }),
+        )
+    }
+}
+
+/// The lease sweep finds the key a lease's own account was sealed under,
+/// as the session's pin named it: an org-scoped account (connection and
+/// its owner) and a person's own (owner only). Before, every such lookup
+/// answered nothing and the sweep could never release the box.
+#[tokio::test]
+async fn a_lease_finds_the_key_its_account_was_sealed_under() {
+    let owner = uuid::Uuid::now_v7();
+    let account = uuid::Uuid::now_v7();
+    for (connection, secret) in [
+        (
+            Some(account),
+            sandbox_key_secret("daytona", Some(owner), Some(account)),
+        ),
+        (None, sandbox_key_secret("daytona", Some(owner), None)),
+    ] {
+        let material: Arc<dyn OrgMaterial> = Arc::new(OneKey { secret });
+        let sandboxes = Arc::new(OrgSandboxes::default());
+        sandboxes.bind(Arc::downgrade(&material));
+        let resolver = sandboxes.connections(SessionId::new());
+        let key = match connection {
+            Some(connection) => resolver
+                .get_connection_token_for_connection(connection, owner, "daytona")
+                .await
+                .unwrap(),
+            None => resolver
+                .get_connection_token_for_user(owner, "daytona")
+                .await
+                .unwrap(),
+        };
+        assert_eq!(key.as_deref(), Some("dtn-key"), "{connection:?}");
+        // Another account's lease finds nothing.
+        let stranger = resolver
+            .get_connection_token_for_connection(uuid::Uuid::now_v7(), owner, "daytona")
+            .await
+            .unwrap();
+        assert_eq!(stranger, None);
+    }
+}

@@ -29,6 +29,8 @@ USAGE:
     everruns-dataplane reconcile <org_public_id> [--keep | --drop]
     everruns-dataplane move <org_public_id> [<session_id> | --archived]
     everruns-dataplane move-orgs <data_plane_id> <org_public_id>... [--archived]
+    everruns-dataplane check-orgs <org_public_id>... [--archived]
+    everruns-dataplane settle-moved <org_public_id>...
     everruns-dataplane to-v1 <data_plane_id> [<org_public_id>...]
 
 `enable` switches an org to a data plane: its new sessions run there. After a
@@ -61,6 +63,16 @@ orgs, or `-` to read them from stdin, one per line (a batch from a list kept
 elsewhere). An org on another data plane, or one that fails, does not stop the
 batch; it prints one line per org and exits non-zero if any org or session
 did not move. Running it again picks up what was skipped or failed.
+
+Before a session is switched, the move asks the data plane whether it would
+take it; one it would refuse stays on v1, untouched, and is listed as
+refused with the reason. `check-orgs` asks that for every v1 session of the
+named orgs (already on their data plane) and moves nothing: run it before a
+batch, and fix what it lists first.
+
+A move pauses the session's v1 sandbox once the session is drained; the data
+plane starts its own. `settle-moved` pauses the v1 sandboxes that sessions
+moved before that left running.
 
 `warehouse on` exports every event of the org's sessions as hourly gzipped
 NDJSON files under `warehouse/<org>/date=.../hour=.../` in the control
@@ -240,6 +252,10 @@ async fn main() -> Result<()> {
                     Ok(data_plane::moves::Moved::Skipped(reason)) => {
                         println!("{session} skipped: {reason}");
                     }
+                    Ok(data_plane::moves::Moved::Refused(reason)) => {
+                        failed += 1;
+                        eprintln!("{session} refused, still on v1: {reason}");
+                    }
                     Err(error) => {
                         failed += 1;
                         eprintln!("{session} failed: {error:#}");
@@ -288,17 +304,18 @@ async fn main() -> Result<()> {
                         eprintln!("{org} not moved: {error}");
                     }
                     None => {
-                        if report.skipped + report.failed > 0 {
+                        if report.skipped + report.refused + report.failed > 0 {
                             incomplete += 1;
                         }
                         for failure in &report.failures {
                             eprintln!("{failure}");
                         }
                         println!(
-                            "{org}{}: {} moved, {} skipped (in a turn), {} failed",
+                            "{org}{}: {} moved, {} skipped (in a turn), {} refused (still on v1), {} failed",
                             if report.enabled { " enabled" } else { "" },
                             report.moved,
                             report.skipped,
+                            report.refused,
                             report.failed
                         );
                     }
@@ -309,6 +326,65 @@ async fn main() -> Result<()> {
                     "{incomplete} of {} orgs are not fully moved; run move-orgs again",
                     reports.len()
                 );
+            }
+        }
+        "check-orgs" => {
+            // What `move-orgs` would refuse, moving nothing. Each org must
+            // already be on its data plane.
+            let archived = args.iter().any(|a| a == "--archived");
+            let names: Vec<&String> = args[1..]
+                .iter()
+                .filter(|a| a.as_str() != "--archived")
+                .collect();
+            anyhow::ensure!(!names.is_empty(), "name the orgs to check");
+            let mut refused = 0;
+            for name in names {
+                let org_id = org(&db, Some(name)).await?;
+                let outcomes = data_plane::moves::check_org(&cp, org_id, archived).await?;
+                let total = outcomes.len();
+                let mut org_refused = 0;
+                for (session, outcome) in outcomes {
+                    if let Err(error) = outcome {
+                        org_refused += 1;
+                        eprintln!("{session} would be refused: {error:#}");
+                    }
+                }
+                refused += org_refused;
+                println!(
+                    "{}: {total} v1 sessions checked, {org_refused} would be refused",
+                    data_plane::org_public(org_id)
+                );
+            }
+            if refused > 0 {
+                anyhow::bail!("{refused} sessions would be refused; fix them before moving");
+            }
+        }
+        "settle-moved" => {
+            // Pause the v1 sandboxes that sessions moved before the move
+            // paused them left running.
+            anyhow::ensure!(args.len() > 1, "name the orgs to settle");
+            let mut failed = 0;
+            for name in &args[1..] {
+                let org_id = org(&db, Some(name)).await?;
+                let outcomes = data_plane::moves::settle_moved_sandboxes(&cp, org_id).await?;
+                let (mut paused, mut idle) = (0, 0);
+                for (session, outcome) in outcomes {
+                    match outcome {
+                        Ok(true) => paused += 1,
+                        Ok(false) => idle += 1,
+                        Err(error) => {
+                            failed += 1;
+                            eprintln!("{session}: {error:#}");
+                        }
+                    }
+                }
+                println!(
+                    "{}: {paused} v1 sandboxes paused, {idle} already stopped",
+                    data_plane::org_public(org_id)
+                );
+            }
+            if failed > 0 {
+                anyhow::bail!("{failed} sandboxes could not be paused; run settle-moved again");
             }
         }
         "to-v1" => {

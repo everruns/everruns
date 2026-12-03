@@ -86,6 +86,9 @@ pub enum Moved {
     Done(MoveReport),
     /// Not moved, and why (nothing changed).
     Skipped(String),
+    /// Not moved because the data plane would not take it
+    /// ([`check_session`]): it stays on v1, untouched, and why.
+    Refused(String),
 }
 
 /// Whether the v1 session `row` runs or waits on a turn now.
@@ -162,6 +165,12 @@ pub async fn move_session(
             if let Some(reason) = busy(cp, &row).await? {
                 return Ok(Moved::Skipped(reason));
             }
+            // Asked before the switch: a session the data plane would refuse
+            // used to be switched first and then left closed to messages
+            // until a fix shipped (org moves, 2026-12-02).
+            if let Err(error) = check(cp, org_id, &row, harness_id).await {
+                return Ok(Moved::Refused(format!("{error:#}")));
+            }
             let (key, _) = crate::domains::agent_definitions::key_for(
                 &cp.db,
                 org_id,
@@ -200,6 +209,14 @@ pub async fn move_session(
     }
 
     let mut report = MoveReport::default();
+    // No v1 turn runs from here on, so the box v1 started is idle for good.
+    // A pause that fails does not stop the move: the box still has its
+    // provider's own idle stop.
+    if let Err(error) = super::sandboxes::pause_v1(cp, session).await {
+        report
+            .left_behind
+            .push(format!("v1 sandbox not paused: {error:#}"));
+    }
     super::sessions::create_on_plane(
         cp,
         org_id,
@@ -210,6 +227,7 @@ pub async fn move_session(
             initial_files: &[],
             layer: layer(&row),
             importing: true,
+            check: false,
         },
     )
     .await?;
@@ -230,6 +248,50 @@ pub async fn move_session(
         .dp_finish_session_move(&public, from_sequence, &serde_json::to_value(&report)?)
         .await?;
     Ok(Moved::Done(report))
+}
+
+/// Whether `org_id`'s data plane would take the v1 session `session`'s
+/// move, changing nothing about the session: the create a move starts with,
+/// only asked (`sessions::Joining::check`). What follows the create (files,
+/// databases, the seed) is bounded and reported per item, and a move that
+/// stops there is resumed by running it again.
+pub async fn check_session(
+    cp: &ControlPlane,
+    org_id: i64,
+    session: SessionId,
+) -> anyhow::Result<()> {
+    let row = cp
+        .db
+        .get_session(org_id, session)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("org {org_id} has no session {session}"))?;
+    let harness_id = row
+        .harness_id
+        .ok_or_else(|| anyhow::anyhow!("session {session} has no harness"))?;
+    check(cp, org_id, &row, harness_id).await
+}
+
+async fn check(
+    cp: &ControlPlane,
+    org_id: i64,
+    row: &SessionRow,
+    harness_id: everruns_contracts::typed_id::HarnessId,
+) -> anyhow::Result<()> {
+    super::sessions::create_on_plane(
+        cp,
+        org_id,
+        row.id,
+        harness_id,
+        row.agent_id,
+        super::sessions::Joining {
+            initial_files: &[],
+            layer: layer(row),
+            importing: true,
+            check: true,
+        },
+    )
+    .await
+    .map(|_| ())
 }
 
 /// The session's own settings, as a layer over its agent.
@@ -631,6 +693,57 @@ pub async fn move_org(
     }
 }
 
+/// [`check_session`] for each of `org_id`'s v1 sessions (not deleted;
+/// archived ones too with `archived`), moving none: what a move of the org
+/// would refuse, and why. The org must already be on its data plane.
+pub async fn check_org(
+    cp: &ControlPlane,
+    org_id: i64,
+    archived: bool,
+) -> anyhow::Result<Vec<(SessionId, anyhow::Result<()>)>> {
+    anyhow::ensure!(
+        cp.db.dp_org(org_id).await?.is_some(),
+        "org {org_id} is not on a data plane"
+    );
+    let mut outcomes = Vec::new();
+    let mut after = uuid::Uuid::nil();
+    loop {
+        let page = cp.db.dp_v1_sessions(org_id, archived, after, 200).await?;
+        let Some(last) = page.last() else {
+            return Ok(outcomes);
+        };
+        after = *last;
+        for id in page {
+            let session = SessionId::from_uuid(id);
+            // A session switched by an earlier move is resumed, not checked.
+            if cp.db.dp_session_move(&session.to_string()).await?.is_some() {
+                continue;
+            }
+            outcomes.push((session, check_session(cp, org_id, session).await));
+        }
+    }
+}
+
+/// Pause the v1 sandboxes that `org_id`'s already-moved sessions left
+/// running: moves before the move itself paused them ([`move_session`])
+/// left the box and its record behind, and neither the data plane's idle
+/// sweep nor the v1 one reaches a moved session. One outcome per session,
+/// `Ok(true)` when a box was paused.
+pub async fn settle_moved_sandboxes(
+    cp: &ControlPlane,
+    org_id: i64,
+) -> anyhow::Result<Vec<(String, anyhow::Result<bool>)>> {
+    let mut outcomes = Vec::new();
+    for public in cp.db.dp_moved_with_v1_sandbox(org_id).await? {
+        let outcome = match public.parse::<SessionId>() {
+            Ok(session) => super::sandboxes::pause_v1(cp, session).await,
+            Err(error) => Err(anyhow::anyhow!("not a session id: {error}")),
+        };
+        outcomes.push((public, outcome));
+    }
+    Ok(outcomes)
+}
+
 /// What a batch move did to one org ([`move_orgs`]).
 #[derive(Debug, Default, serde::Serialize)]
 pub struct OrgMoved {
@@ -640,6 +753,9 @@ pub struct OrgMoved {
     pub moved: usize,
     /// Sessions in a turn, left on v1 for a later run.
     pub skipped: usize,
+    /// Sessions the data plane would not take, left on v1 untouched; their
+    /// reasons are in `failures`.
+    pub refused: usize,
     pub failed: usize,
     /// Why each failed session did not move, as `session: error`.
     pub failures: Vec<String>,
@@ -695,6 +811,12 @@ pub async fn move_orgs(
                     match outcome {
                         Ok(Moved::Done(_)) => report.moved += 1,
                         Ok(Moved::Skipped(_)) => report.skipped += 1,
+                        Ok(Moved::Refused(reason)) => {
+                            report.refused += 1;
+                            report
+                                .failures
+                                .push(format!("{session}: refused: {reason}"));
+                        }
                         Err(error) => {
                             report.failed += 1;
                             report.failures.push(format!("{session}: {error:#}"));

@@ -266,62 +266,16 @@ impl SessionService {
             None => None,
         };
 
-        let agent_sandbox_policy: Option<SandboxPolicy> = agent
-            .as_ref()
-            .and_then(|agent| agent.environments.clone())
-            .and_then(|value| serde_json::from_value(value).ok());
-        let execution =
-            crate::domains::harnesses::queries::execution_rule(&self.db, org_id, harness.id)
-                .await?;
-        let harness_fixes_bashkit = execution == HarnessExecution::FixedBashkit;
-        let harness_requires_execution = effective_harness.capabilities.iter().any(|capability| {
-            matches!(
-                capability.capability_id(),
-                "bashkit_shell" | "session_sandbox" | "container_sandbox"
-            )
-        });
-        // A harness with a shell but no chosen sandbox keeps the managed
-        // Bashkit default. Sandbox Worker never takes that default: it needs
-        // a full sandbox, and falling back would hide a missing policy.
-        let use_managed_bashkit = harness_fixes_bashkit
-            || (execution == HarnessExecution::Unbound
-                && agent_sandbox_policy.is_none()
-                && req.sandbox.is_none()
-                && harness_requires_execution);
-        if harness_fixes_bashkit && (agent_sandbox_policy.is_some() || req.sandbox.is_some()) {
-            return Err(BadRequestError::new(
-                "Bashkit Worker fixes the Sandbox Template to Bashkit Virtual Workspace; Agent and Session overrides are not allowed",
-            )
-            .into());
-        }
-        let mut resolved_sandbox = if use_managed_bashkit {
-            let managed_bashkit = self
-                .db
-                .ensure_managed_bashkit_sandbox_template(org_id)
-                .await?;
-            Some(
-                crate::domains::sandbox_templates::resolution::selection_from_sandbox_template(
-                    &managed_bashkit,
-                )
-                .map_err(BadRequestError::new)?,
-            )
-        } else {
-            crate::domains::sandbox_templates::resolution::resolve_sandbox_selection(
-                agent_sandbox_policy.as_ref(),
-                req.sandbox.as_ref(),
-            )
-            .map_err(BadRequestError::new)?
-        };
-        if execution == HarnessExecution::FullSandbox
-            && resolved_sandbox
-                .as_ref()
-                .is_none_or(|sandbox| sandbox.spec.target.kind == SandboxTargetKind::Vfs)
-        {
-            return Err(BadRequestError::new(
-                "Sandbox Worker needs a full sandbox; set the Agent sandbox_policy to a container or managed Sandbox Template, or use Bashkit Worker",
-            )
-            .into());
-        }
+        let resolved_sandbox = resolve_primary_sandbox(
+            &self.db,
+            org_id,
+            harness.id.uuid(),
+            &effective_harness,
+            agent.as_ref(),
+            req.sandbox.as_ref(),
+            caller.user_id,
+        )
+        .await?;
 
         let virtual_user_id = if let Some(identity_id) = req.virtual_user_id {
             let identity = self
@@ -336,86 +290,6 @@ impl SessionService {
         } else {
             None
         };
-
-        // Resolve the credential owner once and persist it in the Session
-        // sandbox snapshot. Provider calls and eventual cleanup use this exact
-        // binding; neither may fall back to a different account.
-        if let Some(sandbox) = resolved_sandbox.as_mut() {
-            use everruns_contracts::session_sandbox::SessionSandboxCredentialSource;
-            let provider = sandbox.spec.target.provider.clone().unwrap_or_default();
-            let credential = &mut sandbox.spec.target.credential;
-            match credential.source {
-                // Platform targets run on the deployment's own access.
-                SessionSandboxCredentialSource::None | SessionSandboxCredentialSource::Platform => {
-                }
-                SessionSandboxCredentialSource::SessionUser if caller.user_id.is_none() => {
-                    // Trigger and channel ingress start Sessions without a
-                    // person. Rebind to the organization's sole account for the
-                    // provider and pin it, so the snapshot names the account
-                    // that actually pays.
-                    let accounts = self.db.list_organization_connections(org_id).await?;
-                    let account =
-                        crate::domains::sandbox_templates::resolution::sole_organization_account(
-                            &provider,
-                            accounts,
-                            |account| account.provider.as_str(),
-                        )
-                        .map_err(BadRequestError::new)?;
-                    credential.source = SessionSandboxCredentialSource::Organization;
-                    credential.connection_id = Some(account.id);
-                    credential.virtual_user_id = Some(account.virtual_user_id.uuid());
-                }
-                SessionSandboxCredentialSource::SessionUser => {
-                    let user_id = caller.user_id.ok_or_else(|| {
-                        BadRequestError::new(
-                            "This Sandbox Template requires the Session user's connection, but this session has no authenticated user",
-                        )
-                    })?;
-                    credential.virtual_user_id = Some(
-                        self.db
-                            .default_virtual_user(org_id, user_id)
-                            .await?
-                            .id
-                            .uuid(),
-                    );
-                    credential.connection_id = None;
-                }
-                SessionSandboxCredentialSource::Agent => {
-                    let agent = agent.as_ref().ok_or_else(|| {
-                        BadRequestError::new(
-                            "This Sandbox Template requires an Agent connection, but no Agent is assigned",
-                        )
-                    })?;
-                    let (identity, _) =
-                        crate::domains::virtual_users::lifecycle::ensure_identity_for_agent(
-                            &self.db, org_id, agent,
-                        )
-                        .await?;
-                    credential.virtual_user_id = Some(identity.uuid());
-                    credential.connection_id = None;
-                }
-                SessionSandboxCredentialSource::Organization => {
-                    let connection_id = credential.connection_id.ok_or_else(|| {
-                        BadRequestError::new(
-                            "Organization Sandbox credentials require an account selection",
-                        )
-                    })?;
-                    let connection = self
-                        .db
-                        .get_organization_connection(org_id, connection_id)
-                        .await?
-                        .ok_or_else(|| BadRequestError::new("Organization connection not found"))?;
-                    if connection.provider != sandbox.spec.target.provider.as_deref().unwrap_or("")
-                    {
-                        return Err(BadRequestError::new(
-                            "Organization connection does not match the Sandbox provider",
-                        )
-                        .into());
-                    }
-                    credential.virtual_user_id = Some(connection.virtual_user_id.uuid());
-                }
-            }
-        }
 
         // Store only an explicitly requested model. Turns resolve the rest
         // (agent, then harness, then org default) when they run, so changing
@@ -958,6 +832,150 @@ impl SessionService {
                         == everruns_contracts::capability::delegation::LEGACY_RUN_CONVERSATION_ID
             }))
     }
+}
+
+/// The primary sandbox a session of harness `harness_id` running `agent`
+/// is pinned to (`requested`: the session's own choice), its credential
+/// bound to the account that pays: `user_id` is the session's person. A
+/// data plane's subagent gets its sandbox the same way
+/// (`data_plane::subagents`).
+pub(crate) async fn resolve_primary_sandbox(
+    db: &Arc<StorageBackend>,
+    org_id: i64,
+    harness_id: Uuid,
+    effective_harness: &crate::domains::harnesses::record::Harness,
+    agent: Option<&crate::storage::AgentRow>,
+    requested: Option<&crate::domains::sandbox_templates::record::SandboxSelection>,
+    user_id: Option<Uuid>,
+) -> Result<Option<crate::domains::sandbox_templates::resolution::ResolvedSandboxSelection>> {
+    let agent_sandbox_policy: Option<SandboxPolicy> = agent
+        .and_then(|agent| agent.environments.clone())
+        .and_then(|value| serde_json::from_value(value).ok());
+    let execution = crate::domains::harnesses::queries::execution_rule(
+        db,
+        org_id,
+        HarnessId::from_uuid(harness_id),
+    )
+    .await?;
+    let harness_fixes_bashkit = execution == HarnessExecution::FixedBashkit;
+    let harness_requires_execution = effective_harness.capabilities.iter().any(|capability| {
+        matches!(
+            capability.capability_id(),
+            "bashkit_shell" | "session_sandbox" | "container_sandbox"
+        )
+    });
+    // A harness with a shell but no chosen sandbox keeps the managed
+    // Bashkit default. Sandbox Worker never takes that default: it needs
+    // a full sandbox, and falling back would hide a missing policy.
+    let use_managed_bashkit = harness_fixes_bashkit
+        || (execution == HarnessExecution::Unbound
+            && agent_sandbox_policy.is_none()
+            && requested.is_none()
+            && harness_requires_execution);
+    if harness_fixes_bashkit && (agent_sandbox_policy.is_some() || requested.is_some()) {
+        return Err(BadRequestError::new(
+            "Bashkit Worker fixes the Sandbox Template to Bashkit Virtual Workspace; Agent and Session overrides are not allowed",
+        )
+        .into());
+    }
+    let mut resolved_sandbox = if use_managed_bashkit {
+        let managed_bashkit = db.ensure_managed_bashkit_sandbox_template(org_id).await?;
+        Some(
+            crate::domains::sandbox_templates::resolution::selection_from_sandbox_template(
+                &managed_bashkit,
+            )
+            .map_err(BadRequestError::new)?,
+        )
+    } else {
+        crate::domains::sandbox_templates::resolution::resolve_sandbox_selection(
+            agent_sandbox_policy.as_ref(),
+            requested,
+        )
+        .map_err(BadRequestError::new)?
+    };
+    if execution == HarnessExecution::FullSandbox
+        && resolved_sandbox
+            .as_ref()
+            .is_none_or(|sandbox| sandbox.spec.target.kind == SandboxTargetKind::Vfs)
+    {
+        return Err(BadRequestError::new(
+            "Sandbox Worker needs a full sandbox; set the Agent sandbox_policy to a container or managed Sandbox Template, or use Bashkit Worker",
+        )
+        .into());
+    }
+
+    // Resolve the credential owner once and persist it in the Session
+    // sandbox snapshot. Provider calls and eventual cleanup use this exact
+    // binding; neither may fall back to a different account.
+    if let Some(sandbox) = resolved_sandbox.as_mut() {
+        use everruns_contracts::session_sandbox::SessionSandboxCredentialSource;
+        let provider = sandbox.spec.target.provider.clone().unwrap_or_default();
+        let credential = &mut sandbox.spec.target.credential;
+        match credential.source {
+            // Platform targets run on the deployment's own access.
+            SessionSandboxCredentialSource::None | SessionSandboxCredentialSource::Platform => {}
+            SessionSandboxCredentialSource::SessionUser if user_id.is_none() => {
+                // Trigger and channel ingress start Sessions without a
+                // person. Rebind to the organization's sole account for the
+                // provider and pin it, so the snapshot names the account
+                // that actually pays.
+                let accounts = db.list_organization_connections(org_id).await?;
+                let account =
+                    crate::domains::sandbox_templates::resolution::sole_organization_account(
+                        &provider,
+                        accounts,
+                        |account| account.provider.as_str(),
+                    )
+                    .map_err(BadRequestError::new)?;
+                credential.source = SessionSandboxCredentialSource::Organization;
+                credential.connection_id = Some(account.id);
+                credential.virtual_user_id = Some(account.virtual_user_id.uuid());
+            }
+            SessionSandboxCredentialSource::SessionUser => {
+                let user_id = user_id.ok_or_else(|| {
+                    BadRequestError::new(
+                        "This Sandbox Template requires the Session user's connection, but this session has no authenticated user",
+                    )
+                })?;
+                credential.virtual_user_id =
+                    Some(db.default_virtual_user(org_id, user_id).await?.id.uuid());
+                credential.connection_id = None;
+            }
+            SessionSandboxCredentialSource::Agent => {
+                let agent = agent.ok_or_else(|| {
+                    BadRequestError::new(
+                        "This Sandbox Template requires an Agent connection, but no Agent is assigned",
+                    )
+                })?;
+                let (identity, _) =
+                    crate::domains::virtual_users::lifecycle::ensure_identity_for_agent(
+                        db, org_id, agent,
+                    )
+                    .await?;
+                credential.virtual_user_id = Some(identity.uuid());
+                credential.connection_id = None;
+            }
+            SessionSandboxCredentialSource::Organization => {
+                let connection_id = credential.connection_id.ok_or_else(|| {
+                    BadRequestError::new(
+                        "Organization Sandbox credentials require an account selection",
+                    )
+                })?;
+                let connection = db
+                    .get_organization_connection(org_id, connection_id)
+                    .await?
+                    .ok_or_else(|| BadRequestError::new("Organization connection not found"))?;
+                if connection.provider != sandbox.spec.target.provider.as_deref().unwrap_or("") {
+                    return Err(BadRequestError::new(
+                        "Organization connection does not match the Sandbox provider",
+                    )
+                    .into());
+                }
+                credential.virtual_user_id = Some(connection.virtual_user_id.uuid());
+            }
+        }
+    }
+    Ok(resolved_sandbox)
 }
 
 /// Add Sibling communication to a child session, unless its harness or agent

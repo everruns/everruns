@@ -108,3 +108,77 @@ pub async fn pinned(
     }
     Ok(Some(serde_json::to_value(capability_for_sandbox(spec))?))
 }
+
+/// Pause the managed sandbox a v1 worker started for the moving `session`,
+/// through the platform's own path (the box's recorded id), and record why.
+/// The session's shard starts its own sandbox when it first needs one and
+/// knows nothing of this box, so nothing would pause it after the move: moved
+/// sessions kept their v1 boxes "running" in the record (2026-12-03). Paused,
+/// not deleted: what only the box held stays until its retention ends.
+/// Whether one was paused.
+pub async fn pause_v1(cp: &ControlPlane, session: SessionId) -> anyhow::Result<bool> {
+    use crate::domains::sandboxes::events;
+    let Some(pinned) = cp.db.get_primary_sandbox(session).await? else {
+        return Ok(false);
+    };
+    if pinned.spec.target.kind != SandboxTargetKind::Managed {
+        return Ok(false);
+    }
+    let encryption = cp.encryption()?.clone();
+    let egress: std::sync::Arc<dyn everruns_core::EgressService> = std::sync::Arc::new(
+        everruns_core::host::DirectEgressService::for_runtime_traffic_from_env(),
+    );
+    let resolver = DbConnectionResolver::new(
+        cp.db.as_ref().clone(),
+        encryption.clone(),
+        None,
+        egress.clone(),
+    );
+    let store =
+        crate::storage::create_db_session_storage_store(cp.db.database().clone(), encryption);
+    let service = crate::domains::session_sandbox::SessionSandboxService::new(
+        cp.db.clone(),
+        std::sync::Arc::new(store),
+        Some(std::sync::Arc::new(resolver)),
+    )
+    .with_egress(egress);
+    let Some(config) = service.config_for_session(session).await? else {
+        return Ok(false);
+    };
+    let context = service.tool_context(session).await;
+    let paused =
+        everruns_capabilities::session_sandbox::pause_session_sandbox(&context, &config).await;
+    let (event, outcome) = match paused {
+        Ok(None) => (
+            events::event(
+                events::actor::MOVE,
+                events::outcome::SKIPPED,
+                events::reason::MOVED,
+                "Its session moved to a data plane; no v1 sandbox was running.",
+            ),
+            Ok(false),
+        ),
+        Ok(Some(_)) => (
+            events::pause_outcome(
+                events::actor::MOVE,
+                events::reason::MOVED,
+                "Paused: its session moved to a data plane, which starts its own sandbox.".into(),
+                &Ok(()),
+            ),
+            Ok(true),
+        ),
+        Err(error) => {
+            let failed = Err(error);
+            let event = events::pause_outcome(
+                events::actor::MOVE,
+                events::reason::MOVED,
+                String::new(),
+                &failed,
+            );
+            let reason = format!("{:?}", failed.err());
+            (event, Err(anyhow::anyhow!("pause failed: {reason}")))
+        }
+    };
+    events::record(&cp.db, session, event).await;
+    outcome
+}

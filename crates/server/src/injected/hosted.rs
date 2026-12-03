@@ -593,11 +593,13 @@ pub mod slack {
 ///   subagents spent, for `get_session_info`, priced here) and `scripts`
 ///   (its agent's saved scripts), which act for no one and need no
 ///   `platform`, and `save_script`, which saves as the token's person and
-///   turn under the agent's own checks (`data_plane::agent_scripts`).
+///   turn under the agent's own checks (`data_plane::agent_scripts`), and
+///   `subagent_sandbox`, which records a child the shard is about to start
+///   and answers its pinned sandbox (`data_plane::subagents::sandbox`).
 pub mod platform {
     use super::*;
     use crate::domains::data_plane::calls::{
-        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, PLATFORM_COMMAND, SESSION_SPEND,
+        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, PLATFORM_COMMAND, SESSION_SPEND, SUBAGENT_SANDBOX,
     };
     use everruns_contracts::runtime::capabilities::injected::SessionActor;
     use everruns_contracts::tools::ToolExecutionResult;
@@ -609,7 +611,7 @@ pub mod platform {
     /// The platform commands, which act as the turn's person.
     const OPERATIONS: [&str; 4] = ["discover", "query", "execute", "run"];
     /// The session's own answers (see the module's decisions).
-    const SESSION_OPERATIONS: [&str; 3] = ["spend", "scripts", "save_script"];
+    const SESSION_OPERATIONS: [&str; 4] = ["spend", "scripts", "save_script", "subagent_sandbox"];
 
     struct Command {
         calls: Calls,
@@ -635,6 +637,14 @@ pub mod platform {
                     }),
                 ),
                 "scripts" => (AGENT_SCRIPTS, serde_json::json!({ "session_id": session })),
+                // A child of this session, about to start on a shard.
+                "subagent_sandbox" => {
+                    let mut params = serde_json::json!({ "session_id": session });
+                    for key in ["child_id", "agent_id", "harness_id", "title", "locale"] {
+                        params[key] = arguments.get(key).cloned().unwrap_or(Value::Null);
+                    }
+                    (SUBAGENT_SANDBOX, params)
+                }
                 "save_script" => {
                     let mut params = serde_json::json!({
                         "session_id": session,

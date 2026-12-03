@@ -127,6 +127,16 @@ pub fn take_bindings(servers: &mut everruns_core::ScopedMcpServers) -> Bindings 
                 },
             );
         }
+        if server.auth_mode == everruns_core::McpServerAuthMode::OAuth {
+            // An interactive sign-in a data plane cannot finish: the server
+            // is called without a token.
+            tracing::warn!(
+                server = %name,
+                provider = server.oauth_provider_id.is_some(),
+                acts_as = %server.acts_as,
+                "an OAuth MCP server with no grant the data plane can fill"
+            );
+        }
         let mut taken: Vec<(String, String)> = server
             .headers
             .iter()
@@ -476,11 +486,26 @@ impl OrgMcp {
         bindings: &Bindings,
         request: &McpAuthRequest<'_>,
     ) -> anyhow::Result<Option<McpCredential>> {
+        // A server with a grant that goes out without one is refused
+        // upstream (401) and dropped from the turn, which reads as a lost
+        // connection: say why here (2026-12-03, housekeeping's GitHub server
+        // on v2 with no lookup and no log).
+        let granted = bindings.per_turn.contains_key(request.server_name)
+            || bindings.oauth.contains_key(request.server_name);
         let Some(session) = request.session_id else {
+            if granted {
+                tracing::warn!(
+                    server = request.server_name,
+                    "MCP grant asked outside a session; sent without a token"
+                );
+            }
             return Ok(None);
         };
         let material = self.material()?;
         let Some(org) = material.tenant(SessionId::from_uuid(session)) else {
+            if granted {
+                tracing::warn!(server = request.server_name, %session, "MCP grant asked for a session with no org here; sent without a token");
+            }
             return Ok(None);
         };
         let mut credential = McpCredential::default();
@@ -524,6 +549,8 @@ impl OrgMcp {
             if let Some(token) = token {
                 credential.authorization = Some(format!("Bearer {token}"));
                 found = true;
+            } else {
+                tracing::warn!(server = request.server_name, %session, provider = %grant.provider, acts_as = %grant.acts_as, "the control plane answered no token for the MCP grant");
             }
         }
         if let Some(id) = bindings.oauth.get(request.server_name) {

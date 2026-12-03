@@ -139,5 +139,133 @@ pub async fn record(
             },
         )
         .await?;
+    // Pinned as a v1 subagent's create pins it. A sandbox that cannot be
+    // resolved (no account for its provider) must not stall the feed: the
+    // child then runs without one, as the shard started it.
+    if let Err(error) = pin(cp, org_id, child, harness_id, agent_id, &parent_row).await {
+        tracing::warn!(org_id, session_id, %error, "a subagent's sandbox was not pinned");
+    }
     Ok(())
+}
+
+/// Pin `child`'s primary sandbox: the one its agent and harness resolve to
+/// for its parent's person, as a session create resolves it
+/// (`sessions::service::resolve_primary_sandbox`).
+async fn pin(
+    cp: &ControlPlane,
+    org_id: i64,
+    child: SessionId,
+    harness_id: HarnessId,
+    agent_id: Option<AgentId>,
+    parent_row: &crate::storage::SessionRow,
+) -> anyhow::Result<()> {
+    let harness = cp
+        .db
+        .get_harness(org_id, harness_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("harness {harness_id} not found"))?;
+    let effective =
+        crate::harness_chain::resolve_effective_harness(cp.db.as_ref(), org_id, harness.id.uuid())
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("harness {harness_id} not found"))?;
+    let agent = match agent_id {
+        Some(id) => cp.db.get_agent(org_id, id).await?,
+        None => None,
+    };
+    let selection = crate::domains::sessions::service::resolve_primary_sandbox(
+        &cp.db,
+        org_id,
+        harness.id.uuid(),
+        &effective,
+        agent.as_ref(),
+        None,
+        parent_row.resolved_owner_user_id,
+    )
+    .await?;
+    if let Some(selection) = selection {
+        cp.db
+            .pin_primary_sandbox(child, &selection.name, &selection.spec)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The platform commands server's `subagent_sandbox` operation: a shard
+/// about to start a child of another agent for the session `params` names
+/// (`crates/agentd/src/subagents.rs`) gets the child's record now, its
+/// sandbox pinned, and the sandbox's capability entry with its key sealed
+/// for the org (`sandboxes::pinned`), so the child's tools have a sandbox
+/// from its first turn, as a v1 subagent's do. `{"sandbox": null}`: the
+/// child's agent has none (or it is not a managed one). The feed's record
+/// of the same child later finds it there.
+pub async fn sandbox(
+    cp: &ControlPlane,
+    ctx: &crate::domains::common::Ctx,
+    params: &serde_json::Value,
+) -> anyhow::Result<super::calls::Answer> {
+    use everruns_internal_protocol::proto::command_error::Kind;
+    let org_id = ctx.org_id();
+    let refused = |kind: Kind, message: String| super::calls::Answer::Error {
+        kind: kind as i32,
+        message,
+    };
+    let (Some(parent), Some(child), Some(harness)) = (
+        params["session_id"].as_str(),
+        params["child_id"].as_str(),
+        params["harness_id"].as_str(),
+    ) else {
+        return Ok(refused(
+            Kind::BadRequest,
+            "session_id, child_id and harness_id are required".into(),
+        ));
+    };
+    let Ok(parent_id) = parent.parse::<SessionId>() else {
+        return Ok(refused(
+            Kind::BadRequest,
+            format!("{parent} is not a session id"),
+        ));
+    };
+    let Ok(child_id) = child.parse::<SessionId>() else {
+        return Ok(refused(
+            Kind::BadRequest,
+            format!("{child} is not a session id"),
+        ));
+    };
+    if !super::sessions::runs_on_data_plane(cp, org_id, parent_id).await?
+        || ctx.db.get_session(org_id, parent_id).await?.is_none()
+    {
+        return Ok(refused(
+            Kind::NotFound,
+            format!("session {parent} not found"),
+        ));
+    }
+    // A record already there is another session's id, or this child's
+    // from an earlier try: only a child of this parent is answered.
+    if let Some(existing) = ctx.db.get_session(org_id, child_id).await?
+        && existing.parent_session_id != Some(parent_id)
+    {
+        return Ok(refused(
+            Kind::NotFound,
+            format!("session {child} not found"),
+        ));
+    }
+    let origin = SubagentOrigin {
+        parent_session_id: parent.to_owned(),
+        harness_id: harness.to_owned(),
+        agent_id: params["agent_id"].as_str().map(str::to_owned),
+        title: params["title"].as_str().map(str::to_owned),
+        locale: params["locale"].as_str().map(str::to_owned),
+    };
+    record(
+        cp,
+        org_id,
+        child,
+        &origin,
+        chrono::Utc::now().timestamp_millis(),
+    )
+    .await?;
+    let entry = super::sandboxes::pinned(cp, org_id, child_id).await?;
+    Ok(super::calls::Answer::Value(
+        serde_json::json!({ "sandbox": entry }),
+    ))
 }

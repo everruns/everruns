@@ -574,6 +574,29 @@ impl UserConnectionResolver for ShardConnections {
             .await
     }
 
+    /// Cleanup lookups go to the sealed sandbox keys: the lease sweep
+    /// releasing a box its session left at the provider.
+    async fn get_connection_token_for_connection(
+        &self,
+        connection_id: Uuid,
+        virtual_user_id: Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        self.keys
+            .get_connection_token_for_connection(connection_id, virtual_user_id, provider)
+            .await
+    }
+
+    async fn get_connection_token_for_user(
+        &self,
+        virtual_user_id: Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        self.keys
+            .get_connection_token_for_user(virtual_user_id, provider)
+            .await
+    }
+
     async fn get_web_search_settings(
         &self,
         _session_id: SessionId,

@@ -112,7 +112,7 @@ impl OrgSandboxes {
     ) -> HostBackends {
         let mut backends = crate::lookups::attach(
             backends,
-            Arc::new(SandboxKeys(self.clone())),
+            Arc::new(SandboxKeys(self.clone(), session)),
             self.material.get(),
             session,
         );
@@ -149,7 +149,7 @@ impl OrgSandboxes {
         session: SessionId,
     ) -> Arc<dyn everruns_core::UserConnectionResolver> {
         crate::lookups::connections(
-            Arc::new(SandboxKeys(self.clone())),
+            Arc::new(SandboxKeys(self.clone(), session)),
             self.material.get(),
             session,
         )
@@ -231,7 +231,10 @@ impl OrgSandboxes {
 
 /// Provider keys for the sandbox tools; nothing else resolves here
 /// (`lookups.rs` adds the rest).
-struct SandboxKeys(Arc<OrgSandboxes>);
+/// One session's sandbox keys: the sealed key its pinned sandbox names
+/// (turns), or the one a lease names by its owner and account (the lease
+/// sweep releasing what the session left at the provider).
+struct SandboxKeys(Arc<OrgSandboxes>, SessionId);
 
 #[async_trait]
 impl everruns_core::UserConnectionResolver for SandboxKeys {
@@ -251,6 +254,44 @@ impl everruns_core::UserConnectionResolver for SandboxKeys {
     ) -> Result<Option<String>> {
         self.0
             .key(session_id, provider, credential)
+            .await
+            .map_err(|error| AgentLoopError::store(error.to_string()))
+    }
+
+    /// A lease's exact account (an org-scoped one): the key sealed under
+    /// the same binding the session's pin named. Without it the lease sweep
+    /// could never release a box such an account pays for (2026-12-03:
+    /// "the leased resource's exact provider connection is unavailable").
+    async fn get_connection_token_for_connection(
+        &self,
+        connection_id: uuid::Uuid,
+        virtual_user_id: uuid::Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        let credential = SessionSandboxCredential {
+            source: SessionSandboxCredentialSource::Organization,
+            virtual_user_id: Some(virtual_user_id),
+            connection_id: Some(connection_id),
+        };
+        self.0
+            .key(self.1, provider, &credential)
+            .await
+            .map_err(|error| AgentLoopError::store(error.to_string()))
+    }
+
+    /// A lease's owner's own account (a person's or an agent's).
+    async fn get_connection_token_for_user(
+        &self,
+        virtual_user_id: uuid::Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        let credential = SessionSandboxCredential {
+            source: SessionSandboxCredentialSource::SessionUser,
+            virtual_user_id: Some(virtual_user_id),
+            connection_id: None,
+        };
+        self.0
+            .key(self.1, provider, &credential)
             .await
             .map_err(|error| AgentLoopError::store(error.to_string()))
     }

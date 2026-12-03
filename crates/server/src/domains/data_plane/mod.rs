@@ -221,6 +221,10 @@ pub trait DataPlane: Send + Sync {
     /// `POST /dp/v1/orgs/{org}/sessions`: create the org's session
     /// ([`NewSession`]). Creating again is a no-op.
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
+    /// `POST /dp/v1/orgs/{org}/session-checks`: whether the data plane would
+    /// take [`create_session`](Self::create_session) with the same body,
+    /// changing nothing there. The refusal's reason when it would not.
+    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
     /// `POST /dp/v1/orgs/{org}/sessions/{id}/{command}`: a declared session
     /// command the control plane runs on one of the org's sessions itself
     /// (`messages`: an agent trigger's run, a channel's message, where a
@@ -256,6 +260,37 @@ pub trait DataPlane: Send + Sync {
     ) -> anyhow::Result<futures::stream::BoxStream<'static, Value>>;
 }
 
+/// The body of a session create, and of its check.
+fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
+    let mut body = serde_json::json!({ "id": session.id, "agent_ref": session.agent_key });
+    if let Some(definition) = session.definition {
+        body["definition"] = definition.clone();
+    }
+    if !session.initial_files.is_empty() {
+        body["initial_files"] = serde_json::to_value(session.initial_files)?;
+    }
+    if let Some(sandbox) = session.sandbox {
+        body["sandbox"] = sandbox.clone();
+    }
+    if !session.memory.is_empty() {
+        body["memory"] = serde_json::to_value(session.memory)?;
+    }
+    // The servers the data plane calls for the session's Memory and
+    // platform commands, with a session token; none until a data plane
+    // is trusted, and then the host calls answer instead.
+    let servers = crate::injected::hosted::controller_servers();
+    if !servers.is_empty() {
+        body["servers"] = serde_json::to_value(servers)?;
+    }
+    if session.importing {
+        body["importing"] = serde_json::json!(true);
+    }
+    if let Some(owner) = session.owner {
+        body["owner"] = serde_json::json!(owner);
+    }
+    Ok(body)
+}
+
 /// v1: the org runs on the platform's own workers.
 pub struct NoDataPlane;
 
@@ -280,6 +315,10 @@ impl DataPlane for NoDataPlane {
     }
 
     async fn create_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn check_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
         Ok(())
     }
 
@@ -385,38 +424,35 @@ impl DataPlane for HttpDataPlane {
 
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
         let url = format!("{}{}/orgs/{org}/sessions", self.row.url, dp::PREFIX);
-        let mut body = serde_json::json!({ "id": session.id, "agent_ref": session.agent_key });
-        if let Some(definition) = session.definition {
-            body["definition"] = definition.clone();
-        }
-        if !session.initial_files.is_empty() {
-            body["initial_files"] = serde_json::to_value(session.initial_files)?;
-        }
-        if let Some(sandbox) = session.sandbox {
-            body["sandbox"] = sandbox.clone();
-        }
-        if !session.memory.is_empty() {
-            body["memory"] = serde_json::to_value(session.memory)?;
-        }
-        // The servers the data plane calls for the session's Memory and
-        // platform commands, with a session token; none until a data plane
-        // is trusted, and then the host calls answer instead.
-        let servers = crate::injected::hosted::controller_servers();
-        if !servers.is_empty() {
-            body["servers"] = serde_json::to_value(servers)?;
-        }
-        if session.importing {
-            body["importing"] = serde_json::json!(true);
-        }
-        if let Some(owner) = session.owner {
-            body["owner"] = serde_json::json!(owner);
-        }
         self.request(reqwest::Method::POST, url)
-            .json(&body)
+            .json(&session_body(session)?)
             .send()
             .await?
             .error_for_status()?;
         Ok(())
+    }
+
+    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
+        let url = format!("{}{}/orgs/{org}/session-checks", self.row.url, dp::PREFIX);
+        let response = self
+            .request(reqwest::Method::POST, url)
+            .json(&session_body(session)?)
+            .send()
+            .await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        // Fail closed: a data plane without the route cannot vouch for the
+        // create, so nothing moves until it runs one that can.
+        if matches!(
+            status,
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            anyhow::bail!("the data plane predates session checks (HTTP {status}); roll it first");
+        }
+        let reason = response.text().await.unwrap_or_default();
+        anyhow::bail!("the data plane would refuse the session (HTTP {status}): {reason}")
     }
 
     async fn session_command(

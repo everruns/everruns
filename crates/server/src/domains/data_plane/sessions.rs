@@ -133,6 +133,7 @@ pub async fn created(
             initial_files,
             layer,
             importing: false,
+            check: false,
         },
     )
     .await?;
@@ -167,6 +168,11 @@ pub(crate) struct Joining<'a> {
     /// A moved v1 session: closed to messages until the move activates it
     /// (`moves.rs`).
     pub importing: bool,
+    /// Only ask whether the data plane would take the create: everything
+    /// before it runs as for the create (the agent's revision published, the
+    /// sandbox key sealed, as the org's next session would), and the session
+    /// itself is neither created nor marked (`moves::check_session`).
+    pub check: bool,
 }
 
 /// Create `session` on `org_id`'s data plane, its agent delivered first
@@ -185,6 +191,7 @@ pub(crate) async fn create_on_plane(
         initial_files,
         mut layer,
         importing,
+        check,
     } = joining;
     let record = cp.db.get_session(org_id, session).await?;
     // Only the persisted, server-owned source can attach email tools. A
@@ -230,22 +237,23 @@ pub(crate) async fn create_on_plane(
                 continue;
             }
         }
-        match plane
-            .create_session(
-                &public,
-                &super::NewSession {
-                    id: session,
-                    agent_key: &key,
-                    definition: definition.as_ref(),
-                    initial_files,
-                    sandbox: sandbox.as_ref(),
-                    memory: &memory,
-                    importing,
-                    owner,
-                },
-            )
-            .await
-        {
+        let new = super::NewSession {
+            id: session,
+            agent_key: &key,
+            definition: definition.as_ref(),
+            initial_files,
+            sandbox: sandbox.as_ref(),
+            memory: &memory,
+            importing,
+            owner,
+        };
+        if check {
+            // A refusal is the answer, not a reason to ask again.
+            plane.check_session(&public, &new).await?;
+            let data_plane = plane.id().unwrap_or_default().to_owned();
+            return Ok((key, data_plane));
+        }
+        match plane.create_session(&public, &new).await {
             Ok(()) => {
                 let data_plane = plane.id().unwrap_or_default().to_owned();
                 return Ok((key, data_plane));
