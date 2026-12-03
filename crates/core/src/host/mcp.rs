@@ -336,6 +336,7 @@ pub(crate) async fn discover_tool_definitions(
         .map(|resolved| {
             let cache = cache.clone();
             let client = client.clone();
+            let client_for_sign_in = client.clone();
             async move {
                 let key = (session_uuid, resolved.name.clone(), resolved.configuration);
                 let name = resolved.name.clone();
@@ -354,19 +355,33 @@ pub(crate) async fn discover_tool_definitions(
                         deadline,
                     )
                     .await;
-                // The server rejected the agent's own sign-in: tell the model
-                // in place of its tools instead of dropping them in silence
+                // The server rejected the sign-in it was given (the agent's
+                // own, or the turn's person's): tell the model in place of its
+                // tools instead of dropping them in silence
                 // (mcp_deferred.rs, "sign_in_required").
                 if tools.is_empty()
-                    && resolved.signs_in_as_agent
                     && cache.readiness(&key).status
                         == crate::host::McpDiscoveryStatus::AuthenticationRequired
                 {
-                    return build_definitions(
-                        session_uuid,
-                        &resolved.name,
-                        vec![crate::mcp_sign_in_required_tool(&resolved.name)],
+                    let sign_in = client_for_sign_in.sign_in_required(&resolved.connection);
+                    let person = matches!(
+                        sign_in.as_ref().and_then(|required| required.subject),
+                        Some(everruns_contracts::ConnectionRequiredSubject::User)
                     );
+                    if person {
+                        return build_definitions(
+                            session_uuid,
+                            &resolved.name,
+                            vec![crate::mcp_person_sign_in_required_tool(&resolved.name)],
+                        );
+                    }
+                    if resolved.signs_in_as_agent || sign_in.is_some() {
+                        return build_definitions(
+                            session_uuid,
+                            &resolved.name,
+                            vec![crate::mcp_sign_in_required_tool(&resolved.name)],
+                        );
+                    }
                 }
                 tools
             }

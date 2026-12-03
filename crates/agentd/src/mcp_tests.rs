@@ -288,6 +288,36 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
             .unwrap()
             .is_none()
     );
+    // The person, not the agent's managers, is asked to sign in: the same
+    // Connect card the control plane's worker shows.
+    let required = auth
+        .sign_in_required(&request("My Notes", session))
+        .expect("a sign-in for the person");
+    assert_eq!(required.provider, "mcp_oauth_notes");
+    assert_eq!(
+        required.subject,
+        Some(everruns_contracts::ConnectionRequiredSubject::User)
+    );
+    assert_eq!(required.setup_url.as_deref(), Some("/settings/connections"));
+    // A server with no login of anyone's asks nobody.
+    assert!(auth.sign_in_required(&request("plain", session)).is_none());
+}
+
+/// The agent's own login is its managers' to sign in again, named by its
+/// connection.
+#[test]
+fn an_agent_acting_server_asks_the_agents_managers() {
+    let directory = Arc::new(Directory::default());
+    let auth = executor(&directory, Arc::new(TokenEndpoint::default())).for_agent(crm(GRANT));
+    let required = auth
+        .sign_in_required(&request("crm", SessionId::new()))
+        .expect("a sign-in for the agent");
+    assert_eq!(required.provider, GRANT);
+    assert_eq!(
+        required.subject,
+        Some(everruns_contracts::ConnectionRequiredSubject::Agent)
+    );
+    assert_eq!(required.setup_url, None);
 }
 
 #[tokio::test]

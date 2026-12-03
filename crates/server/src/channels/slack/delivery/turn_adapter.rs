@@ -13,6 +13,11 @@
 //!   Browserless connection) and an "Open interactive view" button to the
 //!   session. Without a picture the button goes alone; with views turned off
 //!   for Slack nothing is posted and the agent's reply speaks for the view.
+//! - A tool call that stopped for want of a sign-in gets a button to the
+//!   console page where it is done (the agent's MCP tab, or the person's
+//!   Connections). The agent's reply says the same in words; the button makes
+//!   it one click. A secret the agent asks for is still never typed into
+//!   Slack: the agent asks the person to enter it in Everruns.
 
 use std::sync::Arc;
 
@@ -21,8 +26,9 @@ use async_trait::async_trait;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::channel::{
     ApprovalPrompt, ChannelAgentSurface, ChannelAppView, ChannelAppViewSurface,
-    ChannelApprovalPrompt, ChannelDeliveryAdapter, ChannelProgressSurface, ChannelReactionSurface,
-    ChannelStreamDelivery, DeliveryContext, DeliveryResult, OutboundChannelMessage,
+    ChannelApprovalPrompt, ChannelConnectionPrompt, ChannelDeliveryAdapter, ChannelProgressSurface,
+    ChannelReactionSurface, ChannelStreamDelivery, ConnectionPrompt, ConnectionPromptSubject,
+    DeliveryContext, DeliveryResult, OutboundChannelMessage,
 };
 
 use crate::channels::slack::approvals::{ApprovalBinding, build_approval_card};
@@ -45,6 +51,19 @@ pub(crate) struct SlackTurnAdapter {
     pub requester: Option<String>,
     /// Draws MCP App views; `None` leaves views to the agent's reply.
     pub app_views: Option<SlackAppViews>,
+    /// Links sign-in prompts to the console; `None` (no console address)
+    /// leaves them to the agent's reply.
+    pub sign_ins: Option<SlackSignIns>,
+}
+
+/// What a turn needs to link a sign-in prompt to the console.
+#[derive(Clone)]
+pub(crate) struct SlackSignIns {
+    pub db: Arc<crate::storage::StorageBackend>,
+    pub org_id: i64,
+    /// The console's address.
+    pub frontend_url: String,
+    pub agent_id: Option<everruns_contracts::typed_id::AgentId>,
 }
 
 /// What a turn needs to post MCP App views.
@@ -107,6 +126,76 @@ impl ChannelDeliveryAdapter for SlackTurnAdapter {
         self.app_views
             .as_ref()
             .map(|_| self as &dyn ChannelAppViewSurface)
+    }
+
+    fn connections(&self) -> Option<&dyn ChannelConnectionPrompt> {
+        self.sign_ins
+            .as_ref()
+            .map(|_| self as &dyn ChannelConnectionPrompt)
+    }
+}
+
+/// The sign-in card: what is missing, who can fix it, and a button to where.
+pub(crate) fn sign_in_card(
+    server: &str,
+    subject: ConnectionPromptSubject,
+    url: String,
+) -> channelkit_slack::SlackCard {
+    let (text, label) = match subject {
+        ConnectionPromptSubject::Agent => (
+            format!(
+                "*{server}* needs to be signed in again before the agent can use it. Someone \
+                 who manages this agent can do it in Everruns."
+            ),
+            "Sign in again",
+        ),
+        ConnectionPromptSubject::User => (
+            format!(
+                "*{server}* is not connected for you. Connect your own account in Everruns, \
+                 then ask again."
+            ),
+            "Connect account",
+        ),
+    };
+    channelkit_slack::SlackCard {
+        title: None,
+        text: everruns_integrations::slack_channel::markdown::neutralize_broadcasts(&text)
+            .into_owned(),
+        actions: vec![channelkit_slack::SlackButton {
+            action_id: "open_sign_in".into(),
+            label: label.into(),
+            value: None,
+            url: Some(url),
+        }],
+    }
+}
+
+#[async_trait]
+impl ChannelConnectionPrompt for SlackTurnAdapter {
+    async fn prompt(
+        &self,
+        _session_id: SessionId,
+        prompt: &ConnectionPrompt,
+        context: &DeliveryContext,
+    ) -> DeliveryResult {
+        let Some(sign_ins) = &self.sign_ins else {
+            return DeliveryResult::Ok;
+        };
+        use crate::domains::sessions::sign_in::{absolute, server_name, sign_in_route};
+        let server = server_name(&sign_ins.db, sign_ins.org_id, &prompt.provider)
+            .await
+            .unwrap_or_else(|| prompt.server.clone());
+        let route = sign_in_route(prompt.subject, prompt.setup_url.clone(), sign_ins.agent_id);
+        let card = sign_in_card(
+            &server,
+            prompt.subject,
+            absolute(&sign_ins.frontend_url, &route),
+        );
+        let surface = match surfaces() {
+            Ok(surface) => surface,
+            Err(error) => return error,
+        };
+        surface.post_card(&card, None, context).await
     }
 }
 
@@ -317,6 +406,30 @@ fn approval_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sign_in_card_says_who_signs_in_and_links_the_console() {
+        let agent = sign_in_card(
+            "Linear",
+            ConnectionPromptSubject::Agent,
+            "https://app.example/agents/agent_1?tab=mcp".into(),
+        );
+        assert!(agent.text.contains("*Linear* needs to be signed in again"));
+        assert!(agent.text.contains("Someone who manages this agent"));
+        assert_eq!(agent.actions[0].label, "Sign in again");
+        assert_eq!(
+            agent.actions[0].url.as_deref(),
+            Some("https://app.example/agents/agent_1?tab=mcp")
+        );
+        let person = sign_in_card(
+            "<!channel> Notes",
+            ConnectionPromptSubject::User,
+            "https://app.example/settings/connections".into(),
+        );
+        assert!(person.text.contains("is not connected for you"));
+        assert_eq!(person.actions[0].label, "Connect account");
+        assert!(!person.text.contains("<!channel>"), "{}", person.text);
+    }
 
     #[test]
     fn private_approval_never_falls_back_to_public_prose() {

@@ -174,6 +174,8 @@ impl Default for DeliveryOptions {
 #[path = "delivery_checkpoint.rs"]
 mod checkpoint_state;
 
+#[path = "delivery_connection.rs"]
+mod connection_prompt;
 #[path = "delivery_events.rs"]
 mod events;
 use events::*;
@@ -524,6 +526,7 @@ impl TurnDelivery {
                     self.buffered_replies.clear();
                 }
                 self.prompt_approval(&event.data).await;
+                self.prompt_connection(&event.data).await;
                 self.show_app_view(&event.data).await;
                 self.set_status(self.current_status()).await;
             }

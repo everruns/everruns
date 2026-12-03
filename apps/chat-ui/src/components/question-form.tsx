@@ -9,7 +9,67 @@ export type Question = {
   multi_select?: boolean;
   kind?: string;
   allow_other?: boolean;
+  /** On a `secret` question: what the credential will be used for. */
+  purpose?: string;
 };
+/**
+ * A `secret` question asks the person for a credential. It is typed into a
+ * password field and sent to its own route, which stores it in the session's
+ * encrypted secret store; the agent only ever sees the stored name. It is
+ * never sent as an ordinary answer, which would put the value in the
+ * transcript. ask_user keeps a secret question alone in its call.
+ */
+export function SecretQuestionForm({
+  question,
+  onSave,
+  onDecline,
+}: {
+  question: Question;
+  onSave: (value: string) => Promise<void>;
+  onDecline: () => Promise<void>;
+}) {
+  const { t } = usePresentation();
+  const [value, setValue] = useState("");
+  const [sending, setSending] = useState(false);
+  const run = async (action: () => Promise<void>) => {
+    setSending(true);
+    try {
+      await action();
+      setValue("");
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <form
+      className="request"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (value) void run(() => onSave(value));
+      }}
+    >
+      <fieldset>
+        <legend>{question.question}</legend>
+        {question.purpose && <small>{question.purpose}</small>}
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={t("Secret: {question}", { question: question.question })}
+          placeholder={t("Paste the value…")}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <small>{t("Stored encrypted for this chat. The agent never sees the value.")}</small>
+      </fieldset>
+      <button disabled={sending || !value}>{t("Save")}</button>{" "}
+      <button type="button" disabled={sending} onClick={() => void run(onDecline)}>
+        {t("Decline")}
+      </button>
+    </form>
+  );
+}
+
 export function QuestionForm({
   questions,
   onSubmit,

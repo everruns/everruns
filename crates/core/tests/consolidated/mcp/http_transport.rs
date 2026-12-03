@@ -35,12 +35,12 @@ async fn executor_preserves_connection_required_subject_and_setup_url() {
         (
             ConnectionRequiredSubject::Agent,
             "/agents/agent_123?tab=mcp",
-            "agent",
+            "Someone who manages this agent",
         ),
         (
             ConnectionRequiredSubject::User,
             "/settings/connections",
-            "user",
+            "connect their own 'linear' account",
         ),
     ] {
         let required = ConnectionRequired::with_setup("mcp_oauth_linear", subject, setup_url);
@@ -100,7 +100,9 @@ async fn connect_in_chat_never_turns_a_missing_grant_into_a_plain_tool_error() {
         assert_eq!(acted_as, None);
         let error = result.error.expect("a missing grant is a tool error");
         assert!(error.contains("'github'"), "{error}");
-        assert!(error.contains(setup_url), "{error}");
+        // Plain words any surface can repeat; the route stays in the payload.
+        assert!(!error.contains(setup_url), "{error}");
+        assert!(!error.contains("mcp_oauth_"), "{error}");
         let payload = result.result.expect("structured payload for clients");
         assert_eq!(payload["code"], "connection_required");
         assert_eq!(payload["server"], "github");
