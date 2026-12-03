@@ -104,6 +104,10 @@ pub const SPEND_HOLD: SessionCommand = command(
     "spend-hold",
     "hold or release the session's provider calls for its own budgets",
 );
+/// The session's model, changed on the session after it started: the
+/// binding the control plane resolved (its provider, model and request
+/// defaults), for the next model calls.
+pub const MODEL: SessionCommand = command("model", "the session's model, changed after it started");
 
 /// Event rows in a sequence range, by type or message.
 pub const EVENTS: SessionCommand = read("events", "event rows in a range, by type or message");
@@ -147,6 +151,7 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     SQLDB,
     ACTIVATE,
     SPEND_HOLD,
+    MODEL,
     EVENTS,
     LOG,
     TRACE,

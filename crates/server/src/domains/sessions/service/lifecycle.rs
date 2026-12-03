@@ -117,6 +117,33 @@ impl SessionService {
             }
             UpdateField::Unchanged => (None, UpdateField::Unchanged),
         };
+        if !matches!(req.model_id, UpdateField::Unchanged) {
+            // A v2 session's model is selected on its shard first: one the
+            // shard refuses leaves the record as it was.
+            let session_id = SessionId::from_uuid(id);
+            let row = self
+                .db
+                .get_session(caller.org_id, session_id)
+                .await?
+                .ok_or_else(|| ResourceNotFoundError::new("Session"))?;
+            let harness_id = match row.harness_id {
+                Some(harness_id) => harness_id,
+                None => org_init::base_harness_id(&self.db, caller.org_id).await?,
+            };
+            let model_id = match req.model_id {
+                UpdateField::Set(model_id) => Some(model_id),
+                _ => None,
+            };
+            crate::domains::data_plane::sessions::model_changed(
+                &crate::domains::data_plane::ControlPlane::from_env(self.db.clone()),
+                caller.org_id,
+                session_id,
+                harness_id,
+                row.agent_id,
+                model_id,
+            )
+            .await?;
+        }
         let input = UpdateSession {
             title: req.title,
             goal: req.goal,
