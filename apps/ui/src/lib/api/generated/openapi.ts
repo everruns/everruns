@@ -734,6 +734,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/channels/{channel_id}/sessions/{session_id}/secret-answer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Enter a secret
+     * @description Answer a secret question in a published Work Chat: store the value as the session secret the question names, then answer the question with a reference to it. Only a person signed in to the chat may call it.
+     */
+    post: operations["agent_api_answer_secret"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/channels/{channel_id}/sessions/{session_id}/settings": {
     parameters: {
       query?: never;
@@ -1192,6 +1212,27 @@ export interface paths {
      * @description Answer the question set the agent asked with `ask_user`, and resume the turn.
      */
     post: operations["agent_api_answer_questions_legacy"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/e/{channel_id}/sessions/{session_id}/secret-answer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Enter a secret
+     * @deprecated
+     * @description Answer a secret question in a published Work Chat: store the value as the session secret the question names, then answer the question with a reference to it. Only a person signed in to the chat may call it.
+     */
+    post: operations["agent_api_answer_secret_legacy"];
     delete?: never;
     options?: never;
     head?: never;
@@ -12239,6 +12280,13 @@ export interface components {
        */
       pending_questions?: components["schemas"]["PendingQuestionView"][] | null;
       pinned: boolean;
+      /**
+       * @description Sign-ins the latest turn stopped on: an MCP server or connection
+       *     nobody is signed in to. Only `GET …/sessions/{id}` reads it. A
+       *     published chat shows a Connect button for `subject: user`
+       *     (`POST /v1/virtual-users/me/connections/{provider}/authorize`).
+       */
+      sign_in_needed?: components["schemas"]["SignInNeededView"][] | null;
       /**
        * @description `started`, `active`, `idle`, `waitingforinput` or `failed`.
        * @example idle
@@ -32837,6 +32885,18 @@ export interface components {
       title: string;
       url: string;
     };
+    /** @description Body of `POST …/sessions/{id}/secret-answer`. */
+    SecretAnswerRequest: {
+      /** @description The secret question's `id`. */
+      question_id: string;
+      /** @description The `ask_user` call that asked. */
+      tool_call_id: string;
+      /**
+       * @description The credential. Stored encrypted as the session secret the question
+       *     names; never returned, never written to an event or a tool result.
+       */
+      value: string;
+    };
     /**
      * @description How a bound secret is put on an outbound request.
      *
@@ -34232,6 +34292,24 @@ export interface components {
      * @enum {string}
      */
     SideEffectClass: "Pure" | "Idempotent" | "AtMostOnce";
+    /** @description A sign-in the latest turn needed. */
+    SignInNeededView: {
+      /** @description The connection provider the sign-in is for. */
+      provider: string;
+      /** @description The MCP server or service, as people know it. */
+      server: string;
+      /**
+       * @description `agent`: someone who manages the agent signs its own login in again.
+       *     `user`: the person in the conversation connects their own account.
+       * @example user
+       */
+      subject: string;
+      /**
+       * @description Absolute console page where the sign-in is done. Left out for a
+       *     published chat's consumer, who has no console account.
+       */
+      url?: string | null;
+    };
     /** @description A model that plays the user for a multistep case. */
     SimulatedUser: {
       /**
@@ -43053,6 +43131,71 @@ export interface operations {
       };
     };
   };
+  agent_api_answer_secret: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description work_chat channel ID */
+        channel_id: string;
+        /** @description Session ID */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SecretAnswerRequest"];
+      };
+    };
+    responses: {
+      /** @description Stored and the turn resumed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuestionAnswersResponse"];
+        };
+      };
+      /** @description Not a secret question, or an empty value */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not a person in a Work Chat */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Channel, session or pending question not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not waiting, or already answered */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   update_work_chat_conversation: {
     parameters: {
       query?: never;
@@ -44246,6 +44389,71 @@ export interface operations {
         };
       };
       /** @description Channel, session or pending question set not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not waiting, or already answered */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  agent_api_answer_secret_legacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description work_chat channel ID */
+        channel_id: string;
+        /** @description Session ID */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SecretAnswerRequest"];
+      };
+    };
+    responses: {
+      /** @description Stored and the turn resumed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuestionAnswersResponse"];
+        };
+      };
+      /** @description Not a secret question, or an empty value */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not a person in a Work Chat */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Channel, session or pending question not found */
       404: {
         headers: {
           [name: string]: unknown;

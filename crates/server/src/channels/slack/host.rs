@@ -724,7 +724,17 @@ impl TurnDeliveryPlanner for SlackTurnPlanner {
             Some(agent) => self.acknowledges(agent).await,
             None => false,
         };
+        let agent_id = row.as_ref().and_then(|row| row.agent_id);
         let hints = row.and_then(|row| row.hints);
+        let frontend_url = self.state.frontend_url.trim_end_matches('/');
+        let sign_ins = (!frontend_url.is_empty()).then(|| {
+            crate::channels::slack::delivery::turn_adapter::SlackSignIns {
+                db: self.state.db.clone(),
+                org_id: self.org_id,
+                frontend_url: frontend_url.to_string(),
+                agent_id,
+            }
+        });
         let adapter = Arc::new(SlackTurnAdapter {
             inner: self.state.delivery_adapter.clone(),
             approval_cards: approvals_enabled(hints.as_ref()),
@@ -737,6 +747,7 @@ impl TurnDeliveryPlanner for SlackTurnPlanner {
                     session_link: session.and_then(|session| self.state.session_link(session)),
                 }
             }),
+            sign_ins,
         });
         let mut options = slack_turn_options(
             surface,

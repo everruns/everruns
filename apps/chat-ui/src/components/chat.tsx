@@ -19,7 +19,8 @@ import {
   type ReactionsByMessage,
 } from "./reactions";
 import { SharedChat } from "./shared-chat";
-import { QuestionForm, type Question } from "./question-form";
+import { QuestionForm, SecretQuestionForm, type Question } from "./question-form";
+import { SignInCard, connectAccount, type SignInNeeded } from "./sign-in-card";
 import { Account } from "./account";
 import { Customizations } from "./customizations";
 import { PublishedLanding, PublishedView, useWorkChatView } from "./published-view";
@@ -66,6 +67,8 @@ type Session = {
     arguments?: unknown;
   }>;
   pending_questions?: Array<{ tool_call_id: string; questions: Question[] }>;
+  /** Sign-ins the latest turn stopped on (`subject: user` is this person's own). */
+  sign_in_needed?: SignInNeeded[];
 };
 type Event = {
   id?: string;
@@ -1127,7 +1130,31 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               )}
             </section>
           ))}
-          {session?.pending_questions?.map((request) => (
+          {session?.pending_questions?.map((request) =>
+            request.questions.length === 1 && request.questions[0].kind === "secret" ? (
+              <SecretQuestionForm
+                key={request.tool_call_id}
+                question={request.questions[0]}
+                onSave={(value) =>
+                  api(`sessions/${selected}/secret-answer`, "POST", {
+                    tool_call_id: request.tool_call_id,
+                    question_id: request.questions[0].id,
+                    value,
+                  })
+                    .then(() => {})
+                    .catch(fail)
+                }
+                onDecline={() =>
+                  api(`sessions/${selected}/question-answers`, "POST", {
+                    tool_call_id: request.tool_call_id,
+                    status: "declined",
+                    answers: [],
+                  })
+                    .then(() => {})
+                    .catch(fail)
+                }
+              />
+            ) : (
             <QuestionForm
               key={request.tool_call_id}
               questions={request.questions}
@@ -1140,6 +1167,15 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                   .then(() => {})
                   .catch(fail)
               }
+            />
+            ),
+          )}
+          {session?.sign_in_needed?.map((need) => (
+            <SignInCard
+              key={`sign-in:${need.server}`}
+              need={need}
+              onConnect={() => connectAccount(need.provider).catch(fail)}
+              onRetry={(text) => send(text, { fromWidget: true })}
             />
           ))}
           <div ref={end} />

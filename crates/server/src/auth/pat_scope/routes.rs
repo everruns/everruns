@@ -124,6 +124,13 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         "/v1/channels/{channel_id}/sessions/{session_id}/share",
         Never,
     ),
+    // Channel ingress like question-answers; the handler itself admits only a Work
+    // Chat runtime token, so no personal token ever stores a secret (TM-AGENT-016).
+    (
+        "POST",
+        "/v1/channels/{channel_id}/sessions/{session_id}/secret-answer",
+        Write,
+    ),
     ("GET", "/v1/e/{channel_id}/chat/shared/{token}", Read),
     (
         "POST",
@@ -139,6 +146,13 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         "DELETE",
         "/v1/e/{channel_id}/sessions/{session_id}/share",
         Never,
+    ),
+    // Channel ingress like question-answers; the handler itself admits only a Work
+    // Chat runtime token, so no personal token ever stores a secret (TM-AGENT-016).
+    (
+        "POST",
+        "/v1/e/{channel_id}/sessions/{session_id}/secret-answer",
+        Write,
     ),
     (
         "GET",

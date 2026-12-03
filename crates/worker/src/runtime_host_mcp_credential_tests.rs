@@ -369,7 +369,10 @@ async fn connect_in_chat_never_reaches_the_executor_as_a_plain_tool_error() {
             .expect("scoped grants carry a setup link");
         let error = result.error.expect("a tool error");
         assert!(error.contains("'linear'"), "{error}");
-        assert!(error.contains(&setup_url), "{error}");
+        // The text is plain words; the route rides in the structured payload.
+        assert!(!error.contains(&setup_url), "{error}");
+        let payload = result.result.expect("structured payload");
+        assert_eq!(payload["setup_url"], setup_url.as_str(), "{acts_as}");
     }
 }
 

@@ -168,6 +168,18 @@ images, searchable CSV and text. HTML/SVG previews run without scripts in an
 opaque iframe whose content policy denies network access. Editing retains the
 existing revision check; downloading is available for text and binary files.
 
+## Sign-ins and secrets
+
+A published chat cannot pause on the console's Connect card, so it reads what
+the latest turn stopped on from the session (`sign_in_needed`): for the
+person's own account it shows Connect, which starts setup for the signed-in
+consumer (`POST /v1/virtual-users/me/connections/{provider}/authorize`) in a
+popup, plus "Try again"; for the agent's own login it tells the person to ask
+whoever runs the chat. Consumers never get console links. A secret question
+renders a password field posted to `…/secret-answer`
+([ask-user.md](../execution/ask-user.md)); the value never enters the
+transcript.
+
 ## Published conversations
 
 A consumer can explicitly publish the messages and structured widgets of one

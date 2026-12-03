@@ -1,4 +1,6 @@
 // Product-owned interface copy. User and agent content never enters this catalog.
+import { signInMessages } from "./messages-sign-in";
+
 export const messages: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "en-GB": {
     "Available commands": "Available commands",
@@ -64,6 +66,7 @@ export const messages: Readonly<Record<string, Readonly<Record<string, string>>>
     Customize: "Customise",
   },
   uk: {
+    ...signInMessages["uk"],
     "Available commands": "Доступні команди",
     "No matching commands": "Немає відповідних команд",
     "Address a participant": "Звернутися до учасника",
@@ -346,6 +349,7 @@ export const messages: Readonly<Record<string, Readonly<Record<string, string>>>
     Assistant: "Асистент",
   },
   fr: {
+    ...signInMessages["fr"],
     "Available commands": "Commandes disponibles",
     "No matching commands": "Aucune commande correspondante",
     "Address a participant": "S’adresser à un participant",
@@ -629,6 +633,7 @@ export const messages: Readonly<Record<string, Readonly<Record<string, string>>>
     Assistant: "Assistant",
   },
   de: {
+    ...signInMessages["de"],
     "Available commands": "Verfügbare Befehle",
     "No matching commands": "Keine passenden Befehle",
     "Address a participant": "Teilnehmer ansprechen",
@@ -912,6 +917,7 @@ export const messages: Readonly<Record<string, Readonly<Record<string, string>>>
     Assistant: "Assistent",
   },
   es: {
+    ...signInMessages["es"],
     "Available commands": "Comandos disponibles",
     "No matching commands": "No hay comandos coincidentes",
     "Address a participant": "Dirigirse a un participante",
@@ -1195,6 +1201,7 @@ export const messages: Readonly<Record<string, Readonly<Record<string, string>>>
     Assistant: "Asistente",
   },
   "zh-CN": {
+    ...signInMessages["zh-CN"],
     "Available commands": "可用命令",
     "No matching commands": "没有匹配的命令",
     "Address a participant": "指定参与者",

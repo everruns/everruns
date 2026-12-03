@@ -192,6 +192,7 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
         "/v1/channels/{}/sessions/{}/question-answers",
         INGRESS,
     ),
+    ("POST", "/v1/channels/{}/sessions/{}/secret-answer", INGRESS),
     (
         "POST",
         "/v1/channels/{}/sessions/{}/tool-approvals",
@@ -213,6 +214,7 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
     ("POST", "/v1/e/{}/sessions/{}/cancel", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/messages", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/question-answers", INGRESS),
+    ("POST", "/v1/e/{}/sessions/{}/secret-answer", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/tool-approvals", INGRESS),
     ("POST", "/v1/e/{}/webhook", INGRESS),
     // OAuth and app-install callbacks: they finish a flow whose start is

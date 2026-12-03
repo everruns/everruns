@@ -21,6 +21,7 @@ use everruns_contracts::runtime::channel::*;
 mod approval;
 mod attachments;
 mod checkpoint;
+mod connection;
 mod delivery;
 mod delivery_telemetry;
 mod host;
@@ -33,6 +34,7 @@ pub use attachments::{
     ReceivedAttachment, not_received_note,
 };
 pub use checkpoint::{DeliveryAttempt, DeliveryCheckpoint};
+pub use connection::connection_prompt;
 
 pub use delivery::{
     DELIVERY_EVENT_TYPES, DeliveryEvent, DeliveryOptions, DeliveryStep, STREAM_FLUSH_CHARS,
