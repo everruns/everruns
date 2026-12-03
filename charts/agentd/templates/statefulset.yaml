@@ -5,6 +5,7 @@
 {{- if and .Values.tls.clientCaSecret (not .Values.tls.secretName) }}
 {{- fail "tls.clientCaSecret needs tls.secretName" }}
 {{- end }}
+{{- if not .Values.ha.enabled }}
 # One replica: `agentd serve` is a whole install with a one-node shard. For
 # several nodes run the shard, executors and gateway separately (the
 # everruns chart's dataPlane does).
@@ -85,10 +86,7 @@ spec:
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- with .Values.envFrom }}
-          envFrom:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          {{- include "agentd.envFrom" . | nindent 10 }}
           # /health stays open whatever the auth; a TCP probe works under
           # mTLS too, where an HTTP probe has no client certificate.
           readinessProbe:
@@ -168,3 +166,4 @@ spec:
         resources:
           requests:
             storage: {{ .Values.persistence.size }}
+{{- end }}

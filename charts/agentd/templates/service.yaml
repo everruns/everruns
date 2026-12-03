@@ -8,6 +8,9 @@ spec:
   type: {{ .Values.service.type }}
   selector:
     {{- include "agentd.selector" . | nindent 4 }}
+    {{- if .Values.ha.enabled }}
+    app.kubernetes.io/component: gateway
+    {{- end }}
   ports:
     - name: api
       port: {{ .Values.service.port }}

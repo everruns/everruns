@@ -49,6 +49,11 @@ crc32fast = "1.4"
 anyhow.workspace = true
 async-trait.workspace = true
 clap.workspace = true
+# `agentd k8s up`'s questions, spinners and marks, shared with `everruns k8s
+# up` through crates/cli/src/ui.rs (k8s.rs).
+dialoguer.workspace = true
+console.workspace = true
+indicatif.workspace = true
 rand.workspace = true
 object_store.workspace = true
 url.workspace = true

@@ -205,6 +205,20 @@ grep -q 'args: \["serve"' <<<"$out" || fail "agentd chart does not run serve"
 grep -q 'value: /etc/agentd/client-ca/ca.crt' <<<"$out" || fail "agentd chart drops the client CA"
 helm template check "$AGENTD" --set apiKeys.existingSecret=keys >/dev/null
 if helm template check "$AGENTD" >/dev/null 2>&1; then fail "agentd chart renders with no credentials"; fi
+ha=(--set ha.enabled=true --set dpKey.existingSecret=dp --set storeEnvSecret=s3)
+out="$(helm template check "$AGENTD" "${key[@]}" "${ha[@]}" --set store=s3://bucket/agentd)"
+grep -q 'args: \["node", "--shard", "0"' <<<"$out" || fail "agentd HA renders no shard"
+grep -q 'args: \["gateway", "--install"' <<<"$out" || fail "agentd HA renders no gateway"
+grep -q 'check-agentd-shard-2.check-agentd-shard.default.svc.cluster.local:7000' <<<"$out" \
+  || fail "agentd HA topology misses the third node"
+grep -q 'args: \["serve"' <<<"$out" && fail "agentd HA still renders serve"
+grep -q 'app.kubernetes.io/component: gateway' <<<"$out" || fail "agentd HA Service does not pick gateways"
+for missing in "--set store=" "--set store=file:///data" "--set dpKey.existingSecret="; do
+  # shellcheck disable=SC2086
+  if helm template check "$AGENTD" "${key[@]}" "${ha[@]}" --set store=s3://b/a $missing >/dev/null 2>&1; then
+    fail "agentd HA renders with $missing"
+  fi
+done
 helm package "$AGENTD" --version 1.2.3 --app-version 1.2.3 -d "$tmp" >/dev/null
 helm template check "$tmp/agentd-1.2.3.tgz" "${key[@]}" | grep -q "ghcr.io/everruns/agentd:v1.2.3" \
   || fail "packaged agentd chart does not use the v1.2.3 image"

@@ -63,6 +63,7 @@ pub mod install;
 pub mod install_auth;
 pub mod install_stream;
 pub mod install_tls;
+pub mod k8s;
 pub mod lease_sweep;
 pub mod lookups;
 pub mod mcp;
