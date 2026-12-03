@@ -176,6 +176,11 @@ and its files at the provider, not the Session. The Sandbox's record and history
 
 Set `delete_after_seconds` to `null` to keep paused Sandboxes until the Session is deleted.
 
+Everruns pauses idle Sandboxes itself. A Daytona Sandbox also gets Daytona's own auto-stop as a
+last resort, set 15 minutes past **Idle after** unless the template sets `auto_stop_minutes`. If
+the provider stops a Sandbox first anyway, Everruns notices within a few minutes, records it as
+paused, and stops counting its running time.
+
 ## Why did my Sandbox stop?
 
 Each Sandbox keeps a log of who paused, resumed or deleted it and why, including the times

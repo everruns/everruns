@@ -118,7 +118,7 @@ async fn fixture() -> (
 }
 
 #[tokio::test]
-async fn automatic_status_sync_updates_fleet_without_changing_runtime_or_activity() {
+async fn automatic_status_sync_closes_a_record_the_provider_stopped_without_touching_runtime() {
     let (db, service, session, provider) = fixture().await;
     Mock::given(method("GET"))
         .and(path("/sandbox/current-sandbox"))
@@ -136,7 +136,25 @@ async fn automatic_status_sync_updates_fleet_without_changing_runtime_or_activit
     first.unwrap();
     overlapping.unwrap();
     let after = db.get_primary_sandbox(session).await.unwrap().unwrap();
-    assert_eq!(after.observed_state, before.observed_state);
+    // The provider's idle backstop stopped it first: the record stops
+    // counting as running, once, with the cause logged.
+    assert_eq!(before.observed_state, "ready");
+    assert_eq!(after.observed_state, "paused");
+    let events = db
+        .list_sandbox_events(
+            everruns_core::DEFAULT_ORG_ID,
+            before.id,
+            Utc::now() - chrono::Duration::hours(1),
+            Utc::now() + chrono::Duration::hours(1),
+            100,
+        )
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].actor.as_str(), events[0].reason.as_str()),
+        ("provider", "provider_stopped")
+    );
     assert_eq!(after.desired_state, before.desired_state);
     assert_eq!(after.last_activity_at, before.last_activity_at);
     assert_eq!(after.generation, before.generation);
@@ -240,6 +258,24 @@ async fn automatic_status_sync_rejects_stale_generations_activity_and_other_tena
 async fn automatic_status_sync_yields_to_new_runtime_and_shard_activity() {
     let (db, _, session, _) = fixture().await;
     let candidate = candidates(db.pool(), 20).await.unwrap().remove(0);
+    let session_key = session.to_string();
+    let summary = |at| crate::storage::DpSessionSummary {
+        session_id: &session_key,
+        org_id: everruns_core::DEFAULT_ORG_ID,
+        data_plane_id: "test-shard",
+        agent_id: "test-agent",
+        session_version: 1,
+        title: "",
+        status: "active",
+        turns: 1,
+        cost_micros: 0,
+        created_at: at,
+        last_activity_at: at,
+    };
+    // A session on a shard: its control-plane record is never closed here.
+    db.dp_upsert_session_summary(summary(Utc::now() - chrono::Duration::hours(1)))
+        .await
+        .unwrap();
     let mut current = observation(SessionSandboxStatus::Paused);
     current.external_id = "shard-current".into();
     record_observation(db.pool(), &candidate, Some(current))
@@ -262,23 +298,18 @@ async fn automatic_status_sync_yields_to_new_runtime_and_shard_activity() {
             .as_deref(),
         Some("shard-current")
     );
+    assert_eq!(
+        db.get_primary_sandbox(session)
+            .await
+            .unwrap()
+            .unwrap()
+            .observed_state,
+        "ready"
+    );
     // A shard can resume independently of the control-plane runtime row.
-    let at = Utc::now();
-    db.dp_upsert_session_summary(crate::storage::DpSessionSummary {
-        session_id: &session.to_string(),
-        org_id: everruns_core::DEFAULT_ORG_ID,
-        data_plane_id: "test-shard",
-        agent_id: "test-agent",
-        session_version: 1,
-        title: "",
-        status: "active",
-        turns: 1,
-        cost_micros: 0,
-        created_at: at,
-        last_activity_at: at,
-    })
-    .await
-    .unwrap();
+    db.dp_upsert_session_summary(summary(Utc::now()))
+        .await
+        .unwrap();
     assert_eq!(fleet_state().await, "running");
     // A later successful provider check can observe that resumed instance.
     record_observation(
