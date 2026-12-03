@@ -39,10 +39,7 @@ jobs:
         timeout-minutes: 5
         run: |
           bash scripts/ci-prepare-disk.sh
-          if ! command -v ld.lld >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq lld
-          fi
+          bash scripts/ci-prepare-linker.sh
       - uses: Swatinem/rust-cache@v2
         id: rust-cache
         with:
@@ -168,9 +165,8 @@ jobs:
       - name: Prepare linker and disk
         run: |
           bash scripts/ci-prepare-disk.sh
-          command -v ld.lld || { sudo apt-get update -qq && sudo apt-get install -y -qq lld; }
+          bash scripts/ci-prepare-linker.sh
           rustc -Vv
-          ld.lld --version
       # Deliberately no target cache: paired cold builds then dependency-only
       # warm builds on the same runner. No experiment keys crowd production.
       - name: Measure cold and dependency-warm binary builds
@@ -201,7 +197,7 @@ jobs:
       - name: Prepare linker and disk
         run: |
           bash scripts/ci-prepare-disk.sh
-          command -v ld.lld || { sudo apt-get update -qq && sudo apt-get install -y -qq lld; }
+          bash scripts/ci-prepare-linker.sh
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: integration-v2

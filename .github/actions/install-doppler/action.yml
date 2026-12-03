@@ -1,0 +1,21 @@
+name: Install Doppler CLI
+description: Install the Doppler CLI with one fail-closed retry for transient release CDN failures.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Doppler CLI
+      id: doppler_install
+      # Absorbs one transient installer failure; see
+      # scripts/test-doppler-install-retry.sh for why.
+      continue-on-error: true
+      uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+
+    - name: Pause before Doppler CLI retry
+      if: steps.doppler_install.outcome == 'failure'
+      shell: bash
+      run: sleep 15
+
+    - name: Install Doppler CLI (retry)
+      if: steps.doppler_install.outcome == 'failure'
+      uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4

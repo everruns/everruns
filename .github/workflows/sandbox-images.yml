@@ -56,6 +56,7 @@ jobs:
   resolve:
     name: Resolve sandbox image source
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       ref: ${{ steps.source.outputs.ref }}
       sha: ${{ steps.source.outputs.sha }}
@@ -228,6 +229,7 @@ jobs:
     name: Tag sandbox-${{ matrix.variant }}
     needs: [resolve, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write

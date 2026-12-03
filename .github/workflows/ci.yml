@@ -1336,19 +1336,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
@@ -1378,19 +1366,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
@@ -1685,19 +1661,7 @@ jobs:
           key: ${{ runner.os }}-pg-embedded-17
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       # Must match the other jobs on the `integration` rust-cache key: RUSTFLAGS
       # is part of cargo's fingerprint, so a job sharing the key without the same
@@ -1770,19 +1734,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
@@ -2323,19 +2275,7 @@ jobs:
           key: ${{ runner.os }}-pg-embedded-17
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0

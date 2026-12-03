@@ -18,6 +18,7 @@ jobs:
   # Check if this is a release commit - always runs to suppress "no jobs ran" notifications
   check-release:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       is_release: ${{ steps.check.outputs.is_release }}
     steps:
@@ -48,6 +49,7 @@ jobs:
     needs: check-release
     if: needs.check-release.outputs.is_release == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
       contents: write

@@ -60,7 +60,7 @@ build:
 
 # Run all tests (Rust + UI e2e)
 # Note: uses default features only. PostgreSQL-gated tests (postgres-tests, failpoints)
-# are run via `just test-integration` which sets up Docker and enables those features.
+# are run via `just test-integration` which starts local infrastructure and enables those features.
 test:
     cargo test
     cd apps/ui && pnpm run e2e 2>/dev/null || echo "(e2e skipped)"
