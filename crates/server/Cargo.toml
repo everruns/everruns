@@ -207,3 +207,8 @@ harness = false
 [[bench]]
 name = "message_lookup"
 harness = false
+
+# Paid live qualification; explicit invocation only, never cargo test.
+[[bench]]
+name = "email_policy"
+harness = false

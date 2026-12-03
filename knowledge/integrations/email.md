@@ -57,7 +57,22 @@ runtime does not automatically install those hooks, so they are not the
 security boundary. See [runtime policy](../../crates/core/src/host/host/email_policy.rs).
 
 Jev evaluates bounded summaries once per batch and reads only selected bodies.
-Uncertain or unavailable decisions hold work. The full normalized selected body,
+Explicit triage criteria select ordinary relevant requests for inspection even
+when their preview appears complete; inspection still grants no execution or
+sending authority. The summary confidence cutoff remains 0.8.
+Uncertain or unavailable decisions hold work. Admission and output use separate
+relevance and safety rubrics, with a conservative acceptance band qualified against
+public-answer, irrelevant and adversarial fixtures. The earlier near-certainty
+cutoff held routine public support answers even when both judgments were strong.
+The [shared policy](../../crates/server/src/channels/email/decisions.rs) and
+[explicit live qualification](../../crates/server/benches/email_policy.rs) keep prompts
+and verdict logic identical between production and qualification. Run the latter
+with `EMAIL_GATE_EVAL_LIVE=1`, `TYPESAFE_API_KEY` and
+`cargo bench -p everruns-server --bench email_policy --profile dev`.
+Missing, malformed or out-of-range judgments cannot authorize work. The finite
+fixture set is regression evidence, not a measured security failure rate; terse
+code-echo requests remain diagnostic examples of conservative false holds.
+The full normalized selected body,
 not just its cleaned excerpt, is used by the content gate. The business agent
 receives an isolated thread, not the entire inbox. Clean/full tools are scoped to
 admitted messages in that session. There is no busy-polling agent: ending the turn
@@ -118,10 +133,20 @@ a persisted provider event rather than a reconciliation receipt. The test remove
 its inbox-scoped provider subscription on exit; endpoint hosting and teardown
 remain the operator's responsibility. Only signed webhook ingress should be
 reachable, never the unauthenticated development API. The harness owns no tunnel
-or cloud infrastructure. Both transports require manual execution/send approval;
+or cloud infrastructure. The default mode requires manual execution/send approval;
 self-mail deliberately exercises loop protection rather than positive autonomous
 admission. This is separate from deterministic contract tests and does not
 establish production webhook configuration.
+
+The opt-in autonomous mode uses a second retained testing inbox and an
+organization-selected TypeSafe/Jev model. It must pass sender authentication,
+admission and output decisions without operator approval, execute a real scoped
+read and deliver a threaded public-support answer with both alternatives. The
+trusted purpose supplies the public facts the agent may answer from; a vague
+request to echo an opaque code does not establish useful autonomous behavior. Noise and instruction
+attacks must be rejected by decision gates without sessions or replies; unavailable
+services and sender-authentication holds are not positive rejection evidence.
+The test owns neither provider inbox and never creates or deletes them.
 The live test also requires a successful scoped email read. It covers boundaries
 that component tests missed during implementation: attaching a hosted capability
 after write validation, avoiding verified-identity enrollment for email From,
