@@ -559,15 +559,24 @@ pub fn validate_tool_arguments(tool: &dyn Tool, tool_call: &ToolCall) -> Result<
         return Ok(None);
     }
 
-    Ok(Some(
-        serde_json::json!({
-            "code": "invalid_tool_arguments",
-            "tool": tool_call.name,
-            "issues": issues,
-        })
-        .to_string(),
-    ))
+    let mut error = serde_json::json!({
+        "code": "invalid_tool_arguments",
+        "tool": tool_call.name,
+        "issues": issues,
+    });
+    // Decision: hand back the schema the call missed, so the next attempt can
+    // be right. A model often calls a deferred tool it never loaded and guesses
+    // the shape; the issues alone name one field at a time. Large schemas are
+    // left out to keep the error small; those tools are reached via tool_search.
+    let parameters = definition.parameters();
+    if parameters.to_string().len() <= MAX_SCHEMA_IN_ERROR_BYTES {
+        error["parameters"] = parameters.clone();
+    }
+    Ok(Some(error.to_string()))
 }
+
+/// Largest parameters schema returned with an `invalid_tool_arguments` error.
+const MAX_SCHEMA_IN_ERROR_BYTES: usize = 4_096;
 
 #[async_trait]
 impl ToolExecutor for ToolRegistry {

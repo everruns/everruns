@@ -34,3 +34,9 @@ Each step records a [`turn.credit_shortfall`](/event-reference/#turncredit_short
   }
 }
 ```
+
+## Update 2026-12-03
+
+The wait for credits now lasts about 13 hours instead of one, because a
+top-up often comes hours later. Checks run 1, 3, 8, 18, 38 and 78 minutes
+after the refusal, then hourly for 12 hours.

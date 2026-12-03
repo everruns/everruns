@@ -9,7 +9,8 @@
 //   waits instead. The retry is safe: a 402 arrives before any output.
 // - Wait without a worker. The turn fails as before, and a one-shot session
 //   schedule (the durable timer the rate-limit retry and usage-limit
-//   continuation already use) fires a check every `PROBE_INTERVAL_SECS`. The
+//   continuation already use) fires checks at 1, 3, 8, 18, 38 and 78 minutes,
+//   then hourly for twelve hours (`next_check_at`). The
 //   check is any reason before the model answers the check: it reads the provider's
 //   balance (`ChatDriver::credit_status`, no tokens spent) before any model
 //   call. Still out: it schedules the next check and ends quietly, without
@@ -56,11 +57,41 @@ pub const SHRINK_MIN_TOKENS: u64 = 4096;
 /// tokens and price rounding are charged from the same balance.
 const SHRINK_MARGIN_TOKENS: u64 = 512;
 
-/// Seconds between two checks for credits.
+/// Seconds before the first check for credits.
 pub const PROBE_INTERVAL_SECS: i64 = 60;
 
+/// Minutes, counted from the refusal, at which the first checks run: gaps of
+/// 1, 2, 5, 10, 20 and 40 minutes. After the last one a check runs every
+/// hour for `HOURLY_CHECKS` hours.
+///
+/// Decision (user, 2026-12-03): an account that ran dry is topped up by a
+/// person, often hours later, so the wait lasts about thirteen hours and
+/// thins out instead of checking every minute for one hour (2026-11-29: the
+/// hour ran out before the top-up). Resuming needs nobody: the check that
+/// finds credits continues the work.
+const EARLY_CHECK_MINUTES: [i64; 6] = [1, 3, 8, 18, 38, 78];
+
+/// Hourly checks after the early ones.
+const HOURLY_CHECKS: i64 = 12;
+
 /// How long a turn waits for credits before it stands down.
-pub const WAIT_WINDOW_SECS: i64 = 3_600;
+pub const WAIT_WINDOW_SECS: i64 = (78 + HOURLY_CHECKS * 60) * 60;
+
+/// When the check after `now` runs, in a wait that ends at `deadline`.
+/// Derived from the deadline every check carries, so the wait keeps no other
+/// state.
+fn next_check_at(deadline: DateTime<Utc>, now: DateTime<Utc>) -> DateTime<Utc> {
+    let started = deadline - Duration::seconds(WAIT_WINDOW_SECS);
+    let hourly = (1..=HOURLY_CHECKS).map(|hour| 78 + hour * 60);
+    EARLY_CHECK_MINUTES
+        .into_iter()
+        .chain(hourly)
+        .map(|minutes| started + Duration::minutes(minutes))
+        // A check that runs a little late must not count the slot it was
+        // fired for again.
+        .find(|at| *at > now + Duration::seconds(30))
+        .unwrap_or(deadline + Duration::seconds(1))
+}
 
 /// Prompt of a credit check. Also the marker that tells a check's schedule
 /// and turn apart from others; the deadline follows it.
@@ -192,7 +223,7 @@ pub(crate) async fn schedule_check(
     {
         return Wait::Queued { deadline: queued };
     }
-    let next = now + Duration::seconds(PROBE_INTERVAL_SECS);
+    let next = next_check_at(deadline, now);
     if next > deadline {
         return Wait::Expired { deadline };
     }
@@ -314,6 +345,24 @@ mod tests {
             LlmErrorKind::QuotaExhausted,
             format!("{AFFORD} {affordable}."),
         )
+    }
+
+    #[test]
+    fn checks_thin_out_then_run_hourly_until_the_deadline() {
+        let started = Utc::now().trunc_subsecs(0);
+        let deadline = started + Duration::seconds(WAIT_WINDOW_SECS);
+        let mut at = started;
+        let mut gaps = Vec::new();
+        while at < deadline {
+            let next = next_check_at(deadline, at);
+            gaps.push((next - at).num_minutes());
+            at = next;
+        }
+        let mut expected = vec![1, 2, 5, 10, 20, 40];
+        expected.extend([60; 12]);
+        assert_eq!(gaps, expected);
+        // The check at the deadline has nothing left to schedule.
+        assert!(next_check_at(deadline, deadline) > deadline);
     }
 
     #[test]

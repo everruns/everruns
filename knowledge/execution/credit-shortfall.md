@@ -1,7 +1,7 @@
 ---
 type: Specification
 title: "Credit Shortfall"
-description: "When a provider refuses a request for lack of credits, the engine retries once with fewer max output tokens when the balance covers a useful answer, and otherwise waits up to an hour on durable schedule checks that read the balance without spending tokens, resumes once, or stands down."
+description: "When a provider refuses a request for lack of credits, the engine retries once with fewer max output tokens when the balance covers a useful answer, and otherwise waits about 13 hours on durable, thinning schedule checks that read the balance without spending tokens, resumes once, or stands down."
 tags:
   - everruns
   - execution
@@ -36,14 +36,16 @@ the same.
    output, so the retry repeats nothing.
 2. **Wait.** Anything else fails the turn as before, with `credit_wait: true`
    on the error so the copy says the work continues by itself, and a one-shot
-   session schedule fires a check a minute later. No worker is held.
+   session schedule fires a check a minute later. Later checks
+   come 2, 5, 10, 20 and 40 minutes apart, then hourly for 12 hours: 18
+   checks in all. No worker is held.
 3. **Check.** The check's turn reads the balance before any model call
    (`ChatDriver::credit_status`; OpenRouter `GET /auth/key`, no tokens).
    Still out: schedule the next check and end quietly, without a model call or
    a reply. Back: cancel queued checks and continue the work in that turn.
    A provider with no balance API is checked by the request itself, on the
    same timer.
-4. **Stand down.** When the next check would land past the hour, the turn
+4. **Stand down.** When the next check would land past the last hourly one, the turn
    fails with the ordinary `provider_quota_exhausted` error and no new wait
    starts from it. A resumed request the provider still refuses goes back to
    waiting until the deadline, since a key limit's remainder can be above zero
