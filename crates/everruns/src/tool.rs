@@ -299,7 +299,13 @@ impl ToolCallContext {
             .context
             .tool_registry
             .as_ref()
-            .map(|registry| registry.tool_names().into_iter().map(str::to_owned).collect())
+            .map(|registry| {
+                registry
+                    .tool_names()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            })
             .unwrap_or_default();
         names.sort();
         names

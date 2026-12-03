@@ -63,6 +63,7 @@ pub const AGENT_SCRIPTS: &str = "agent_scripts";
 pub const AGENT_SCRIPT_SAVE: &str = "agent_script_save";
 pub const PLUGINS_CALL: &str = "plugins_call";
 pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
+pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
 
 const fn call(name: &'static str, command: &'static str, person: bool) -> Call {
     Call {
@@ -101,6 +102,9 @@ pub const CALLS: &[Call] = &[
     call(PLUGINS_CALL, "worker_plugins_call", false),
     // No v1 command: a v1 subagent's create pins its sandbox itself.
     call(SUBAGENT_SANDBOX, "subagent_sandbox", false),
+    // No v1 command: a v1 worker asks the same resolver over its own rpc
+    // (`GetDefaultProviderCredentials` and the model lookups).
+    call(PROVIDER_CREDENTIALS, "provider_credentials", false),
 ];
 
 /// The call named `name`.
@@ -170,6 +174,7 @@ async fn run(
         AGENT_SCRIPTS => super::agent_scripts::list(cp, ctx, &params).await,
         AGENT_SCRIPT_SAVE => super::agent_scripts::save(cp, ctx, &params).await,
         SUBAGENT_SANDBOX => super::subagents::sandbox(cp, ctx, &params).await,
+        PROVIDER_CREDENTIALS => super::providers::credentials(ctx, &params).await,
         // The v1 command takes the turn's input message as a bare UUID; a
         // scoped credential is never used outside a turn.
         CREDENTIAL_SERVICE => {

@@ -84,7 +84,11 @@ async fn a_worker_turn_gets_the_wiring_its_manifest_records() {
     // `(none)`: a session with no capability, the baseline every other row
     // is read against.
     for id in std::iter::once(NONE.to_owned()).chain(catalog()) {
-        let selected = if id == NONE { Vec::new() } else { vec![id.clone()] };
+        let selected = if id == NONE {
+            Vec::new()
+        } else {
+            vec![id.clone()]
+        };
         let resolved = match resolve_dependencies(&selected, &registry) {
             Ok(resolved) => resolved.resolved_ids,
             Err(error) => {

@@ -256,7 +256,10 @@ impl ToolContextServices {
 /// point W1) compares what the v1 worker and agentd hand a turn's tools per
 /// capability, because a service one plane forgets to install shows up only
 /// when a tool needs it in production.
-fn wiring(provides: impl Fn(ToolContextService) -> bool, extensions: &ToolContextExtensions) -> Vec<String> {
+fn wiring(
+    provides: impl Fn(ToolContextService) -> bool,
+    extensions: &ToolContextExtensions,
+) -> Vec<String> {
     let mut names: Vec<String> = ToolContextService::ALL
         .iter()
         .filter(|service| provides(**service))

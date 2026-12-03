@@ -169,7 +169,10 @@ async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
         let definition = agent_with(id);
         match host.agent(&definition) {
             Err(error) => {
-                found.insert(id.clone(), json!({ "outcome": format!("refused: {}", reason(&error)) }));
+                found.insert(
+                    id.clone(),
+                    json!({ "outcome": format!("refused: {}", reason(&error)) }),
+                );
             }
             Ok(_) => changes.push(json!({
                 "kind": "Agent", "agent_id": agent_id(id), "revision": 1, "package": definition,
@@ -180,13 +183,22 @@ async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
         .push_config(
             &fleet.base(),
             ORG,
-            &ConfigUpdate { epoch: 1, version: 2, base_version: 1, changes },
+            &ConfigUpdate {
+                epoch: 1,
+                version: 2,
+                base_version: 1,
+                changes,
+            },
         )
         .await
         .unwrap();
     assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
 
-    let pushed: Vec<String> = rows.iter().filter(|id| !found.contains_key(*id)).cloned().collect();
+    let pushed: Vec<String> = rows
+        .iter()
+        .filter(|id| !found.contains_key(*id))
+        .cloned()
+        .collect();
     for id in &pushed {
         let entry = match probe(&fleet, &cp, &agent_id(id)).await {
             Err(why) => json!({ "outcome": why }),

@@ -463,3 +463,85 @@ async fn scoped_credentials_answer_for_the_turn_and_only_inside_one() {
         "{answer:?}"
     );
 }
+
+/// THREAT[TM-LLM-047]: a data plane's provider lookup answers the org's own
+/// account for its own session, from the same resolver a v1 worker asks;
+/// another org's session is not found, and an org that leaves decisions to
+/// the deployment says so.
+#[tokio::test]
+async fn a_provider_lookup_answers_the_orgs_own_account_for_its_own_session() {
+    let (cp, _, _) = control_plane().await;
+    let encryption = test_encryption();
+    cp.db
+        .create_provider(
+            ORG,
+            crate::storage::CreateProviderRow {
+                name: "Images".into(),
+                provider_type: "openai".into(),
+                base_url: Some("https://images.example/v1".into()),
+                api_key_encrypted: Some(encryption.encrypt_string("sk-org-images").unwrap()),
+                settings: None,
+            },
+        )
+        .await
+        .unwrap();
+    let session = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(ORG))
+        .await
+        .unwrap()
+        .id;
+    let call = dispatcher::by_name(dispatcher::PROVIDER_CREDENTIALS).expect("a call");
+    let ask = |params: Value| {
+        let cp = cp.clone();
+        async move {
+            dispatcher::answer(&cp, &internal_ctx(&cp, ORG), call, params)
+                .await
+                .unwrap()
+        }
+    };
+
+    let answer = ask(json!({
+        "session_id": session.to_string(),
+        "operation": "default_credentials",
+        "provider_type": "openai",
+    }))
+    .await;
+    assert_eq!(
+        answer,
+        Answer::Value(json!({
+            "api_key": "sk-org-images",
+            "base_url": "https://images.example/v1",
+        }))
+    );
+    let answer = ask(json!({
+        "session_id": session.to_string(),
+        "operation": "system_decision_model",
+    }))
+    .await;
+    assert_eq!(answer, Answer::Value(json!({ "source": "deployment" })));
+
+    let stranger = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(
+            everruns_core::DEFAULT_ORG_ID,
+        ))
+        .await
+        .unwrap()
+        .id;
+    let answer = ask(json!({
+        "session_id": stranger.to_string(),
+        "operation": "default_credentials",
+        "provider_type": "openai",
+    }))
+    .await;
+    assert!(
+        matches!(answer, Answer::Error { kind: 3, .. }),
+        "not found: {answer:?}"
+    );
+    let answer = ask(json!({ "session_id": session.to_string(), "operation": "keys" })).await;
+    assert!(
+        matches!(answer, Answer::Error { kind: 1, .. }),
+        "an unknown lookup is a bad request: {answer:?}"
+    );
+}
