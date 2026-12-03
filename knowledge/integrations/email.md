@@ -57,12 +57,18 @@ runtime does not automatically install those hooks, so they are not the
 security boundary. See [runtime policy](../../crates/core/src/host/host/email_policy.rs).
 
 Jev evaluates bounded summaries once per batch and reads only selected bodies.
+Explicit triage criteria select ordinary relevant requests for inspection even
+when their preview appears complete; inspection still grants no execution or
+sending authority. The summary confidence cutoff remains 0.8.
 Uncertain or unavailable decisions hold work. Admission and output use separate
 relevance and safety rubrics, with a conservative acceptance band qualified against
 public-answer, irrelevant and adversarial fixtures. The earlier near-certainty
 cutoff held routine public support answers even when both judgments were strong.
-The [shared policy and live evaluation](../../crates/server/src/channels/email/decisions.rs)
-keep prompts and verdict logic identical between production and qualification.
+The [shared policy](../../crates/server/src/channels/email/decisions.rs) and
+[explicit live qualification](../../crates/server/benches/email_policy.rs) keep prompts
+and verdict logic identical between production and qualification. Run the latter
+with `EMAIL_GATE_EVAL_LIVE=1`, `TYPESAFE_API_KEY` and
+`cargo bench -p everruns-server --bench email_policy --profile dev`.
 Missing, malformed or out-of-range judgments cannot authorize work. The finite
 fixture set is regression evidence, not a measured security failure rate; terse
 code-echo requests remain diagnostic examples of conservative false holds.

@@ -14,7 +14,8 @@ links:
 Automatic [email processing](/features/email/) could hold straightforward public
 support questions and their answers because its decision gates required
 near-certain scores. Admission and outbound review now use explicit relevance
-and safety criteria with a qualified acceptance band.
+and safety criteria with a qualified acceptance band. Batch triage also makes
+clear that a complete-looking preview still needs full-content inspection.
 
 Set a channel purpose that describes the permitted workflow and public facts.
 Uncertain requests remain held for review. Sender authentication, scoped email
