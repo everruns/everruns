@@ -24,7 +24,7 @@ do not introduce a second execution engine.
 
 - [`crates/contracts/src/runtime/capabilities/mod.rs`](../../crates/contracts/src/runtime/capabilities/mod.rs)
   owns the blueprint model, capability contribution hook, and registry lookup.
-- [`crates/capabilities/src/capabilities/subagents.rs`](../../crates/capabilities/src/capabilities/subagents.rs)
+- [`crates/capabilities/src/capabilities/subagents/mod.rs`](../../crates/capabilities/src/capabilities/subagents/mod.rs)
   owns discovery, invocation schema, task creation, and governed-depth
   behavior.
 - [`crates/contracts/src/capability/definition.rs`](../../crates/contracts/src/capability/definition.rs)

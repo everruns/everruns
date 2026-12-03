@@ -96,7 +96,7 @@ mostly never become attachments at all:
 
 **Delegation.** A subagent receives its instructions as one text message
 (`PlatformStore::send_message(session_id, &str)` in
-[subagents](../../crates/capabilities/src/capabilities/subagents.rs)), so a
+[subagents](../../crates/capabilities/src/capabilities/subagents/mod.rs)), so a
 parent cannot hand a child the PDF it was asked about.
 
 So the person's suspicion holds for short chat sessions, which work. The
