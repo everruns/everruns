@@ -117,7 +117,7 @@ impl BenchmarkReport {
             // Chart data (JSON)
             pair(
                 "throughput_chart_data",
-                serde_json::to_string(&throughput_series).unwrap(),
+                serde_json::to_string(&throughput_series).unwrap_or_else(|_| "[]".to_string()),
             ),
             pair("latency_chart_data", format_latency_chart_data(metrics)),
             pair(
@@ -254,7 +254,7 @@ fn format_latency_chart_data(metrics: &BenchmarkMetrics) -> String {
         .map(|(i, d)| (i as f64, d.as_secs_f64() * 1000.0))
         .collect();
 
-    serde_json::to_string(&data).unwrap()
+    serde_json::to_string(&data).unwrap_or_else(|_| "[]".to_string())
 }
 
 fn format_resource_chart_data(snapshots: &[ResourceSnapshot]) -> String {
@@ -269,7 +269,7 @@ fn format_resource_chart_data(snapshots: &[ResourceSnapshot]) -> String {
         })
         .collect();
 
-    serde_json::to_string(&data).unwrap()
+    serde_json::to_string(&data).unwrap_or_else(|_| "[]".to_string())
 }
 
 fn format_latency_histogram(metrics: &BenchmarkMetrics) -> String {
@@ -301,7 +301,7 @@ fn format_latency_histogram(metrics: &BenchmarkMetrics) -> String {
         })
         .collect();
 
-    serde_json::to_string(&data).unwrap()
+    serde_json::to_string(&data).unwrap_or_else(|_| "[]".to_string())
 }
 
 const REPORT_TEMPLATE: &str = r##"

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Single integration-test binary for `everruns-test-support`.
 //!
 //! Each `tests/*.rs` file is its own binary, and every binary links the whole

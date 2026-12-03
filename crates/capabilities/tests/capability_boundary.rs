@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use everruns_capabilities::capabilities::{SpawnAgentsCapability, register_hosted_capabilities};
 #[cfg(feature = "environment-capabilities")]
 use everruns_contracts::tool_types::ToolCall;

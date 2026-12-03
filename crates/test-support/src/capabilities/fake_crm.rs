@@ -202,7 +202,8 @@ impl Tool for CrmListCustomersTool {
                     last_contact: chrono::Utc::now().to_rfc3339(),
                 }];
 
-                let content = serde_json::to_string_pretty(&initial).unwrap();
+                let content =
+                    serde_json::to_string_pretty(&initial).unwrap_or_else(|_| "[]".to_string());
                 let _ = file_store
                     .write_file(context.session_id, "/crm/customers.json", &content, "text")
                     .await;
@@ -418,7 +419,7 @@ impl Tool for CrmCreateCustomerTool {
         customers.push(customer.clone());
 
         // Save customers
-        let content = serde_json::to_string_pretty(&customers).unwrap();
+        let content = serde_json::to_string_pretty(&customers).unwrap_or_else(|_| "[]".to_string());
         match file_store
             .write_file(context.session_id, "/crm/customers.json", &content, "text")
             .await
@@ -633,7 +634,7 @@ impl Tool for CrmCreateTicketTool {
         tickets.push(ticket.clone());
 
         // Save tickets
-        let content = serde_json::to_string_pretty(&tickets).unwrap();
+        let content = serde_json::to_string_pretty(&tickets).unwrap_or_else(|_| "[]".to_string());
         match file_store
             .write_file(context.session_id, "/crm/tickets.json", &content, "text")
             .await
@@ -733,7 +734,8 @@ impl Tool for CrmUpdateTicketTool {
             ticket.updated_at = chrono::Utc::now().to_rfc3339();
             let updated_status = ticket.status.clone();
 
-            let content = serde_json::to_string_pretty(&tickets).unwrap();
+            let content =
+                serde_json::to_string_pretty(&tickets).unwrap_or_else(|_| "[]".to_string());
             let _ = file_store
                 .write_file(context.session_id, "/crm/tickets.json", &content, "text")
                 .await;

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! End-to-end proof for the citation pipeline (see `knowledge/runtime-resources/citations.md`).
 //!
 //! Drives the *real* capabilities — `citation_retrieval` (feed) and

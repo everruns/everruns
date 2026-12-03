@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Drift guard for the crate's standalone PostgreSQL schema.
 //!
 //! `PostgresWorkflowEventStore::migrate` applies `schema/postgres.sql`, the

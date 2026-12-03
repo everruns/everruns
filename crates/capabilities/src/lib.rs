@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 //! Hosted capabilities and sandbox orchestration for [Everruns](https://everruns.com).
 //! Hosts use portable runtime definitions and `everruns-contracts` service interfaces.
 //! Control-plane persistence and API records belong to the server.

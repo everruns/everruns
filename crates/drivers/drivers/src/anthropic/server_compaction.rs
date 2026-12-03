@@ -47,14 +47,17 @@ fn key(endpoint: &ProviderEndpoint, model: &str) -> String {
 }
 
 pub(super) fn is_rejected(endpoint: &ProviderEndpoint, model: &str) -> bool {
-    cache().lock().unwrap().entries.get(&key(endpoint, model)) == Some(&CapabilityState::Rejected)
+    super::lock_unpoisoned(cache())
+        .entries
+        .get(&key(endpoint, model))
+        == Some(&CapabilityState::Rejected)
 }
 
 /// Record a beta rejection only while support has not already been confirmed.
 /// Returns whether the caller may retry with legacy history.
 pub(super) fn record_rejection(endpoint: &ProviderEndpoint, model: &str) -> bool {
     let key = key(endpoint, model);
-    let mut cache = cache().lock().unwrap();
+    let mut cache = super::lock_unpoisoned(cache());
     if cache.entries.get(&key) == Some(&CapabilityState::Confirmed) {
         return false;
     }
@@ -63,10 +66,7 @@ pub(super) fn record_rejection(endpoint: &ProviderEndpoint, model: &str) -> bool
 }
 
 pub(super) fn record_confirmation(endpoint: &ProviderEndpoint, model: &str) {
-    cache()
-        .lock()
-        .unwrap()
-        .insert(key(endpoint, model), CapabilityState::Confirmed);
+    super::lock_unpoisoned(cache()).insert(key(endpoint, model), CapabilityState::Confirmed);
 }
 
 pub(super) fn is_rejection_response(status: reqwest::StatusCode, body: &str) -> bool {

@@ -420,8 +420,8 @@ impl PoppyAgent {
                 "iat": issued, "exp": issued + 60, "jti": jti(),
             }),
         )?;
-        let mut reply = None;
-        for _ in 0..2 {
+        let mut attempt = 0u8;
+        let reply = loop {
             let mut form = vec![
                 ("grant_type", JWT_BEARER.to_string()),
                 ("assertion", assertion.clone()),
@@ -446,12 +446,11 @@ impl PoppyAgent {
             let answer = self.send(request).await?;
             let retry = answer.asks_for_nonce();
             self.remember_nonce(endpoint, &answer);
-            reply = Some(answer);
-            if !retry {
-                break;
+            if !retry || attempt == 1 {
+                break answer;
             }
-        }
-        let reply = reply.expect("one attempt runs");
+            attempt += 1;
+        };
         if reply.status != 200 {
             return Err(format!(
                 "the company did not start a Session ({})",
@@ -487,8 +486,8 @@ impl PoppyAgent {
         dpop: &PoppyKey,
         body: Option<&Value>,
     ) -> Result<(u16, Value), String> {
-        let mut last = None;
-        for _ in 0..2 {
+        let mut attempt = 0u8;
+        let reply = loop {
             let mut request =
                 EgressRequest::new(method, url, EgressRequestKind::Other("poppy".into()))
                     .header("authorization", format!("DPoP {token}"))
@@ -502,12 +501,11 @@ impl PoppyAgent {
             let reply = self.send(request).await?;
             let retry = reply.asks_for_nonce();
             self.remember_nonce(url, &reply);
-            last = Some(reply);
-            if !retry {
-                break;
+            if !retry || attempt == 1 {
+                break reply;
             }
-        }
-        let reply = last.expect("one attempt runs");
+            attempt += 1;
+        };
         if (300..400).contains(&reply.status) {
             return Err("the company answered with a redirect; it was not followed".into());
         }

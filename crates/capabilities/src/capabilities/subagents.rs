@@ -1225,13 +1225,12 @@ async fn spawn_create_and_wait(
         SpawnLifetime::Linked => {
             enforce_subagent_task_caps(session_store.as_ref(), parent_session, context).await
         }
-        SpawnLifetime::Detached => {
-            enforce_detached_spawn_caps(
-                context,
-                budget_root_session_id.expect("detached authority returned a root"),
-            )
-            .await
-        }
+        SpawnLifetime::Detached => match budget_root_session_id {
+            Some(root) => enforce_detached_spawn_caps(context, root).await,
+            None => Err(ToolExecutionResult::internal_error_msg(
+                "missing detached budget root",
+            )),
+        },
     };
     if let Err(error) = caps_result {
         return error;
@@ -1366,9 +1365,10 @@ async fn spawn_create_and_wait(
     };
 
     if mode == SpawnMode::Background {
-        // The first message is sent inside the watcher: local/embedded hosts
-        // (everruns_core::host) run the child's turn synchronously inside
-        // send_message, so sending here would block the spawn call.
+        let Some(permit) = background_run_permit else {
+            return ToolExecutionResult::internal_error_msg("missing background run permit");
+        };
+        // Local/embedded hosts run the child's turn synchronously inside send_message.
         spawn_background_watcher(
             context,
             child_session.id,
@@ -1377,7 +1377,7 @@ async fn spawn_create_and_wait(
             task_id.clone(),
             task_attempt,
             wait_settle_ctx.map(|(_, _, claim_token)| claim_token),
-            background_run_permit.expect("background permit acquired for background mode"),
+            permit,
         );
         return background_running_result(child_session.id, name, &task_id, blueprint_param);
     }

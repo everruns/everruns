@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Event serialization and controlled 2 ms emitter wait; no network/database.
 //! STREAMING_BENCH_OUTPUT=/tmp/events.jsonl cargo bench -p everruns-test-support --bench output_streaming
 #[path = "../tests/integration/reason_atom/output_streaming_fixture.rs"]

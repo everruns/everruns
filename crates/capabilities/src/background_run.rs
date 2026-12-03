@@ -84,7 +84,9 @@ impl Drop for SessionBackgroundPermit {
         let Some(permits) = SESSION_BACKGROUND_PERMITS.get() else {
             return;
         };
-        let mut permits = permits.lock().unwrap();
+        let mut permits = permits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let should_remove = permits.get(&self.session_id).is_some_and(|current| {
             Arc::ptr_eq(current, &self.semaphore)
                 && self.semaphore.available_permits() == MAX_ACTIVE_BACKGROUND_RUNS_PER_SESSION
@@ -100,7 +102,9 @@ fn try_acquire_session_background_permit(
     session_id: SessionId,
 ) -> std::result::Result<SessionBackgroundPermit, tokio::sync::TryAcquireError> {
     let permits = SESSION_BACKGROUND_PERMITS.get_or_init(Default::default);
-    let mut permits = permits.lock().unwrap();
+    let mut permits = permits
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let semaphore = permits
         .entry(session_id)
         .or_insert_with(|| Arc::new(Semaphore::new(MAX_ACTIVE_BACKGROUND_RUNS_PER_SESSION)))

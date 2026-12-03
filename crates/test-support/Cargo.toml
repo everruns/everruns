@@ -25,6 +25,9 @@ description = "In-memory loops, test doubles, writable fixtures, and demo capabi
 keywords = ["agent", "agentic", "llm", "testing", "simulation"]
 categories = ["development-tools", "asynchronous"]
 
+[lints]
+workspace = true
+
 [features]
 # Everything on by default: test crates want the whole kit.
 default = ["sim", "fixtures", "host"]

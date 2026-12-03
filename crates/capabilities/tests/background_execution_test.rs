@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 // The hosted product registry supplies both `background_execution` (EVE-885)
 // and the real background-capable `bashkit_shell` tool, so this file needs the
 // product's environment integrations compiled in.

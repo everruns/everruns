@@ -24,7 +24,7 @@ pub(super) fn record_cache_diagnostics(
         diagnostics = %diagnostics,
         "AnthropicDriver: received prompt cache diagnostics"
     );
-    *slot.lock().unwrap() = Some(diagnostics);
+    *super::super::lock_unpoisoned(slot) = Some(diagnostics);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

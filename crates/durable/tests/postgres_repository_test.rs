@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Repository-level integration tests for PostgresWorkflowEventStore
 //!
 //! Test organization:
