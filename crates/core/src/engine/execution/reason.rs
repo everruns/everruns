@@ -43,6 +43,7 @@ use crate::engine::{
 use everruns_contracts::durable_retry;
 use everruns_contracts::reasoning::{ReasoningContentPart, ReasoningText};
 
+mod active_workers;
 mod background_call;
 mod builder;
 mod causal;
@@ -63,6 +64,7 @@ mod phase;
 mod provider_managed_compaction;
 mod reasoning_updates;
 mod request_controls;
+mod request_messages;
 mod restore_history;
 mod stream_state;
 mod summary_outcome;
@@ -151,6 +153,8 @@ pub struct ReasonAtom {
     schedule_store: Option<Arc<dyn crate::engine::session_services::SessionScheduleStore>>,
     /// Optional durable store for replacement context checkpoints.
     compaction_checkpoint_store: Option<Arc<dyn crate::engine::CompactionCheckpointStore>>,
+    /// Existing durable registry used to rebuild current worker identity.
+    session_task_registry: Option<Arc<dyn crate::engine::session_task::SessionTaskRegistry>>,
     /// Durable re-attach journal and turn-cancel signal for background calls.
     background_call: everruns_contracts::background_call::BackgroundCallContext,
 }
@@ -202,7 +206,12 @@ impl ReasonAtom {
         let resolved_capability_configs = assembled.resolved_capability_configs;
         let truncation_gate = truncation_gate::Gate::new(&resolved_capability_configs, &messages);
         let mut reduction_telemetry = assembled.reduction_telemetry;
-        let turn_agent = assembled.turn_agent;
+        let mut turn_agent = assembled.turn_agent;
+        if let Some(registry) = self.session_task_registry.as_deref() {
+            turn_agent
+                .system_prompt
+                .push_str(&active_workers::load(registry, session_id).await?);
+        }
         let embedder_metadata = assembled.embedder_metadata;
 
         emit_capability_usage_snapshot(
@@ -487,84 +496,32 @@ impl ReasonAtom {
         let context_updates =
             context_updates::apply(&mut context_messages, &turn_agent, volatile_suffix_len);
 
-        // 10. Resolve images from image_file references (if any)
-        //
-        // Image resolution converts image_file content parts (which only contain UUIDs)
-        // into actual base64-encoded image data that can be sent to LLMs.
-        let resolved_images = self.resolve_images(&context_messages).await;
-        let resolved_files = self.resolve_files(&context_messages).await;
-
-        // 11. Build LLM messages
-        let (mut llm_messages, mut input_wire) = (Vec::new(), None);
-
-        let has_system_prompt = !turn_agent.system_prompt.is_empty();
-        if has_system_prompt {
-            llm_messages.push(Message::text(
-                MessageRole::System,
-                turn_agent.system_prompt.clone(),
-            ));
-        }
-
-        // Build messages for llm.generation event (includes system message)
-        let messages_for_event: Vec<RuntimeMessage> = if has_system_prompt {
-            std::iter::once(RuntimeMessage::system(&turn_agent.system_prompt))
-                .chain(context_messages.iter().cloned())
-                .collect()
-        } else {
-            context_messages.clone()
-        };
-
-        // Add conversation messages with resolved images.
-        // For user messages with an external_actor, prefix the first text part
-        // with the actor's display label so the LLM knows who is speaking.
-        // Skip error placeholder messages from prior failed turns — they add
-        // no conversational value and inflate the request.
-        let mut stripped_error_count = 0u32;
-        for msg in &context_messages {
-            if is_error_placeholder_message(msg) {
-                stripped_error_count += 1;
-                continue;
-            }
-            let mut llm_msg =
-                crate::engine::llm_conversions::llm_message_from_message_with_attachments(
-                    msg,
-                    &resolved_images,
-                    &resolved_files,
-                );
-            llm_msg.configuration_update = reasoning_replay
-                .as_ref()
-                .and_then(|replay| replay.transitions.get(&msg.id).copied());
-            llm_msg.tool_changes = tool_changes.transitions.get(&msg.id).cloned();
-            transcript::prepare_replay(&mut llm_msg, msg, &model_with_provider);
-            facts::mark_turn_scoped(&mut llm_msg, msg, supports_clear_at);
-            if msg.id == context.input_message_id {
-                input_wire = Some(llm_msg.clone());
-            }
-            llm_messages.push(llm_msg);
-        }
-        if stripped_error_count > 0 {
-            tracing::info!(
-                session_id = %session_id,
-                stripped_error_count,
-                "ReasonAtom: stripped error placeholder messages from LLM input"
-            );
-        }
-
-        // Context reducers operate on prompt-facing copies and may select only
-        // one side of a tool exchange at a window boundary. Stateless requests
-        // must be self-contained; stateful Responses requests may retain
-        // result-only deltas whose calls live behind `previous_response_id`.
-        llm_messages =
-            crate::engine::tool_call_integrity::retain_complete_llm_tool_exchanges_for_request(
-                llm_messages,
-                stateful_response_continuation
+        // Materialize the current input before any request-local reduction.
+        let request_messages::Prepared {
+            llm_messages,
+            input_wire,
+            has_system_prompt,
+            messages_for_event,
+        } = request_messages::prepare(
+            self,
+            request_messages::View {
+                context,
+                history: &context_messages,
+                system_prompt: &turn_agent.system_prompt,
+                model: &model_with_provider,
+                reasoning: reasoning_replay.as_ref(),
+                tools: &tool_changes,
+                external_results: stateful_response_continuation
                     || restored_checkpoint.as_ref().is_some_and(|c| {
                         matches!(
                             c.payload,
                             crate::CompactionCheckpointPayload::ProviderOpaque { .. }
                         )
                     }),
-            );
+                supports_clear_at,
+            },
+        )
+        .await;
 
         // 12. Build LLM call config with reasoning effort and metadata
         let mut llm_config_builder =
@@ -821,6 +778,26 @@ impl ReasonAtom {
         }
 
         keep_input(&mut llm_messages_for_call, input_wire.as_ref(), &llm_config);
+        if let Some(policy) = compaction_policy.as_deref() {
+            let projection = chat_driver.tool_request_projection(
+                &crate::engine::ProviderEndpoint::default(),
+                &llm_messages_for_call,
+                &llm_config,
+            );
+            failed_generation
+                .result(
+                    compaction::check_fixed_input(
+                        policy,
+                        &llm_messages_for_call,
+                        &llm_config,
+                        input_wire.as_ref(),
+                        projection,
+                        model_with_provider.context_window(),
+                    ),
+                    &RetryMetadata::default(),
+                )
+                .await?;
+        }
         // 14. Process stream, batching output.message.delta every 100ms.
         const DELTA_BATCH_INTERVAL_MS: u64 = 100;
         let has_provider_executed_tools =
@@ -941,6 +918,24 @@ impl ReasonAtom {
                         compaction_info = outcome.generation_info;
                     }
                     keep_input(&mut llm_messages_for_call, input_wire.as_ref(), &llm_config);
+                    let projection = chat_driver.tool_request_projection(
+                        &crate::engine::ProviderEndpoint::default(),
+                        &llm_messages_for_call,
+                        &llm_config,
+                    );
+                    failed_generation
+                        .result(
+                            compaction::check_fixed_input(
+                                policy,
+                                &llm_messages_for_call,
+                                &llm_config,
+                                input_wire.as_ref(),
+                                projection,
+                                model_with_provider.context_window(),
+                            ),
+                            &stream_retry_metadata,
+                        )
+                        .await?;
                     let stream = chat_driver
                         .chat_completion_stream(
                             &crate::engine::ProviderEndpoint::default(),

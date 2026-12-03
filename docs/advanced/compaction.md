@@ -193,6 +193,17 @@ You can configure:
 
 Legacy and request-local recovery paths can drop the oldest messages to fit a token budget while preserving system instructions and recent messages. This is lossy for the active prompt. It does not establish a portable continuity checkpoint or delete journal events. Managed portable recovery advances a validated summary boundary instead; if it cannot safely advance, the original overflow remains an error.
 
+Active worker IDs come from the session's task registry on every reason step,
+including interrupted-turn recovery. This bounded view carries up to 16 active
+workers and their linked child-session IDs. Use `list_tasks` for the complete
+current list. Task names, instructions and results are not promoted into runtime
+instructions. Terminal tasks and tasks owned by other sessions are excluded.
+Emergency trimming keeps system context and the latest user input even when no
+ordinary carryover remains; this fixed input still counts against the provider's
+hard window. Keeping IDs available helps coordinators continue existing work,
+but does not guarantee a model's next tool choice or grant approval to act.
+
+
 ## Worker Harness Defaults
 
 The built-in **Worker** harness inherits `compaction` with automatic proactive

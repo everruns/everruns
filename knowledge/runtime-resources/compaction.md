@@ -180,6 +180,28 @@ exchange; this remains a recovery limitation rather than permission to fabricate
 successful results. See the [planner](../../crates/core/src/engine/execution/reason/context_plan.rs)
 and [public Framework regressions](../../crates/everruns/tests/host/integration/compaction_test.rs).
 
+## Active worker continuity
+
+The shared reason entry rebuilds a bounded active-worker projection from the
+existing session task registry on each step, including interrupted-turn recovery.
+It carries identifiers and lifecycle state only, scoped to the owning session;
+terminal and foreign tasks and free-form task text do not enter this block.
+Overflow directs the coordinator to the existing full task list. It creates no
+workers and does not infer approval from a task's state.
+
+Emergency trimming keeps system context and the latest user input outside the
+ordinary carryover allowance, so an oversized optional candidate cannot evict
+them. The current triggering input is still restored by its recorded identity.
+Fixed context counts against the provider hard window even when the working
+history target is exhausted.
+
+The [runtime recovery regression](../../crates/everruns/tests/host/integration/active_worker_recovery_test.rs)
+covers two portable summaries and two emergency compactions separately, then
+uses process-loss simulation and the public recovery entry to deliver a correction
+to the original task and child session. Repeated
+recovery creates no replacement. Its scripted driver and shared test stores
+establish request/delivery behavior, not model judgment or disk crash durability.
+
 ## Request-local masking and cache behavior
 
 Deterministic masking and hierarchical transformations are prompt projections;

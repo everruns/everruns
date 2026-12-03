@@ -1,5 +1,9 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-03
+
+- [Compaction](runtime-resources/compaction.md#active-worker-continuity): rebuild active worker identity from the session task registry during recovery; preserve fixed context and the latest correction at zero ordinary carryover. Scripted recovery evidence does not establish model judgment.
+
 ## 2026-12-01
 
 - [Slack integration](integrations/slack-integration.md): user edits become correction inputs in the original conversation, with per-edit retry deduplication and display-only updates suppressed.
