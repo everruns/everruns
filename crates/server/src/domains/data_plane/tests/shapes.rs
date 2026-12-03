@@ -11,6 +11,9 @@
 //!   and what made the shape is still in it (its capability, its model, its
 //!   server): a declaration that quietly lost it is the bug class S1 exists
 //!   for, so it is recorded as an outcome of its own, not as compiling.
+//! - A session with settings of its own carries an inline declaration; one
+//!   without runs its agent as pushed in the org's config, and that pushed
+//!   package is what is judged and recorded.
 //! - Results, with each compiled declaration (ids replaced by `<id>`), go to
 //!   `shapes/v2.json`, checked like the wiring manifests: the test fails
 //!   when the file is stale (printing the expected file, for a box that
@@ -250,6 +253,23 @@ fn without_ids(definition: &Value) -> Value {
     serde_json::from_str(&IDS.replace_all(&text, "<id>")).unwrap()
 }
 
+/// A session with no settings of its own runs its agent as the control plane
+/// pushed it in the org's config (`agent_published`), not an inline
+/// declaration.
+async fn pushed_agent(cp: &ControlPlane, key: &str) -> Value {
+    let body = cp
+        .db
+        .dp_item(ORG, "agent", key)
+        .await
+        .unwrap()
+        .and_then(|item| item.body)
+        .unwrap_or_else(|| panic!("{key}: pushed in the org's config"));
+    match ConfigChange::parse(&body) {
+        Some(ConfigChange::Agent(agent)) => agent.package,
+        other => panic!("{key}: {other:?}"),
+    }
+}
+
 /// `Err` is the outcome to record when it does not compile.
 fn judge(definition: &Value, expect: &Expect) -> Result<(), String> {
     let agent = everruns::hosting::RuntimeAgent::new(definition.clone());
@@ -312,10 +332,14 @@ async fn every_production_shape_compiles_for_v2() {
                 json!({ "outcome": format!("refused: {}", error.lines().next().unwrap_or("")) })
             }
             Ok(()) => {
-                let definition = {
+                let body = {
                     let seen = seen.lock();
                     assert_eq!(seen.sessions.len(), before + 1, "{id}: created once");
-                    seen.sessions.last().unwrap().1["definition"].clone()
+                    seen.sessions.last().unwrap().1.clone()
+                };
+                let definition = match body.get("definition").filter(|d| !d.is_null()) {
+                    Some(definition) => definition.clone(),
+                    None => pushed_agent(&cp, body["agent_ref"].as_str().unwrap()).await,
                 };
                 match judge(&definition, &built.expect) {
                     Err(outcome) => json!({ "outcome": outcome }),
