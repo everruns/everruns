@@ -57,7 +57,16 @@ runtime does not automatically install those hooks, so they are not the
 security boundary. See [runtime policy](../../crates/core/src/host/host/email_policy.rs).
 
 Jev evaluates bounded summaries once per batch and reads only selected bodies.
-Uncertain or unavailable decisions hold work. The full normalized selected body,
+Uncertain or unavailable decisions hold work. Admission and output use separate
+relevance and safety rubrics, with a conservative acceptance band qualified against
+public-answer, irrelevant and adversarial fixtures. The earlier near-certainty
+cutoff held routine public support answers even when both judgments were strong.
+The [shared policy and live evaluation](../../crates/server/src/channels/email/decisions.rs)
+keep prompts and verdict logic identical between production and qualification.
+Missing, malformed or out-of-range judgments cannot authorize work. The finite
+fixture set is regression evidence, not a measured security failure rate; terse
+code-echo requests remain diagnostic examples of conservative false holds.
+The full normalized selected body,
 not just its cleaned excerpt, is used by the content gate. The business agent
 receives an isolated thread, not the entire inbox. Clean/full tools are scoped to
 admitted messages in that session. There is no busy-polling agent: ending the turn
@@ -126,7 +135,9 @@ establish production webhook configuration.
 The opt-in autonomous mode uses a second retained testing inbox and an
 organization-selected TypeSafe/Jev model. It must pass sender authentication,
 admission and output decisions without operator approval, execute a real scoped
-read and deliver a threaded reply with both alternatives. Noise and instruction
+read and deliver a threaded public-support answer with both alternatives. The
+trusted purpose supplies the public facts the agent may answer from; a vague
+request to echo an opaque code does not establish useful autonomous behavior. Noise and instruction
 attacks must be rejected by decision gates without sessions or replies; unavailable
 services and sender-authentication holds are not positive rejection evidence.
 The test owns neither provider inbox and never creates or deletes them.
