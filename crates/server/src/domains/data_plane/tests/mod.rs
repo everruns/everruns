@@ -44,6 +44,10 @@ struct Seen {
     snapshot_refused: bool,
     /// A session's SQL databases on its shard: (name, SQLite file).
     databases: std::collections::HashMap<String, Vec<(String, Vec<u8>)>>,
+    /// Session checks asked: the create bodies.
+    checks: Vec<Value>,
+    /// Refuse every session check with this reason (HTTP 400).
+    check_refused: Option<String>,
 }
 
 type Stub = Arc<Mutex<Seen>>;
@@ -92,6 +96,18 @@ async fn stub() -> (String, Stub) {
             axum::http::StatusCode::CREATED,
             Json(json!({ "id": body["id"] })),
         )
+    }
+    async fn check(
+        State(seen): State<Stub>,
+        Path(_org): Path<String>,
+        Json(body): Json<Value>,
+    ) -> (axum::http::StatusCode, String) {
+        let mut seen = seen.lock();
+        seen.checks.push(body);
+        match &seen.check_refused {
+            Some(reason) => (axum::http::StatusCode::BAD_REQUEST, reason.clone()),
+            None => (axum::http::StatusCode::NO_CONTENT, String::new()),
+        }
     }
     async fn message(
         State(seen): State<Stub>,
@@ -163,6 +179,10 @@ async fn stub() -> (String, Stub) {
         .route("/dp/v1/orgs/{org}", put(enable))
         .route("/dp/v1/orgs/{org}/config/{epoch}/{version}", put(config))
         .route("/dp/v1/orgs/{org}/sessions", axum::routing::post(session))
+        .route(
+            "/dp/v1/orgs/{org}/session-checks",
+            axum::routing::post(check),
+        )
         .with_state(seen.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

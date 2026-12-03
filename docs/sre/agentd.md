@@ -146,6 +146,17 @@ line per organization and fails if any session did not move; run it again to
 pick those up. `dataplane move <org id>` moves one organization, and
 `dataplane status <org id>` shows where one runs.
 
+A session agentd would not take (an agent definition it refuses, for
+example) is never switched: the move asks agentd first, leaves the session
+on the workers, and lists it as refused with the reason. To see those ahead
+of a batch, run `dataplane check-orgs <org id> ...` once the organizations
+are switched; it moves nothing.
+
+A move pauses the session's sandbox on the workers once the session is
+drained, since agentd starts its own. For sessions moved before that, run
+`dataplane settle-moved <org id> ...`; it pauses the sandboxes they left
+running.
+
 Start with a test organization, then a few small ones, then the rest. The
 `everruns_default` network is the Compose guide's (a project in a folder named
 `everruns`); use your project's name if it differs.

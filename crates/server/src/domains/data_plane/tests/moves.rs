@@ -377,6 +377,144 @@ async fn a_moving_session_refuses_messages_until_its_import_is_done() {
 /// On 2026-12-02 a blocked link left 120 sessions switched, and reruns
 /// skipped them because they already had a data plane record.
 #[tokio::test]
+async fn a_session_the_data_plane_would_refuse_stays_on_v1_untouched() {
+    let (cp, seen, _) = control_plane().await;
+    let session = v1_session(&cp).await;
+    let public = session.id.to_string();
+    seen.lock().check_refused = Some("definition: unknown field `password`".into());
+
+    // The check sees it first, and nothing moves.
+    let checked = moves::check_org(&cp, ORG, false).await.unwrap();
+    assert_eq!(checked.len(), 1);
+    let refusal = checked[0].1.as_ref().unwrap_err().to_string();
+    assert!(refusal.contains("unknown field `password`"), "{refusal}");
+
+    let reports = moves::move_orgs(&cp, "dp-1", &[ORG], false, Duration::from_secs(5)).await;
+    assert_eq!(
+        (reports[0].moved, reports[0].refused, reports[0].failed),
+        (0, 1, 0),
+        "{reports:?}"
+    );
+    assert!(
+        reports[0].failures[0].contains("refused") && reports[0].failures[0].contains("password"),
+        "{reports:?}"
+    );
+    // Never switched: no move record, still v1, nothing created there.
+    assert!(cp.db.dp_session_move(&public).await.unwrap().is_none());
+    assert!(
+        !sessions::runs_on_data_plane(&cp, ORG, session.id)
+            .await
+            .unwrap()
+    );
+    {
+        let seen = seen.lock();
+        assert!(seen.sessions.is_empty(), "nothing created");
+        assert_eq!(seen.checks.len(), 2, "the check and the move both asked");
+        assert_eq!(seen.checks[0]["id"], json!(public));
+        assert_eq!(seen.checks[0]["importing"], json!(true));
+    }
+
+    // Fixed on the data plane's side: the next run moves it.
+    seen.lock().check_refused = None;
+    let reports = moves::move_orgs(&cp, "dp-1", &[ORG], false, Duration::from_secs(5)).await;
+    assert_eq!(
+        (reports[0].moved, reports[0].refused),
+        (1, 0),
+        "{reports:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_move_settles_the_sandbox_v1_started() {
+    let (cp, _, _) = control_plane().await;
+    let session = v1_session(&cp).await;
+    let template: crate::domains::sandbox_templates::record::SandboxTemplateSpec =
+        serde_json::from_value(json!({"target": {"kind": "managed", "provider": "daytona"}}))
+            .unwrap();
+    let spec = crate::domains::sandbox_templates::resolution::resolve_spec(&template).unwrap();
+    cp.db
+        .pin_primary_sandbox(session.id, "managed", &spec)
+        .await
+        .unwrap();
+
+    let moved = moves::move_session(&cp, ORG, session.id, Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(matches!(moved, Moved::Done(_)), "{moved:?}");
+    // The move looked at the v1 box and said what it did: here none ran.
+    let sandbox = cp
+        .db
+        .get_primary_sandbox(session.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let events = cp
+        .db
+        .list_sandbox_events(
+            ORG,
+            sandbox.id,
+            chrono::Utc::now() - chrono::Duration::hours(1),
+            chrono::Utc::now() + chrono::Duration::hours(1),
+            10,
+        )
+        .await
+        .unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|e| e.actor == "move" && e.reason == "moved" && e.outcome == "skipped"),
+        "{events:?}"
+    );
+}
+
+/// Sessions moved before a move paused their v1 box are settled after the
+/// fact; a session still on v1 keeps its box.
+#[tokio::test]
+async fn settle_moved_reaches_only_sessions_already_moved() {
+    let (cp, _, _) = control_plane().await;
+    let moved = v1_session(&cp).await;
+    let outcome = moves::move_session(&cp, ORG, moved.id, Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(matches!(outcome, Moved::Done(_)), "{outcome:?}");
+    let staying = v1_session(&cp).await;
+    let template: crate::domains::sandbox_templates::record::SandboxTemplateSpec =
+        serde_json::from_value(json!({"target": {"kind": "managed", "provider": "daytona"}}))
+            .unwrap();
+    let spec = crate::domains::sandbox_templates::resolution::resolve_spec(&template).unwrap();
+    // As an older move left it: the box record outlived the move.
+    for session in [moved.id, staying.id] {
+        cp.db
+            .pin_primary_sandbox(session, "managed", &spec)
+            .await
+            .unwrap();
+    }
+
+    let outcomes = moves::settle_moved_sandboxes(&cp, ORG).await.unwrap();
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].0, moved.id.to_string());
+    assert!(matches!(outcomes[0].1, Ok(false)), "{outcomes:?}");
+    let sandbox = cp.db.get_primary_sandbox(moved.id).await.unwrap().unwrap();
+    let events = cp
+        .db
+        .list_sandbox_events(
+            ORG,
+            sandbox.id,
+            chrono::Utc::now() - chrono::Duration::hours(1),
+            chrono::Utc::now() + chrono::Duration::hours(1),
+            10,
+        )
+        .await
+        .unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|e| e.actor == "move" && e.reason == "moved"),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_batch_resumes_a_switched_move_and_says_why_one_failed() {
     let (cp, _, _) = control_plane().await;
     let session = v1_session(&cp).await;

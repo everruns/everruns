@@ -103,6 +103,23 @@ impl Database {
         Ok(())
     }
 
+    /// `org_id`'s moved sessions whose v1 sandbox is still meant to run:
+    /// moves done before the move paused it leave one behind, and the data
+    /// plane never sees it.
+    pub async fn dp_moved_with_v1_sandbox(&self, org_id: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT m.session_id FROM dp_session_moves m
+               JOIN sandboxes b
+                 ON 'session_' || replace(b.session_id::text, '-', '') = m.session_id
+              WHERE m.org_id = $1 AND m.state = 'done'
+                AND b.profile_snapshot IS NOT NULL AND b.desired_state = 'ready'
+              ORDER BY m.session_id",
+        )
+        .bind(org_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Whether `session_id`'s messages are refused for now: it is moving.
     pub async fn dp_session_moving(&self, session_id: &str) -> Result<bool> {
         Ok(sqlx::query_scalar::<_, i32>(

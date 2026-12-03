@@ -56,6 +56,7 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .route("/dp/v1/orgs/{org}/config", get(position))
         .route("/dp/v1/orgs/{org}/config/{epoch}/{version}", put(config))
         .route("/dp/v1/orgs/{org}/sessions", post(org_session))
+        .route("/dp/v1/orgs/{org}/session-checks", post(org_session_check))
         .route(
             "/dp/v1/orgs/{org}/sessions/{session}/sse",
             get(org_session_sse),
@@ -238,16 +239,23 @@ fn session_definition(definition: serde_json::Value) -> Result<serde_json::Value
     Ok(definition)
 }
 
-/// `POST /dp/v1/orgs/{org}/sessions`: the control plane creating an org's
-/// session (its `POST /v1/sessions` for an org on a data plane).
-async fn org_session(
-    State(gateway): State<Arc<Gateway>>,
-    Path(org): Path<String>,
-    Json(body): Json<OrgSession>,
-) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
-    let mut package = match body.definition {
-        Some(definition) => session_definition(definition)?,
-        None => gateway.agent_revision(&org, &body.agent_ref).await?.package,
+/// What a create runs: `body`'s package with its sandbox, checked as a node
+/// runs it, and its starter files. Shared by the create and its check, so a
+/// session the check passes is one the create takes.
+async fn prepared(
+    gateway: &Gateway,
+    org: &str,
+    body: &OrgSession,
+) -> Result<
+    (
+        serde_json::Value,
+        Vec<everruns_core::session_file::InitialFile>,
+    ),
+    ApiError,
+> {
+    let mut package = match &body.definition {
+        Some(definition) => session_definition(definition.clone())?,
+        None => gateway.agent_revision(org, &body.agent_ref).await?.package,
     };
     if let Some(sandbox) = &body.sandbox {
         let entry = crate::sandbox::capability_entry(sandbox).ok_or((
@@ -268,8 +276,36 @@ async fn org_session(
     }
     // The session's own starter files, then its capabilities' inline files
     // (`capability_files.rs`), both written only where absent.
-    let mut initial_files = body.initial_files;
+    let mut initial_files = body.initial_files.clone();
     initial_files.extend(crate::capability_files::starter_files(&package));
+    Ok((package, initial_files))
+}
+
+/// `POST /dp/v1/orgs/{org}/session-checks`: whether the create with this
+/// body would be taken, changing nothing (no placement, no session). The
+/// control plane asks before it moves a v1 session (`moves.rs`), so a session
+/// the data plane would refuse stays on v1, untouched, instead of being
+/// switched and left closed.
+async fn org_session_check(
+    State(gateway): State<Arc<Gateway>>,
+    Path(org): Path<String>,
+    Json(body): Json<OrgSession>,
+) -> Result<StatusCode, ApiError> {
+    let (package, _) = prepared(&gateway, &org, &body).await?;
+    // What `create_running` refuses before it places the session.
+    crate::host::package(&package)
+        .map_err(|error| (StatusCode::BAD_REQUEST, format!("agent: {error}")))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /dp/v1/orgs/{org}/sessions`: the control plane creating an org's
+/// session (its `POST /v1/sessions` for an org on a data plane).
+async fn org_session(
+    State(gateway): State<Arc<Gateway>>,
+    Path(org): Path<String>,
+    Json(body): Json<OrgSession>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    let (package, initial_files) = prepared(&gateway, &org, &body).await?;
     let created = gateway
         .create_running(
             package,
@@ -954,6 +990,56 @@ mod session_definition_tests {
                 .is_err()
         );
         assert_eq!(session_definition(definition.clone()).unwrap(), definition);
+    }
+
+    /// A gateway whose only shard nobody listens on: anything that reaches
+    /// a shard fails.
+    fn unreachable_gateway() -> (Arc<Gateway>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("topology.json");
+        let topology = crate::cluster::Topology {
+            directory_shard: 0,
+            shards: std::collections::BTreeMap::from([(
+                0,
+                std::collections::BTreeMap::from([(1, "127.0.0.1:1".to_owned())]),
+            )]),
+        };
+        std::fs::write(&path, serde_json::to_vec(&topology).unwrap()).unwrap();
+        (Gateway::new(crate::cluster::TopologySource { path }), dir)
+    }
+
+    fn check_body(definition: serde_json::Value) -> OrgSession {
+        serde_json::from_value(serde_json::json!({
+            "id": everruns_contracts::typed_id::SessionId::new(),
+            "agent_ref": "agent_main-ci-watcher",
+            "definition": definition,
+            "importing": true,
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_check_answers_without_placing_or_creating_the_session() {
+        let (gateway, _dir) = unreachable_gateway();
+        // No shard answers, so a check that tried to place or create would
+        // fail rather than pass.
+        let status = org_session_check(
+            State(gateway.clone()),
+            Path("org_1".into()),
+            Json(check_body(with_oauth_server())),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let mut bad = with_oauth_server();
+        bad["mcp_servers"]["visti"]["password"] = serde_json::json!("x");
+        let (status, message) =
+            org_session_check(State(gateway), Path("org_1".into()), Json(check_body(bad)))
+                .await
+                .unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(message.starts_with("definition: "), "{message}");
     }
 
     #[test]
