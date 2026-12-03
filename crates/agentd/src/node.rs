@@ -315,9 +315,7 @@ impl Node {
                     .read()
                     .sessions
                     .get(session)
-                    .is_some_and(|s| {
-                        s.placement == crate::state::Placement::Frozen || s.redefining()
-                    });
+                    .is_some_and(crate::state::SessionState::hands_off);
             node.hosting.changed(*session, frozen);
         }));
         Ok(node)

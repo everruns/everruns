@@ -162,7 +162,7 @@ impl Executor {
                     .read()
                     .sessions
                     .get(session)
-                    .is_none_or(|s| s.placement == Placement::Frozen || s.redefining());
+                    .is_none_or(crate::state::SessionState::hands_off);
                 executor.hosting.changed(*session, frozen);
             }));
         Ok(executor)

@@ -336,6 +336,12 @@ impl crate::state::SessionState {
         self.next_definition.is_some() && !self.authority.in_turn()
     }
 
+    /// Whether the epoch running this session hands it back: a frozen
+    /// session, or one [`Self::redefining`].
+    pub fn hands_off(&self) -> bool {
+        self.placement == crate::state::Placement::Frozen || self.redefining()
+    }
+
     /// Append one event to the journal, tracking what the authority derives
     /// from events (open turn, pending calls, waits, terminal outcomes).
     pub(crate) fn journal(&mut self, mut request: EventRequest, id: EventId) -> Event {
