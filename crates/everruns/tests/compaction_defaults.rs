@@ -33,7 +33,11 @@ async fn every_framework_preset_exposes_effective_compaction_and_history_retriev
         let policy = context.compaction;
         assert!(policy.enabled && policy.proactive && policy.history_retrieval_available);
         assert_eq!(policy.strategy.as_deref(), Some("auto"));
-        assert_eq!(policy.context_budget_tokens, Some(64_000));
+        assert_eq!(
+            policy.context_budget_tokens,
+            Some(108_800),
+            "simulated model: 85% of the 128k fallback window"
+        );
         assert_eq!(policy.checkpoint_store_available, Some(true));
         assert!(policy.checkpoint.is_none());
         assert!(

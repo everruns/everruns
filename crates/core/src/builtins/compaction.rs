@@ -227,6 +227,9 @@ fn default_preserve() -> Vec<String> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeCompactionConfig {
     /// Working history target for long sessions; provider hard limits still apply.
+    /// Unset in config: the turn fills it from the model
+    /// (`compaction_status::model_working_budget`); this default is only for
+    /// readers that do not know the model.
     #[serde(default = "default_working_context_tokens")]
     pub context_budget_tokens: usize,
 
@@ -351,7 +354,7 @@ Choose between native provider compaction (e.g., OpenAI /responses/compact), obs
         Some(serde_json::json!({
             "type": "object",
             "properties": {
-                "context_budget_tokens": {"type": "integer", "minimum": 4096, "default": 64000, "description": "Working history budget; independent of the model context window."},
+                "context_budget_tokens": {"type": "integer", "minimum": 4096, "description": "Working history budget. Unset: the lower of the model's reliable context and 85% of its window (64000 when the model is unknown)."},
                 "strategy": {
                     "type": "string",
                     "title": "Strategy",

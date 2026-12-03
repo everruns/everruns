@@ -135,13 +135,45 @@ pub struct ContextCheckpoint {
     pub model: Option<String>,
 }
 
+/// The working history budget for a model when the agent sets none: the
+/// lower of the context the model uses reliably and 85% of its window.
+/// Decision (2026-12-03) and sources in
+/// `everruns_contracts::model_profile_data::reliable_context_tokens`.
+pub fn model_working_budget(context_window: usize, model_id: &str) -> usize {
+    let window_share = context_window.saturating_mul(85) / 100;
+    everruns_contracts::model_profile_data::reliable_context_tokens(model_id)
+        .map_or(window_share, |reliable| reliable.min(window_share))
+        .max(MIN_WORKING_BUDGET)
+}
+
+/// The capability's own minimum for `context_budget_tokens`.
+const MIN_WORKING_BUDGET: usize = 4096;
+
+/// `model_budget`: the budget [`model_working_budget`] picked for the turn's
+/// model, used when the compaction config sets none.
 pub(crate) fn resolve_policy(
     configs: &[AgentCapabilityConfig],
     registry: &CapabilityRegistry,
+    model_budget: Option<usize>,
 ) -> Option<Arc<dyn CompactionPolicy>> {
     configs.iter().find_map(|config| {
         let capability = registry.get(config.capability_id())?;
-        let policy = capability.compaction_policy(config.config_value())?;
+        let config_value = match model_budget {
+            Some(budget)
+                if config.capability_id() == "compaction"
+                    && config.config_value().get("context_budget_tokens").is_none() =>
+            {
+                let mut value = config.config_value().clone();
+                if !value.is_object() {
+                    value = serde_json::json!({});
+                }
+                value["context_budget_tokens"] = serde_json::json!(budget);
+                std::borrow::Cow::Owned(value)
+            }
+            _ => std::borrow::Cow::Borrowed(config.config_value()),
+        };
+        let config_value = config_value.as_ref();
+        let policy = capability.compaction_policy(config_value)?;
         let legacy_budget = configs
             .iter()
             .find(|c| c.capability_id() == "infinity_context")
@@ -153,7 +185,7 @@ pub(crate) fn resolve_policy(
         if config.capability_id() == "compaction"
             && let (Some(legacy), Some(working)) = (legacy_budget, policy.working_context_tokens())
         {
-            let mut normalized = config.config_value().clone();
+            let mut normalized = config_value.clone();
             if normalized.is_null() {
                 normalized = serde_json::json!({});
             }
@@ -167,8 +199,14 @@ pub(crate) fn resolve_policy(
 
 impl CompactionStatus {
     /// Describe resolved configuration without reading history or executing tools.
-    pub fn from_configs(configs: &[AgentCapabilityConfig], registry: &CapabilityRegistry) -> Self {
-        let policy = resolve_policy(configs, registry);
+    /// `model_budget` is the model-derived budget an unset config resolves to
+    /// (`model_working_budget`); None when the model is unknown.
+    pub fn from_configs(
+        configs: &[AgentCapabilityConfig],
+        registry: &CapabilityRegistry,
+        model_budget: Option<usize>,
+    ) -> Self {
+        let policy = resolve_policy(configs, registry, model_budget);
         let settings = policy.as_ref().map(|policy| policy.settings());
         let history_retrieval_available = configs
             .iter()
@@ -309,7 +347,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let mut status = CompactionStatus::from_configs(&[], &CapabilityRegistry::new());
+        let mut status = CompactionStatus::from_configs(&[], &CapabilityRegistry::new(), None);
         status
             .inspect_checkpoint(Some(&store), session, Some(("openai", "model-b")))
             .await
@@ -377,7 +415,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let mut status = CompactionStatus::from_configs(&[], &CapabilityRegistry::new());
+        let mut status = CompactionStatus::from_configs(&[], &CapabilityRegistry::new(), None);
         status
             .inspect_checkpoint(Some(&store), session, Some(("openai", "model-a")))
             .await
@@ -403,9 +441,34 @@ mod tests {
                 serde_json::json!({"context_budget_tokens":8192}),
             ),
         ];
-        let status = CompactionStatus::from_configs(&configs, &registry);
+        let status = CompactionStatus::from_configs(&configs, &registry, None);
         assert!(status.enabled && status.proactive && status.history_retrieval_available);
         assert_eq!(status.context_budget_tokens, Some(8192));
         assert_eq!(status.strategy.as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn unset_budget_follows_the_model_and_explicit_budget_wins() {
+        assert_eq!(
+            model_working_budget(1_048_576, "deepseek/deepseek-v4.1-flash"),
+            256_000
+        );
+        assert_eq!(model_working_budget(1_048_576, "unknown-model"), 891_289);
+        assert_eq!(model_working_budget(128_000, "deepseek-v4"), 108_800);
+        assert_eq!(model_working_budget(2_000, "tiny"), MIN_WORKING_BUDGET);
+
+        let mut registry = CapabilityRegistry::new();
+        registry.register(crate::builtins::CompactionCapability);
+        let unset = vec![AgentCapabilityConfig::new("compaction")];
+        let status = CompactionStatus::from_configs(&unset, &registry, Some(256_000));
+        assert_eq!(status.context_budget_tokens, Some(256_000));
+        let status = CompactionStatus::from_configs(&unset, &registry, None);
+        assert_eq!(status.context_budget_tokens, Some(64_000));
+        let explicit = vec![AgentCapabilityConfig::with_config(
+            "compaction",
+            serde_json::json!({"context_budget_tokens": 8192}),
+        )];
+        let status = CompactionStatus::from_configs(&explicit, &registry, Some(256_000));
+        assert_eq!(status.context_budget_tokens, Some(8192));
     }
 }

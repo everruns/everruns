@@ -11,6 +11,7 @@ impl InProcessRuntime {
         let mut status = crate::compaction_status::CompactionStatus::from_configs(
             &context.resolved_capability_configs,
             &self.host_composition.capability_registry(),
+            Some(context.model.working_budget()),
         );
         status
             .inspect_checkpoint(

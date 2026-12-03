@@ -25,8 +25,7 @@ Enable `compaction` as the single capability for managed long-session context:
     {
       "ref": "compaction",
       "config": {
-        "strategy": "auto",
-        "context_budget_tokens": 64000
+        "strategy": "auto"
       }
     }
   ]
@@ -105,7 +104,14 @@ distinguish managed providers from customer-owned keys.
 
 Compaction operates at two points:
 
-1. **Proactively**: local continuity follows `context_budget_tokens` (default 64,000 history tokens), with room reserved for output. The final request check also considers tools and instructions against the provider window. Native compaction uses `budget_percent` (default 85%) and current-history pressure. This can avoid a failed request.
+1. **Proactively**: local continuity follows `context_budget_tokens` (by default set from the model, see below), with room reserved for output. The final request check also considers tools and instructions against the provider window. Native compaction uses `budget_percent` (default 85%) and current-history pressure. This can avoid a failed request.
+
+   When `context_budget_tokens` is unset, the runtime sets it from the turn's
+   model: the lower of the context the model uses reliably in published 2026
+   long-context results and 85% of its window. DeepSeek V4 models get 256,000
+   tokens out of a 1M window; a model without results gets 85% of its window,
+   and an unknown window counts as 128,000. Set the field to pin a budget, for
+   example to keep summaries small or costs down.
 
 2. **Reactively**: if the LLM still returns a `RequestTooLarge` error (estimation can undercount), the compaction cascade runs and the request is retried automatically.
 
@@ -320,7 +326,7 @@ Compaction is a capability configured per agent or harness via `AgentCapabilityC
 |---|---|---|---|
 | `strategy` | string | `"auto"` | Compaction strategy: `auto`, `native`, `observation_masking`, or `summarization` |
 | `proactive` | boolean | `true` | Compact before hitting context limits (recommended) |
-| `context_budget_tokens` | integer | `64000` | Working-history target, minimum 4096; hard provider limits still apply |
+| `context_budget_tokens` | integer | from the model | Working-history target, minimum 4096; hard provider limits still apply. Unset: the lower of the model's reliable context and 85% of its window |
 | `budget_percent` | float | `0.85` | Trigger proactive compaction at this fraction of the context window |
 
 For `auto` and `native`, proactive pressure invokes provider-native compaction

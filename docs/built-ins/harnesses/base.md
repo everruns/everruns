@@ -55,7 +55,8 @@ create a custom harness without a parent on the Platform.
 - [Harnesses feature guide](/features/harnesses/), the tree and how to choose
 
 Compaction uses automatic strategy selection with proactive reduction and a
-64,000-token working-history target. Child harnesses inherit it, including
+working-history target set from the model (the lower of its reliable context
+and 85% of its window). Child harnesses inherit it, including
 Conversation and the Worker variants. Inspect the effective policy and saved
 checkpoint through the session's **Context** button or
 `GET /v1/platform/sessions/{id}/context-report`. Framework sessions expose the same

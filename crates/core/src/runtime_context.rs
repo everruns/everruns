@@ -76,6 +76,25 @@ pub struct ResolvedModelExecution {
     pub provider_managed_reduction_option: Option<(String, serde_json::Value)>,
 }
 
+impl ResolvedModelExecution {
+    /// Provider hard window: driver override, then model profile, then 128k.
+    pub fn context_window(&self) -> usize {
+        self.driver
+            .effective_context_window(&self.model)
+            .or_else(|| {
+                crate::engine::model_profiles::get_model_profile(&self.provider_type, &self.model)
+                    .and_then(|profile| profile.limits.map(|limits| limits.context as usize))
+            })
+            .unwrap_or(128_000)
+    }
+
+    /// Working-history budget an unset compaction config uses for this model:
+    /// the lower of its measured reliable context and 85% of its window.
+    pub fn working_budget(&self) -> usize {
+        crate::compaction_status::model_working_budget(self.context_window(), &self.model)
+    }
+}
+
 impl std::fmt::Debug for ResolvedModelExecution {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ResolvedModelExecution")
@@ -205,6 +224,7 @@ pub async fn assemble_resolved_turn_context(
     let compaction_policy = crate::compaction_status::resolve_policy(
         &effective_overlay.capabilities,
         capability_registry,
+        Some(model.working_budget()),
     );
     let mut turn_agent = build_runtime_agent(
         &snapshot,
