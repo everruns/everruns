@@ -148,6 +148,7 @@ pub(crate) struct ScopedMemoryContext {
 
 mod capabilities;
 mod create;
+pub(crate) use create::resolve_primary_sandbox;
 mod fork;
 mod fork_plane;
 mod lifecycle;

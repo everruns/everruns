@@ -69,6 +69,20 @@ impl PlatformCalls {
     }
 }
 
+impl PlatformCalls {
+    /// Run one of the session's own operations (`subagent_sandbox`), which
+    /// act for no one, so also outside a turn; `None` without the server
+    /// (a standalone shard).
+    pub(crate) async fn session_operation(
+        &self,
+        operation: &str,
+        arguments: Value,
+    ) -> Option<Result<String>> {
+        let server = self.server.as_ref()?;
+        Some(command(server, operation, arguments).await)
+    }
+}
+
 /// `operation` with `arguments` on the control plane's commands server.
 async fn command(
     server: &crate::mcp::ControllerServer,

@@ -62,6 +62,7 @@ pub const SESSION_SPEND: &str = "session_spend";
 pub const AGENT_SCRIPTS: &str = "agent_scripts";
 pub const AGENT_SCRIPT_SAVE: &str = "agent_script_save";
 pub const PLUGINS_CALL: &str = "plugins_call";
+pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
 
 const fn call(name: &'static str, command: &'static str, person: bool) -> Call {
     Call {
@@ -98,6 +99,8 @@ pub const CALLS: &[Call] = &[
     call(AGENT_SCRIPTS, "list_agent_scripts", false),
     call(AGENT_SCRIPT_SAVE, "agent_script_save", true),
     call(PLUGINS_CALL, "worker_plugins_call", false),
+    // No v1 command: a v1 subagent's create pins its sandbox itself.
+    call(SUBAGENT_SANDBOX, "subagent_sandbox", false),
 ];
 
 /// The call named `name`.
@@ -166,6 +169,7 @@ async fn run(
         USER_MCP_SERVERS => Ok(Answer::Value(super::user_mcp::servers(ctx, &params).await)),
         AGENT_SCRIPTS => super::agent_scripts::list(cp, ctx, &params).await,
         AGENT_SCRIPT_SAVE => super::agent_scripts::save(cp, ctx, &params).await,
+        SUBAGENT_SANDBOX => super::subagents::sandbox(cp, ctx, &params).await,
         // The v1 command takes the turn's input message as a bare UUID; a
         // scoped credential is never used outside a turn.
         CREDENTIAL_SERVICE => {

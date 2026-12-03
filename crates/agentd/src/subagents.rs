@@ -366,6 +366,45 @@ impl ShardPlatformStore {
         .map_err(|error| AgentLoopError::config(format!("Invalid helper model binding: {error}")))
     }
 
+    /// The sandbox a child of another agent gets: the control plane records
+    /// the child now and answers the sandbox it pinned for it, its key
+    /// sealed for the org, as a v1 subagent's create pins one. Without it
+    /// the child's repository and shell tools have no sandbox (2026-12-03:
+    /// every Developer run housekeeping started on v2). `None`: its agent
+    /// has no managed sandbox, or there is no control plane (standalone).
+    /// A child of the parent's own agent keeps the parent's entry
+    /// ([`Self::parent_agent`]).
+    async fn child_sandbox(
+        &self,
+        child: SessionId,
+        request: ChildRequest<'_>,
+    ) -> Result<Option<serde_json::Value>> {
+        let Some(calls) = &self.calls else {
+            return Ok(None);
+        };
+        let arguments = serde_json::json!({
+            "child_id": child.to_string(),
+            "agent_id": request.agent_id,
+            "harness_id": request.harness_id,
+            "title": request.title,
+            "locale": request.locale,
+        });
+        let Some(answer) = calls.session_operation("subagent_sandbox", arguments).await else {
+            return Ok(None);
+        };
+        let text = answer.map_err(|error| {
+            AgentLoopError::tool(format!(
+                "The subagent's sandbox could not be prepared: {error}"
+            ))
+        })?;
+        let answer: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|_| AgentLoopError::store("the subagent sandbox answer did not parse"))?;
+        Ok(answer
+            .get("sandbox")
+            .filter(|entry| crate::sandbox::capability_entry(entry).is_some())
+            .cloned())
+    }
+
     /// What a child of the parent's own agent runs, and its agent key.
     async fn parent_agent(&self, parent: &Parent) -> Result<(serde_json::Value, Option<String>)> {
         let Some(revision) = self.parent_revision(parent).await? else {
@@ -384,6 +423,23 @@ impl ShardPlatformStore {
             crate::gateway_dp::with_capability(&mut package, entry);
         }
         Ok((package, Some(revision.agent_id)))
+    }
+}
+
+/// What the control plane needs to record a child ([`ShardPlatformStore::child_sandbox`]).
+struct ChildRequest<'a> {
+    agent_id: Option<String>,
+    harness_id: String,
+    title: Option<&'a str>,
+    locale: Option<&'a str>,
+}
+
+fn id_of(request: &PlatformCreateSessionRequest) -> ChildRequest<'_> {
+    ChildRequest {
+        agent_id: request.agent_id.map(|id| id.to_string()),
+        harness_id: request.harness_id.to_string(),
+        title: request.title.as_deref(),
+        locale: request.locale.as_deref(),
     }
 }
 
@@ -517,6 +573,7 @@ impl PlatformStore for ShardPlatformStore {
             return Err(unsupported("forked and workspace-seeded subagents"));
         }
         let parent = self.parent().await?;
+        let child = SessionId::new();
         let (definition, agent_ref) = match request.agent_id {
             Some(id) if parent.agent != Some(id) => {
                 let found = self
@@ -532,10 +589,15 @@ impl PlatformStore for ShardPlatformStore {
                         "on the data plane agent {id} runs on its own harness"
                     )));
                 }
-                (found.package, Some(found.agent_id))
+                let mut package = found.package;
+                if let Some(entry) = self.child_sandbox(child, id_of(&request)).await? {
+                    crate::gateway_dp::with_capability(&mut package, entry);
+                }
+                (package, Some(found.agent_id))
             }
             _ => self.parent_agent(&parent).await?,
         };
+        let id = child;
         let mut definition = definition;
         if let Some(helper) = &request.helper_model
             && let Some(model) = self.helper_model(&parent, helper).await?
@@ -548,7 +610,6 @@ impl PlatformStore for ShardPlatformStore {
         // record under that id, as a v1 subagent has; nothing waits on the
         // control plane. A session no org owns (standalone) reports nothing,
         // but still records its parent, which its parent tools need.
-        let id = SessionId::new();
         let subagent = Some(SubagentOrigin {
             parent_session_id: self.parent.to_string(),
             harness_id: request.harness_id.to_string(),
