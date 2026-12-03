@@ -145,6 +145,8 @@ pub struct ControlLink {
     /// Tenants with a request in flight, and when refused ones last asked.
     asking: Mutex<BTreeSet<String>>,
     refused_at: Mutex<BTreeMap<String, Instant>>,
+    /// A feed delivery is in flight.
+    delivering: std::sync::atomic::AtomicBool,
 }
 
 impl Node {
@@ -186,8 +188,25 @@ impl Node {
                     }
                 });
             }
-            if let Err(error) = self.deliver_feed(&cp).await {
-                tracing::debug!(%error, "feed delivery failed");
+            // Decision: one feed delivery at a time, off the loop. Inline,
+            // a slow feed answer (up to its 5 s timeout) held back the
+            // allowance requests below, and a turn waiting for money waited
+            // for the feed too.
+            if !self
+                .control
+                .delivering
+                .swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                let node = self.clone();
+                let cp = cp.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = node.deliver_feed(&cp).await {
+                        tracing::debug!(%error, "feed delivery failed");
+                    }
+                    node.control
+                        .delivering
+                        .store(false, std::sync::atomic::Ordering::Release);
+                });
             }
             for tenant in self.tenants_to_ask(&cp) {
                 let node = self.clone();

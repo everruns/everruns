@@ -46,6 +46,12 @@ use everruns_contracts::typed_id::SessionId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// Set on an `exhausted` reservation reading when the control plane has
+/// not refused the tenant: money is on its way, so the call waits for it
+/// (`hosting_actors.rs`) instead of ending the turn. The shard answers it,
+/// not the executor's mirror, which holds sessions but no allowances.
+pub const AWAITING: &str = "awaiting_grant";
+
 /// Every tenant's allowance in this shard.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Allowances {
@@ -123,11 +129,11 @@ impl Allowances {
             return json!({ "status": "no_budgets", "budgets": [] });
         };
         let Some(allowance) = self.tenants.get_mut(tenant) else {
-            // Metered, but nothing granted to this shard for the tenant.
-            return json!({ "status": "exhausted", "budgets": [] });
+            // Metered, but nothing granted to this shard for the tenant yet.
+            return json!({ "status": "exhausted", "budgets": [], AWAITING: true });
         };
         if allowance.reserved.contains_key(&session) {
-            return allowance.reading("active");
+            return allowance.reading("active", now_ms);
         }
         let pick = allowance
             .grants
@@ -140,9 +146,17 @@ impl Allowances {
                 allowance
                     .reserved
                     .insert(session, Reservation { grant, micros });
-                allowance.reading("active")
+                allowance.reading("active", now_ms)
             }
-            None => allowance.reading("exhausted"),
+            None => {
+                let mut reading = allowance.reading("exhausted", now_ms);
+                // Not refused, by a control plane that has answered here: the
+                // leader's control loop is asking for more.
+                if allowance.refused.is_none() && allowance.requests > 0 {
+                    reading[AWAITING] = json!(true);
+                }
+                reading
+            }
         }
     }
 
@@ -262,11 +276,18 @@ impl Allowance {
         Some((reservation.grant, reservation.micros))
     }
 
-    /// The Engine's budget reading: one summary per grant, in dollars.
-    fn reading(&self, status: &str) -> Value {
+    /// The Engine's budget reading: one summary per unexpired grant, in
+    /// dollars.
+    ///
+    /// Decision: an expired grant is left out. It is the shard's spending
+    /// window, not a usage policy, so a turn refused while its replacement
+    /// is on the way must not quote it as a limit the org reached (2026-12-03:
+    /// "0.03 usd spent reached the 1.00 usd limit" on an org with no policy).
+    fn reading(&self, status: &str, now_ms: i64) -> Value {
         let budgets: Vec<Value> = self
             .grants
             .iter()
+            .filter(|(_, g)| g.spend_until_ms > now_ms)
             .map(|(id, g)| {
                 let balance = self.available(id, g);
                 json!({
@@ -309,6 +330,50 @@ mod tests {
 
     fn status(reading: &Value) -> &str {
         reading["status"].as_str().unwrap()
+    }
+
+    #[test]
+    fn an_expired_grant_is_never_quoted_as_a_limit() {
+        let mut a = Allowances::default();
+        a.grant("t1", "old", grant(1_000_000, 10_000, 100));
+        let s = SessionId::new();
+        let reading = a.reserve(T, s, 200);
+        assert_eq!(status(&reading), "exhausted");
+        assert_eq!(reading["budgets"], json!([]), "{reading}");
+        a.grant("t1", "new", grant(1_000_000, 10_000, 1_000));
+        let reading = a.reserve(T, s, 200);
+        assert_eq!(status(&reading), "active");
+        let ids: Vec<_> = reading["budgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["budget_id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("new")]);
+    }
+
+    #[test]
+    fn an_exhausted_call_waits_only_for_money_the_control_plane_did_not_refuse() {
+        let s = SessionId::new();
+        let mut a = Allowances::default();
+        assert_eq!(
+            a.reserve(T, s, 0)[AWAITING],
+            true,
+            "nothing granted here yet"
+        );
+        // Granted through the shard API, with no control plane asking: no wait.
+        a.grant("t1", "g1", grant(1_000_000, 10_000, 100));
+        assert!(a.reserve(T, s, 200).get(AWAITING).is_none());
+        // The control plane answered, and has not refused: more is coming.
+        let t = a.tenants.get_mut("t1").unwrap();
+        assert!(t.answered(0, None, None, &[]));
+        assert_eq!(a.reserve(T, s, 200)[AWAITING], true);
+        // Refused: the turn ends exhausted.
+        let t = a.tenants.get_mut("t1").unwrap();
+        assert!(t.answered(1, None, Some("budget_exhausted".into()), &[]));
+        let reading = a.reserve(T, s, 200);
+        assert_eq!(status(&reading), "exhausted");
+        assert!(reading.get(AWAITING).is_none());
     }
 
     #[test]
