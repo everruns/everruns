@@ -75,6 +75,18 @@ pub struct CostSummaryRow {
     pub quantity: f64,
 }
 
+/// One recorded cost source in a session group. New meters need no new Stats column.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RecordedCostSourceRow {
+    pub key: String,
+    pub label: String,
+    pub kind: String,
+    pub cost_usd: f64,
+    pub unpriced_records: i64,
+    pub records: i64,
+    pub basis: String,
+}
+
 /// A closed span of a sandbox running, not yet in the usage record.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SandboxSpanRow {
@@ -89,6 +101,8 @@ pub struct SandboxSpanRow {
     pub options: Option<serde_json::Value>,
     pub start_at: DateTime<Utc>,
     pub end_at: DateTime<Utc>,
+    /// The closure observes a stop without proving when the provider stopped.
+    pub runtime_unverified: bool,
 }
 
 /// Filters apply to usage facts before grouping, never to budget debits.
@@ -205,13 +219,13 @@ impl StorageBackend {
         let row: (Option<f64>, Option<i64>, Option<i64>) = sqlx::query_as(
             "SELECT SUM(amount) FILTER (WHERE basis IS DISTINCT FROM 'unpriced'), \
                     COUNT(*) FILTER (WHERE meter_source = 'cost_host'), \
-                    COUNT(*) FILTER (WHERE basis IS DISTINCT FROM 'unpriced') \
+                    COUNT(*) FILTER (WHERE meter_source = 'cost_invalidated') \
              FROM usage_ledger WHERE journal_id = $1 AND budget_id IS NULL",
         )
         .bind(journal_id)
         .fetch_one(self.database().pool())
         .await?;
-        let priced = row.2.unwrap_or(0) > 0;
+        let priced = row.0.is_some() && (row.1.unwrap_or(0) > 0 || row.2.unwrap_or(0) == 0);
         Ok((
             if priced {
                 Some(row.0.unwrap_or(0.0))
@@ -281,21 +295,13 @@ impl StorageBackend {
         let sql = format!(
             r#"
             WITH per AS (
-                SELECT l.journal_id,
-                       MIN(l.created_at) AS at,
-                       CASE WHEN bool_or(l.meter_source = 'cost_host') THEN 'host' ELSE MAX(l.basis) END AS basis,
-                       SUM(l.amount) FILTER (WHERE l.basis IS DISTINCT FROM 'unpriced') AS amount
-                FROM usage_ledger l
-                WHERE l.org_id = $1 AND l.budget_id IS NULL AND l.currency = 'usd'
-                  AND l.created_at >= $2 AND l.created_at < $3
-                  AND $4::text IS NOT NULL
-                GROUP BY l.journal_id
+                SELECT * FROM usage_cost_facts($1, $2, $3) WHERE $4::text IS NOT NULL
             )
             SELECT {key} AS key,
                    MAX({label}) AS label,
                    CASE WHEN COUNT(DISTINCT per.basis) = 1 THEN MAX(per.basis) ELSE 'mixed' END AS basis,
                    COALESCE(SUM(per.amount), 0)::float8 AS amount_usd,
-                   COUNT(*) FILTER (WHERE per.basis = 'unpriced') AS unpriced,
+                   COUNT(*) FILTER (WHERE per.unpriced) AS unpriced,
                    COUNT(*) AS records,
                    COALESCE(SUM((j.measures->>'quantity')::float8), 0)::float8 AS quantity
             FROM per
@@ -350,12 +356,7 @@ impl StorageBackend {
         Ok(sqlx::query_as(
             r#"
             WITH per AS (
-                SELECT l.journal_id,
-                       SUM(l.amount) FILTER (WHERE l.basis IS DISTINCT FROM 'unpriced') AS amount
-                FROM usage_ledger l
-                WHERE l.org_id = $1 AND l.budget_id IS NULL AND l.currency = 'usd'
-                  AND l.created_at >= $2 AND l.created_at < $3
-                GROUP BY l.journal_id
+                SELECT * FROM usage_cost_facts($1, $2, $3)
             ),
             spent AS (
                 SELECT COALESCE(s.root_session_id, s.id) AS root, j.agent_id, per.amount
@@ -414,10 +415,10 @@ impl StorageBackend {
         from: DateTime<Utc>,
     ) -> Result<(f64, i64)> {
         let row: (Option<f64>, Option<i64>) = sqlx::query_as(
-            "SELECT SUM(amount) FILTER (WHERE basis IS DISTINCT FROM 'unpriced'), \
-                    COUNT(*) FILTER (WHERE basis = 'unpriced') \
-             FROM usage_ledger WHERE org_id = $1 AND agent_id = $2 AND budget_id IS NULL \
-               AND currency = 'usd' AND created_at >= $3",
+            "SELECT SUM(per.amount), COUNT(*) FILTER (WHERE per.unpriced) \
+             FROM usage_cost_facts($1, $3, 'infinity') per \
+             JOIN usage_journal j ON j.id = per.journal_id AND j.org_id = $1 \
+             WHERE j.agent_id = $2",
         )
         .bind(org_id)
         .bind(agent_id)
@@ -532,26 +533,38 @@ impl StorageBackend {
     // Sandbox time meter
     // ------------------------------------------------------------------
 
+    /// Late lifecycle evidence can invalidate an earlier estimate. The same
+    /// append-only repair runs at migration time and in bounded meter batches.
+    pub async fn reconcile_sandbox_runtime_estimates(&self, limit: i32) -> Result<i32> {
+        Ok(sqlx::query_scalar(
+            "SELECT reconcile_sandbox_runtime_estimates(now() - interval '35 days', $1)",
+        )
+        .bind(limit)
+        .fetch_one(self.database().pool())
+        .await?)
+    }
+
     /// Closed spans of sandboxes running (`ready`) that the usage record
     /// does not have yet, oldest first.
     pub async fn unmetered_sandbox_spans(&self, limit: i64) -> Result<Vec<SandboxSpanRow>> {
         Ok(sqlx::query_as(
             r#"
             WITH t AS (
-                SELECT tr.id, tr.sandbox_id, tr.org_id, tr.state, tr.at,
+                SELECT tr.id, tr.sandbox_id, tr.org_id, tr.generation, tr.state, tr.at,
                        lead(tr.at) OVER (PARTITION BY tr.sandbox_id ORDER BY tr.at, tr.id) AS next_at
                 FROM sandbox_state_transitions tr
                 WHERE tr.at > now() - interval '35 days'
             )
             SELECT t.id AS transition_id, t.org_id, t.sandbox_id, s.session_id, s.agent_id,
                    s.provider, s.profile_name, s.profile_snapshot->'target'->'options' AS options,
-                   t.at AS start_at, t.next_at AS end_at
+                   t.at AS start_at, t.next_at AS end_at,
+                   sandbox_runtime_unverified(t.org_id, t.sandbox_id, t.generation, t.next_at) AS runtime_unverified
             FROM t
-            JOIN sandboxes s ON s.id = t.sandbox_id
-            WHERE t.state = 'ready' AND t.next_at IS NOT NULL
+            JOIN sandboxes s ON s.id = t.sandbox_id AND s.org_id = t.org_id
+            WHERE t.state = 'ready' AND t.next_at < now() - interval '5 minutes'
               AND NOT EXISTS (
                   SELECT 1 FROM usage_journal j
-                  WHERE j.source_type = 'sandbox_span' AND j.source_id = t.id::text
+                  WHERE j.org_id = t.org_id AND j.source_type = 'sandbox_span' AND j.source_id = t.id::text
               )
             ORDER BY t.at
             LIMIT $1
@@ -593,17 +606,11 @@ impl StorageBackend {
         let sql = format!(
             r#"
             WITH per AS (
-                SELECT l.journal_id, MIN(l.created_at) AS at,
-                    CASE WHEN bool_or(l.meter_source='cost_host') THEN 'host' ELSE MAX(l.basis) END AS basis,
-                    SUM(l.amount) FILTER (WHERE l.basis IS DISTINCT FROM 'unpriced') AS amount
-                FROM usage_ledger l
-                WHERE l.org_id=$1 AND l.budget_id IS NULL AND l.currency='usd'
-                  AND l.created_at >= $2 AND l.created_at < $3 AND $4::text IS NOT NULL
-                GROUP BY l.journal_id
+                SELECT * FROM usage_cost_facts($1, $2, $3) WHERE $4::text IS NOT NULL
             )
             SELECT jsonb_build_object({keys}) AS dimensions,
                 COALESCE(SUM(per.amount),0)::float8 AS cost_usd,
-                COUNT(*) FILTER (WHERE per.basis='unpriced') AS unpriced_records,
+                COUNT(*) FILTER (WHERE per.unpriced) AS unpriced_records,
                 COUNT(*) AS records
             FROM per JOIN usage_journal j ON j.id=per.journal_id
             LEFT JOIN agents a ON a.id=j.agent_id

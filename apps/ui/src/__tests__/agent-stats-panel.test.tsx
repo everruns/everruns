@@ -39,6 +39,19 @@ function group(over: Partial<AgentStatsGroup> & Pick<AgentStatsGroup, "key" | "k
     created_here: false,
     archived: false,
     stats: EMPTY_STATS,
+    cost_sources: over.stats?.total_cost_usd
+      ? [
+          {
+            key: "model",
+            kind: "llm_generation",
+            label: "Model requests",
+            cost_usd: over.stats.total_cost_usd,
+            records: 1,
+            unpriced_records: 0,
+            basis: "provider",
+          },
+        ]
+      : [],
     ...over,
   } as AgentStatsGroup;
 }
@@ -193,6 +206,69 @@ describe("agent stats model", () => {
 });
 
 describe("AgentStatsPanel", () => {
+  it("includes arbitrary recorded services and unknown costs in the selected scope", () => {
+    const cost = (key: string, cost_usd: number, unpriced_records = 0) => ({
+      key,
+      kind: key,
+      label: key,
+      cost_usd,
+      unpriced_records,
+      records: unpriced_records + 1,
+      basis: "provider",
+    });
+    const priced = {
+      ...self,
+      cost_sources: [
+        cost("Model requests", 5),
+        cost("Sandbox runtime", 12.5, 2),
+        cost("Paid search", 2),
+      ],
+    };
+    const child = {
+      ...dev,
+      cost_sources: [cost("Model requests", 14.2), cost("Images", 3), cost("Custom service", 0, 1)],
+    };
+    renderPanel(
+      breakdown({
+        runs: [priced, child],
+        started_by: [{ ...priced, key: "direct", kind: "direct" }],
+      }),
+    );
+    expect(screen.getAllByText("Recorded cost").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("$36.70").length).toBeGreaterThan(0);
+    expect(screen.getByText("3 unpriced records · Partial estimate")).toBeInTheDocument();
+    expect(screen.getAllByText("Paid search").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Images").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Custom service").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/Shared organization charges and unreported costs are excluded/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Session lifetime")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "This agent only" }));
+    expect(screen.getAllByText("$19.50").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Images")).not.toBeInTheDocument();
+    expect(screen.queryByText("Custom service")).not.toBeInTheDocument();
+  });
+
+  it("does not present an unpriced service as zero spend", () => {
+    const unknown = {
+      ...self,
+      cost_sources: [
+        {
+          key: "new-service",
+          kind: "new-service",
+          label: "New service",
+          cost_usd: 0,
+          unpriced_records: 1,
+          records: 1,
+          basis: "unpriced",
+        },
+      ],
+    };
+    renderPanel(breakdown({ runs: [unknown], started_by: [unknown] }));
+    expect(screen.getAllByText("Unpriced").length).toBeGreaterThan(0);
+  });
+
   it("shows whole runs by default with each agent's share", () => {
     renderPanel(breakdown());
     expect(screen.getByRole("button", { name: "Whole runs" })).toHaveAttribute(

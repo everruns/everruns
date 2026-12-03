@@ -11,8 +11,8 @@ export const messages: Readonly<Record<string, string>> = {
   "No usage in this period.": "此期间没有用量。",
   People: "人员",
   "Some usage this period has no price": "此期间的部分用量没有价格",
-  "{count} usage records have no rate and no provider or catalog price. Totals that include them are partial. Add a rate in the price list to price them.":
-    "{count} 条用量记录没有费率，也没有提供商或目录价格。包含它们的合计是部分的。在价目表中添加费率即可为其定价。",
+  "{count} usage records have no reliable price or runtime. Totals are partial. Review pricing and sandbox history; a rate cannot verify past runtime. Provider invoices remain authoritative.":
+    "{count} 条用量记录缺少可靠的价格或运行时间。总计不完整。请查看定价和沙箱历史；费率无法确认过去的运行时间。费用以供应商账单为准。",
   "{month} so far": "{month}至今",
   partial: "部分",
   "By agent": "按智能体",
@@ -77,8 +77,8 @@ export const messages: Readonly<Record<string, string>> = {
   "The provider sent its cost with the response (OpenRouter does).":
     "提供商随响应发送了费用（OpenRouter 会这样做）。",
   "The model catalog price for the model, cache-aware.": "模型目录价，已考虑缓存。",
-  "No price anywhere. Counted as usage, cost unknown, never shown as $0.":
-    "任何地方都没有价格。计为用量，费用未知，绝不显示为 $0。",
+  "No reliable price or runtime. Counted as usage, cost unknown, never shown as $0.":
+    "缺少可靠的价格或运行时间。计入用量，费用未知，绝不显示为 $0。",
   Covers: "适用范围",
   Organization: "组织",
   Person: "人员",

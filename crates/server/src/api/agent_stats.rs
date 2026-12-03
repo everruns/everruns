@@ -53,6 +53,26 @@ pub struct AgentStatsBreakdownQuery {
     pub tz: Option<String>,
 }
 
+/// A recorded service/provider source. The list is extensible across meters;
+/// it is not a complete provider invoice or a token-only price breakdown.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AgentStatsCostSource {
+    /// Opaque stable key for combining the same source across disjoint groups.
+    pub key: String,
+    /// Human-readable service or provider label.
+    pub label: String,
+    /// Reported meter kind; new kinds do not require a Stats schema change.
+    pub kind: String,
+    /// Known USD subtotal. Unknown components contribute no invented amount.
+    pub cost_usd: f64,
+    /// Usage records with any unknown cost component or unverified runtime.
+    pub unpriced_records: u64,
+    /// Usage records represented by this source.
+    pub records: u64,
+    /// Pricing provenance, or mixed when the records have different bases.
+    pub basis: String,
+}
+
 /// One group of sessions: an agent in this agent's runs, or who started this
 /// agent's sessions.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -76,6 +96,13 @@ pub struct AgentStatsGroup {
     pub created_here: bool,
     /// The other agent is archived or deleted; its past work still counts.
     pub archived: bool,
+    /// Priced sandbox estimates posted in the selected period, separate from model cost.
+    pub sandbox_cost_usd: f64,
+    /// Sandbox intervals with no reliable price or runtime; the estimate is partial.
+    pub unpriced_sandbox_records: u64,
+    /// Every cost source recorded for these sessions in the selected posting window.
+    pub cost_sources: Vec<AgentStatsCostSource>,
+    /// Legacy execution and model-request history. Service costs are in `cost_sources`.
     pub stats: ResourceStatsResponse,
 }
 
@@ -93,7 +120,7 @@ pub struct AgentStatsDay {
     /// Input, output and cache tokens used that day.
     #[schema(example = 1_204_000u64)]
     pub tokens: u64,
-    /// Cost that day in USD: actual where reported, else the estimate.
+    /// Known recorded cost posted that day in USD, across service sources.
     #[schema(example = 0.42)]
     pub cost_usd: f64,
     /// Sessions created that day.
@@ -203,6 +230,21 @@ fn groups(
                 agent_name: name.map(|n| n.name.clone()),
                 created_here: name.is_some_and(|n| n.owner_agent_id == Some(owner)),
                 archived: name.is_some_and(|n| n.archived),
+                sandbox_cost_usd: row.sandbox_cost_usd,
+                unpriced_sandbox_records: row.unpriced_sandbox_records.max(0) as u64,
+                cost_sources: row
+                    .cost_sources
+                    .into_iter()
+                    .map(|source| AgentStatsCostSource {
+                        key: source.key,
+                        label: source.label,
+                        kind: source.kind,
+                        cost_usd: source.cost_usd,
+                        unpriced_records: source.unpriced_records.max(0) as u64,
+                        records: source.records.max(0) as u64,
+                        basis: source.basis,
+                    })
+                    .collect(),
                 stats: row.stats.into(),
             }
         })

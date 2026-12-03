@@ -19,6 +19,8 @@ pub mod record;
 mod refusal_traceability_tests;
 #[cfg(test)]
 mod retired_levels_tests;
+#[cfg(test)]
+mod sandbox_cost_tests;
 pub mod service;
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,31 @@
 // fr product copy for the agent Stats tab.
 export const messages: Readonly<Record<string, string>> = {
+  "Recorded cost per day": "Coût enregistré par jour",
+  "Share of recorded cost": "Part du coût enregistré",
+  "Known amounts only; unpriced costs are not zero.":
+    "Montants connus uniquement ; un coût inconnu ne vaut pas zéro.",
+  "Model requests": "Requêtes au modèle",
+  "Sandbox runtime": "Durée des sandbox",
+
+  "Other recorded sources": "Autres sources enregistrées",
+  "Model request cost": "Coût des requêtes au modèle",
+  "Recorded cost": "Coût enregistré",
+  "Recorded usage only · Not a complete bill": "Usage enregistré uniquement · Facture incomplète",
+  "Cost breakdown": "Répartition des coûts",
+  "Shared organization charges and unreported costs are excluded.":
+    "Les frais partagés de l’organisation et les coûts non communiqués sont exclus.",
+  "No recorded costs in this period.": "Aucun coût enregistré sur cette période.",
+  "Model requests can include provider-hosted tools and containers. Images, paid search, web fetch, storage, indexing and other services appear when their costs are reported. Provider bills may include charges outside this view.":
+    "Les requêtes au modèle peuvent inclure des outils et conteneurs du fournisseur. Les images, recherches payantes, requêtes web, stockage, indexation et autres services apparaissent lorsque leur coût est communiqué. Les factures peuvent inclure d’autres frais.",
+
+  "unpriced record": "enregistrement sans prix",
+  "Session lifetime": "Durée de vie des sessions",
+  "Includes idle time": "Inclut le temps d’inactivité",
+  Unpriced: "Sans prix",
+  "unpriced records": "enregistrements sans prix",
+  "Partial estimate": "Estimation partielle",
+  "Review costs": "Examiner les coûts",
+
   "Agents in these runs": "Agents dans ces exécutions",
   "All time": "Depuis le début",
   Avg: "Moy.",

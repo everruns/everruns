@@ -12,8 +12,8 @@ export const messages: Readonly<Record<string, string>> = {
   "No usage in this period.": "No hay uso en este periodo.",
   People: "Personas",
   "Some usage this period has no price": "Parte del uso de este periodo no tiene precio",
-  "{count} usage records have no rate and no provider or catalog price. Totals that include them are partial. Add a rate in the price list to price them.":
-    "{count} registros de uso no tienen tarifa ni precio del proveedor o del catálogo. Los totales que los incluyen son parciales. Añade una tarifa en la lista de precios para valorarlos.",
+  "{count} usage records have no reliable price or runtime. Totals are partial. Review pricing and sandbox history; a rate cannot verify past runtime. Provider invoices remain authoritative.":
+    "{count} registros de uso no tienen un precio o tiempo de ejecución fiable. Los totales son parciales. Revisa los precios y el historial de sandbox; una tarifa no verifica el tiempo pasado. Las facturas del proveedor son la referencia.",
   "{month} so far": "{month} hasta ahora",
   partial: "parcial",
   "By agent": "Por agente",
@@ -79,8 +79,8 @@ export const messages: Readonly<Record<string, string>> = {
     "El proveedor envió su costo con la respuesta (OpenRouter lo hace).",
   "The model catalog price for the model, cache-aware.":
     "El precio del catálogo para el modelo, teniendo en cuenta la caché.",
-  "No price anywhere. Counted as usage, cost unknown, never shown as $0.":
-    "Sin precio en ningún lado. Se cuenta como uso, costo desconocido, nunca se muestra como $0.",
+  "No reliable price or runtime. Counted as usage, cost unknown, never shown as $0.":
+    "Sin precio o tiempo de ejecución fiable. Se registra como uso, con coste desconocido, nunca como 0 $.",
   Covers: "Cubre",
   Organization: "Organización",
   Person: "Persona",

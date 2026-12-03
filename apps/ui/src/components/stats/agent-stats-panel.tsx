@@ -9,6 +9,8 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { BarChart3, Clock, DollarSign, Play, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { BASIS_LABELS } from "@/components/costs/cost-basis";
+import type { CostBasis } from "@/lib/api/costs";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -23,6 +25,8 @@ import {
   groupColors,
   hasOtherAgents,
   orderGroups,
+  recordedCost as groupCost,
+  unpricedRecords,
   scopeOptions,
   splitOwn,
   sumStats,
@@ -62,9 +66,9 @@ function Split({
 }: {
   groups: AgentStatsGroup[];
   colors: Map<string, string>;
-  value: (s: ResourceStats) => number;
+  value: (s: ResourceStats, group: AgentStatsGroup) => number;
 }) {
-  const parts = groups.map((g) => ({ key: g.key, v: value(g.stats) })).filter((p) => p.v > 0);
+  const parts = groups.map((g) => ({ key: g.key, v: value(g.stats, g) })).filter((p) => p.v > 0);
   if (groups.length < 2 || parts.length === 0) return null;
   return (
     <div className="mt-3 flex h-1.5 gap-0.5" aria-hidden>
@@ -234,6 +238,8 @@ function GroupsTable({
   const ui = useUiTranslations();
   const { displayLocale } = useLocale();
   const total = sumStats(groups);
+  const totalCost = groups.reduce((sum, group) => sum + groupCost(group), 0);
+  const unpricedTotal = groups.reduce((sum, group) => sum + unpricedRecords(group), 0);
   const lastActive = new Intl.DateTimeFormat(displayLocale, {
     month: "short",
     day: "numeric",
@@ -253,15 +259,14 @@ function GroupsTable({
             <th className={`${head} text-right`}>{ui("Sessions")}</th>
             <th className={`${head} text-right`}>{ui("Executions")}</th>
             <th className={`${head} text-right`}>{ui("Tokens")}</th>
-            <th className={`${head} text-right`}>{ui("Cost")}</th>
-            <th className={`${head} text-right`}>{ui("Share of cost")}</th>
+            <th className={`${head} text-right`}>{ui("Recorded cost")}</th>
+            <th className={`${head} text-right`}>{ui("Share of recorded cost")}</th>
             <th className={`${head} text-right`}>{ui("Last active")}</th>
           </tr>
         </thead>
         <tbody>
           {groups.map((g) => {
-            const share =
-              total.total_cost_usd > 0 ? (g.stats.total_cost_usd / total.total_cost_usd) * 100 : 0;
+            const share = totalCost > 0 ? (groupCost(g) / totalCost) * 100 : 0;
             return (
               <tr key={g.key} className="border-b last:border-b-0">
                 <td className="px-4 py-2.5">
@@ -276,7 +281,11 @@ function GroupsTable({
                 <td className={cell}>{formatCompactNumber(g.stats.session_count)}</td>
                 <td className={cell}>{formatCompactNumber(g.stats.execution_count)}</td>
                 <td className={cell}>{formatTokens(totalTokens(g.stats))}</td>
-                <td className={cell}>{formatCostUsd(g.stats.total_cost_usd)}</td>
+                <td className={cell}>
+                  {groupCost(g) === 0 && unpricedRecords(g) > 0
+                    ? ui("Unpriced")
+                    : formatCostUsd(groupCost(g))}
+                </td>
                 <td className={cell}>
                   <span className="inline-flex items-center gap-2">
                     <span className="relative inline-block h-1.5 w-24 bg-muted" aria-hidden>
@@ -288,7 +297,7 @@ function GroupsTable({
                         }}
                       />
                     </span>
-                    <span className="w-10">{Math.round(share)}%</span>
+                    <span className="w-10">{totalCost > 0 ? `${Math.round(share)}%` : "—"}</span>
                   </span>
                 </td>
                 <td className={`${cell} text-muted-foreground`}>
@@ -304,7 +313,9 @@ function GroupsTable({
             <td className={cell}>{formatCompactNumber(total.session_count)}</td>
             <td className={cell}>{formatCompactNumber(total.execution_count)}</td>
             <td className={cell}>{formatTokens(totalTokens(total))}</td>
-            <td className={cell}>{formatCostUsd(total.total_cost_usd)}</td>
+            <td className={cell}>
+              {totalCost === 0 && unpricedTotal > 0 ? ui("Unpriced") : formatCostUsd(totalCost)}
+            </td>
             <td colSpan={2}>
               <span className="sr-only">{ui("Total")}</span>
             </td>
@@ -370,6 +381,28 @@ export function AgentStatsPanel({
   const days = scope === "runs" ? breakdown.runs_daily : breakdown.started_by_daily;
   const colors = groupColors(groups);
   const stats = sumStats(groups);
+  const sources = new Map<string, NonNullable<AgentStatsGroup["cost_sources"]>[number]>();
+  for (const group of groups)
+    for (const source of group.cost_sources ?? []) {
+      const previous = sources.get(source.key);
+      sources.set(
+        source.key,
+        previous
+          ? {
+              ...source,
+              cost_usd: previous.cost_usd + source.cost_usd,
+              unpriced_records: previous.unpriced_records + source.unpriced_records,
+              records: previous.records + source.records,
+              basis: previous.basis === source.basis ? source.basis : "mixed",
+            }
+          : { ...source },
+      );
+    }
+  const costSources = [...sources.values()].sort(
+    (a, b) => b.cost_usd - a.cost_usd || a.key.localeCompare(b.key),
+  );
+  const recordedCost = costSources.reduce((sum, source) => sum + source.cost_usd, 0);
+  const unpriced = costSources.reduce((sum, source) => sum + source.unpriced_records, 0);
   const split = groups.length > 1;
   // A worker started only by other agents still shows who started it.
   const showGroups = split || hasOtherAgents(groups);
@@ -400,14 +433,6 @@ export function AgentStatsPanel({
       : `${(stats.session_count > 0 ? stats.execution_count / stats.session_count : 0).toFixed(1)} ${ui(
           "per session",
         )}`;
-  const costDetail =
-    scope === "runs" && split
-      ? `${formatCostUsd(own.total_cost_usd)} ${ui("own")} · ${formatCostUsd(
-          others.total_cost_usd,
-        )} ${ui("other agents")}`
-      : `${formatCostUsd(stats.total_actual_cost_usd)} ${ui("actual")} / ${formatCostUsd(
-          stats.total_estimated_cost_usd,
-        )} ${ui("est.")}`;
 
   const series: TimeSeries[] = groups.map((g) => ({
     key: g.key,
@@ -436,7 +461,7 @@ export function AgentStatsPanel({
   const metricLabel = {
     executions: ui("Executions per day"),
     tokens: ui("Tokens per day"),
-    cost: ui("Cost per day"),
+    cost: ui("Recorded cost per day"),
     sessions: ui("New sessions per day"),
   }[metric];
   const handoffs = breakdown.handoffs;
@@ -485,9 +510,9 @@ export function AgentStatsPanel({
           <Split groups={groups} colors={colors} value={(s) => s.execution_count} />
         </Kpi>
         <Kpi
-          title={ui("Session Time")}
+          title={ui("Session lifetime")}
           value={formatStatsDuration(stats.total_session_duration_ms)}
-          detail={`${ui("Avg")} ${formatStatsDuration(stats.avg_session_duration_ms)}`}
+          detail={`${ui("Includes idle time")} · ${ui("Avg")} ${formatStatsDuration(stats.avg_session_duration_ms)}`}
           icon={Clock}
         >
           <Split groups={groups} colors={colors} value={(s) => s.total_session_duration_ms} />
@@ -507,14 +532,92 @@ export function AgentStatsPanel({
           <Split groups={groups} colors={colors} value={totalTokens} />
         </Kpi>
         <Kpi
-          title={ui("Cost")}
-          value={formatCostUsd(stats.total_cost_usd)}
-          detail={costDetail}
+          title={ui("Recorded cost")}
+          value={
+            recordedCost === 0 && unpriced > 0
+              ? ui("Unpriced")
+              : costSources.length === 0 && stats.total_cost_usd > 0
+                ? ui("Not available")
+                : formatCostUsd(recordedCost)
+          }
+          detail={
+            unpriced > 0
+              ? `${formatCompactNumber(unpriced)} ${unpriced === 1 ? ui("unpriced record") : ui("unpriced records")} · ${ui("Partial estimate")}`
+              : ui("Recorded usage only · Not a complete bill")
+          }
           icon={DollarSign}
         >
-          <Split groups={groups} colors={colors} value={(s) => s.total_cost_usd} />
+          <Split
+            groups={groups}
+            colors={colors}
+            value={(_, group) =>
+              (group.cost_sources ?? []).reduce((sum, source) => sum + source.cost_usd, 0)
+            }
+          />
+          <Link
+            href="/settings/costs"
+            className="mt-2 inline-block text-xs underline underline-offset-2"
+          >
+            {ui("Review costs")}
+          </Link>
         </Kpi>
       </div>
+
+      <Section
+        title={ui("Cost breakdown")}
+        note={ui("Shared organization charges and unreported costs are excluded.")}
+        testId="agent-stats-costs"
+      >
+        {costSources.length > 0 ? (
+          <div className="divide-y">
+            {costSources.map((source) => (
+              <div
+                key={source.key}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+              >
+                <span className="min-w-0 max-w-full break-words">
+                  {source.key === "aggregate:other" ? ui("Other recorded sources") : source.label}
+                  {source.key !== "aggregate:other" && (
+                    <span className="block text-xs text-muted-foreground">
+                      {source.kind === "llm_generation"
+                        ? ui("Model requests")
+                        : source.kind === "sandbox_time"
+                          ? ui("Sandbox runtime")
+                          : source.kind.replaceAll("_", " ")}
+                    </span>
+                  )}
+                </span>
+                <span className="ml-auto text-right">
+                  <span className="font-medium tabular-nums">
+                    {source.cost_usd === 0 && source.unpriced_records > 0
+                      ? ui("Unpriced")
+                      : formatCostUsd(source.cost_usd)}
+                  </span>
+                  <span className="ml-3 text-xs text-muted-foreground">
+                    {ui(
+                      BASIS_LABELS[
+                        (Object.hasOwn(BASIS_LABELS, source.basis)
+                          ? source.basis
+                          : "mixed") as CostBasis
+                      ],
+                    )}
+                    {source.unpriced_records > 0 ? ` · ${ui("Partial estimate")}` : ""}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="px-4 py-3 text-sm text-muted-foreground">
+            {ui("No recorded costs in this period.")}
+          </p>
+        )}
+        <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+          {ui(
+            "Model requests can include provider-hosted tools and containers. Images, paid search, web fetch, storage, indexing and other services appear when their costs are reported. Provider bills may include charges outside this view.",
+          )}
+        </p>
+      </Section>
 
       {showGroups && (
         <>
@@ -562,7 +665,7 @@ export function AgentStatsPanel({
             options={[
               { value: "executions", label: ui("Executions") },
               { value: "tokens", label: ui("Tokens") },
-              { value: "cost", label: ui("Cost") },
+              { value: "cost", label: ui("Recorded cost") },
               { value: "sessions", label: ui("Sessions") },
             ]}
           />
@@ -570,6 +673,11 @@ export function AgentStatsPanel({
         testId="agent-stats-activity"
       >
         <div className="px-4 pt-3 pb-4">
+          {metric === "cost" && (
+            <p className="mb-2 text-xs text-muted-foreground">
+              {ui("Known amounts only; unpriced costs are not zero.")}
+            </p>
+          )}
           {period === "all" && (
             <p className="mb-2 text-xs text-muted-foreground">{ui("Last 90 days")}</p>
           )}

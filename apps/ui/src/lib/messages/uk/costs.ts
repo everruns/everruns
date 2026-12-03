@@ -12,8 +12,8 @@ export const messages: Readonly<Record<string, string>> = {
   "No usage in this period.": "За цей період використання немає.",
   People: "Люди",
   "Some usage this period has no price": "Частина використання за цей період не має ціни",
-  "{count} usage records have no rate and no provider or catalog price. Totals that include them are partial. Add a rate in the price list to price them.":
-    "Записів без тарифу й без ціни провайдера чи каталогу: {count}. Підсумки з ними часткові. Додайте тариф у прайс-лист, щоб оцінити їх.",
+  "{count} usage records have no reliable price or runtime. Totals are partial. Review pricing and sandbox history; a rate cannot verify past runtime. Provider invoices remain authoritative.":
+    "{count} записів використання не мають надійної ціни або часу роботи. Підсумки часткові. Перевірте тарифи та історію sandbox; тариф не підтверджує минулий час роботи. Остаточні суми визначають рахунки провайдера.",
   "{month} so far": "{month} до сьогодні",
   partial: "частково",
   "By agent": "За агентом",
@@ -79,8 +79,8 @@ export const messages: Readonly<Record<string, string>> = {
     "Провайдер надіслав вартість разом із відповіддю (так робить OpenRouter).",
   "The model catalog price for the model, cache-aware.":
     "Ціна моделі з каталогу з урахуванням кешу.",
-  "No price anywhere. Counted as usage, cost unknown, never shown as $0.":
-    "Ціни немає ніде. Рахується як використання, вартість невідома, ніколи не показується як $0.",
+  "No reliable price or runtime. Counted as usage, cost unknown, never shown as $0.":
+    "Немає надійної ціни або часу роботи. Враховується як використання; вартість невідома, ніколи не показується як $0.",
   Covers: "Охоплює",
   Organization: "Організація",
   Person: "Людина",

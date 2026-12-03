@@ -43755,6 +43755,54 @@
           }
         }
       },
+      "AgentStatsCostSource": {
+        "type": "object",
+        "description": "A recorded service/provider source. The list is extensible across meters;\nit is not a complete provider invoice or a token-only price breakdown.",
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "cost_usd",
+          "unpriced_records",
+          "records",
+          "basis"
+        ],
+        "properties": {
+          "basis": {
+            "type": "string",
+            "description": "Pricing provenance, or mixed when the records have different bases."
+          },
+          "cost_usd": {
+            "type": "number",
+            "format": "double",
+            "description": "Known USD subtotal. Unknown components contribute no invented amount."
+          },
+          "key": {
+            "type": "string",
+            "description": "Opaque stable key for combining the same source across disjoint groups."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Reported meter kind; new kinds do not require a Stats schema change."
+          },
+          "label": {
+            "type": "string",
+            "description": "Human-readable service or provider label."
+          },
+          "records": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Usage records represented by this source.",
+            "minimum": 0
+          },
+          "unpriced_records": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Usage records with any unknown cost component or unverified runtime.",
+            "minimum": 0
+          }
+        }
+      },
       "AgentStatsDay": {
         "type": "object",
         "description": "One group's activity on one day.",
@@ -43770,7 +43818,7 @@
           "cost_usd": {
             "type": "number",
             "format": "double",
-            "description": "Cost that day in USD: actual where reported, else the estimate.",
+            "description": "Known recorded cost posted that day in USD, across service sources.",
             "example": 0.42
           },
           "day": {
@@ -43814,6 +43862,9 @@
           "kind",
           "created_here",
           "archived",
+          "sandbox_cost_usd",
+          "unpriced_sandbox_records",
+          "cost_sources",
           "stats"
         ],
         "properties": {
@@ -43837,6 +43888,13 @@
             "type": "boolean",
             "description": "The other agent is archived or deleted; its past work still counts."
           },
+          "cost_sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentStatsCostSource"
+            },
+            "description": "Every cost source recorded for these sessions in the selected posting window."
+          },
           "created_here": {
             "type": "boolean",
             "description": "The other agent was created as part of this one (`owner_agent_id`)."
@@ -43851,8 +43909,20 @@
             "description": "`self` (this agent's first sessions of its runs), `copies` (this agent\nagain inside its own runs), `direct` (this agent's own runs, in\n`started_by`), `agent` (another agent) or `other` (no agent).",
             "example": "agent"
           },
+          "sandbox_cost_usd": {
+            "type": "number",
+            "format": "double",
+            "description": "Priced sandbox estimates posted in the selected period, separate from model cost."
+          },
           "stats": {
-            "$ref": "#/components/schemas/ResourceStats"
+            "$ref": "#/components/schemas/ResourceStats",
+            "description": "Legacy execution and model-request history. Service costs are in `cost_sources`."
+          },
+          "unpriced_sandbox_records": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sandbox intervals with no reliable price or runtime; the estimate is partial.",
+            "minimum": 0
           }
         }
       },

@@ -1087,6 +1087,17 @@ See [Execution Monitoring](../operations/monitoring.md) and its API tests.
 | TM-SCHED-007 | A same-org caller denied session access by a custom `PermissionResolver` reads, changes, deletes, or fires a session's schedules | High | Every `/v1/platform/sessions/{session_id}/schedules` route evaluates the session policy with the configured resolver before any schedule lookup: list/get require `SESSION_VIEW`, update/delete/trigger require `SESSION_MANAGE`; a refusal is a 403 that carries no schedule contents. Org scoping and the parent-session match still apply after the policy check. On a Platform Chat session, update/delete/trigger also require the persisted session owner (TM-AGENT-017) and answer anyone else with a 403; reads stay unbound, like session reads (EVE-1183). See `crates/server/src/api/session_schedules.rs`; covered by `contracts::session_schedules_policy_test`. (EVE-1179) | MITIGATED |
 | TM-SCHED-008 | A forged or stale retry timer revives a prior person's credentials or management authority | High | The platform error hook identifies only a newly created retry. Its trusted failed-reason event binds that timer to the original input invocation independently of user-facing error disclosure. The scheduler requires a recent short first one-shot firing, a same-session proof and same-org original invocation, with indexed, bounded event lookup. The final insert atomically vetoes retention if the latest identity differs. Existing ingress validation rechecks membership and active subject/responder; MCP management retains its verified-person and shared-session checks. Ordinary schedules, matching prompt text, user-message metadata, absent/expired proof, anonymous inputs and cross-org/session references confer no person. See the [retry continuation boundary](../../crates/server/src/storage/runtime_identity/continuations/mod.rs) and its storage/native-MCP regression tests. | MITIGATED |
 
+### Cost confidence and budget repair
+
+Sandbox cost reconciliation extends the existing TM-TENANT, TM-SQL and TM-DOS
+mitigations. Observation time is not evidence of historical provider uptime:
+unknown provider/move closures cannot consume dollar budgets. Corrections are
+append-only and idempotent, match organization and sandbox generation, preserve
+host charges and manual policy states, and restore only the original debit's
+current budget window. Runtime repair uses bounded batches; cost reads include
+corrections outside the requested period without crossing the authorized org.
+See [budgeting](budgeting.md#sandbox-time).
+
 ## 10b. Trigger Events (TM-TRIGGER)
 
 Every event that reaches an agent trigger (schedule fire, webhook request, and later GitHub and MCP events) passes through one pipeline: filter, deduplicate, route to a session, dispatch. See `crates/server/src/domains/agent_triggers/events.rs` and `knowledge/runtime-resources/agent-triggers.md`.
