@@ -203,4 +203,3 @@ shapes, differential scenarios on both planes, moves, and a read-only
 - **A move checks before it switches.** Since the session check endpoint,
   a session v2 would refuse stays on v1 untouched, so P1 finds the refusals
   before a move batch rather than after.
-
