@@ -242,6 +242,10 @@ pub async fn resolve(
             row.provider_name
         );
     }
+    let mut definition = agent.as_ref().map(|agent| agent.definition());
+    if let Some(definition) = definition.as_mut() {
+        installed_mcp_as_presets(db, org_id, definition).await?;
+    }
     Ok(PlatformLayers {
         harness: harness_definition,
         sandbox_policy: agent
@@ -249,10 +253,53 @@ pub async fn resolve(
             .and_then(|agent| agent.sandbox_policy.as_ref())
             .map(serde_json::to_value)
             .transpose()?,
-        agent: agent.as_ref().map(|agent| agent.definition()),
+        agent: definition,
         model: bound.map(|(_, binding)| binding),
         session: None,
     })
+}
+
+/// An org MCP server the agent attaches by id (`mcp:<uuid>`, the console's
+/// MCP picker) as the declaration names it: the catalog preset of that
+/// server, by name, as a package export writes it (`agents::packages`).
+/// A v1 turn resolves the id itself; a declaration carries no ids, so the
+/// package refused it and the agent never reached the data plane (org 3's
+/// coding agent with the github server, 2026-12-03). An id the org no
+/// longer has is left out, as a v1 turn skips it. A server the agent
+/// already declares by that name keeps its own settings.
+async fn installed_mcp_as_presets(
+    db: &StorageBackend,
+    org_id: i64,
+    definition: &mut AgentDefinition,
+) -> anyhow::Result<()> {
+    let mut kept = Vec::with_capacity(definition.capabilities.len());
+    for capability in std::mem::take(&mut definition.capabilities) {
+        let Some(id) = everruns_core::mcp::parse_mcp_capability_id(capability.capability_id())
+        else {
+            kept.push(capability);
+            continue;
+        };
+        let Some(server) = db
+            .get_mcp_server(org_id, id)
+            .await?
+            .filter(|server| server.status != "deleted")
+        else {
+            tracing::warn!(org_id, server = %id, "an agent's MCP server is gone; left out");
+            continue;
+        };
+        let preset = format!("catalog:{}", server.name)
+            .parse::<everruns_core::McpServerPresetRef>()
+            .map_err(|error| anyhow::anyhow!("MCP server {}: {error}", server.name))?;
+        definition
+            .mcp_servers
+            .entry(server.name)
+            .or_insert_with(|| everruns_core::ScopedMcpServer {
+                preset: Some(preset),
+                ..Default::default()
+            });
+    }
+    definition.capabilities = kept;
+    Ok(())
 }
 
 /// A platform name as a package name: lowercase letters, digits and single

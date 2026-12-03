@@ -207,3 +207,57 @@ fn reasoning_defaults_survive_compilation_and_change_the_definition_revision() {
         Some(ReasoningEffort::Low)
     );
 }
+
+/// An org MCP server the agent picked by id compiles as its catalog preset,
+/// so the agent reaches the data plane; an id the org no longer has is left
+/// out (org 3's coding agent never compiled on v2, 2026-12-03).
+#[tokio::test]
+async fn an_installed_mcp_server_compiles_as_its_catalog_preset() {
+    let db = StorageBackend::test_database();
+    let org = everruns_core::DEFAULT_ORG_ID;
+    let github = db
+        .create_mcp_server(
+            org,
+            crate::storage::CreateMcpServerRow {
+                name: "github".into(),
+                description: None,
+                url: "https://api.githubcopilot.com/mcp/".into(),
+                transport_type: "http".into(),
+                api_key_encrypted: None,
+                headers: None,
+                settings: None,
+            },
+        )
+        .await
+        .unwrap();
+    let mut layers = layers(true);
+    let agent = layers.agent.as_mut().unwrap();
+    agent.capabilities.push(AgentCapabilityConfig::new(
+        everruns_core::mcp::mcp_capability_id(github.id.uuid()),
+    ));
+    agent.capabilities.push(AgentCapabilityConfig::new(
+        everruns_core::mcp::mcp_capability_id(uuid::Uuid::now_v7()),
+    ));
+    // The installed ids are what the package refuses.
+    assert!(compile(&layers).is_err());
+
+    installed_mcp_as_presets(&db, org, layers.agent.as_mut().unwrap())
+        .await
+        .unwrap();
+    let agent = layers.agent.as_ref().unwrap();
+    let ids: Vec<_> = agent
+        .capabilities
+        .iter()
+        .map(|c| c.capability_id().to_owned())
+        .collect();
+    assert_eq!(ids, vec!["web_fetch".to_owned()]);
+    assert_eq!(agent.mcp_servers.len(), 1);
+    assert_eq!(
+        agent.mcp_servers["github"]
+            .preset
+            .as_ref()
+            .map(ToString::to_string),
+        Some("catalog:github".to_owned())
+    );
+    compile(&layers).unwrap();
+}
