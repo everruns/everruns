@@ -259,12 +259,12 @@ async fn automatic_status_sync_yields_to_new_runtime_and_shard_activity() {
     let (db, _, session, _) = fixture().await;
     let candidate = candidates(db.pool(), 20).await.unwrap().remove(0);
     let session_key = session.to_string();
-    let summary = |at| crate::storage::DpSessionSummary {
+    let summary = |session_version, at| crate::storage::DpSessionSummary {
         session_id: &session_key,
         org_id: everruns_core::DEFAULT_ORG_ID,
         data_plane_id: "test-shard",
         agent_id: "test-agent",
-        session_version: 1,
+        session_version,
         title: "",
         status: "active",
         turns: 1,
@@ -273,7 +273,7 @@ async fn automatic_status_sync_yields_to_new_runtime_and_shard_activity() {
         last_activity_at: at,
     };
     // A session on a shard: its control-plane record is never closed here.
-    db.dp_upsert_session_summary(summary(Utc::now() - chrono::Duration::hours(1)))
+    db.dp_upsert_session_summary(summary(1, Utc::now() - chrono::Duration::hours(1)))
         .await
         .unwrap();
     let mut current = observation(SessionSandboxStatus::Paused);
@@ -307,7 +307,8 @@ async fn automatic_status_sync_yields_to_new_runtime_and_shard_activity() {
         "ready"
     );
     // A shard can resume independently of the control-plane runtime row.
-    db.dp_upsert_session_summary(summary(Utc::now()))
+    // Summaries only move forward, so the resume carries a newer version.
+    db.dp_upsert_session_summary(summary(2, Utc::now()))
         .await
         .unwrap();
     assert_eq!(fleet_state().await, "running");
