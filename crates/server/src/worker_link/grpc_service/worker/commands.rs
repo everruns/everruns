@@ -86,7 +86,28 @@ impl WorkerServiceImpl {
                 &params,
             )
             .await
-            .map_err(|_| Status::permission_denied("Consumer delegation refused"))?;
+            .map_err(|error| {
+                tracing::warn!(
+                    org_id = %req.org_id,
+                    command = %req.name,
+                    error = %error,
+                    "consumer delegation refused"
+                );
+                // A refusal the agent can act on (a missing capability, an
+                // agent it may not start) names its reason; an internal
+                // failure stays generic and its cause stays in our logs.
+                if matches!(
+                    error.kind,
+                    crate::domains::common::CommandErrorKind::Internal(_)
+                ) {
+                    Status::permission_denied("Consumer delegation refused")
+                } else {
+                    Status::permission_denied(format!(
+                        "Consumer delegation refused: {}",
+                        error.message()
+                    ))
+                }
+            })?;
             if let Some(output) = output {
                 return Ok(Response::new(ExecuteCommandResponse {
                     result: Some(proto::execute_command_response::Result::OkJson(

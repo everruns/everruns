@@ -46,6 +46,10 @@ test("configuration edits preserve advanced tuning and authored instructions", (
     summarization: { preserve: ["decisions"], instructions: "Keep approval boundaries." },
   };
   render(<CompactionConfigEditor config={config} onChange={onChange} />);
+  const budget = screen.getByRole("spinbutton", { name: "Working history budget" });
+  // Unset: the runtime derives the budget from the model.
+  expect(budget).toHaveValue(null);
+  expect(budget).toHaveAttribute("placeholder", "Automatic");
   fireEvent.change(screen.getByRole("spinbutton", { name: "Working history budget" }), {
     target: { value: "8192" },
   });

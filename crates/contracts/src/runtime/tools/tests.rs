@@ -297,6 +297,8 @@ async fn invalid_arguments_never_dispatch_through_either_executor_path() {
             assert_eq!(issues[0]["instance_path"], instance);
             assert!(issues[0]["schema_path"].as_str().unwrap().contains(keyword));
             assert!(!issues[0]["message"].as_str().unwrap().is_empty());
+            // The schema comes back so the next call can match it.
+            assert_eq!(&error["parameters"], definition.parameters());
         }
     }
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);

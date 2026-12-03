@@ -56,6 +56,22 @@ reports missing measurements explicitly, and distinguishes unreported remote
 store availability from an inspected empty store. Neither API nor Framework
 inspection initiates a compaction. Backend availability is not crash durability.
 
+### Model-derived working budget
+
+An unset `context_budget_tokens` follows the turn's model rather than a fixed
+64k (decision 2026-12-03, owner-approved): the lower of the model's measured
+reliable context and 85% of its window. A fixed 64k compacted every couple of
+turns for long-running coordinator sessions on 1M-window models, and each
+compaction breaks the prompt cache, so a too-small default costs more than it
+saves. The window alone is not the target either: 2026 long-context results
+(MRCR v2 8-needle and similar) show retrieval falling well before the
+advertised window, so models with results get their reliable figure. The
+table lives in [reliable context](../../crates/contracts/src/model_profile_data/reliable_context.rs),
+with sources; models without results fall back to the window share, and an
+unknown window counts as 128k. Execution and both inspection paths resolve the
+same value through `model_working_budget`; the API report uses the model of the
+last measured request, and shows the static fallback before the first one.
+
 ## Terminal reduction failures
 
 The Framework's former tiny-window trim-floor test exposed repeated actor

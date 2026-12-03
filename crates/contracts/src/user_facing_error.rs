@@ -556,7 +556,7 @@ fn quota_exhausted_message(fields: &UserFacingErrorFields) -> String {
     // Set by the engine when it scheduled checks for credits (credit_shortfall).
     if bool_field(fields, "credit_wait") {
         format!(
-            "{message} The work continues automatically once credits are back (checked every minute for up to an hour)."
+            "{message} The work continues automatically once credits are back (checked for about 13 hours, less often as time goes on)."
         )
     } else {
         message
@@ -1178,7 +1178,7 @@ mod tests {
             UserFacingError::new(codes::PROVIDER_QUOTA_EXHAUSTED).with_field("credit_wait", true);
         assert_eq!(
             error.fallback_message(),
-            "The AI provider account is out of credits or quota. Add credits or raise the provider account limits to continue. The work continues automatically once credits are back (checked every minute for up to an hour)."
+            "The AI provider account is out of credits or quota. Add credits or raise the provider account limits to continue. The work continues automatically once credits are back (checked for about 13 hours, less often as time goes on)."
         );
     }
 

@@ -351,7 +351,7 @@ Choose between native provider compaction (e.g., OpenAI /responses/compact), obs
         Some(serde_json::json!({
             "type": "object",
             "properties": {
-                "context_budget_tokens": {"type": "integer", "minimum": 4096, "default": 64000, "description": "Working history budget; independent of the model context window."},
+                "context_budget_tokens": {"type": "integer", "minimum": 4096, "description": "Working history budget. Unset: the lower of the model's reliable context and 85% of its window (64000 when the model is unknown)."},
                 "strategy": {
                     "type": "string",
                     "title": "Strategy",

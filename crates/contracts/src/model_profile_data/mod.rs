@@ -13,7 +13,10 @@ mod decision_models;
 pub use decision_models::openrouter_decision_model_id;
 
 pub mod profiles;
+mod reliable_context;
 mod types;
+
+pub use reliable_context::reliable_context_tokens;
 
 pub use profiles::{
     CostBreakdown, ModelProfileEntry, all_profile_entries, all_profiles,

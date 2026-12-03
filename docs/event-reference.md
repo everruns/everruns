@@ -319,7 +319,7 @@ Emitted when a turn that was about to finish is reviewed by the agent's `complet
 
 ### turn.credit_shortfall
 
-Emitted when the provider refuses a request because the account cannot pay for it (`provider_quota_exhausted`), once per decision the runtime makes about it. When the balance still covers at least 4,096 output tokens, the same request is retried once with max output tokens lowered to what it covers (`shrunk`). Otherwise the turn fails and a check for credits runs every minute for up to an hour, as a scheduled run of the session that reads the provider balance without a model call (`wait_started`, then `still_waiting` per check). When credits are back the work continues (`resumed`); when the hour runs out the turn fails with `provider_quota_exhausted` (`gave_up`).
+Emitted when the provider refuses a request because the account cannot pay for it (`provider_quota_exhausted`), once per decision the runtime makes about it. When the balance still covers at least 4,096 output tokens, the same request is retried once with max output tokens lowered to what it covers (`shrunk`). Otherwise the turn fails and a check for credits runs 1, 3, 8, 18, 38 and 78 minutes after the refusal and then hourly for 12 hours, as a scheduled run of the session that reads the provider balance without a model call (`wait_started`, then `still_waiting` per check). When credits are back the work continues (`resumed`); when the hour runs out the turn fails with `provider_quota_exhausted` (`gave_up`).
 
 | Field | Type | Description |
 |-------|------|-------------|

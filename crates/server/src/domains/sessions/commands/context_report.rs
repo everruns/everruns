@@ -30,13 +30,32 @@ impl Command for GetSessionContextReport {
                 &session.capabilities,
             )
             .await?;
-        let mut compaction =
-            CompactionStatus::from_configs(&configs, ctx.capability_service.registry());
         let events =
             crate::domains::sessions::events::SessionEvents::of(&ctx.db, session.id).await?;
         let latest = events.latest_context_generation().await?.and_then(|row| {
             main_generation(&row.event_type, row.data).map(|data| (i64::from(row.sequence), data))
         });
+        let window = latest.as_ref().and_then(|(_, data)| {
+            data.metadata
+                .provider
+                .as_deref()
+                .and_then(parse_provider_type)
+                .and_then(|provider| get_model_profile(&provider, &data.metadata.model))
+                .and_then(|p| p.limits)
+                .and_then(|limits| u32::try_from(limits.context).ok())
+        });
+        // Unset budgets follow the model the runtime last used, as the turn does.
+        let model_budget = latest.as_ref().map(|(_, data)| {
+            everruns_core::compaction_status::model_working_budget(
+                window.map_or(128_000, |w| w as usize),
+                &data.metadata.model,
+            )
+        });
+        let mut compaction = CompactionStatus::from_configs(
+            &configs,
+            ctx.capability_service.registry(),
+            model_budget,
+        );
         let types = [
             "context.compacting",
             "context.compacted",
@@ -80,14 +99,6 @@ impl Command for GetSessionContextReport {
                 .map_err(anyhow::Error::from)?;
         }
         let mut report = if let Some((sequence, data)) = latest {
-            let window = data
-                .metadata
-                .provider
-                .as_deref()
-                .and_then(parse_provider_type)
-                .and_then(|provider| get_model_profile(&provider, &data.metadata.model))
-                .and_then(|p| p.limits)
-                .and_then(|limits| u32::try_from(limits.context).ok());
             let mut report = everruns_core::build_session_context_report_from_generation(
                 session.id.to_string(),
                 &data,

@@ -217,7 +217,7 @@ const messages = {
     runtime_error_provider_quota_exhausted_affordable:
       "The AI provider account is out of credits for this request: it asked for up to {requested_max_tokens} output tokens, but the balance covers {affordable_tokens}. Add credits or lower the max output tokens to continue.",
     runtime_error_provider_quota_credit_wait:
-      "The work continues automatically once credits are back (checked every minute for up to an hour).",
+      "The work continues automatically once credits are back (checked for about 13 hours, less often as time goes on).",
     runtime_error_provider_attestation_required:
       "The AI provider account has not completed a confirmation this model requires. Complete it at {confirm_url}, then try again.",
     runtime_error_provider_attestation_required_types:
