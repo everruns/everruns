@@ -322,10 +322,28 @@ pub struct SessionTokenClaims {
     /// that they are a member of `grp`, and refuses without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub act: Option<SessionActor>,
+    /// The input message of the turn the token was minted for, from the
+    /// data plane's own record, whether or not a person opened it (a channel
+    /// message, a trigger). A server that acts for the turn's invocation
+    /// names it from [`SessionTokenClaims::turn`], never from a tool's
+    /// arguments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
     pub iat: u64,
     pub exp: u64,
     /// Unique token id, for audit.
     pub jti: String,
+}
+
+impl SessionTokenClaims {
+    /// The token's turn: the person's (`act.turn`), else the turn no person
+    /// opened (`turn`).
+    pub fn turn(&self) -> Option<&str> {
+        self.act
+            .as_ref()
+            .and_then(|actor| actor.turn.as_deref())
+            .or(self.turn.as_deref())
+    }
 }
 
 /// The `act` claim of a session token.
@@ -471,6 +489,7 @@ mod tests {
             cap: "injected:knowledge".into(),
             grp: None,
             act: None,
+            turn: None,
             iat: 1,
             exp: 2,
             jti: "j".into(),
@@ -492,5 +511,23 @@ mod tests {
         };
         let wire = serde_json::to_value(&acted).unwrap();
         assert_eq!(wire["act"], json!({ "sub": "usr_1" }));
+        assert!(wire.get("turn").is_none());
+        assert_eq!(acted.turn(), None);
+        // A turn no person opened still names its message.
+        let unacted = SessionTokenClaims {
+            act: None,
+            turn: Some("m1".into()),
+            ..acted.clone()
+        };
+        assert_eq!(serde_json::to_value(&unacted).unwrap()["turn"], "m1");
+        assert_eq!(unacted.turn(), Some("m1"));
+        let both = SessionTokenClaims {
+            act: Some(SessionActor {
+                sub: "usr_1".into(),
+                turn: Some("m2".into()),
+            }),
+            ..unacted
+        };
+        assert_eq!(both.turn(), Some("m2"));
     }
 }

@@ -947,6 +947,12 @@ impl crate::providers::OrgMaterial for Executor {
         })
     }
 
+    fn open_turn(&self, session: SessionId) -> Option<everruns_contracts::typed_id::MessageId> {
+        let state = self.remote.shared.state.read();
+        let s = state.sessions.get(&session)?;
+        s.authority.open.and(s.authority.open_input)
+    }
+
     fn message_actor(
         &self,
         session: SessionId,
