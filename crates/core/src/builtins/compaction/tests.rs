@@ -1286,3 +1286,26 @@ fn aggressive_trim_keeps_the_latest_user_input_alongside_continuity() {
             .any(|message| message.content_as_text().contains("CONVERSATION_SUMMARY"))
     );
 }
+
+#[test]
+fn emergency_trim_keeps_fixed_continuity_and_correction_at_zero_carryover() {
+    let messages = vec![
+        Message::text(
+            MessageRole::System,
+            "instructions; active worker task_original",
+        ),
+        make_user_msg(&"nonessential oversized candidate ".repeat(10_000)),
+        make_user_msg("Correction: resume the original worker; inspect only."),
+        make_assistant_msg(&"old output ".repeat(100)),
+    ];
+    let trimmed = aggressive_trim(&messages, 0, true);
+    assert_eq!(trimmed.len(), 2);
+    assert_eq!(
+        extract_text(&trimmed[0].content),
+        extract_text(&messages[0].content)
+    );
+    assert_eq!(
+        extract_text(&trimmed[1].content),
+        extract_text(&messages[2].content)
+    );
+}

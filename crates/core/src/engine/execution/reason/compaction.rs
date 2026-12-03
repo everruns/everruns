@@ -4,6 +4,7 @@ use native_compaction::try_apply_native_compaction;
 
 #[path = "request_budget.rs"]
 mod request_budget;
+pub(super) use request_budget::check_fixed_input;
 
 use sha2::{Digest, Sha256};
 use std::sync::Arc;

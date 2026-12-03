@@ -953,6 +953,7 @@ runtime values.
 Indirect prompt injection via tool results or user messages is an inherent LLM limitation. Mitigations:
 - Role separation (system, user, assistant, tool_result)
 - Local compaction uses escaped JSON-line role/tool envelopes and asks summaries to retain attribution, user adoption, and uncertainty across rounds. Summaries remain model-generated context, not authorization or verified evidence; this does not harden provider-native opaque compaction. See [Compaction](../runtime-resources/compaction.md).
+- Active-worker continuity projects bounded identifiers and enum lifecycle states from the current session's task registry; names, specs, results and messages never become system instructions. Foreign/terminal tasks are excluded and state grants no approval. See [active worker continuity](../runtime-resources/compaction.md#active-worker-continuity).
 - Max iteration limit prevents infinite loops
 - No automatic code execution without registered tool
 - Monitoring via usage tracking
