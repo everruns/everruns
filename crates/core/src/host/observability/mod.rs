@@ -10,6 +10,10 @@
 
 #[cfg(feature = "braintrust")]
 pub mod braintrust;
+#[cfg(feature = "braintrust")]
+mod braintrust_config;
+#[cfg(feature = "braintrust")]
+mod braintrust_conversion;
 mod braintrust_delivery;
 #[cfg(feature = "braintrust")]
 mod braintrust_egress;

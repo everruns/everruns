@@ -6,7 +6,7 @@
 // See knowledge/operations/observability.md for full specification.
 //
 #[path = "braintrust_quality.rs"]
-mod quality;
+pub(super) mod quality;
 
 use super::braintrust_delivery::{
     DeliveryAttempt, PermanentFailureReporting, report_permanent_failure,
@@ -15,104 +15,34 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rand::RngExt;
 use reqwest::Client;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{self, Duration};
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, warn};
 
-use crate::DeploymentGrade;
 use crate::{
-    ACT_COMPLETED, ACT_STARTED, ActCompletedData, ActStartedData, Event, EventData, EventListener,
-    LLM_GENERATION, REASON_COMPLETED, REASON_STARTED, REASON_THINKING_COMPLETED,
-    REASON_THINKING_STARTED, ReasonCompletedData, ReasonStartedData, ReasonThinkingCompletedData,
-    ReasonThinkingStartedData, SESSION_ACTIVATED, SESSION_IDLED, SESSION_STARTED, TOOL_COMPLETED,
-    TOOL_STARTED, TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_STARTED, ToolStartedData,
-    TurnCancelledData, TurnFailedData,
+    ACT_COMPLETED, ACT_STARTED, Event, EventData, EventListener, LLM_GENERATION, REASON_COMPLETED,
+    REASON_STARTED, REASON_THINKING_COMPLETED, REASON_THINKING_STARTED, ReasonStartedData,
+    SESSION_ACTIVATED, SESSION_IDLED, SESSION_STARTED, TOOL_COMPLETED, TOOL_STARTED,
+    TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_STARTED,
 };
 
-/// Configuration for Braintrust integration
-#[derive(Clone)]
-pub struct BraintrustConfig {
-    /// API key for authentication
-    pub api_key: String,
-    /// Project ID (resolved from name if needed)
-    pub project_id: String,
-    /// API base URL (default: <https://api.braintrust.dev>)
-    pub api_url: String,
-    /// Delivery pipeline configuration
-    pub delivery: BraintrustDeliveryConfig,
-    /// Content/privacy controls
-    pub content: BraintrustContentConfig,
-    /// Deployment grade exported in root metadata
-    pub deployment_grade: DeploymentGrade,
-}
-
-#[derive(Debug, Clone)]
-pub struct BraintrustDeliveryConfig {
-    pub queue_capacity: usize,
-    pub max_batch_size: usize,
-    pub flush_interval: Duration,
-    pub request_timeout: Duration,
-    pub max_retries: u32,
-    pub base_retry_delay: Duration,
-    pub max_retry_delay: Duration,
-}
-
-impl Default for BraintrustDeliveryConfig {
-    fn default() -> Self {
-        Self {
-            queue_capacity: 1024,
-            max_batch_size: 50,
-            flush_interval: Duration::from_millis(500),
-            request_timeout: Duration::from_secs(10),
-            max_retries: 3,
-            base_retry_delay: Duration::from_millis(250),
-            max_retry_delay: Duration::from_secs(5),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BraintrustThinkingMode {
-    None,
-    Summary,
-    Full,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BraintrustPayloadMode {
-    Full,
-    Summary,
-    Redacted,
-    None,
-}
-
-#[derive(Debug, Clone)]
-pub struct BraintrustContentConfig {
-    pub record_content: bool,
-    pub record_thinking: BraintrustThinkingMode,
-    pub tool_args_mode: BraintrustPayloadMode,
-    pub tool_results_mode: BraintrustPayloadMode,
-    pub debug_payloads: bool,
-}
-
-impl Default for BraintrustContentConfig {
-    fn default() -> Self {
-        Self {
-            record_content: false,
-            record_thinking: BraintrustThinkingMode::None,
-            tool_args_mode: BraintrustPayloadMode::Redacted,
-            tool_results_mode: BraintrustPayloadMode::Summary,
-            debug_payloads: false,
-        }
-    }
-}
+pub use super::braintrust_config::{
+    BraintrustConfig, BraintrustContentConfig, BraintrustDeliveryConfig, BraintrustPayloadMode,
+    BraintrustThinkingMode,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use super::braintrust_config::{
+    env_bool, env_bool_value, env_payload_mode, env_thinking_mode, env_u32, env_u64, env_usize,
+    parse_env_bool,
+};
 
 #[derive(Debug, Default, Clone)]
-struct BraintrustSessionState {
+pub(super) struct BraintrustSessionState {
     harness_id: Option<String>,
     agent_id: Option<String>,
     model_id: Option<String>,
@@ -121,7 +51,7 @@ struct BraintrustSessionState {
 }
 
 #[derive(Debug, Default, Clone)]
-struct BraintrustTurnState {
+pub(super) struct BraintrustTurnState {
     input_message_id: Option<String>,
     turn_started_sequence: Option<i32>,
     harness_id: Option<String>,
@@ -135,8 +65,8 @@ struct BraintrustTurnState {
     thinking_spans: HashMap<String, String>,
 }
 
-struct BraintrustState {
-    config: BraintrustConfig,
+pub(super) struct BraintrustState {
+    pub(super) config: BraintrustConfig,
     client: Client,
     egress: Option<std::sync::Arc<dyn crate::EgressService>>,
     sender: Mutex<Option<mpsc::Sender<DeliveryMessage>>>,
@@ -154,236 +84,37 @@ enum DeliveryMessage {
     Flush(oneshot::Sender<Result<(), String>>),
 }
 
-/// Response from Braintrust list projects API
-#[derive(Debug, Deserialize)]
-struct ProjectListResponse {
-    objects: Vec<Project>,
-}
-
-/// Braintrust project
-#[derive(Debug, Deserialize)]
-struct Project {
-    id: String,
-    name: String,
-}
-
-impl BraintrustConfig {
-    /// Load configuration from environment variables
-    /// Returns None if BRAINTRUST_API_KEY is not set
-    ///
-    /// Supports two ways to specify the project:
-    /// 1. BRAINTRUST_PROJECT_NAME - Human-readable name (resolved to ID via API)
-    /// 2. BRAINTRUST_PROJECT_ID - Direct UUID (no API call needed)
-    pub fn from_env() -> Option<Self> {
-        if matches!(env_bool_value("BRAINTRUST_ENABLED"), Some(false)) {
-            return None;
-        }
-
-        let api_key = std::env::var("BRAINTRUST_API_KEY").ok()?;
-
-        let api_url = std::env::var("BRAINTRUST_API_URL")
-            .unwrap_or_else(|_| "https://api.braintrust.dev".to_string());
-        let delivery = BraintrustDeliveryConfig {
-            queue_capacity: env_usize("BRAINTRUST_QUEUE_CAPACITY", 1024),
-            max_batch_size: env_usize("BRAINTRUST_MAX_BATCH_SIZE", 50),
-            flush_interval: Duration::from_millis(env_u64("BRAINTRUST_FLUSH_INTERVAL_MS", 500)),
-            request_timeout: Duration::from_millis(env_u64(
-                "BRAINTRUST_REQUEST_TIMEOUT_MS",
-                10_000,
-            )),
-            max_retries: env_u32("BRAINTRUST_MAX_RETRIES", 3),
-            base_retry_delay: Duration::from_millis(env_u64("BRAINTRUST_RETRY_BASE_DELAY_MS", 250)),
-            max_retry_delay: Duration::from_millis(env_u64("BRAINTRUST_RETRY_MAX_DELAY_MS", 5_000)),
-        };
-        let content = BraintrustContentConfig {
-            record_content: env_bool("BRAINTRUST_RECORD_CONTENT", false),
-            record_thinking: env_thinking_mode(
-                "BRAINTRUST_RECORD_THINKING",
-                BraintrustThinkingMode::None,
-            ),
-            tool_args_mode: env_payload_mode(
-                "BRAINTRUST_TOOL_ARGS_MODE",
-                BraintrustPayloadMode::Redacted,
-            ),
-            tool_results_mode: env_payload_mode(
-                "BRAINTRUST_TOOL_RESULTS_MODE",
-                BraintrustPayloadMode::Summary,
-            ),
-            debug_payloads: env_bool("BRAINTRUST_DEBUG_PAYLOADS", false),
-        };
-        let deployment_grade = DeploymentGrade::from_env();
-
-        // Try project ID first (no API call needed)
-        if let Ok(project_id) = std::env::var("BRAINTRUST_PROJECT_ID") {
-            return Some(Self {
-                api_key,
-                project_id,
-                api_url,
-                delivery,
-                content,
-                deployment_grade,
-            });
-        }
-
-        // Try project name (requires API call to resolve)
-        // Default to "My Project" if not specified (matches Braintrust onboarding default)
-        let project_name =
-            std::env::var("BRAINTRUST_PROJECT_NAME").unwrap_or_else(|_| "My Project".to_string());
-
-        match resolve_project_id(&api_url, &api_key, &project_name) {
-            Ok(project_id) => {
-                info!(
-                    project_name = %project_name,
-                    project_id = %project_id,
-                    "Resolved Braintrust project name to ID"
-                );
-                Some(Self {
-                    api_key,
-                    project_id,
-                    api_url,
-                    delivery,
-                    content,
-                    deployment_grade,
-                })
-            }
-            Err(e) => {
-                error!(
-                    project_name = %project_name,
-                    error = %e,
-                    "Failed to resolve Braintrust project name"
-                );
-                None
-            }
-        }
-    }
-}
-
-fn parse_env_bool(value: &str) -> Option<bool> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "true" | "1" | "yes" | "on" => Some(true),
-        "false" | "0" | "no" | "off" => Some(false),
-        _ => None,
-    }
-}
-
-fn env_bool_value(name: &str) -> Option<bool> {
-    std::env::var(name).ok().as_deref().and_then(parse_env_bool)
-}
-
-fn env_bool(name: &str, default: bool) -> bool {
-    env_bool_value(name).unwrap_or(default)
-}
-
-fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(default)
-}
-
-fn env_u32(name: &str, default: u32) -> u32 {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(default)
-}
-
-fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(default)
-}
-
-fn env_payload_mode(name: &str, default: BraintrustPayloadMode) -> BraintrustPayloadMode {
-    match std::env::var(name).ok().as_deref() {
-        Some("full") => BraintrustPayloadMode::Full,
-        Some("summary") => BraintrustPayloadMode::Summary,
-        Some("redacted") => BraintrustPayloadMode::Redacted,
-        Some("none") => BraintrustPayloadMode::None,
-        _ => default,
-    }
-}
-
-fn env_thinking_mode(name: &str, default: BraintrustThinkingMode) -> BraintrustThinkingMode {
-    match std::env::var(name).ok().as_deref() {
-        Some("none") => BraintrustThinkingMode::None,
-        Some("summary") => BraintrustThinkingMode::Summary,
-        Some("full") => BraintrustThinkingMode::Full,
-        _ => default,
-    }
-}
-
-/// Resolve a project name to its ID via the Braintrust API
-fn resolve_project_id(api_url: &str, api_key: &str, project_name: &str) -> Result<String, String> {
-    // Use block_in_place to run blocking HTTP in async context
-    // This is safe during startup before the server starts accepting requests
-    tokio::task::block_in_place(|| {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
-
-        let url = format!("{}/v1/project?project_name={}", api_url, project_name);
-
-        let response = client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
-            .send()
-            .map_err(|e| format!("API request failed: {}", e))?;
-
-        if !response.status().is_success() {
-            return Err(format!(
-                "API returned error: {} {}",
-                response.status(),
-                response.text().unwrap_or_default()
-            ));
-        }
-
-        let data: ProjectListResponse = response
-            .json()
-            .map_err(|e| format!("Failed to parse response: {}", e))?;
-
-        // Find exact match by name
-        data.objects
-            .into_iter()
-            .find(|p| p.name == project_name)
-            .map(|p| p.id)
-            .ok_or_else(|| format!("Project '{}' not found", project_name))
-    })
-}
-
 /// Braintrust span metrics (token counts and timing)
 #[derive(Debug, Clone, Serialize)]
-struct BraintrustMetrics {
+pub(super) struct BraintrustMetrics {
     #[serde(skip_serializing_if = "Option::is_none")]
-    start: Option<f64>,
+    pub(super) start: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    end: Option<f64>,
+    pub(super) end: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    prompt_tokens: Option<u64>,
+    pub(super) prompt_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    completion_tokens: Option<u32>,
+    pub(super) completion_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tokens: Option<u64>,
+    pub(super) tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    time_to_first_token: Option<f64>,
+    pub(super) time_to_first_token: Option<f64>,
     /// Prompt caching: tokens read from cache (Claude, OpenAI)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "prompt_cached_tokens")]
-    cache_read_tokens: Option<u32>,
+    pub(super) cache_read_tokens: Option<u32>,
     /// Prompt caching: tokens written to cache (Claude)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "prompt_cache_creation_tokens")]
-    cache_creation_tokens: Option<u32>,
+    pub(super) cache_creation_tokens: Option<u32>,
 }
 
 /// Braintrust span attributes
 #[derive(Debug, Clone, Serialize)]
-struct BraintrustSpanAttributes {
-    name: String,
+pub(super) struct BraintrustSpanAttributes {
+    pub(super) name: String,
     #[serde(rename = "type")]
-    span_type: String,
+    pub(super) span_type: String,
 }
 
 /// Braintrust log event with parent-child support
@@ -392,34 +123,34 @@ struct BraintrustSpanAttributes {
 /// Everruns root spans self-reference with `turn_id` for both fields so child spans can link to
 /// the root without inventing a second identifier.
 #[derive(Debug, Clone, Serialize)]
-struct BraintrustLogEvent {
-    id: String,
-    created: DateTime<Utc>,
+pub(super) struct BraintrustLogEvent {
+    pub(super) id: String,
+    pub(super) created: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    input: Option<serde_json::Value>,
+    pub(super) input: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    output: Option<serde_json::Value>,
+    pub(super) output: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    metadata: serde_json::Value,
+    pub(super) error: Option<String>,
+    pub(super) metadata: serde_json::Value,
     #[serde(skip_serializing_if = "Option::is_none")]
-    metrics: Option<BraintrustMetrics>,
-    span_attributes: BraintrustSpanAttributes,
+    pub(super) metrics: Option<BraintrustMetrics>,
+    pub(super) span_attributes: BraintrustSpanAttributes,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tags: Option<Vec<String>>,
+    pub(super) tags: Option<Vec<String>>,
     /// Span ID for this event (required for child spans)
     #[serde(skip_serializing_if = "Option::is_none")]
-    span_id: Option<String>,
+    pub(super) span_id: Option<String>,
     /// Root span ID for parent-child relationships (required if span_id is set)
     #[serde(skip_serializing_if = "Option::is_none")]
-    root_span_id: Option<String>,
+    pub(super) root_span_id: Option<String>,
     /// Parent span IDs
     #[serde(skip_serializing_if = "Option::is_none")]
-    span_parents: Option<Vec<String>>,
+    pub(super) span_parents: Option<Vec<String>>,
     /// When true, merge with existing event instead of replacing
     /// Required for started/completed event pairs to combine properly
     #[serde(rename = "_is_merge", skip_serializing_if = "Option::is_none")]
-    is_merge: Option<bool>,
+    pub(super) is_merge: Option<bool>,
 }
 
 /// Request body for Braintrust insert endpoint
@@ -430,7 +161,7 @@ struct BraintrustInsertRequest {
 
 /// Event listener that sends agentic loop events to Braintrust
 pub struct BraintrustListener {
-    state: Arc<BraintrustState>,
+    pub(super) state: Arc<BraintrustState>,
 }
 
 impl BraintrustListener {
@@ -686,7 +417,7 @@ impl BraintrustListener {
         }
     }
 
-    fn current_session_state(&self, session_id: &str) -> Option<BraintrustSessionState> {
+    pub(super) fn current_session_state(&self, session_id: &str) -> Option<BraintrustSessionState> {
         self.state
             .sessions
             .lock()
@@ -694,7 +425,7 @@ impl BraintrustListener {
             .and_then(|sessions| sessions.get(session_id).cloned())
     }
 
-    fn current_turn_state(&self, turn_id: &str) -> Option<BraintrustTurnState> {
+    pub(super) fn current_turn_state(&self, turn_id: &str) -> Option<BraintrustTurnState> {
         self.state
             .turns
             .lock()
@@ -725,25 +456,25 @@ impl BraintrustListener {
         }
     }
 
-    fn remove_turn_state(&self, turn_id: &str) {
+    pub(super) fn remove_turn_state(&self, turn_id: &str) {
         if let Ok(mut turns) = self.state.turns.lock() {
             turns.remove(turn_id);
         }
     }
 
-    fn remove_session_state(&self, session_id: &str) {
+    pub(super) fn remove_session_state(&self, session_id: &str) {
         if let Ok(mut sessions) = self.state.sessions.lock() {
             sessions.remove(session_id);
         }
     }
 
     /// [`Self::annotate_metadata`] for a child span, keyed by the event's turn.
-    fn annotate_event_metadata(&self, event: &Event, metadata: &mut serde_json::Value) {
+    pub(super) fn annotate_event_metadata(&self, event: &Event, metadata: &mut serde_json::Value) {
         let turn_id = event.context.turn_id.as_ref().map(ToString::to_string);
         self.annotate_metadata(event, metadata, turn_id.as_deref());
     }
 
-    fn annotate_metadata(
+    pub(super) fn annotate_metadata(
         &self,
         event: &Event,
         metadata: &mut serde_json::Value,
@@ -823,7 +554,7 @@ impl BraintrustListener {
         }
     }
 
-    fn summarize_text(text: &str, limit: usize) -> String {
+    pub(super) fn summarize_text(text: &str, limit: usize) -> String {
         let summary: String = text.chars().take(limit).collect();
         if text.chars().count() > limit {
             format!("{}...", summary)
@@ -832,7 +563,7 @@ impl BraintrustListener {
         }
     }
 
-    fn summarize_json_value(value: &serde_json::Value) -> serde_json::Value {
+    pub(super) fn summarize_json_value(value: &serde_json::Value) -> serde_json::Value {
         match value {
             serde_json::Value::Object(map) => serde_json::json!({
                 "type": "object",
@@ -858,7 +589,7 @@ impl BraintrustListener {
         }
     }
 
-    fn summarize_content_parts(parts: &[crate::ContentPart]) -> serde_json::Value {
+    pub(super) fn summarize_content_parts(parts: &[crate::ContentPart]) -> serde_json::Value {
         serde_json::json!({
             "part_count": parts.len(),
             "part_types": parts.iter().map(|part| match part {
@@ -878,7 +609,7 @@ impl BraintrustListener {
         })
     }
 
-    fn summarize_messages(messages: &[crate::RuntimeMessage]) -> serde_json::Value {
+    pub(super) fn summarize_messages(messages: &[crate::RuntimeMessage]) -> serde_json::Value {
         serde_json::json!({
             "message_count": messages.len(),
             "roles": messages.iter().map(|message| message.role.to_string()).collect::<Vec<_>>(),
@@ -886,7 +617,10 @@ impl BraintrustListener {
         })
     }
 
-    fn serialize_tool_arguments(&self, arguments: &serde_json::Value) -> Option<serde_json::Value> {
+    pub(super) fn serialize_tool_arguments(
+        &self,
+        arguments: &serde_json::Value,
+    ) -> Option<serde_json::Value> {
         match self.state.config.content.tool_args_mode {
             BraintrustPayloadMode::Full => Some(arguments.clone()),
             BraintrustPayloadMode::Summary | BraintrustPayloadMode::Redacted => {
@@ -899,14 +633,14 @@ impl BraintrustListener {
         }
     }
 
-    fn include_tool_call_labels(&self) -> bool {
+    pub(super) fn include_tool_call_labels(&self) -> bool {
         !matches!(
             self.state.config.content.tool_args_mode,
             BraintrustPayloadMode::Redacted | BraintrustPayloadMode::None
         )
     }
 
-    fn serialize_tool_call_for_llm(
+    pub(super) fn serialize_tool_call_for_llm(
         &self,
         id: &str,
         name: &str,
@@ -926,7 +660,7 @@ impl BraintrustListener {
         })
     }
 
-    fn serialize_tool_result(
+    pub(super) fn serialize_tool_result(
         &self,
         result: Option<&Vec<crate::ContentPart>>,
         error: Option<&String>,
@@ -955,7 +689,7 @@ impl BraintrustListener {
         }
     }
 
-    fn serialize_tool_result_message_content(
+    pub(super) fn serialize_tool_result_message_content(
         &self,
         result: Option<&serde_json::Value>,
         error: Option<&String>,
@@ -995,7 +729,7 @@ impl BraintrustListener {
         }
     }
 
-    fn serialize_message_for_llm_input(
+    pub(super) fn serialize_message_for_llm_input(
         &self,
         message: &crate::RuntimeMessage,
     ) -> serde_json::Value {
@@ -1031,7 +765,10 @@ impl BraintrustListener {
         serialized
     }
 
-    fn llm_input_payload(&self, data: &crate::LlmGenerationData) -> Option<serde_json::Value> {
+    pub(super) fn llm_input_payload(
+        &self,
+        data: &crate::LlmGenerationData,
+    ) -> Option<serde_json::Value> {
         if self.state.config.content.record_content {
             let input: Vec<serde_json::Value> = data
                 .messages
@@ -1044,7 +781,10 @@ impl BraintrustListener {
         }
     }
 
-    fn llm_output_payload(&self, data: &crate::LlmGenerationData) -> Option<serde_json::Value> {
+    pub(super) fn llm_output_payload(
+        &self,
+        data: &crate::LlmGenerationData,
+    ) -> Option<serde_json::Value> {
         if self.state.config.content.record_content {
             let tool_calls: Vec<serde_json::Value> = data
                 .output
@@ -1076,7 +816,7 @@ impl BraintrustListener {
         }
     }
 
-    fn thinking_output_payload(&self, thinking: &str) -> Option<serde_json::Value> {
+    pub(super) fn thinking_output_payload(&self, thinking: &str) -> Option<serde_json::Value> {
         match self.state.config.content.record_thinking {
             BraintrustThinkingMode::None => None,
             BraintrustThinkingMode::Summary => Some(serde_json::json!({
@@ -1163,7 +903,7 @@ impl BraintrustListener {
     /// - span_id: This span's unique ID from context.span_id, or event.id as fallback
     /// - root_span_id: Root span from context.trace_id, or turn_id as fallback
     /// - span_parents: Direct parent from context.parent_span_id
-    fn compute_child_span_linkage(
+    pub(super) fn compute_child_span_linkage(
         event: &Event,
     ) -> (Option<String>, Option<String>, Option<Vec<String>>) {
         // Use OTel-style fields from context if available
@@ -1188,853 +928,6 @@ impl BraintrustListener {
         match root_span_id {
             Some(rsid) => (final_span_id, Some(rsid), span_parents),
             None => (None, None, None),
-        }
-    }
-
-    /// Convert a turn.started event to Braintrust format (root span)
-    fn convert_turn_started(
-        &self,
-        event: &Event,
-        data: &crate::TurnStartedData,
-    ) -> BraintrustLogEvent {
-        let turn_id = data.turn_id.to_string();
-        let mut metadata = serde_json::json!({
-            "input_message_id": data.input_message_id.to_string(),
-            "turn_status": "started",
-        });
-        self.annotate_metadata(event, &mut metadata, Some(&turn_id));
-
-        // Root span: span_id and root_span_id both reference self (turn_id)
-        // This allows child spans to link to the root via root_span_id
-        let turn_id_str = turn_id;
-
-        let input = if self.state.config.content.record_content {
-            data.input_content
-                .as_ref()
-                .map(|content| serde_json::json!(content))
-                .or_else(|| {
-                    Some(serde_json::json!({
-                        "input_message_id": data.input_message_id.to_string(),
-                    }))
-                })
-        } else {
-            Some(serde_json::json!({
-                "input_message_id": data.input_message_id.to_string(),
-                "content_recorded": false,
-                "has_input_content": data.input_content.is_some(),
-            }))
-        };
-
-        // Set start time in metrics for proper timeline ordering
-        let start_time = event.ts.timestamp_micros() as f64 / 1_000_000.0;
-        let metrics = Some(BraintrustMetrics {
-            start: Some(start_time),
-            end: None, // Will be set by completed event
-            prompt_tokens: None,
-            completion_tokens: None,
-            tokens: None,
-            time_to_first_token: None,
-            cache_read_tokens: None,
-            cache_creation_tokens: None,
-        });
-
-        BraintrustLogEvent {
-            id: turn_id_str.clone(), // Use turn_id as span ID for parent linking
-            created: event.ts,
-            input,
-            output: None,
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "agent turn".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id: Some(turn_id_str.clone()), // Root span self-references
-            root_span_id: Some(turn_id_str.clone()), // Root span self-references
-            span_parents: None,                 // Root has no parents
-            is_merge: None,                     // First event creates the span
-        }
-    }
-
-    /// Convert a turn.completed event to Braintrust format (updates root span)
-    fn convert_turn_completed(
-        &self,
-        event: &Event,
-        data: &crate::TurnCompletedData,
-    ) -> BraintrustLogEvent {
-        let turn_id = data.turn_id.to_string();
-        let mut metadata = serde_json::json!({
-            "iterations": data.iterations,
-            "turn_status": "completed",
-        });
-        self.annotate_metadata(event, &mut metadata, Some(&turn_id));
-
-        let metrics = Some(quality::terminal_metrics(
-            event,
-            data.duration_ms,
-            data.usage.as_ref(),
-            None,
-        ));
-
-        if let Some(duration_ms) = data.duration_ms {
-            metadata["duration_ms"] = serde_json::json!(duration_ms);
-        }
-
-        // Root span: span_id and root_span_id both reference self (turn_id)
-        let turn_id_str = turn_id;
-
-        let input = if self.state.config.content.record_content {
-            data.input_content
-                .as_ref()
-                .map(|content| serde_json::json!(content))
-        } else {
-            Some(serde_json::json!({
-                "content_recorded": false,
-                "has_input_content": data.input_content.is_some(),
-            }))
-        };
-
-        BraintrustLogEvent {
-            id: turn_id_str.clone(), // Same ID as started to update the span
-            created: event.ts,
-            input,
-            output: Some(serde_json::json!({
-                "iterations": data.iterations,
-                "status": "completed",
-            })),
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "agent turn".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id: Some(turn_id_str.clone()), // Root span self-references
-            root_span_id: Some(turn_id_str.clone()), // Root span self-references
-            span_parents: None,
-            is_merge: Some(true), // Merge with turn.started event
-        }
-    }
-
-    /// Convert an LLM generation event to Braintrust format (child span)
-    fn convert_llm_generation(
-        &self,
-        event: &Event,
-        data: &crate::LlmGenerationData,
-    ) -> BraintrustLogEvent {
-        // Build metadata
-        let mut metadata = serde_json::json!({
-            "model": data.metadata.model,
-            "generation_success": data.metadata.success,
-        });
-
-        if let Some(provider) = &data.metadata.provider {
-            metadata["provider"] = serde_json::json!(provider);
-        }
-        if let Some(response_id) = &data.metadata.response_id {
-            metadata["response_id"] = serde_json::json!(response_id);
-        }
-        if let Some(finish_reasons) = &data.metadata.finish_reasons {
-            metadata["finish_reasons"] = serde_json::json!(finish_reasons);
-        }
-        if let Some(request_options) = &data.metadata.request_options {
-            metadata["request_options"] =
-                serde_json::to_value(request_options).unwrap_or_else(|_| serde_json::json!({}));
-        }
-        if let Some(exec_id) = &event.context.exec_id {
-            metadata["exec_id"] = serde_json::json!(exec_id.to_string());
-        }
-        if let Some(retry) = &data.metadata.retry {
-            metadata["retry"] = serde_json::json!(retry);
-        }
-        if let Some(compaction) = &data.metadata.compaction {
-            metadata["compaction"] = serde_json::json!(compaction);
-        }
-        self.annotate_event_metadata(event, &mut metadata);
-
-        let metrics = Some(quality::terminal_metrics(
-            event,
-            data.metadata.duration_ms,
-            data.metadata.usage.as_ref(),
-            data.metadata.time_to_first_token_ms,
-        ));
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = Self::compute_child_span_linkage(event);
-
-        BraintrustLogEvent {
-            id: event.id.to_string(),
-            created: event.ts,
-            input: self.llm_input_payload(data),
-            output: self.llm_output_payload(data),
-            error: data.metadata.error.as_deref().map(|error| {
-                quality::private_text(error, self.state.config.content.record_content)
-            }),
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: format!("chat {}", data.metadata.model),
-                span_type: "llm".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: None, // Single event, no merge needed
-        }
-    }
-
-    /// Convert a tool.completed event to Braintrust format (child span)
-    /// Uses span_id as the log ID so started/completed events merge into one span
-    fn convert_tool_call_completed(
-        &self,
-        event: &Event,
-        data: &crate::ToolCompletedData,
-    ) -> BraintrustLogEvent {
-        let mut input = serde_json::json!({
-            "tool_call_id": data.tool_call_id,
-            "tool_name": data.tool_name,
-            "success": data.success,
-            "status": data.status,
-        });
-        // Hook-rewritten arguments, as recorded (already bounded and
-        // redacted), next to the authored `arguments` from tool.started and
-        // under the same `tool_args_mode`.
-        let executed = data.executed_arguments.as_ref();
-        if let Some(executed) = executed.and_then(|args| self.serialize_tool_arguments(args)) {
-            input["executed_arguments"] = executed;
-            if data.executed_arguments_truncated {
-                input["executed_arguments_truncated"] = serde_json::json!(true);
-            }
-        }
-        let mut output = serde_json::json!({
-            "status": data.status,
-        });
-        if let Some(serialized_result) =
-            self.serialize_tool_result(data.result.as_ref(), data.error.as_ref())
-        {
-            output["result"] = serialized_result;
-        }
-
-        let mut metadata = serde_json::json!({
-            "tool_name": data.tool_name,
-            "tool_call_id": data.tool_call_id,
-            "success": data.success,
-            "status": data.status,
-        });
-        if self.include_tool_call_labels() {
-            if let Some(display_name) = &data.display_name {
-                metadata["display_name"] = serde_json::json!(display_name);
-            }
-            if let Some(narration) = &data.narration {
-                metadata["narration"] = serde_json::json!(narration);
-            }
-        }
-
-        self.annotate_event_metadata(event, &mut metadata);
-
-        let metrics = Some(quality::terminal_metrics(
-            event,
-            data.duration_ms,
-            None,
-            None,
-        ));
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = Self::compute_child_span_linkage(event);
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: Some(input),
-            output: Some(output),
-            error: data.error.as_deref().map(|error| {
-                quality::private_text(
-                    error,
-                    matches!(
-                        self.state.config.content.tool_results_mode,
-                        BraintrustPayloadMode::Full
-                    ),
-                )
-            }),
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: format!("tool {}", data.tool_name),
-                span_type: "tool".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: Some(true), // Merge with tool_call.started event
-        }
-    }
-
-    /// Convert a turn.failed event to Braintrust format (updates root span with error)
-    fn convert_turn_failed(&self, event: &Event, data: &TurnFailedData) -> BraintrustLogEvent {
-        let turn_id = data.turn_id.to_string();
-        let mut metadata = serde_json::json!({
-            "turn_status": "failed",
-        });
-        self.annotate_metadata(event, &mut metadata, Some(&turn_id));
-
-        if let Some(error_code) = &data.error_code {
-            metadata["error_code"] = serde_json::json!(error_code);
-        }
-
-        // Root span: span_id and root_span_id both reference self (turn_id)
-        let turn_id_str = turn_id;
-
-        BraintrustLogEvent {
-            id: turn_id_str.clone(),
-            created: event.ts,
-            input: None,
-            output: Some(serde_json::json!({
-                "status": "failed",
-            })),
-            error: Some(quality::private_text(
-                &data.error,
-                self.state.config.content.record_content,
-            )),
-            metadata,
-            metrics: Some(quality::terminal_metrics(event, None, None, None)),
-            span_attributes: BraintrustSpanAttributes {
-                name: "agent turn".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id: Some(turn_id_str.clone()), // Root span self-references
-            root_span_id: Some(turn_id_str.clone()), // Root span self-references
-            span_parents: None,
-            is_merge: Some(true), // Merge with turn.started event
-        }
-    }
-
-    /// Convert a turn.cancelled event to Braintrust format (updates root span)
-    fn convert_turn_cancelled(
-        &self,
-        event: &Event,
-        data: &TurnCancelledData,
-    ) -> BraintrustLogEvent {
-        let turn_id = data.turn_id.to_string();
-        let mut metadata = serde_json::json!({
-            "turn_status": "cancelled",
-        });
-        self.annotate_metadata(event, &mut metadata, Some(&turn_id));
-
-        let metrics = Some(quality::terminal_metrics(
-            event,
-            None,
-            data.usage.as_ref(),
-            None,
-        ));
-        if let Some(reason) = &data.reason {
-            metadata["cancellation_reason"] = serde_json::json!(quality::private_text(
-                reason,
-                self.state.config.content.record_content
-            ));
-        }
-
-        // Root span: span_id and root_span_id both reference self (turn_id)
-        let turn_id_str = turn_id;
-
-        BraintrustLogEvent {
-            id: turn_id_str.clone(),
-            created: event.ts,
-            input: None,
-            output: Some(serde_json::json!({
-                "status": "cancelled",
-            })),
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "agent turn".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id: Some(turn_id_str.clone()), // Root span self-references
-            root_span_id: Some(turn_id_str.clone()), // Root span self-references
-            span_parents: None,
-            is_merge: Some(true), // Merge with turn.started event
-        }
-    }
-
-    /// Convert a reason.started event to Braintrust format (child task span)
-    /// Uses span_id as the log ID so started/completed events merge into one span
-    fn convert_reason_started(
-        &self,
-        event: &Event,
-        data: &ReasonStartedData,
-    ) -> BraintrustLogEvent {
-        let mut metadata = serde_json::json!({
-            "agent_id": data.agent_id.map(|id| id.to_string()),
-        });
-
-        if let Some(model_meta) = &data.metadata {
-            metadata["model"] = serde_json::json!(model_meta.model);
-            if let Some(model_id) = &model_meta.model_id {
-                metadata["model_id"] = serde_json::json!(model_id.to_string());
-            }
-            if let Some(provider_id) = &model_meta.provider_id {
-                metadata["provider_id"] = serde_json::json!(provider_id.to_string());
-            }
-        }
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = Self::compute_child_span_linkage(event);
-
-        if let Some(exec_id) = &event.context.exec_id {
-            metadata["exec_id"] = serde_json::json!(exec_id.to_string());
-        }
-        self.annotate_event_metadata(event, &mut metadata);
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        // Set start time in metrics for proper timeline ordering
-        let start_time = event.ts.timestamp_micros() as f64 / 1_000_000.0;
-        let metrics = Some(BraintrustMetrics {
-            start: Some(start_time),
-            end: None, // Will be set by completed event
-            prompt_tokens: None,
-            completion_tokens: None,
-            tokens: None,
-            time_to_first_token: None,
-            cache_read_tokens: None,
-            cache_creation_tokens: None,
-        });
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: None,
-            output: None,
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "reason".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: None, // First event creates the span
-        }
-    }
-
-    /// Convert a reason.completed event to Braintrust format (child task span)
-    /// Uses span_id as the log ID so started/completed events merge into one span
-    fn convert_reason_completed(
-        &self,
-        event: &Event,
-        data: &ReasonCompletedData,
-    ) -> BraintrustLogEvent {
-        let mut metadata = serde_json::json!({
-            "success": data.success,
-            "has_tool_calls": data.has_tool_calls,
-            "tool_call_count": data.tool_call_count,
-        });
-
-        let output = serde_json::json!({
-            "success": data.success,
-            "has_tool_calls": data.has_tool_calls,
-            "tool_call_count": data.tool_call_count,
-            "text_preview": if self.state.config.content.record_content {
-                data.text_preview.clone()
-            } else {
-                None
-            },
-        });
-
-        let metrics = Some(quality::terminal_metrics(
-            event,
-            data.duration_ms,
-            data.usage.as_ref(),
-            None,
-        ));
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = Self::compute_child_span_linkage(event);
-
-        if let Some(exec_id) = &event.context.exec_id {
-            metadata["exec_id"] = serde_json::json!(exec_id.to_string());
-        }
-        self.annotate_event_metadata(event, &mut metadata);
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: None,
-            output: Some(output),
-            error: data.error.as_deref().map(|error| {
-                quality::private_text(error, self.state.config.content.record_content)
-            }),
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "reason".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: Some(true), // Merge with reason.started event
-        }
-    }
-
-    /// Convert a reason.thinking.started event to Braintrust format (child task span)
-    /// Used for extended thinking models like Claude with thinking enabled.
-    /// Uses span_id as the log ID so started/completed events merge into one span.
-    fn convert_reason_thinking_started(
-        &self,
-        event: &Event,
-        data: &ReasonThinkingStartedData,
-    ) -> BraintrustLogEvent {
-        let turn_id = data.turn_id.to_string();
-        let mut metadata = serde_json::json!({
-            "thinking_status": "started",
-        });
-        self.annotate_metadata(event, &mut metadata, Some(&turn_id));
-
-        if let Some(model) = &data.model {
-            metadata["model"] = serde_json::json!(model);
-        }
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = self.thinking_span_linkage(event);
-
-        if let Some(exec_id) = &event.context.exec_id {
-            metadata["exec_id"] = serde_json::json!(exec_id.to_string());
-        }
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        // Set start time in metrics for proper timeline ordering
-        let start_time = event.ts.timestamp_micros() as f64 / 1_000_000.0;
-        let metrics = Some(BraintrustMetrics {
-            start: Some(start_time),
-            end: None, // Will be set by completed event
-            prompt_tokens: None,
-            completion_tokens: None,
-            tokens: None,
-            time_to_first_token: None,
-            cache_read_tokens: None,
-            cache_creation_tokens: None,
-        });
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: None,
-            output: None,
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "thinking".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: None, // First event creates the span
-        }
-    }
-
-    /// Convert a reason.thinking.completed event to Braintrust format (child task span)
-    /// Contains the complete thinking content from extended thinking models.
-    /// Uses span_id as the log ID so started/completed events merge into one span.
-    fn convert_reason_thinking_completed(
-        &self,
-        event: &Event,
-        data: &ReasonThinkingCompletedData,
-    ) -> BraintrustLogEvent {
-        let turn_id = data.turn_id.to_string();
-        let mut metadata = serde_json::json!({
-            "thinking_length": data.thinking.len(),
-        });
-        self.annotate_metadata(event, &mut metadata, Some(&turn_id));
-
-        let output = self.thinking_output_payload(&data.thinking);
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = self.thinking_span_linkage(event);
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        // Set end time in metrics
-        let end_time = event.ts.timestamp_micros() as f64 / 1_000_000.0;
-        let metrics = Some(BraintrustMetrics {
-            start: None, // Was set by started event
-            end: Some(end_time),
-            prompt_tokens: None,
-            completion_tokens: None,
-            tokens: None,
-            time_to_first_token: None,
-            cache_read_tokens: None,
-            cache_creation_tokens: None,
-        });
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: None,
-            output,
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "thinking".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: Some(true), // Merge with reason.thinking.started event
-        }
-    }
-
-    /// Convert an act.started event to Braintrust format (child task span)
-    /// Uses span_id as the log ID so started/completed events merge into one span
-    fn convert_act_started(&self, event: &Event, data: &ActStartedData) -> BraintrustLogEvent {
-        let mut metadata = serde_json::json!({
-            "tool_count": data.tool_calls.len(),
-        });
-        if self.include_tool_call_labels()
-            && let Some(headline) = &data.headline
-        {
-            metadata["headline"] = serde_json::json!(headline);
-        }
-
-        let input = serde_json::json!({
-            "tool_calls": data.tool_calls.iter().map(|tc| {
-                serde_json::json!({
-                    "id": tc.id,
-                    "name": tc.name,
-                    "display_name": if self.include_tool_call_labels() { tc.display_name.as_ref() } else { None },
-                    "narration": if self.include_tool_call_labels() { tc.narration.as_ref() } else { None },
-                })
-            }).collect::<Vec<_>>(),
-        });
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = Self::compute_child_span_linkage(event);
-
-        if let Some(exec_id) = &event.context.exec_id {
-            metadata["exec_id"] = serde_json::json!(exec_id.to_string());
-        }
-        self.annotate_event_metadata(event, &mut metadata);
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        // Set start time in metrics for proper timeline ordering
-        let start_time = event.ts.timestamp_micros() as f64 / 1_000_000.0;
-        let metrics = Some(BraintrustMetrics {
-            start: Some(start_time),
-            end: None, // Will be set by completed event
-            prompt_tokens: None,
-            completion_tokens: None,
-            tokens: None,
-            time_to_first_token: None,
-            cache_read_tokens: None,
-            cache_creation_tokens: None,
-        });
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: Some(input),
-            output: None,
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "act".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: None, // First event creates the span
-        }
-    }
-
-    /// Convert an act.completed event to Braintrust format (child task span)
-    /// Uses span_id as the log ID so started/completed events merge into one span
-    fn convert_act_completed(&self, event: &Event, data: &ActCompletedData) -> BraintrustLogEvent {
-        let mut metadata = serde_json::json!({
-            "completed": data.completed,
-            "success_count": data.success_count,
-            "error_count": data.error_count,
-        });
-        if self.include_tool_call_labels()
-            && let Some(headline) = &data.headline
-        {
-            metadata["headline"] = serde_json::json!(headline);
-        }
-
-        let output = serde_json::json!({
-            "completed": data.completed,
-            "success_count": data.success_count,
-            "error_count": data.error_count,
-        });
-
-        let metrics = Some(quality::terminal_metrics(
-            event,
-            data.duration_ms,
-            None,
-            None,
-        ));
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = Self::compute_child_span_linkage(event);
-
-        if let Some(exec_id) = &event.context.exec_id {
-            metadata["exec_id"] = serde_json::json!(exec_id.to_string());
-        }
-        self.annotate_event_metadata(event, &mut metadata);
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: None,
-            output: Some(output),
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: "act".to_string(),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: Some(true), // Merge with act.started event
-        }
-    }
-
-    /// Convert a tool.started event to Braintrust format (child tool span)
-    /// Uses span_id as the log ID so started/completed events merge into one span
-    fn convert_tool_call_started(
-        &self,
-        event: &Event,
-        data: &ToolStartedData,
-    ) -> BraintrustLogEvent {
-        let mut input = serde_json::json!({
-            "tool_call_id": data.tool_call.id,
-            "tool_name": data.tool_call.name,
-        });
-        if let Some(arguments) = self.serialize_tool_arguments(&data.tool_call.arguments) {
-            input["arguments"] = arguments;
-        }
-
-        let mut metadata = serde_json::json!({
-            "tool_name": data.tool_call.name,
-            "tool_call_id": data.tool_call.id,
-        });
-        if self.include_tool_call_labels() {
-            if let Some(display_name) = &data.display_name {
-                metadata["display_name"] = serde_json::json!(display_name);
-            }
-            if let Some(narration) = &data.narration {
-                metadata["narration"] = serde_json::json!(narration);
-            }
-        }
-
-        self.annotate_event_metadata(event, &mut metadata);
-
-        // Parent-child linking using OTel-style span fields from context
-        let (span_id, root_span_id, span_parents) = Self::compute_child_span_linkage(event);
-
-        // Use span_id as log ID so started/completed merge into one span
-        let log_id = span_id.clone().unwrap_or_else(|| event.id.to_string());
-
-        // Set start time in metrics for proper timeline ordering
-        let start_time = event.ts.timestamp_micros() as f64 / 1_000_000.0;
-        let metrics = Some(BraintrustMetrics {
-            start: Some(start_time),
-            end: None, // Will be set by completed event
-            prompt_tokens: None,
-            completion_tokens: None,
-            tokens: None,
-            time_to_first_token: None,
-            cache_read_tokens: None,
-            cache_creation_tokens: None,
-        });
-
-        BraintrustLogEvent {
-            id: log_id,
-            created: event.ts,
-            input: Some(input),
-            output: None,
-            error: None,
-            metadata,
-            metrics,
-            span_attributes: BraintrustSpanAttributes {
-                name: format!("tool {}", data.tool_call.name),
-                span_type: "tool".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id,
-            root_span_id,
-            span_parents,
-            is_merge: None, // First event creates the span
-        }
-    }
-
-    fn convert_session_lifecycle(
-        &self,
-        event: &Event,
-        lifecycle_name: &str,
-        turn_id: Option<&str>,
-        payload: serde_json::Value,
-    ) -> BraintrustLogEvent {
-        let mut metadata = serde_json::json!({
-            "session_lifecycle": lifecycle_name,
-        });
-        self.annotate_metadata(event, &mut metadata, turn_id);
-
-        BraintrustLogEvent {
-            id: event.id.to_string(),
-            created: event.ts,
-            input: None,
-            output: Some(payload),
-            error: None,
-            metadata,
-            metrics: None,
-            span_attributes: BraintrustSpanAttributes {
-                name: format!("session {}", lifecycle_name),
-                span_type: "task".to_string(),
-            },
-            tags: event.tags.clone(),
-            span_id: None,
-            root_span_id: None,
-            span_parents: None,
-            is_merge: None,
         }
     }
 }
