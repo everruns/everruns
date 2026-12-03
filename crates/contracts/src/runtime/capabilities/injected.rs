@@ -72,12 +72,17 @@ pub const MCP_CONNECTION_TOKEN: &str = "mcp_connection_token";
 pub const GITHUB_TOKEN: &str = "github_token";
 /// The responding agent's service API key.
 pub const SERVICE_API_KEY: &str = "service_api_key";
+/// One operation of the session's scoped credentials (`list`, `resolve`,
+/// `prepare`, `commit`): what web_fetch and MCP sign-ins with an org's
+/// credential bindings use, as the turn's person.
+pub const CREDENTIAL_SERVICE: &str = "credential_service";
 /// The credential lookups [`CREDENTIALS`] serves.
-pub const CREDENTIAL_CALLS: [&str; 4] = [
+pub const CREDENTIAL_CALLS: [&str; 5] = [
     CONNECTION_TOKEN,
     MCP_CONNECTION_TOKEN,
     GITHUB_TOKEN,
     SERVICE_API_KEY,
+    CREDENTIAL_SERVICE,
 ];
 pub const CONTROLLER_SERVERS: [&str; 4] =
     [MEMORY_FILES, PLATFORM_COMMANDS, PERSON_MCP, CREDENTIALS];

@@ -277,6 +277,20 @@ impl Database {
         Ok(rows)
     }
 
+    /// Every step of a session's trace index, in `(turn_no, step_no)` order.
+    /// For a moved session's v1 part (`session_trace::source`).
+    pub async fn list_session_trace_steps(&self, session_id: Uuid) -> Result<Vec<TraceStepRow>> {
+        let rows = sqlx::query_as::<_, TraceStepRow>(concat!(
+            "SELECT ",
+            step_columns!(),
+            " FROM session_trace_steps WHERE session_id = $1 ORDER BY turn_no, step_no"
+        ))
+        .bind(session_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
     /// Steps of one turn in step order, `from_step` to `to_step` inclusive.
     pub async fn list_trace_steps(
         &self,

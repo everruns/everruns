@@ -519,7 +519,7 @@ impl SessionHosting for RaftHosting {
         );
         let backends = attach_databases(backends, self.databases());
         Ok(match self.inner.sandboxes.get() {
-            Some(sandboxes) => sandboxes.attach(session, backends, self.files()),
+            Some(sandboxes) => sandboxes.attach(session, backends, self.files(), &definition),
             None => backends,
         })
     }

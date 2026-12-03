@@ -38,10 +38,15 @@ use everruns_contracts::dataplane::{
 };
 use everruns_contracts::error::{AgentLoopError, Result};
 use everruns_contracts::runtime::capabilities::injected::{
-    CONNECTION_TOKEN, CREDENTIAL_TOOL, CREDENTIALS, GITHUB_TOKEN, MCP_CONNECTION_TOKEN,
-    PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, SERVICE_API_KEY,
+    CONNECTION_TOKEN, CREDENTIAL_SERVICE, CREDENTIAL_TOOL, CREDENTIALS, GITHUB_TOKEN,
+    MCP_CONNECTION_TOKEN, PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, SERVICE_API_KEY,
+};
+use everruns_contracts::runtime::credential_services::{
+    CapturePlan, CapturePreparation, CapturedCredential, CredentialInfo, CredentialInvocation,
+    CredentialService, ResolvedCredential,
 };
 use everruns_contracts::runtime::organization::org_public_id_from_internal;
+use everruns_contracts::runtime::resource_access::CredentialUsage;
 use everruns_contracts::runtime::session_spend::{
     SessionSpend, SessionSpendReader, SessionSpendReaderExt,
 };
@@ -54,7 +59,9 @@ use everruns_core::connection_services::{
     GitHubAccess, McpResolvedCredential, ServiceApiKeyConnection, UserConnectionResolver,
 };
 use everruns_core::host::HostBackends;
-use everruns_internal_protocol::commands::{CommandConnectionResolver, InternalCommandTransport};
+use everruns_internal_protocol::commands::{
+    CommandConnectionResolver, InternalCommandTransport, call_secret,
+};
 use everruns_internal_protocol::proto;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -73,6 +80,7 @@ fn credential_call(command: &str) -> Option<&'static str> {
         "worker_get_mcp_connection_token" => MCP_CONNECTION_TOKEN,
         "worker_get_github_token" => GITHUB_TOKEN,
         "worker_get_service_api_key_connection" => SERVICE_API_KEY,
+        "worker_credentials" => CREDENTIAL_SERVICE,
         _ => return None,
     })
 }
@@ -248,6 +256,87 @@ impl OrgLookups {
                 Ok(None)
             }
         }
+    }
+}
+
+/// A session's scoped credentials (the `$NAME` bindings web_fetch and
+/// MCP sign-ins use), over the control plane's credentials server as the
+/// person whose message the invocation names: the v1 worker's
+/// `worker_credentials` command, one call per operation. Values come back
+/// to the node that asked and go nowhere else.
+pub(crate) struct ShardCredentials {
+    pub(crate) material: Weak<dyn OrgMaterial>,
+}
+
+impl ShardCredentials {
+    async fn call<R: serde::de::DeserializeOwned>(
+        &self,
+        invocation: CredentialInvocation,
+        operation: &str,
+        params: Value,
+    ) -> Result<R> {
+        let lookups = org_lookups(Some(&self.material), invocation.session_id)
+            .ok_or_else(|| AgentLoopError::store("the session has no org on this node"))?;
+        call_secret(
+            &lookups,
+            "Credential service",
+            "worker_credentials",
+            json!({
+                "session_id": invocation.session_id.to_string(),
+                "input_message_id": invocation.input_message_id,
+                "operation": operation,
+                "params": params,
+            }),
+        )
+        .await
+    }
+}
+
+#[async_trait]
+impl CredentialService for ShardCredentials {
+    async fn list(
+        &self,
+        invocation: CredentialInvocation,
+        usage: CredentialUsage,
+    ) -> Result<Vec<CredentialInfo>> {
+        self.call(invocation, "list", json!({ "usage": usage }))
+            .await
+    }
+    async fn resolve(
+        &self,
+        invocation: CredentialInvocation,
+        usage: CredentialUsage,
+        names: Vec<String>,
+    ) -> Result<Vec<ResolvedCredential>> {
+        self.call(
+            invocation,
+            "resolve",
+            json!({ "usage": usage, "names": names }),
+        )
+        .await
+    }
+    async fn prepare_capture(
+        &self,
+        invocation: CredentialInvocation,
+        plan: CapturePlan,
+    ) -> Result<CapturePreparation> {
+        let plan = serde_json::to_value(plan)
+            .map_err(|_| AgentLoopError::store("the capture plan did not serialize"))?;
+        self.call(invocation, "prepare", plan).await
+    }
+    async fn commit_capture(
+        &self,
+        invocation: CredentialInvocation,
+        ticket: Uuid,
+        values: Vec<CapturedCredential>,
+        result: Value,
+    ) -> Result<()> {
+        self.call(
+            invocation,
+            "commit",
+            json!({ "ticket": ticket, "values": values, "result": result }),
+        )
+        .await
     }
 }
 

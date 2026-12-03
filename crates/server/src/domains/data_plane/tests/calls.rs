@@ -397,3 +397,69 @@ async fn a_persons_lookup_records_the_turn_it_acts_for() {
         );
     }
 }
+
+/// A tool's scoped credentials (web_fetch's `$NAME` bindings) on a data
+/// plane session: the call runs the v1 command for the turn the shard
+/// names, whatever form the message id comes in, and never outside a turn.
+#[tokio::test]
+async fn scoped_credentials_answer_for_the_turn_and_only_inside_one() {
+    let (cp, _, _) = control_plane().await;
+    let member = cp.db.create_test_user(uuid::Uuid::now_v7()).await;
+    cp.db
+        .ensure_membership(member, ORG, "member")
+        .await
+        .unwrap();
+    let session = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(ORG))
+        .await
+        .unwrap()
+        .id;
+    let now = chrono::Utc::now();
+    cp.db
+        .dp_upsert_session_summary(crate::storage::DpSessionSummary {
+            session_id: &session.to_string(),
+            org_id: ORG,
+            data_plane_id: "dp-1",
+            agent_id: "ak_x",
+            session_version: 0,
+            title: "",
+            status: "started",
+            turns: 0,
+            cost_micros: 0,
+            created_at: now,
+            last_activity_at: now,
+        })
+        .await
+        .unwrap();
+    let list = |input_message_id: Value| {
+        json!({
+            "session_id": session.to_string(),
+            "input_message_id": input_message_id,
+            "acting_user": member.to_string(),
+            "operation": "list",
+            "params": { "usage": "user" },
+        })
+    };
+
+    // The shard names the turn by its prefixed id; the v1 command wants
+    // the bare UUID.
+    let turn = uuid::Uuid::now_v7();
+    let prefixed = everruns_contracts::typed_id::MessageId::from_uuid(turn).to_string();
+    let answer = ask(&cp, ORG, "worker_credentials", list(json!(prefixed))).await;
+    assert_eq!(answer, Answer::Value(json!([])), "{answer:?}");
+    assert_eq!(
+        cp.db
+            .runtime_invocation_management_user(session, turn)
+            .await
+            .unwrap(),
+        Some(member)
+    );
+
+    // No turn: refused, before any invocation is looked up.
+    let answer = ask(&cp, ORG, "worker_credentials", list(Value::Null)).await;
+    assert!(
+        matches!(&answer, Answer::Error { message, .. } if message.contains("inside a turn")),
+        "{answer:?}"
+    );
+}

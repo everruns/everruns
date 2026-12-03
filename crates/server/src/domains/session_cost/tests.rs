@@ -3,6 +3,7 @@ use everruns_contracts::model_profiles::CostBreakdown;
 use everruns_contracts::typed_id::TurnId;
 use uuid::Uuid;
 
+use super::commands::with_history;
 use super::*;
 use crate::storage::backend::session_cost::{
     CostGenerationRow, CostScheduleRow, CostToolRow, CostTurnOriginRow, CostTurnRow,
@@ -543,4 +544,53 @@ mod reads {
             crate::domains::common::CommandErrorKind::BadRequest(_)
         ));
     }
+}
+
+/// A session moved to v2 keeps its v1 cost: the control plane's history
+/// comes first, the data plane's turns follow its last turn, and tool totals
+/// add up (moved sessions showed $0 and no turns, 2026-12-02).
+#[test]
+fn a_moved_sessions_cost_keeps_its_v1_history() {
+    let turn = |no: i32| CostTurnRow {
+        turn_no: no,
+        turn_id: Uuid::new_v4(),
+        started_at: Utc.with_ymd_and_hms(2026, 12, 2, 10, no as u32, 0).unwrap(),
+        status: "completed".into(),
+    };
+    let tool = |name: &str, calls: i64| CostToolRow {
+        name: name.into(),
+        calls,
+        failed: 1,
+        duration_ms: 10,
+    };
+    let (old, new) = (turn(1), turn(1));
+    let history = (
+        vec![generation(old.turn_id, 1, Some(1.0))],
+        vec![old.clone(), turn(2)],
+        vec![],
+        vec![tool("bash", 2), tool("web_fetch", 1)],
+    );
+    let plane = (
+        vec![generation(new.turn_id, 5, Some(2.0))],
+        vec![new.clone()],
+        vec![],
+        vec![tool("bash", 3)],
+    );
+    let (generations, turns, _, tools) = with_history(history, plane);
+    assert_eq!(generations.len(), 2);
+    let numbers: Vec<_> = turns.iter().map(|t| (t.turn_id, t.turn_no)).collect();
+    assert_eq!(numbers[0], (old.turn_id, 1));
+    assert_eq!(numbers[2], (new.turn_id, 3));
+    let bash = tools.iter().find(|t| t.name == "bash").unwrap();
+    assert_eq!((bash.calls, bash.failed, bash.duration_ms), (5, 2, 20));
+    assert_eq!(tools.len(), 2);
+
+    // A session born on v2 has no history: its rows are its data plane's.
+    let (generations, turns, _, tools) = with_history(
+        (vec![], vec![], vec![], vec![]),
+        (vec![], vec![turn(1)], vec![], vec![tool("bash", 1)]),
+    );
+    assert!(generations.is_empty());
+    assert_eq!(turns[0].turn_no, 1);
+    assert_eq!(tools[0].calls, 1);
 }

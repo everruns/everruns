@@ -193,10 +193,26 @@ impl Command for GetSessionRun {
                                 .map_err(CommandError::internal)?,
                         )
                         .map_err(|e| CommandError::internal(e.into()))?;
+                    // A session moved from v1 keeps its earlier turns in the
+                    // index; the data plane numbers its own from 1 again, so
+                    // they follow the last v1 turn.
+                    let mut offset = 0;
+                    if super::commands::moved_from_v1(ctx, row.id).await? {
+                        ctx.db.database().catch_up_session_trace_fully(*id).await?;
+                        offset = ctx
+                            .db
+                            .session_cost_turns(*id)
+                            .await?
+                            .iter()
+                            .map(|turn| turn.turn_no)
+                            .max()
+                            .unwrap_or(0);
+                        indexed.push(*id);
+                    }
                     turns.extend(trace.turns.into_iter().map(|turn| {
                         crate::storage::backend::session_cost::RunTurnRow {
                             session_id: *id,
-                            turn_no: turn.turn_no,
+                            turn_no: turn.turn_no + offset,
                             turn_id: turn.turn_id,
                             started_at: turn.started_at,
                             ended_at: turn.ended_at,

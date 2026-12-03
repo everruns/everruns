@@ -50,6 +50,7 @@ pub const CONNECTION_TOKEN: &str = "connection_token";
 pub const MCP_CONNECTION_TOKEN: &str = "mcp_connection_token";
 pub const GITHUB_TOKEN: &str = "github_token";
 pub const SERVICE_API_KEY: &str = "service_api_key";
+pub const CREDENTIAL_SERVICE: &str = "credential_service";
 pub const KNOWLEDGE: &str = "knowledge";
 pub const POPPY_CALL: &str = "poppy_call";
 pub const PLATFORM_COMMAND: &str = "platform_command";
@@ -84,6 +85,7 @@ pub const CALLS: &[Call] = &[
         "worker_get_service_api_key_connection",
         true,
     ),
+    call(CREDENTIAL_SERVICE, "worker_credentials", true),
     call(KNOWLEDGE, "worker_knowledge", false),
     call(POPPY_CALL, "worker_poppy_call", false),
     // The person is the command catalog's caller, not a recorded turn.
@@ -164,19 +166,37 @@ async fn run(
         USER_MCP_SERVERS => Ok(Answer::Value(super::user_mcp::servers(ctx, &params).await)),
         AGENT_SCRIPTS => super::agent_scripts::list(cp, ctx, &params).await,
         AGENT_SCRIPT_SAVE => super::agent_scripts::save(cp, ctx, &params).await,
-        _ => Ok(
-            match crate::domains::common::dispatch(call.command, params, ctx).await {
-                Ok(json) => Answer::Value(serde_json::from_str(&json)?),
-                Err(error) => {
-                    let error = crate::worker_link::grpc_service::command_error_to_proto(error);
-                    Answer::Error {
-                        kind: error.kind,
-                        message: error.message,
-                    }
-                }
-            },
-        ),
+        // The v1 command takes the turn's input message as a bare UUID; a
+        // scoped credential is never used outside a turn.
+        CREDENTIAL_SERVICE => {
+            let mut params = params;
+            let Some(message) = params["input_message_id"].as_str().and_then(input_message) else {
+                return Ok(Answer::Error {
+                    kind: everruns_internal_protocol::proto::command_error::Kind::Forbidden as i32,
+                    message: "Scoped credentials are only used inside a turn.".to_owned(),
+                });
+            };
+            params["input_message_id"] = serde_json::Value::String(message.uuid().to_string());
+            dispatch(call, params, ctx).await
+        }
+        _ => dispatch(call, params, ctx).await,
     }
+}
+
+/// `call`'s v1 worker command, run as `ctx`.
+async fn dispatch(call: &Call, params: serde_json::Value, ctx: &Ctx) -> anyhow::Result<Answer> {
+    Ok(
+        match crate::domains::common::dispatch(call.command, params, ctx).await {
+            Ok(json) => Answer::Value(serde_json::from_str(&json)?),
+            Err(error) => {
+                let error = crate::worker_link::grpc_service::command_error_to_proto(error);
+                Answer::Error {
+                    kind: error.kind,
+                    message: error.message,
+                }
+            }
+        },
+    )
 }
 
 /// Record the invocation of the turn a call names (`input_message_id`) on
