@@ -324,19 +324,25 @@ fn hosted_capabilities(
     named: &[everruns::CapabilityRef],
 ) -> HostServices {
     let registry = hosted_registry();
-    let mut have: std::collections::BTreeSet<String> =
+    let served: std::collections::BTreeSet<String> =
         services.capability_ids().into_iter().collect();
+    let mut seen = std::collections::BTreeSet::new();
     let mut queue: Vec<String> = named.iter().map(|c| c.id().to_owned()).collect();
     while let Some(id) = queue.pop() {
-        if have.contains(&id) || everruns::hosting::services::is_framework_capability(&id) {
+        if !seen.insert(id.clone()) {
             continue;
         }
         let Some(capability) = registry.get(&id) else {
             continue;
         };
-        have.insert(id);
+        // Decision: a capability the Framework or this host already serves
+        // is not registered again, but what it depends on is still followed:
+        // the Framework's `spawn_agents` needs `session_tasks` for its task
+        // tools, which nothing else registers.
         queue.extend(capability.dependencies().into_iter().map(str::to_owned));
-        services = services.register_shared(capability.clone());
+        if !served.contains(&id) && !everruns::hosting::services::is_framework_capability(&id) {
+            services = services.register_shared(capability.clone());
+        }
     }
     services
 }

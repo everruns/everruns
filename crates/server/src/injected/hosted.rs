@@ -595,11 +595,13 @@ pub mod slack {
 ///   `platform`, and `save_script`, which saves as the token's person and
 ///   turn under the agent's own checks (`data_plane::agent_scripts`), and
 ///   `subagent_sandbox`, which records a child the shard is about to start
-///   and answers its pinned sandbox (`data_plane::subagents::sandbox`).
+///   and answers its pinned sandbox (`data_plane::subagents::sandbox`), and
+///   `knowledge`, a search or browse for the shell's `knowledge` builtin.
 pub mod platform {
     use super::*;
     use crate::domains::data_plane::calls::{
-        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, PLATFORM_COMMAND, SESSION_SPEND, SUBAGENT_SANDBOX,
+        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, KNOWLEDGE, PLATFORM_COMMAND, SESSION_SPEND,
+        SUBAGENT_SANDBOX,
     };
     use everruns_contracts::runtime::capabilities::injected::SessionActor;
     use everruns_contracts::tools::ToolExecutionResult;
@@ -611,7 +613,13 @@ pub mod platform {
     /// The platform commands, which act as the turn's person.
     const OPERATIONS: [&str; 4] = ["discover", "query", "execute", "run"];
     /// The session's own answers (see the module's decisions).
-    const SESSION_OPERATIONS: [&str; 4] = ["spend", "scripts", "save_script", "subagent_sandbox"];
+    const SESSION_OPERATIONS: [&str; 5] = [
+        "spend",
+        "scripts",
+        "save_script",
+        "subagent_sandbox",
+        "knowledge",
+    ];
 
     struct Command {
         calls: Calls,
@@ -637,6 +645,24 @@ pub mod platform {
                     }),
                 ),
                 "scripts" => (AGENT_SCRIPTS, serde_json::json!({ "session_id": session })),
+                // The shell's `knowledge` builtin: a search or a browse of
+                // the session's knowledge, as the Knowledge tools ask it.
+                // Automatic context stays off on a data plane (`knowledge`).
+                "knowledge" => {
+                    let operation = arguments["operation"].as_str().unwrap_or_default();
+                    if !matches!(operation, "search" | "files") {
+                        return None;
+                    }
+                    (
+                        KNOWLEDGE,
+                        serde_json::json!({
+                            "session_id": session,
+                            "operation": operation,
+                            "query": arguments.get("query").cloned().unwrap_or(Value::Null),
+                            "catalog": arguments.get("catalog").cloned().unwrap_or(Value::Null),
+                        }),
+                    )
+                }
                 // A child of this session, about to start on a shard.
                 "subagent_sandbox" => {
                     let mut params = serde_json::json!({ "session_id": session });

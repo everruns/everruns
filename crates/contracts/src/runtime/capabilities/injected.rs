@@ -76,13 +76,20 @@ pub const SERVICE_API_KEY: &str = "service_api_key";
 /// `prepare`, `commit`): what web_fetch and MCP sign-ins with an org's
 /// credential bindings use, as the turn's person.
 pub const CREDENTIAL_SERVICE: &str = "credential_service";
+/// One lookup of the org's model accounts for tools that call a provider
+/// themselves (image generation, OpenRouter, model scout, Jev and the org's
+/// decision default): `default_credentials`, `image_model`,
+/// `decision_model` or `system_decision_model`. What a v1 worker's provider
+/// credential store asks over its link.
+pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
 /// The credential lookups [`CREDENTIALS`] serves.
-pub const CREDENTIAL_CALLS: [&str; 5] = [
+pub const CREDENTIAL_CALLS: [&str; 6] = [
     CONNECTION_TOKEN,
     MCP_CONNECTION_TOKEN,
     GITHUB_TOKEN,
     SERVICE_API_KEY,
     CREDENTIAL_SERVICE,
+    PROVIDER_CREDENTIALS,
 ];
 pub const CONTROLLER_SERVERS: [&str; 4] =
     [MEMORY_FILES, PLATFORM_COMMANDS, PERSON_MCP, CREDENTIALS];
