@@ -182,7 +182,7 @@
       "outcome": "runs"
     },
     "mcp:declared_catalog_service": {
-      "outcome": "not compiled (S1)"
+      "outcome": "runs"
     },
     "mcp:declared_inline": {
       "outcome": "runs"

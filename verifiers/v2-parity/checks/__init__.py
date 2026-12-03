@@ -17,7 +17,6 @@ def registry(cfg=None):
 # Points no check covers yet, with what would cover them. The climb list
 # offers "build the check" for each.
 NOT_BUILT = {
-    "S2": ("L2", "the S1 fixtures through agentd's session check and one llmsim turn"),
     "D1": ("L2", "differential scenarios on both planes of a local stack, accepted.toml for intended changes"),
     "D2": ("L1", "inventory generator over the catalog, auth modes, channels, sources, overrides and routes"),
     "D3": ("L2", "import of the v2 Workflows run (scripts/e2e-v2-workflows.mjs)"),
