@@ -118,10 +118,18 @@ a persisted provider event rather than a reconciliation receipt. The test remove
 its inbox-scoped provider subscription on exit; endpoint hosting and teardown
 remain the operator's responsibility. Only signed webhook ingress should be
 reachable, never the unauthenticated development API. The harness owns no tunnel
-or cloud infrastructure. Both transports require manual execution/send approval;
+or cloud infrastructure. The default mode requires manual execution/send approval;
 self-mail deliberately exercises loop protection rather than positive autonomous
 admission. This is separate from deterministic contract tests and does not
 establish production webhook configuration.
+
+The opt-in autonomous mode uses a second retained testing inbox and an
+organization-selected TypeSafe/Jev model. It must pass sender authentication,
+admission and output decisions without operator approval, execute a real scoped
+read and deliver a threaded reply with both alternatives. Noise and instruction
+attacks must be rejected by decision gates without sessions or replies; unavailable
+services and sender-authentication holds are not positive rejection evidence.
+The test owns neither provider inbox and never creates or deletes them.
 The live test also requires a successful scoped email read. It covers boundaries
 that component tests missed during implementation: attaching a hosted capability
 after write validation, avoiding verified-identity enrollment for email From,
