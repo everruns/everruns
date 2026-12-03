@@ -34,6 +34,8 @@ mod non_streaming;
 #[cfg(not(target_arch = "wasm32"))]
 mod batch;
 mod interactions;
+mod request_policy;
+use request_policy::is_gemini_4;
 mod request;
 mod streaming;
 use streaming::{ContinuationRequest, convert_gemini_stream};
@@ -592,22 +594,7 @@ impl ChatDriver for GeminiChatDriver {
         source: &LlmCallConfig,
         model: &str,
     ) -> Result<LlmCallConfig> {
-        use super::options::{GEMINI_INTERACTIONS_OPTION_KEY, GeminiInteractionOptions};
-        let mut summary = source.for_history_summary(model);
-        if source.model == model
-            && source
-                .driver_options
-                .contains_key(GEMINI_INTERACTIONS_OPTION_KEY)
-        {
-            let storage = GeminiInteractionOptions::for_call(source)?;
-            // Conversation storage policy is independent of interaction IDs.
-            // Select the supported boolean, never other per-call options.
-            summary.driver_options.insert(
-                GEMINI_INTERACTIONS_OPTION_KEY.into(),
-                json!({"store": storage.store}),
-            );
-        }
-        Ok(summary)
+        request_policy::summary_config(source, model)
     }
 
     fn tool_request_projection(
@@ -893,14 +880,6 @@ impl Default for GeminiChatDriver {
 // ============================================================================
 // SSE Parsing
 // ============================================================================
-
-/// Gemini 4 models share long decode, thinking levels and implicit-only caching.
-fn is_gemini_4(model: &str) -> bool {
-    model
-        .rsplit('/')
-        .next()
-        .is_some_and(|id| id.starts_with("gemini-4-"))
-}
 
 /// Search metadata is cumulative within a request, but its source indices and
 /// segment offsets belong to that request, not the combined continuation text.
