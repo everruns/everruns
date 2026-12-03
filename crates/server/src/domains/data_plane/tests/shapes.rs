@@ -272,7 +272,22 @@ async fn pushed_agent(cp: &ControlPlane, key: &str) -> Value {
 
 /// `Err` is the outcome to record when it does not compile.
 fn judge(definition: &Value, expect: &Expect) -> Result<(), String> {
-    let agent = everruns::hosting::RuntimeAgent::new(definition.clone());
+    // agentd takes a catalog server's grant name out before it packages a
+    // definition (agentd `mcp::take_bindings`: the data plane asks the
+    // control plane for its token per use), so the package check here does
+    // the same; the recorded declaration keeps it.
+    let mut packaged = definition.clone();
+    if let Some(servers) = packaged
+        .get_mut("mcpServers")
+        .and_then(Value::as_object_mut)
+    {
+        for server in servers.values_mut() {
+            if let Some(server) = server.as_object_mut() {
+                server.remove("oauth_provider_id");
+            }
+        }
+    }
+    let agent = everruns::hosting::RuntimeAgent::new(packaged);
     let package = agent
         .package()
         .map_err(|e| format!("refused: package: {e}"))?;

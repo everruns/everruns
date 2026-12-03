@@ -168,10 +168,12 @@ async fn agentd_runs_every_compiled_production_shape() {
     let recorded: Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| "{}".to_owned()))
             .unwrap();
-    assert_eq!(
-        recorded["shapes"],
-        found["shapes"],
-        "what agentd does with the production shapes changed; regenerate {} with UPDATE_SHAPES=1",
-        path.display()
+    // The whole expected file is in the message, as the server half's.
+    assert!(
+        recorded["shapes"] == found["shapes"],
+        "what agentd does with the production shapes changed; regenerate {} with UPDATE_SHAPES=1, \
+         or replace it with the file between the markers:\n----- shapes/agentd.json -----\n{}\n----- end -----",
+        path.display(),
+        serde_json::to_string(&found).unwrap()
     );
 }
