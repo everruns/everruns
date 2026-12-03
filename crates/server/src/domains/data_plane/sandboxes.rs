@@ -86,12 +86,17 @@ pub async fn pinned(
                 everruns_core::host::DirectEgressService::for_runtime_traffic_from_env(),
             ),
         );
-        let key = resolver
+        // An account removed after the session started does not stop the
+        // session's move or create: the sandbox goes without a sealed key and
+        // fails when the session first calls it, as it would on a v1 worker
+        // (org 3's move, 2026-12-03).
+        let Some(key) = resolver
             .get_sandbox_connection_token(session, &provider, credential)
             .await?
-            .ok_or_else(|| {
-                anyhow::anyhow!("no {provider} account for session {session}'s sandbox")
-            })?;
+        else {
+            tracing::warn!(%session, %provider, "no account for the session's sandbox; its key is not sealed");
+            return Ok(Some(serde_json::to_value(capability_for_sandbox(spec))?));
+        };
         let secret = sandbox_key_secret(
             &provider,
             credential.virtual_user_id,

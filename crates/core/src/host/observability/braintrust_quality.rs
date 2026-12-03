@@ -3,7 +3,7 @@ use super::{BraintrustMetrics, BraintrustState, Event, Ordering};
 
 /// Error strings and cancellation reasons may contain user/tool content.
 /// Keep a non-empty marker so the receiver still classifies failed spans.
-pub(super) fn private_text(value: &str, capture: bool) -> String {
+pub(in crate::host::observability) fn private_text(value: &str, capture: bool) -> String {
     if capture {
         value.to_owned()
     } else {
@@ -12,7 +12,7 @@ pub(super) fn private_text(value: &str, capture: bool) -> String {
 }
 
 /// An observed terminal event closes a span even if the provider omitted usage.
-pub(super) fn terminal_metrics(
+pub(in crate::host::observability) fn terminal_metrics(
     event: &Event,
     duration_ms: Option<u64>,
     usage: Option<&crate::TokenUsage>,
@@ -56,7 +56,7 @@ impl super::BraintrustListener {
     /// Streaming events carry exec identity, not the later generation's span ID.
     /// Derive one stable row for both thinking lifecycle events, then link it to
     /// the real generation when that record arrives.
-    pub(super) fn thinking_span_linkage(
+    pub(in crate::host::observability) fn thinking_span_linkage(
         &self,
         event: &Event,
     ) -> (Option<String>, Option<String>, Option<Vec<String>>) {

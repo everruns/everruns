@@ -15,6 +15,13 @@ use crate::storage::CreateVirtualUserConnectionRow;
 
 /// A person of `ORG` with a Daytona key.
 async fn person(cp: &ControlPlane, key: &str) -> VirtualUserId {
+    let id = person_without_key(cp).await;
+    set_key(cp, id, key).await;
+    id
+}
+
+/// A person of `ORG` with no Daytona account.
+async fn person_without_key(cp: &ControlPlane) -> VirtualUserId {
     let id = VirtualUserId::from_uuid(uuid::Uuid::now_v7());
     cp.db
         .create_virtual_user(crate::storage::CreateVirtualUserRow {
@@ -29,7 +36,6 @@ async fn person(cp: &ControlPlane, key: &str) -> VirtualUserId {
         })
         .await
         .unwrap();
-    set_key(cp, id, key).await;
     id
 }
 
@@ -152,6 +158,25 @@ async fn a_v2_sessions_sandbox_goes_with_the_create_and_its_key_sealed() {
     row.harness_id = Some(harness);
     let plain = cp.db.create_session(row).await.unwrap().id;
     assert_eq!(sandboxes::pinned(&cp, ORG, plain).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_sandbox_whose_account_is_gone_still_goes_with_the_create() {
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let owner = person_without_key(&cp).await;
+    let secret = sandbox_key_secret("daytona", Some(owner.uuid()), None);
+
+    let session = pinned_session(&cp, harness, owner).await;
+    sessions::created(&cp, ORG, session, harness, None, &[], None)
+        .await
+        .expect("a session whose sandbox account is gone still reaches the data plane");
+    {
+        let seen = seen.lock();
+        let (_, body, _) = seen.sessions.last().expect("created on the data plane");
+        assert_eq!(body["sandbox"]["ref"], "session_sandbox", "{body}");
+    }
+    assert_eq!(sealed_key(&cp, ORG, &secret).await.unwrap(), None);
 }
 
 #[test]

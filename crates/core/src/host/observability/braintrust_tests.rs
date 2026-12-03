@@ -1,10 +1,12 @@
 //! Tests for the Braintrust event listener.
 
 use super::*;
+use crate::DeploymentGrade;
 use crate::events::{
-    EventContext, EventData, LlmGenerationData, LlmGenerationMetadata, LlmGenerationOutput,
-    ReasonCompletedData, ReasonStartedData, TokenUsage, ToolCompletedData, ToolStartedData,
-    TurnCompletedData, TurnStartedData,
+    ActCompletedData, ActStartedData, EventContext, EventData, LlmGenerationData,
+    LlmGenerationMetadata, LlmGenerationOutput, ReasonCompletedData, ReasonStartedData,
+    ReasonThinkingCompletedData, ReasonThinkingStartedData, TokenUsage, ToolCompletedData,
+    ToolStartedData, TurnCancelledData, TurnCompletedData, TurnFailedData, TurnStartedData,
 };
 use crate::message::RuntimeMessage;
 
