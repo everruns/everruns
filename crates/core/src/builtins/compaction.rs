@@ -227,9 +227,6 @@ fn default_preserve() -> Vec<String> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeCompactionConfig {
     /// Working history target for long sessions; provider hard limits still apply.
-    /// Unset in config: the turn fills it from the model
-    /// (`compaction_status::model_working_budget`); this default is only for
-    /// readers that do not know the model.
     #[serde(default = "default_working_context_tokens")]
     pub context_budget_tokens: usize,
 

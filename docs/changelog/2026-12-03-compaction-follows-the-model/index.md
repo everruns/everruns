@@ -18,7 +18,11 @@ paid more than it would have with a fuller window.
 Now an unset `context_budget_tokens` follows the model: the lower of what the
 model uses reliably in published 2026 long-context results and 85% of its
 window. DeepSeek V4 gets 256,000 tokens; a model without results gets 85% of
-its window. Agents that set a budget keep theirs.
+its window. Agents that set a budget keep theirs. To pin one, set it on the capability:
+
+```json
+{ "ref": "compaction", "config": { "context_budget_tokens": 64000 } }
+```
 
 **In the UI**, the Working history budget field shows *Automatic* until you set
 a number, and the session's **Context** view shows the budget the model gets.

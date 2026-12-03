@@ -82,8 +82,11 @@ impl ResolvedModelExecution {
         self.driver
             .effective_context_window(&self.model)
             .or_else(|| {
-                crate::engine::model_profiles::get_model_profile(&self.provider_type, &self.model)
-                    .and_then(|profile| profile.limits.map(|limits| limits.context as usize))
+                everruns_contracts::model_profiles::get_model_profile(
+                    &self.provider_type,
+                    &self.model,
+                )
+                .and_then(|profile| profile.limits.map(|limits| limits.context as usize))
             })
             .unwrap_or(128_000)
     }
