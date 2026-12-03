@@ -50,6 +50,12 @@ impl Tool for Command {
     }
     async fn execute(&self, arguments: Value) -> ToolExecutionResult {
         match &self.0 {
+            // The session creation check answers its root.
+            Some(_) if arguments["operation"] == "authorize_session_creation" => {
+                ToolExecutionResult::success(Value::String(
+                    json!({ "budget_root_session_id": root().to_string() }).to_string(),
+                ))
+            }
             Some(person) => ToolExecutionResult::success(Value::String(format!(
                 "{person} ran {} {}",
                 arguments["operation"].as_str().unwrap_or_default(),
@@ -58,6 +64,11 @@ impl Tool for Command {
             None => ToolExecutionResult::tool_error("no person to act as"),
         }
     }
+}
+
+/// The budget root the control plane answers.
+fn root() -> SessionId {
+    SessionId::from_uuid(uuid::Uuid::from_u128(7))
 }
 
 struct Commands(InjectedCapabilityDefinition);
@@ -164,8 +175,9 @@ impl OrgMaterial for Executor {
     }
 }
 
-#[tokio::test]
-async fn platform_commands_run_on_the_control_plane_as_the_turns_person() {
+/// A control plane serving the commands server, and an executor running
+/// one session whose open turn `usr_1` sent.
+fn scaffold() -> (Arc<Executor>, Weak<dyn OrgMaterial>, SessionId) {
     let signer = SessionTokenSigner::from_pkcs8(
         everruns_contracts::dataplane_seal::SESSION_TOKEN_ISSUER,
         &everruns_contracts::dataplane_seal::session_token_pkcs8(&KEY),
@@ -193,7 +205,12 @@ async fn platform_commands_run_on_the_control_plane_as_the_turns_person() {
     let mcp = Arc::new(OrgMcp::new(cp.clone()));
     mcp.bind(weak.clone());
     let _ = executor.mcp.set(mcp);
+    (executor, weak, session)
+}
 
+#[tokio::test]
+async fn platform_commands_run_on_the_control_plane_as_the_turns_person() {
+    let (executor, weak, session) = scaffold();
     let server = ControllerServer::for_session(Some(&weak), session, PLATFORM_COMMANDS, URL);
     let calls = super::PlatformCalls::new(server);
 
@@ -220,4 +237,46 @@ async fn platform_commands_run_on_the_control_plane_as_the_turns_person() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("not available"), "{error}");
+}
+
+/// THREAT[TM-AUTHZ-014]: a detached spawn is authorized by the control
+/// plane for the turn's person, and only for the session's own activation;
+/// the root it answers becomes reachable for the caps' walk.
+#[tokio::test]
+async fn a_detached_spawn_asks_the_control_plane_for_the_turns_person() {
+    use everruns_contracts::runtime::delegation_services::SessionCreationAuthority;
+    let (executor, weak, session) = scaffold();
+    let server = ControllerServer::for_session(Some(&weak), session, PLATFORM_COMMANDS, URL);
+    let reach = crate::tasks::Reach::default();
+    let authority = crate::subagents::ShardSessionCreation::new(
+        session,
+        super::PlatformCalls::new(server),
+        reach.clone(),
+    );
+
+    // Outside a turn: no one to authorize, refused before anything is sent.
+    let error = authority
+        .authorize_session_creation(session)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("no person"), "{error}");
+
+    let turn = authority.for_execution(uuid::Uuid::now_v7()).unwrap();
+    // Scoped to its own session.
+    assert!(
+        turn.authorize_session_creation(SessionId::new())
+            .await
+            .is_err()
+    );
+    assert!(!reach.contains(root()));
+    assert_eq!(
+        turn.authorize_session_creation(session).await.unwrap(),
+        root()
+    );
+    assert!(reach.contains(root()), "the root's tree can be counted");
+
+    // A turn no person opened: the control plane refuses.
+    *executor.sender.lock() = None;
+    let error = turn.authorize_session_creation(session).await.unwrap_err();
+    assert!(error.to_string().contains("no person to act as"), "{error}");
 }

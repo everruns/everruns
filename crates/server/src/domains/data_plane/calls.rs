@@ -64,6 +64,7 @@ pub const AGENT_SCRIPT_SAVE: &str = "agent_script_save";
 pub const PLUGINS_CALL: &str = "plugins_call";
 pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
 pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
+pub const SESSION_CREATION: &str = "session_creation";
 
 const fn call(name: &'static str, command: &'static str, person: bool) -> Call {
     Call {
@@ -105,6 +106,9 @@ pub const CALLS: &[Call] = &[
     // No v1 command: a v1 worker asks the same resolver over its own rpc
     // (`GetDefaultProviderCredentials` and the model lookups).
     call(PROVIDER_CREDENTIALS, "provider_credentials", false),
+    // Acts as the turn's person: their invocation is the one the check
+    // reads, as a v1 worker's `AuthorizeSessionCreation` rpc reads it.
+    call(SESSION_CREATION, "authorize_session_creation", true),
 ];
 
 /// The call named `name`.
@@ -175,6 +179,7 @@ async fn run(
         AGENT_SCRIPT_SAVE => super::agent_scripts::save(cp, ctx, &params).await,
         SUBAGENT_SANDBOX => super::subagents::sandbox(cp, ctx, &params).await,
         PROVIDER_CREDENTIALS => super::providers::credentials(ctx, &params).await,
+        SESSION_CREATION => super::subagents::authorize_creation(cp, ctx, &params).await,
         // The v1 command takes the turn's input message as a bare UUID; a
         // scoped credential is never used outside a turn.
         CREDENTIAL_SERVICE => {
@@ -267,7 +272,7 @@ async fn record_turn(
 }
 
 /// An input message id as a call names it: prefixed or a bare UUID.
-fn input_message(id: &str) -> Option<MessageId> {
+pub(super) fn input_message(id: &str) -> Option<MessageId> {
     MessageId::parse(id)
         .ok()
         .or_else(|| uuid::Uuid::parse_str(id).ok().map(MessageId::from_uuid))

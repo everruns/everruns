@@ -706,7 +706,13 @@ impl Record {
 /// started it and what it runs. Ids are the control plane's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubagentOrigin {
+    /// The session that started it: its parent, or for a detached peer the
+    /// session it was spawned from (its lineage, `forked_from_session_id`).
     pub parent_session_id: String,
+    /// A detached peer (`spawn_agents` with `lifetime: detached`): no
+    /// parent, its spend still counted against the spawner's root.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub detached: bool,
     pub harness_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,

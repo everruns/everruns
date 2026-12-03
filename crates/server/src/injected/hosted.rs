@@ -596,12 +596,14 @@ pub mod slack {
 ///   turn under the agent's own checks (`data_plane::agent_scripts`), and
 ///   `subagent_sandbox`, which records a child the shard is about to start
 ///   and answers its pinned sandbox (`data_plane::subagents::sandbox`), and
-///   `knowledge`, a search or browse for the shell's `knowledge` builtin.
+///   `knowledge`, a search or browse for the shell's `knowledge` builtin,
+///   and `authorize_session_creation`, whether the token's person may start
+///   a detached peer of the session (`data_plane::subagents`).
 pub mod platform {
     use super::*;
     use crate::domains::data_plane::calls::{
-        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, KNOWLEDGE, PLATFORM_COMMAND, SESSION_SPEND,
-        SUBAGENT_SANDBOX,
+        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, KNOWLEDGE, PLATFORM_COMMAND, SESSION_CREATION,
+        SESSION_SPEND, SUBAGENT_SANDBOX,
     };
     use everruns_contracts::runtime::capabilities::injected::SessionActor;
     use everruns_contracts::tools::ToolExecutionResult;
@@ -613,12 +615,13 @@ pub mod platform {
     /// The platform commands, which act as the turn's person.
     const OPERATIONS: [&str; 4] = ["discover", "query", "execute", "run"];
     /// The session's own answers (see the module's decisions).
-    const SESSION_OPERATIONS: [&str; 5] = [
+    const SESSION_OPERATIONS: [&str; 6] = [
         "spend",
         "scripts",
         "save_script",
         "subagent_sandbox",
         "knowledge",
+        "authorize_session_creation",
     ];
 
     struct Command {
@@ -666,10 +669,33 @@ pub mod platform {
                 // A child of this session, about to start on a shard.
                 "subagent_sandbox" => {
                     let mut params = serde_json::json!({ "session_id": session });
-                    for key in ["child_id", "agent_id", "harness_id", "title", "locale"] {
+                    for key in [
+                        "child_id",
+                        "agent_id",
+                        "harness_id",
+                        "title",
+                        "locale",
+                        "detached",
+                    ] {
                         params[key] = arguments.get(key).cloned().unwrap_or(Value::Null);
                     }
                     (SUBAGENT_SANDBOX, params)
+                }
+                // May the session start a detached peer: decided for the
+                // token's person and turn, never for anyone the shard names.
+                "authorize_session_creation" => {
+                    let mut params = serde_json::json!({
+                        "session_id": session,
+                        "acting_user": Value::Null,
+                        "input_message_id": Value::Null,
+                    });
+                    if let Some(actor) = &self.actor {
+                        params["acting_user"] = Value::String(actor.sub.clone());
+                        if let Some(turn) = &actor.turn {
+                            params["input_message_id"] = Value::String(turn.clone());
+                        }
+                    }
+                    (SESSION_CREATION, params)
                 }
                 "save_script" => {
                     let mut params = serde_json::json!({

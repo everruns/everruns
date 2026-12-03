@@ -23,8 +23,12 @@
 //!   (`Record::Subagent`); the control plane gives it a session record under
 //!   the child's id, owned as its parent is. The shard never waits for it.
 //! - A detached child records its lineage only (`forked_from_session_id`
-//!   with a fresh seed). Seeded children (a fork, a workspace copy) and
-//!   blueprints are not on the data plane yet.
+//!   with a fresh seed), and is reported as a peer (`SubagentOrigin::
+//!   detached`): the control plane records it with no parent, its budget
+//!   root the spawner's. It does not reach its spawner's tasks. Its spawn is
+//!   authorized first by the control plane, for the turn's person
+//!   ([`ShardSessionCreation`]). Seeded children (a fork, a workspace copy)
+//!   and blueprints are not on the data plane yet.
 //! - The store reaches only sessions this parent created: the children this
 //!   activation made, and any child a task of the parent links to (which
 //!   outlives the activation). Anything else reads as missing.
@@ -66,18 +70,24 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30 * 60);
 pub(crate) async fn attach(session: SessionId, backends: HostBackends, port: Port) -> HostBackends {
     // A child reaches its parent's tasks (a thread's assignment) wherever
     // the parent runs.
+    // A detached peer has no parent: its spawner is lineage only.
     let parent = port
         .read(session, |s| {
             s.platform
                 .origin
                 .as_ref()
+                .filter(|origin| !origin.detached)
                 .and_then(|origin| origin.parent_session_id.parse().ok())
         })
         .await
         .ok()
         .flatten();
-    let backends = backends
-        .with_session_task_registry(Arc::new(ShardTasks::new(port.clone()).with_parent(parent)));
+    let reach = crate::tasks::Reach::default();
+    let backends = backends.with_session_task_registry(Arc::new(
+        ShardTasks::new(port.clone())
+            .with_parent(parent)
+            .with_reach(reach.clone()),
+    ));
     let Some(gateway) = port.gateway() else {
         return backends;
     };
@@ -113,6 +123,12 @@ pub(crate) async fn attach(session: SessionId, backends: HostBackends, port: Por
             can_save: true,
         });
     let bind = calls.is_some();
+    // Detached peers: authorized by the control plane, for the turn's
+    // person. Without its commands server (a standalone shard) there is no
+    // one to authorize them, and the spawn is refused, as before.
+    let authority = calls
+        .as_ref()
+        .map(|calls| Arc::new(ShardSessionCreation::new(session, calls.clone(), reach)));
     let store: Arc<dyn PlatformStore> = Arc::new(ShardPlatformStore {
         parent: session,
         port,
@@ -125,6 +141,9 @@ pub(crate) async fn attach(session: SessionId, backends: HostBackends, port: Por
         let store = store.clone();
         Arc::new(move |_org, _session| store.clone())
     });
+    if let Some(authority) = authority {
+        backends.extensions.authorities.session_creation = Some(authority);
+    }
     // The platform tools' calls run as the person of each turn's input
     // message (`platform_calls.rs`): bind the store to it.
     if bind {
@@ -388,6 +407,7 @@ impl ShardPlatformStore {
             "harness_id": request.harness_id,
             "title": request.title,
             "locale": request.locale,
+            "detached": request.detached,
         });
         let Some(answer) = calls.session_operation("subagent_sandbox", arguments).await else {
             return Ok(None);
@@ -432,6 +452,7 @@ struct ChildRequest<'a> {
     harness_id: String,
     title: Option<&'a str>,
     locale: Option<&'a str>,
+    detached: bool,
 }
 
 fn id_of(request: &PlatformCreateSessionRequest) -> ChildRequest<'_> {
@@ -440,6 +461,76 @@ fn id_of(request: &PlatformCreateSessionRequest) -> ChildRequest<'_> {
         harness_id: request.harness_id.to_string(),
         title: request.title.as_deref(),
         locale: request.locale.as_deref(),
+        detached: detached(request),
+    }
+}
+
+/// Whether `request` starts a detached peer: no parent, only lineage.
+fn detached(request: &PlatformCreateSessionRequest) -> bool {
+    request.parent_session_id.is_none() && request.forked_from_session_id.is_some()
+}
+
+/// The session creation authority of an activation: whether the turn's
+/// person may start a detached peer, asked of the control plane's commands
+/// server (`authorize_session_creation`), which reads the person from the
+/// call's token and checks `session.manage` with their current role, as a
+/// v1 worker's `AuthorizeSessionCreation` does. The budget root it answers
+/// becomes reachable to the activation's task registry (`tasks::Reach`),
+/// so the detached caps can count the root's tree on any shard.
+pub(crate) struct ShardSessionCreation {
+    session: SessionId,
+    calls: crate::platform_calls::PlatformCalls,
+    reach: crate::tasks::Reach,
+}
+
+impl ShardSessionCreation {
+    pub(crate) fn new(
+        session: SessionId,
+        calls: crate::platform_calls::PlatformCalls,
+        reach: crate::tasks::Reach,
+    ) -> Self {
+        Self {
+            session,
+            calls,
+            reach,
+        }
+    }
+}
+
+#[async_trait]
+impl everruns_contracts::runtime::delegation_services::SessionCreationAuthority
+    for ShardSessionCreation
+{
+    fn for_execution(
+        &self,
+        input_message_id: uuid::Uuid,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::delegation_services::SessionCreationAuthority>>
+    {
+        Some(Arc::new(Self {
+            session: self.session,
+            calls: self.calls.bound(MessageId::from_uuid(input_message_id)),
+            reach: self.reach.clone(),
+        }))
+    }
+
+    async fn authorize_session_creation(&self, session_id: SessionId) -> Result<SessionId> {
+        if session_id != self.session {
+            return Err(AgentLoopError::tool(
+                "session-creation authority is scoped to the current session",
+            ));
+        }
+        let text = self
+            .calls
+            .turn_operation("authorize_session_creation", serde_json::json!({}))
+            .await?;
+        let answer: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|_| AgentLoopError::store("the session creation answer did not parse"))?;
+        let root: SessionId = answer["budget_root_session_id"]
+            .as_str()
+            .and_then(|id| id.parse().ok())
+            .ok_or_else(|| AgentLoopError::store("the session creation answer has no root"))?;
+        self.reach.add(root);
+        Ok(root)
     }
 }
 
@@ -612,6 +703,7 @@ impl PlatformStore for ShardPlatformStore {
         // but still records its parent, which its parent tools need.
         let subagent = Some(SubagentOrigin {
             parent_session_id: self.parent.to_string(),
+            detached: detached(&request),
             harness_id: request.harness_id.to_string(),
             agent_id: request.agent_id.map(|id| id.to_string()),
             title: request.title.clone(),

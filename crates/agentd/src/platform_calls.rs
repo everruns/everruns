@@ -70,6 +70,24 @@ impl PlatformCalls {
 }
 
 impl PlatformCalls {
+    /// Run one of the session's own operations that acts as the turn's
+    /// person (`authorize_session_creation`): refused outside a turn, as
+    /// the platform commands are.
+    pub(crate) async fn turn_operation(&self, operation: &str, arguments: Value) -> Result<String> {
+        if self.input.is_none() {
+            return Err(AgentLoopError::refused(
+                "This run has no person behind it (a schedule, a trigger or a channel \
+                 message), so it cannot start a detached session.",
+            ));
+        }
+        let Some(server) = &self.server else {
+            return Err(AgentLoopError::tool(
+                "Platform commands are not available on this data plane",
+            ));
+        };
+        command(server, operation, arguments).await
+    }
+
     /// Run one of the session's own operations (`subagent_sandbox`), which
     /// act for no one, so also outside a turn; `None` without the server
     /// (a standalone shard).
