@@ -588,7 +588,7 @@ async fn export_inner(
             ));
         }
         let mut config = c.channel.channel_config.clone();
-        scrub_channel(&mut config);
+        super::package_triggers::scrub_channel(&mut config);
         manifest.channels.insert(
             name,
             Channel {
@@ -603,30 +603,6 @@ async fn export_inner(
             .await?;
     manifest.requires = super::package_requirements::derive(ctx, &manifest).await?;
     AgentPackage::new(manifest).map_err(package_error)
-}
-
-pub(crate) fn scrub_channel(value: &mut Value) {
-    match value {
-        Value::Object(map) => {
-            map.retain(|key, _| {
-                !sensitive_key(key)
-                    && key != "id"
-                    && !key.ends_with("_id")
-                    && !key.ends_with("_configured")
-                    && key != "package_name"
-                    && key != "api_key_prefix"
-            });
-            for value in map.values_mut() {
-                scrub_channel(value);
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                scrub_channel(value);
-            }
-        }
-        _ => {}
-    }
 }
 
 pub async fn request(

@@ -24,7 +24,7 @@ use crate::domains::agent_triggers::{
 use crate::domains::common::*;
 use crate::storage::AgentTriggerRow;
 use everruns_contracts::typed_id::AgentId;
-use everruns_core::agent_package::{AgentPackage, Trigger};
+use everruns_core::agent_package::{AgentPackage, Trigger, sensitive_key};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -144,14 +144,13 @@ async fn triggers(ctx: &Ctx, agent: AgentId) -> Result<Vec<NamedTrigger>, Comman
 pub(crate) async fn adopt(ctx: &Ctx, agent: &Agent) -> Result<(), CommandError> {
     for c in channels(ctx, &agent.name).await? {
         if let (false, Some(name)) = (c.stored, &c.name) {
-            ctx.db
-                .set_agent_channel_package_name(
-                    ctx.org_id(),
-                    agent.internal_id,
-                    &c.channel.public_id.to_string(),
-                    Some(name),
-                )
-                .await?;
+            crate::domains::agent_channels::commands::set_package_name(
+                ctx,
+                agent.internal_id,
+                &c.channel.public_id.to_string(),
+                Some(name),
+            )
+            .await?;
         }
     }
     for t in triggers(ctx, AgentId::from_uuid(agent.internal_id)).await? {
@@ -189,14 +188,13 @@ pub(crate) async fn release_removed(
                 && let Some(name) = &c.name
                 && !m.channels.contains_key(name)
             {
-                ctx.db
-                    .set_agent_channel_package_name(
-                        ctx.org_id(),
-                        agent.internal_id,
-                        &c.channel.public_id.to_string(),
-                        None,
-                    )
-                    .await?;
+                crate::domains::agent_channels::commands::set_package_name(
+                    ctx,
+                    agent.internal_id,
+                    &c.channel.public_id.to_string(),
+                    None,
+                )
+                .await?;
             }
         }
     }
@@ -239,7 +237,7 @@ pub(crate) async fn export(
                 object.remove(*key);
             }
         }
-        super::packages::scrub_channel(&mut config);
+        scrub_channel(&mut config);
         out.insert(
             t.name,
             Trigger {
@@ -357,9 +355,49 @@ pub(crate) async fn apply(
     Ok(())
 }
 
+/// Drop secrets, ids and install state from a channel config before it is exported.
+pub(crate) fn scrub_channel(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|key, _| {
+                !sensitive_key(key)
+                    && key != "id"
+                    && !key.ends_with("_id")
+                    && !key.ends_with("_configured")
+                    // Install and traffic state, never configuration.
+                    && !key.ends_with("_provisioned")
+                    && !key.ends_with("_received_at")
+                    && key != "package_name"
+                    && key != "api_key_prefix"
+            });
+            for value in map.values_mut() {
+                scrub_channel(value);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                scrub_channel(value);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrub_channel_drops_install_and_traffic_state() {
+        let mut config = json!({
+            "channel_id": "C0CLYHKSR38",
+            "session_mode": "per_channel",
+            "slack_app_provisioned": true,
+            "first_message_received_at": "2026-12-02T00:00:00Z",
+        });
+        scrub_channel(&mut config);
+        assert_eq!(config, json!({"session_mode": "per_channel"}));
+    }
 
     #[test]
     fn derived_names_follow_type_and_skip_reserved_names() {

@@ -153,6 +153,45 @@ fn prepare_updated_config(
     Ok(config)
 }
 
+/// Store a channel's name within its agent's package (`None` detaches it).
+/// Goes through the channel's storage split, since a channel holding
+/// credentials keeps its whole configuration encrypted.
+pub(crate) async fn set_package_name(
+    ctx: &Ctx,
+    agent_id: uuid::Uuid,
+    channel_id: &str,
+    name: Option<&str>,
+) -> Result<(), CommandError> {
+    let existing = ctx
+        .db
+        .get_agent_channel(ctx.org_id(), agent_id, channel_id)
+        .await?
+        .ok_or_else(|| CommandError::not_found("Channel"))?;
+    let mut config = decrypted_config(ctx, existing)?;
+    if let Some(object) = config.as_object_mut() {
+        object.insert("package_name".into(), serde_json::json!(name));
+    }
+    let prepared = super::queries::prepare_channel_storage(ctx.encryption.as_ref(), &config)?;
+    ctx.db
+        .update_agent_channel(
+            ctx.org_id(),
+            agent_id,
+            channel_id,
+            UpdateAgentChannelRow {
+                channel_config: Some(prepared.channel_config),
+                channel_config_encrypted: UpdateField::from_option(
+                    prepared.channel_config_encrypted,
+                ),
+                auth: UpdateField::from_option(prepared.auth),
+                auth_encrypted: UpdateField::from_option(prepared.auth_encrypted),
+                ..Default::default()
+            },
+        )
+        .await?
+        .ok_or_else(|| CommandError::not_found("Channel"))?;
+    Ok(())
+}
+
 pub(crate) async fn preflight_package_channel_config(
     ctx: &Ctx,
     agent_id: uuid::Uuid,
