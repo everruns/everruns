@@ -263,7 +263,9 @@ async fn a_balance_below_a_useful_answer_waits_for_credits() {
     let queued = schedules.queued();
     assert_eq!(queued.len(), 1);
     let next = queued[0].scheduled_at.unwrap();
-    assert!(next >= before + chrono::Duration::seconds(PROBE_INTERVAL_SECS));
+    // The deadline is whole seconds, so the first check may land up to a
+    // second before `before + 60 s`.
+    assert!(next >= before + chrono::Duration::seconds(PROBE_INTERVAL_SECS - 1));
     assert_eq!(started.next_check_at, Some(next));
     let until = started.wait_until.unwrap();
     assert!(until >= before + chrono::Duration::seconds(WAIT_WINDOW_SECS - 1));
