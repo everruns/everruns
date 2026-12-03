@@ -49,7 +49,21 @@ pub(super) async fn latest_output(
 /// missing sign-in ends with the agent's reply alone. This puts the server,
 /// who must act and an absolute console link in the status, so the client
 /// can show the person a link instead of relaying a raw provider id.
-pub(super) async fn needs_from_person(
+/// Merge [`needs_from_person`] into a `session_get_status` result.
+pub(super) async fn add_needs_from_person(
+    result: &mut serde_json::Value,
+    session_id: &str,
+    org: &ResolvedOrg,
+    state: &AppState,
+) {
+    if let serde_json::Value::Object(needs) = needs_from_person(session_id, org, state).await {
+        for (key, value) in needs {
+            result[key] = value;
+        }
+    }
+}
+
+async fn needs_from_person(
     session_id: &str,
     org: &ResolvedOrg,
     state: &AppState,

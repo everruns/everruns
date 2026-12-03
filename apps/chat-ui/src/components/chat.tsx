@@ -20,6 +20,7 @@ import {
 } from "./reactions";
 import { SharedChat } from "./shared-chat";
 import { QuestionForm, SecretQuestionForm, type Question } from "./question-form";
+import { SignInCard, connectAccount, type SignInNeeded } from "./sign-in-card";
 import { Account } from "./account";
 import { Customizations } from "./customizations";
 import { PublishedLanding, PublishedView, useWorkChatView } from "./published-view";
@@ -67,7 +68,7 @@ type Session = {
   }>;
   pending_questions?: Array<{ tool_call_id: string; questions: Question[] }>;
   /** Sign-ins the latest turn stopped on (`subject: user` is this person's own). */
-  sign_in_needed?: Array<{ server: string; subject: "agent" | "user"; provider: string }>;
+  sign_in_needed?: SignInNeeded[];
 };
 type Event = {
   id?: string;
@@ -459,23 +460,6 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
       setSidebar(false);
     } catch (error) {
       fail(error);
-    }
-  };
-  // The person's own account for a server the agent acts as them on. Setup
-  // runs in a popup opened before the request, so a blocker sees a click.
-  const connectAccount = async (provider: string) => {
-    const popup = window.open("", "_blank", "popup,width=520,height=720");
-    try {
-      const { authorization_url } = await api<{ authorization_url: string }>(
-        `virtual-users/me/connections/${encodeURIComponent(provider)}/authorize`,
-        "POST",
-        { popup: true },
-      );
-      if (popup) popup.location.href = authorization_url;
-      else window.location.assign(authorization_url);
-    } catch (error) {
-      popup?.close();
-      throw error;
     }
   };
   const send = async (text = draft, { fromWidget = false, retry = false } = {}) => {
@@ -1187,35 +1171,12 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             ),
           )}
           {session?.sign_in_needed?.map((need) => (
-            <section className="request" key={`sign-in:${need.server}`} role="status">
-              {need.subject === "user" ? (
-                <>
-                  <strong>{t("Connect your {server} account", { server: need.server })}</strong>
-                  <p>
-                    {t("The agent needs your own {server} account to continue.", {
-                      server: need.server,
-                    })}
-                  </p>
-                  <button onClick={() => connectAccount(need.provider).catch(fail)}>
-                    {t("Connect")}
-                  </button>{" "}
-                  <button
-                    onClick={() =>
-                      send(t("I connected {server}. Please try again.", { server: need.server }), {
-                        fromWidget: true,
-                      })
-                    }
-                  >
-                    {t("Try again")}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <strong>{t("{server} needs to be signed in again", { server: need.server })}</strong>
-                  <p>{t("Ask whoever runs this chat to sign it in again, then try again.")}</p>
-                </>
-              )}
-            </section>
+            <SignInCard
+              key={`sign-in:${need.server}`}
+              need={need}
+              onConnect={() => connectAccount(need.provider).catch(fail)}
+              onRetry={(text) => send(text, { fromWidget: true })}
+            />
           ))}
           <div ref={end} />
         </section>
