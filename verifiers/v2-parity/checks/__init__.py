@@ -6,8 +6,8 @@ from engine.checks import Check, Output  # noqa: F401  (checks import them from 
 
 
 def all_checks():
-    from . import wiring
-    return list(wiring.CHECKS)
+    from . import shapes, wiring
+    return list(wiring.CHECKS) + list(shapes.CHECKS)
 
 
 def registry(cfg=None):
@@ -17,7 +17,6 @@ def registry(cfg=None):
 # Points no check covers yet, with what would cover them. The climb list
 # offers "build the check" for each.
 NOT_BUILT = {
-    "S1": ("L1", "shape fixtures from the counted production shapes, compiled for v2"),
     "S2": ("L2", "the S1 fixtures through agentd's session check and one llmsim turn"),
     "D1": ("L2", "differential scenarios on both planes of a local stack, accepted.toml for intended changes"),
     "D2": ("L1", "inventory generator over the catalog, auth modes, channels, sources, overrides and routes"),

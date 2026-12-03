@@ -19,6 +19,10 @@ async fn v1_session(cp: &ControlPlane) -> crate::storage::SessionRow {
     let mut row = crate::storage::test_database::test_session_row(ORG);
     row.harness_id = Some(harness);
     row.system_prompt = Some("Answer briefly.".into());
+    // Its own model, capability and room sends move with it (v2 parity S1).
+    row.model_id = Some(model(&cp.db, ORG, "muse-1.3-moved-choice").await);
+    row.capabilities = json!([{ "ref": "current_time" }]);
+    row.hints = Some(json!({ "communication": "explicit" }));
     let session = cp.db.create_session(row).await.unwrap();
     let mut answer = RuntimeMessage::assistant("first answer");
     answer.content.push(ContentPart::tool_call(
@@ -146,6 +150,25 @@ async fn a_running_v1_session_moves_onto_its_data_plane_with_its_conversation_st
             body["definition"].to_string().contains("Answer briefly."),
             "{}",
             body["definition"]
+        );
+        let definition = everruns::hosting::RuntimeAgent::new(body["definition"].clone());
+        let package = definition.package().expect("a valid declaration");
+        let manifest = package.manifest();
+        assert_eq!(
+            manifest.model.as_ref().expect("a model").spec.model,
+            "muse-1.3-moved-choice"
+        );
+        assert!(
+            manifest
+                .capabilities
+                .iter()
+                .any(|c| c.id() == "current_time"),
+            "{:?}",
+            manifest.capabilities
+        );
+        assert_eq!(
+            manifest.communication,
+            Some(everruns_contracts::runtime::conversation::Communication::Explicit)
         );
     }
     // The conversation, without the tool call; the v1 log stays.

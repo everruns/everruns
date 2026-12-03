@@ -5,7 +5,7 @@ P1 import of a check-orgs output."""
 import os
 import unittest
 
-from checks import production, wiring
+from checks import production, shapes, wiring
 from engine import config as C
 from engine import score as S
 
@@ -92,6 +92,32 @@ class WiringDiff(unittest.TestCase):
 
     def test_the_recorded_manifests_cover_the_same_rows(self):
         self.assertEqual(set(wiring.load("v1")), set(wiring.load("agentd")))
+
+
+SHAPES = [{"id": "harness_only"}, {"id": "capability:web_fetch"}, {"id": "mcp:record_oauth", "stage": "turn"}]
+
+
+class Shapes(unittest.TestCase):
+    def test_every_compiled_shape_passes(self):
+        recorded = {"harness_only": {"outcome": "compiles"}, "capability:web_fetch": {"outcome": "compiles"}}
+        covered, failing, turn = shapes.judge("S1", SHAPES, recorded, set())
+        self.assertEqual((covered, failing, turn), (["harness_only", "capability:web_fetch"], [], ["mcp:record_oauth"]))
+
+    def test_a_shape_that_lost_its_capability_or_is_not_recorded_fails(self):
+        recorded = {"capability:web_fetch": {"outcome": "compiles without what makes the shape"}}
+        _, failing, _ = shapes.judge("S1", SHAPES, recorded, set())
+        self.assertEqual(failing, [("harness_only", "not recorded"),
+                                   ("capability:web_fetch", "compiles without what makes the shape")])
+
+    def test_only_an_approved_entry_passes_a_failing_shape(self):
+        recorded = {"harness_only": {"outcome": "compiles"}, "capability:web_fetch": {"outcome": "refused: x"}}
+        _, failing, _ = shapes.judge("S1", SHAPES, recorded, {"capability:web_fetch"})
+        self.assertEqual(failing, [])
+
+    def test_the_results_cover_every_fixture_shape(self):
+        compiled = shapes.results("v2")
+        expected = {s["id"] for s in shapes.fixtures() if s.get("stage") != "turn"}
+        self.assertEqual(set(compiled), expected)
 
 
 class CheckOrgs(unittest.TestCase):

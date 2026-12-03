@@ -738,6 +738,39 @@ fn org_ids_round_trip_and_strangers_do_not_parse() {
 }
 
 /// A harness of `org`, for sessions.
+/// A model of `org`'s own, named `name`, on an OpenRouter provider.
+async fn model(db: &StorageBackend, org: i64, name: &str) -> everruns_contracts::typed_id::ModelId {
+    let provider = db
+        .create_provider(
+            org,
+            crate::storage::CreateProviderRow {
+                name: format!("Provider {}", uuid::Uuid::new_v4().simple()),
+                provider_type: "openrouter".into(),
+                base_url: None,
+                api_key_encrypted: None,
+                settings: None,
+            },
+        )
+        .await
+        .unwrap();
+    db.create_model(
+        org,
+        crate::storage::CreateModelRow {
+            provider_id: provider.id,
+            model_id: name.into(),
+            display_name: name.into(),
+            capabilities: vec![],
+            is_favorite: false,
+            enabled: true,
+            source: "manual".into(),
+            provider_metadata: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id
+}
+
 async fn harness(db: &StorageBackend, org: i64) -> everruns_contracts::typed_id::HarnessId {
     db.create_harness(
         org,
@@ -890,6 +923,35 @@ async fn a_v2_session_with_its_own_settings_runs_its_own_declaration() {
     let plain: crate::domains::sessions::types::CreateSessionRequest =
         serde_json::from_value(json!({ "system_prompt": "  " })).unwrap();
     assert!(sessions::session_layer(&plain).is_none());
+}
+
+/// A v2 session that chose its own model runs that model, by name, not its
+/// agent's or the org's (v2 parity S1: open sessions set `model_id` and ran
+/// the default instead); the stored id never reaches the declaration.
+#[tokio::test]
+async fn a_v2_session_with_its_own_model_runs_that_model() {
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let chosen = model(&cp.db, ORG, "muse-1.3-session-choice").await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    row.model_id = Some(chosen);
+    let id = cp.db.create_session(row).await.unwrap().id;
+    let request: crate::domains::sessions::types::CreateSessionRequest =
+        serde_json::from_value(json!({ "model_id": chosen.to_string() })).unwrap();
+    let layer = sessions::session_layer(&request).expect("a model of its own is a setting");
+    sessions::created(&cp, ORG, id, harness, None, &[], Some(layer))
+        .await
+        .unwrap();
+    let seen = seen.lock();
+    let (_, body, _) = seen.sessions.last().expect("created on the data plane");
+    let definition = everruns::hosting::RuntimeAgent::new(body["definition"].clone());
+    let package = definition.package().expect("a valid declaration");
+    let model = package.manifest().model.as_ref().expect("a model");
+    assert_eq!(model.spec.model, "muse-1.3-session-choice");
+    let text = body["definition"].to_string();
+    assert!(!text.contains(&chosen.to_string()), "{text}");
+    assert!(!text.contains(&chosen.uuid().to_string()), "{text}");
 }
 
 /// An agent trigger's run on a v2 session goes to the data plane under the
@@ -1162,6 +1224,7 @@ mod memory;
 mod moves;
 mod org_settings;
 mod sandboxes;
+mod shapes;
 mod spend_holds;
 mod sqldb;
 mod subagents;

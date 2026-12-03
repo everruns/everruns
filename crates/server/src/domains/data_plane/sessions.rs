@@ -73,6 +73,9 @@ pub fn session_layer(
         network_access: request.network_access.clone(),
         max_iterations: request.max_iterations,
         parallel_tool_calls: request.parallel_tool_calls,
+        // A model the session chose itself (v2 parity S1: it ran its
+        // agent's model instead).
+        default_model_id: request.model_id,
         ..AgentConfigOverlay::default()
     };
     let empty = layer.system_prompt.is_none()
@@ -82,7 +85,8 @@ pub fn session_layer(
         && layer.network_access.is_none()
         && layer.max_iterations.is_none()
         && layer.parallel_tool_calls.is_none()
-        && layer.communication.is_none();
+        && layer.communication.is_none()
+        && layer.default_model_id.is_none();
     (!empty).then_some(layer)
 }
 
@@ -97,8 +101,16 @@ async fn session_definition(
     agent_id: Option<AgentId>,
     layer: AgentConfigOverlay,
 ) -> anyhow::Result<serde_json::Value> {
-    let mut layers =
-        crate::domains::agent_definitions::resolve(&cp.db, org_id, harness_id, agent_id).await?;
+    // The session's own model is a stored id: it picks the declaration's
+    // model by name here and goes no further (compile never writes it).
+    let mut layers = crate::domains::agent_definitions::resolve_with_model(
+        &cp.db,
+        org_id,
+        harness_id,
+        agent_id,
+        layer.default_model_id,
+    )
+    .await?;
     layers.session = Some(layer);
     let declaration = crate::domains::agent_definitions::compile(&layers)?;
     let mut package = declaration.agent;
