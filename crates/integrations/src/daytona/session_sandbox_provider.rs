@@ -25,9 +25,7 @@ use crate::daytona::state::{
     SandboxInfo, SandboxState, VolumeInfo, get_managed_api_key, release_sandbox_lease,
     touch_sandbox_lease_with_credential,
 };
-use crate::daytona::{
-    AUTO_STOP_INTERVAL_MINUTES, DAYTONA_WORKSPACE_PATH, EXEC_TIMEOUT_MS, LEASE_HEARTBEAT_INTERVAL,
-};
+use crate::daytona::{DAYTONA_WORKSPACE_PATH, EXEC_TIMEOUT_MS, LEASE_HEARTBEAT_INTERVAL};
 
 #[path = "sandbox_fork.rs"]
 mod sandbox_fork;
@@ -1279,12 +1277,25 @@ fn workspace_path(config: &SessionSandboxConfig) -> String {
         .to_string()
 }
 
+/// Minutes past Everruns' own idle pause before Daytona's idle stop acts.
+const AUTO_STOP_BACKSTOP_MINUTES: u64 = 15;
+
+/// Daytona's own idle stop for a managed sandbox.
+///
+/// Decision (2026-12-03, owner): Everruns stops idle sandboxes itself (idle
+/// timer, then the idle sweep) and Daytona's idle stop is only the last
+/// resort, set `AUTO_STOP_BACKSTOP_MINUTES` past the pinned idle limit. With a
+/// fixed 5 minutes Daytona stopped nearly every sandbox before Everruns'
+/// pause, so Everruns never recorded the stop and metered the box as running.
+/// An explicit `auto_stop_minutes` in the template still wins.
 fn auto_stop_minutes(config: &SessionSandboxConfig) -> Result<u64, ToolExecutionResult> {
-    let value = config
+    let Some(value) = config
         .provider_config
         .get("auto_stop_minutes")
         .and_then(|v| v.as_u64())
-        .unwrap_or(AUTO_STOP_INTERVAL_MINUTES);
+    else {
+        return Ok(config.idle_pause_after_seconds.div_ceil(60) + AUTO_STOP_BACKSTOP_MINUTES);
+    };
     if (1..=60).contains(&value) {
         Ok(value)
     } else {
@@ -1452,5 +1463,21 @@ mod tests {
             recovery_settings(&config, "/home/daytona/workspace").is_ok(),
             "a dedicated child worktree should be recoverable"
         );
+    }
+
+    #[test]
+    fn daytona_idle_stop_is_a_backstop_past_the_everruns_idle_pause() {
+        let config = |idle: u64, provider_config| SessionSandboxConfig {
+            idle_pause_after_seconds: idle,
+            provider_config,
+            ..Default::default()
+        };
+        // 15-minute idle pause: Daytona stops it only 15 minutes later.
+        assert_eq!(auto_stop_minutes(&config(900, json!({}))).unwrap(), 30);
+        assert_eq!(auto_stop_minutes(&config(181, json!({}))).unwrap(), 19);
+        // An explicit template value still wins, within Daytona's range.
+        let explicit = config(900, json!({"auto_stop_minutes": 7}));
+        assert_eq!(auto_stop_minutes(&explicit).unwrap(), 7);
+        assert!(auto_stop_minutes(&config(900, json!({"auto_stop_minutes": 0}))).is_err());
     }
 }
