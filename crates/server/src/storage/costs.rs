@@ -272,10 +272,10 @@ impl StorageBackend {
             "basis" => ("per.basis", "per.basis"),
             "agent" => ("a.public_id", "a.name"),
             "session" => (
-                "'session_' || replace(j.session_id::text, '-', '')",
-                "'session_' || replace(j.session_id::text, '-', '')",
+                "'session_' || replace(per.session_id::text, '-', '')",
+                "'session_' || replace(per.session_id::text, '-', '')",
             ),
-            "user" => ("j.user_id::text", "u.name"),
+            "user" => ("per.user_id::text", "u.name"),
             "source" => (
                 "COALESCE(j.metadata->>'source_key', j.kind)",
                 "COALESCE(j.metadata->>'source_label', j.kind)",
@@ -295,7 +295,7 @@ impl StorageBackend {
         let sql = format!(
             r#"
             WITH per AS (
-                SELECT * FROM usage_cost_facts($1, $2, $3) WHERE $4::text IS NOT NULL
+                SELECT * FROM usage_cost_facts($1, $2, $3, NULL, CASE WHEN $6::uuid IS NULL THEN NULL ELSE ARRAY[$6::uuid] END, $5) WHERE $4::text IS NOT NULL
             )
             SELECT {key} AS key,
                    MAX({label}) AS label,
@@ -306,10 +306,10 @@ impl StorageBackend {
                    COALESCE(SUM((j.measures->>'quantity')::float8), 0)::float8 AS quantity
             FROM per
             JOIN usage_journal j ON j.id = per.journal_id
-            LEFT JOIN agents a ON a.id = j.agent_id
-            LEFT JOIN users u ON u.id = j.user_id
-            WHERE ($5::uuid IS NULL OR j.agent_id=$5)
-              AND ($6::uuid IS NULL OR j.session_id=$6)
+            LEFT JOIN agents a ON a.id = per.agent_id AND a.org_id = $1
+            LEFT JOIN users u ON u.id = per.user_id
+            WHERE ($5::uuid IS NULL OR per.agent_id=$5)
+              AND ($6::uuid IS NULL OR per.session_id=$6)
               AND ($7::text IS NULL OR COALESCE(j.metadata->>'source_key',j.kind)=$7)
               AND ($8::text IS NULL OR COALESCE(j.metadata->>'started_by','unknown')=$8)
             GROUP BY 1
@@ -356,15 +356,15 @@ impl StorageBackend {
         Ok(sqlx::query_as(
             r#"
             WITH per AS (
-                SELECT * FROM usage_cost_facts($1, $2, $3)
+                SELECT * FROM usage_cost_facts($1, $2, $3, NULL, CASE WHEN $5::uuid IS NULL THEN NULL ELSE ARRAY[$5::uuid] END, $4)
             ),
             spent AS (
-                SELECT COALESCE(s.root_session_id, s.id) AS root, j.agent_id, per.amount
+                SELECT COALESCE(s.root_session_id, s.id) AS root, per.agent_id, per.amount
                 FROM per
                 JOIN usage_journal j ON j.id = per.journal_id
-                JOIN sessions s ON s.id = j.session_id
-                WHERE ($4::uuid IS NULL OR j.agent_id=$4)
-                  AND ($5::uuid IS NULL OR j.session_id=$5)
+                JOIN sessions s ON s.id = per.session_id AND s.org_id = $1
+                WHERE ($4::uuid IS NULL OR per.agent_id=$4)
+                  AND ($5::uuid IS NULL OR per.session_id=$5)
                   AND ($6::text IS NULL OR COALESCE(j.metadata->>'source_key',j.kind)=$6)
                   AND ($7::text IS NULL OR COALESCE(j.metadata->>'started_by','unknown')=$7)
             ),
@@ -407,7 +407,8 @@ impl StorageBackend {
         .await?)
     }
 
-    /// Cost so far in `[from, to)` for each agent, keyed by internal id.
+    /// Corrected recorded cost since `from`. Feed journals can omit the resolved
+    /// agent; filter the original posting's scope before aggregating corrections.
     pub async fn agent_cost_since(
         &self,
         org_id: i64,
@@ -416,9 +417,7 @@ impl StorageBackend {
     ) -> Result<(f64, i64)> {
         let row: (Option<f64>, Option<i64>) = sqlx::query_as(
             "SELECT SUM(per.amount), COUNT(*) FILTER (WHERE per.unpriced) \
-             FROM usage_cost_facts($1, $3, 'infinity') per \
-             JOIN usage_journal j ON j.id = per.journal_id AND j.org_id = $1 \
-             WHERE j.agent_id = $2",
+             FROM usage_cost_facts($1, $3, 'infinity', NULL, NULL, $2) per",
         )
         .bind(org_id)
         .bind(agent_id)
@@ -592,10 +591,10 @@ impl StorageBackend {
             // THREAT[TM-SQL]: only fixed fragments enter SQL, never caller text.
             let expression = match *dimension {
                 "agent" => "a.public_id",
-                "session" => "'session_' || replace(j.session_id::text, '-', '')",
+                "session" => "'session_' || replace(per.session_id::text, '-', '')",
                 "source" => "COALESCE(j.metadata->>'source_key',j.kind)",
                 "started_by" => "COALESCE(j.metadata->>'started_by','unknown')",
-                "user" => "j.user_id::text",
+                "user" => "per.user_id::text",
                 "basis" => "per.basis",
                 "day" => "to_char(per.at AT TIME ZONE $4::text,'YYYY-MM-DD')",
                 _ => anyhow::bail!("Unknown cost dimension"),
@@ -606,15 +605,15 @@ impl StorageBackend {
         let sql = format!(
             r#"
             WITH per AS (
-                SELECT * FROM usage_cost_facts($1, $2, $3) WHERE $4::text IS NOT NULL
+                SELECT * FROM usage_cost_facts($1, $2, $3, NULL, CASE WHEN $6::uuid IS NULL THEN NULL ELSE ARRAY[$6::uuid] END, $5) WHERE $4::text IS NOT NULL
             )
             SELECT jsonb_build_object({keys}) AS dimensions,
                 COALESCE(SUM(per.amount),0)::float8 AS cost_usd,
                 COUNT(*) FILTER (WHERE per.unpriced) AS unpriced_records,
                 COUNT(*) AS records
             FROM per JOIN usage_journal j ON j.id=per.journal_id
-            LEFT JOIN agents a ON a.id=j.agent_id
-            WHERE ($5::uuid IS NULL OR j.agent_id=$5) AND ($6::uuid IS NULL OR j.session_id=$6)
+            LEFT JOIN agents a ON a.id=per.agent_id AND a.org_id=$1
+            WHERE ($5::uuid IS NULL OR per.agent_id=$5) AND ($6::uuid IS NULL OR per.session_id=$6)
               AND ($7::text IS NULL OR COALESCE(j.metadata->>'source_key',j.kind)=$7)
               AND ($8::text IS NULL OR COALESCE(j.metadata->>'started_by','unknown')=$8)
             GROUP BY 1 ORDER BY cost_usd DESC, dimensions LIMIT 201

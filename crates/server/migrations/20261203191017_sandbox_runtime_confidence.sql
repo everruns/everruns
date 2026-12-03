@@ -21,8 +21,9 @@ $$;
 -- Select original postings by their indexed posting window, then include ALL
 -- corrections for those records. A later correction must not disappear when a
 -- user opens an earlier period. Every caller supplies its authorized org.
-CREATE FUNCTION public.usage_cost_facts(p_org bigint, p_from timestamptz, p_to timestamptz, p_kind text DEFAULT NULL, p_sessions uuid[] DEFAULT NULL)
-RETURNS TABLE(journal_id uuid, at timestamptz, basis text, amount double precision, unpriced boolean)
+CREATE FUNCTION public.usage_cost_facts(p_org bigint, p_from timestamptz, p_to timestamptz, p_kind text DEFAULT NULL, p_sessions uuid[] DEFAULT NULL, p_agent uuid DEFAULT NULL)
+RETURNS TABLE(journal_id uuid, at timestamptz, basis text, amount double precision, unpriced boolean,
+    session_id uuid, agent_id uuid, user_id uuid)
 LANGUAGE sql STABLE AS $$
     SELECT first.journal_id, first.created_at,
         CASE WHEN bool_or(l.meter_source = 'cost_host') THEN 'host'
@@ -35,7 +36,10 @@ LANGUAGE sql STABLE AS $$
             bool_or(l.meter_source = 'cost_invalidated' OR l.basis IS NULL OR l.basis = 'unpriced')
             OR bool_or(CASE WHEN jsonb_typeof(source.metadata->'cost_unknown_components') = 'array'
                 THEN jsonb_array_length(source.metadata->'cost_unknown_components') > 0 ELSE false END)
-        )
+        ),
+        COALESCE(first.session_id, source.session_id),
+        COALESCE(first.agent_id, source.agent_id),
+        COALESCE(first.user_id, source.user_id)
     FROM public.usage_ledger first
     JOIN public.usage_journal source ON source.id = first.journal_id AND source.org_id = first.org_id
     JOIN public.usage_ledger l ON l.journal_id = first.journal_id AND l.org_id = first.org_id
@@ -43,9 +47,12 @@ LANGUAGE sql STABLE AS $$
     WHERE first.org_id = p_org AND first.budget_id IS NULL AND first.currency = 'usd'
       AND first.meter_source = 'cost' AND first.created_at >= p_from AND first.created_at < p_to
       AND (p_kind IS NULL OR source.kind = p_kind)
+      AND (p_agent IS NULL OR first.agent_id = p_agent
+          OR (first.agent_id IS NULL AND source.agent_id = p_agent))
       AND (p_sessions IS NULL OR first.session_id = ANY(p_sessions)
           OR (first.session_id IS NULL AND source.session_id = ANY(p_sessions)))
-    GROUP BY first.journal_id, first.created_at
+    GROUP BY first.journal_id, first.created_at, first.session_id, first.agent_id, first.user_id,
+        source.session_id, source.agent_id, source.user_id
 $$;
 
 CREATE INDEX idx_usage_journal_sandbox_reconciliation

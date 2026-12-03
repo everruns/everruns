@@ -58,18 +58,25 @@ pub struct AgentStatsBreakdownQuery {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentStatsCostSource {
     /// Opaque stable key for combining the same source across disjoint groups.
+    #[schema(example = "[\"sandbox_time\", \"provider:daytona\"]")]
     pub key: String,
     /// Human-readable service or provider label.
+    #[schema(example = "Daytona")]
     pub label: String,
     /// Reported meter kind; new kinds do not require a Stats schema change.
+    #[schema(example = "sandbox_time")]
     pub kind: String,
     /// Known USD subtotal. Unknown components contribute no invented amount.
+    #[schema(example = 4.50)]
     pub cost_usd: f64,
     /// Usage records with any unknown cost component or unverified runtime.
+    #[schema(example = 1u64)]
     pub unpriced_records: u64,
     /// Usage records represented by this source.
+    #[schema(example = 3u64)]
     pub records: u64,
     /// Pricing provenance, or mixed when the records have different bases.
+    #[schema(example = "list_price")]
     pub basis: String,
 }
 
@@ -97,8 +104,10 @@ pub struct AgentStatsGroup {
     /// The other agent is archived or deleted; its past work still counts.
     pub archived: bool,
     /// Priced sandbox estimates posted in the selected period, separate from model cost.
+    #[schema(example = 4.50)]
     pub sandbox_cost_usd: f64,
     /// Sandbox intervals with no reliable price or runtime; the estimate is partial.
+    #[schema(example = 1u64)]
     pub unpriced_sandbox_records: u64,
     /// Every cost source recorded for these sessions in the selected posting window.
     pub cost_sources: Vec<AgentStatsCostSource>,

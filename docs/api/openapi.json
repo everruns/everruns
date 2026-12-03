@@ -43770,35 +43770,42 @@
         "properties": {
           "basis": {
             "type": "string",
-            "description": "Pricing provenance, or mixed when the records have different bases."
+            "description": "Pricing provenance, or mixed when the records have different bases.",
+            "example": "list_price"
           },
           "cost_usd": {
             "type": "number",
             "format": "double",
-            "description": "Known USD subtotal. Unknown components contribute no invented amount."
+            "description": "Known USD subtotal. Unknown components contribute no invented amount.",
+            "example": 4.5
           },
           "key": {
             "type": "string",
-            "description": "Opaque stable key for combining the same source across disjoint groups."
+            "description": "Opaque stable key for combining the same source across disjoint groups.",
+            "example": "[\"sandbox_time\", \"provider:daytona\"]"
           },
           "kind": {
             "type": "string",
-            "description": "Reported meter kind; new kinds do not require a Stats schema change."
+            "description": "Reported meter kind; new kinds do not require a Stats schema change.",
+            "example": "sandbox_time"
           },
           "label": {
             "type": "string",
-            "description": "Human-readable service or provider label."
+            "description": "Human-readable service or provider label.",
+            "example": "Daytona"
           },
           "records": {
             "type": "integer",
             "format": "int64",
             "description": "Usage records represented by this source.",
+            "example": 3,
             "minimum": 0
           },
           "unpriced_records": {
             "type": "integer",
             "format": "int64",
             "description": "Usage records with any unknown cost component or unverified runtime.",
+            "example": 1,
             "minimum": 0
           }
         }
@@ -43912,7 +43919,8 @@
           "sandbox_cost_usd": {
             "type": "number",
             "format": "double",
-            "description": "Priced sandbox estimates posted in the selected period, separate from model cost."
+            "description": "Priced sandbox estimates posted in the selected period, separate from model cost.",
+            "example": 4.5
           },
           "stats": {
             "$ref": "#/components/schemas/ResourceStats",
@@ -43922,6 +43930,7 @@
             "type": "integer",
             "format": "int64",
             "description": "Sandbox intervals with no reliable price or runtime; the estimate is partial.",
+            "example": 1,
             "minimum": 0
           }
         }

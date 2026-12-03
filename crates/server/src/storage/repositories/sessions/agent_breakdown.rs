@@ -153,9 +153,7 @@ impl Database {
                        f.amount, f.basis, f.unpriced
                 FROM usage_cost_facts($1, COALESCE($3, '-infinity'), 'infinity', NULL, ARRAY(SELECT id FROM scoped)) f
                 JOIN usage_journal j ON j.id = f.journal_id AND j.org_id = $1
-                JOIN usage_ledger original ON original.journal_id = j.id AND original.org_id = $1
-                    AND original.budget_id IS NULL AND original.currency = 'usd' AND original.meter_source = 'cost'
-                JOIN scoped s ON s.id = COALESCE(j.session_id, original.session_id)
+                JOIN scoped s ON s.id = f.session_id
             ),
             sandbox AS (
                 SELECT session_id, SUM(amount) AS cost, COUNT(*) FILTER (WHERE unpriced) AS unpriced
@@ -286,9 +284,7 @@ impl Database {
                        0, 0, COALESCE(f.amount, 0), 0
                 FROM usage_cost_facts($1, $3, 'infinity', NULL, ARRAY(SELECT id FROM scoped)) f
                 JOIN usage_journal j ON j.id = f.journal_id AND j.org_id = $1
-                JOIN usage_ledger original ON original.journal_id = j.id AND original.org_id = $1
-                    AND original.budget_id IS NULL AND original.currency = 'usd' AND original.meter_source = 'cost'
-                JOIN scoped s ON s.id = COALESCE(j.session_id, original.session_id)
+                JOIN scoped s ON s.id = f.session_id
                 UNION ALL
                 SELECT s.grp_kind, s.grp_agent, (s.created_at AT TIME ZONE $4)::date, 0, 0, 0, 1
                 FROM scoped s

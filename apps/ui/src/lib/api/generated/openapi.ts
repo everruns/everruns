@@ -12422,27 +12422,42 @@ export interface components {
      *     it is not a complete provider invoice or a token-only price breakdown.
      */
     AgentStatsCostSource: {
-      /** @description Pricing provenance, or mixed when the records have different bases. */
+      /**
+       * @description Pricing provenance, or mixed when the records have different bases.
+       * @example list_price
+       */
       basis: string;
       /**
        * Format: double
        * @description Known USD subtotal. Unknown components contribute no invented amount.
+       * @example 4.5
        */
       cost_usd: number;
-      /** @description Opaque stable key for combining the same source across disjoint groups. */
+      /**
+       * @description Opaque stable key for combining the same source across disjoint groups.
+       * @example ["sandbox_time", "provider:daytona"]
+       */
       key: string;
-      /** @description Reported meter kind; new kinds do not require a Stats schema change. */
+      /**
+       * @description Reported meter kind; new kinds do not require a Stats schema change.
+       * @example sandbox_time
+       */
       kind: string;
-      /** @description Human-readable service or provider label. */
+      /**
+       * @description Human-readable service or provider label.
+       * @example Daytona
+       */
       label: string;
       /**
        * Format: int64
        * @description Usage records represented by this source.
+       * @example 3
        */
       records: number;
       /**
        * Format: int64
        * @description Usage records with any unknown cost component or unverified runtime.
+       * @example 1
        */
       unpriced_records: number;
     };
@@ -12520,6 +12535,7 @@ export interface components {
       /**
        * Format: double
        * @description Priced sandbox estimates posted in the selected period, separate from model cost.
+       * @example 4.5
        */
       sandbox_cost_usd: number;
       /** @description Legacy execution and model-request history. Service costs are in `cost_sources`. */
@@ -12527,6 +12543,7 @@ export interface components {
       /**
        * Format: int64
        * @description Sandbox intervals with no reliable price or runtime; the estimate is partial.
+       * @example 1
        */
       unpriced_sandbox_records: number;
     };

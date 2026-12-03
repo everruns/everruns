@@ -1096,6 +1096,8 @@ append-only and idempotent, match organization and sandbox generation, preserve
 host charges and manual policy states, and restore only the original debit's
 current budget window. Runtime repair uses bounded batches; cost reads include
 corrections outside the requested period without crossing the authorized org.
+Feed usage retains the original posting's resolved attribution; filters apply
+that scope before aggregation and agent labels stay within the authorized org.
 See [budgeting](budgeting.md#sandbox-time).
 
 ## 10b. Trigger Events (TM-TRIGGER)

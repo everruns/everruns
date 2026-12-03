@@ -441,7 +441,8 @@ The existing cost summary accepts agent, session, source and starter filters and
 an allowlisted joint grouping. Filters apply before every breakdown, including
 delegated-run cost, and each usage fact is grouped after aggregating its cost
 postings and host correction. Usage-policy debits never become extra charges.
-The Costs page labels unrecorded starters Unknown instead of assigning them to people.
+Corrected reads retain the original posting’s resolved attribution, including
+feed usage whose journal has no agent or session. The Costs page labels unrecorded starters Unknown instead of assigning them to people.
 Unpriced records remain visible and missing historical starter attribution is
 `unknown`. Joint results are bounded and report truncation.
 

@@ -281,8 +281,8 @@ async fn recorded_cost_sources_are_extensible_and_include_ledger_attribution_and
         };
         let journal: Uuid = sqlx::query_scalar("INSERT INTO usage_journal (org_id, kind, session_id, metadata) VALUES ($1, $2, $3, $4) RETURNING id")
             .bind(DEFAULT_ORG_ID).bind(kind).bind(journal_scope.then_some(session.uuid())).bind(metadata).fetch_one(db.database().pool()).await.unwrap();
-        sqlx::query("INSERT INTO usage_ledger (journal_id, org_id, session_id, currency, amount, meter_source, basis) VALUES ($1, $2, $3, 'usd', $4, 'cost', 'provider')")
-            .bind(journal).bind(DEFAULT_ORG_ID).bind(session.uuid()).bind(amount).execute(db.database().pool()).await.unwrap();
+        sqlx::query("INSERT INTO usage_ledger (journal_id, org_id, session_id, agent_id, currency, amount, meter_source, basis) VALUES ($1, $2, $3, $5, 'usd', $4, 'cost', 'provider')")
+            .bind(journal).bind(DEFAULT_ORG_ID).bind(session.uuid()).bind(amount).bind(if session == root { lead.uuid() } else { worker.uuid() }).execute(db.database().pool()).await.unwrap();
     }
     let runs = db
         .agent_breakdown_groups(DEFAULT_ORG_ID, lead, AgentBreakdownScope::Runs, None)
@@ -332,6 +332,50 @@ async fn recorded_cost_sources_are_extensible_and_include_ledger_attribution_and
         .await
         .unwrap();
     assert_eq!(summary.iter().map(|r| r.unpriced).sum::<i64>(), 1);
+    let since = Utc::now() - chrono::Duration::days(1);
+    assert_eq!(
+        db.agent_cost_since(DEFAULT_ORG_ID, lead.uuid(), since)
+            .await
+            .unwrap(),
+        (1.0, 1),
+        "agent cost keeps ledger attribution and unknown components"
+    );
+    assert_eq!(
+        db.agent_cost_since(DEFAULT_ORG_ID, worker.uuid(), since)
+            .await
+            .unwrap(),
+        (102.5, 0),
+        "an agent's cost includes its own independent work and v2 ledger-only usage"
+    );
+    let filter = crate::storage::costs::CostFilter {
+        agent_id: Some(worker.uuid()),
+        ..Default::default()
+    };
+    let summary = db
+        .cost_summary_filtered(DEFAULT_ORG_ID, since, Utc::now(), "agent", "UTC", &filter)
+        .await
+        .unwrap();
+    assert_eq!(summary.len(), 1);
+    assert!(summary[0].key.is_some());
+    assert_eq!(summary[0].amount_usd, 102.5);
+    let joint = db
+        .cost_breakdown(
+            DEFAULT_ORG_ID,
+            since,
+            Utc::now(),
+            "UTC",
+            &filter,
+            &["agent", "session"],
+        )
+        .await
+        .unwrap();
+    assert_eq!(joint.iter().map(|row| row.cost_usd).sum::<f64>(), 102.5);
+    assert!(joint.iter().all(|row| row.dimensions["agent"].is_string() && row.dimensions["session"].is_string()));
+    let runs = db
+        .runs_with_agents_cost(DEFAULT_ORG_ID, since, Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(runs.iter().map(|row| row.cost_usd).sum::<f64>(), 3.5);
 }
 
 #[tokio::test]
