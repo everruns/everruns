@@ -319,7 +319,29 @@ pub enum Applied {
     },
 }
 
+impl Authority {
+    /// A turn is open, parked on a wait or being finalized: it keeps the
+    /// definition it started with.
+    pub fn in_turn(&self) -> bool {
+        self.open.is_some() || !self.pending.is_empty() || !self.finalizing.is_empty()
+    }
+}
+
 impl crate::state::SessionState {
+    /// A new definition waits ([`crate::state::Command::Redefine`]) and no
+    /// turn holds the old one: the epoch running the session hands it back,
+    /// so the next claim takes the new one. An epoch otherwise stays with
+    /// its session across turns.
+    pub fn redefining(&self) -> bool {
+        self.next_definition.is_some() && !self.authority.in_turn()
+    }
+
+    /// Whether the epoch running this session hands it back: a frozen
+    /// session, or one [`Self::redefining`].
+    pub fn hands_off(&self) -> bool {
+        self.placement == crate::state::Placement::Frozen || self.redefining()
+    }
+
     /// Append one event to the journal, tracking what the authority derives
     /// from events (open turn, pending calls, waits, terminal outcomes).
     pub(crate) fn journal(&mut self, mut request: EventRequest, id: EventId) -> Event {
@@ -584,6 +606,21 @@ impl crate::state::SessionState {
         if !a.runnable || a.suspended || a.executing(now_ms) {
             return None;
         }
+        // A new turn runs the definition the control plane sent last
+        // (`Command::Redefine`), as a v1 turn read its agent afresh; a turn
+        // already open, parked on a wait or being finalized keeps the one it
+        // started with. Only the build key moves: Engine keeps the
+        // Environment and metadata the session was created with.
+        if !a.in_turn()
+            && let Some(next) = self.next_definition.take()
+            && let Some(binding) = self.authority.binding.as_mut()
+        {
+            let definition = crate::state::definitions::intern(next);
+            binding.behavior.agent = crate::state::definitions::key(&definition);
+            self.agent = definition["name"].as_str().unwrap_or_default().to_owned();
+            self.definition = definition;
+        }
+        let a = &mut self.authority;
         a.fence += 1;
         a.holder = Some(Holder {
             name: name.to_owned(),

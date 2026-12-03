@@ -108,6 +108,12 @@ pub const SPEND_HOLD: SessionCommand = command(
 /// binding the control plane resolved (its provider, model and request
 /// defaults), for the next model calls.
 pub const MODEL: SessionCommand = command("model", "the session's model, changed after it started");
+/// The session's agent, harness or org defaults were edited: what a create
+/// of the session would send now, run from its next turn.
+pub const DEFINITION: SessionCommand = command(
+    "definition",
+    "the session's agent as edited, run from its next turn",
+);
 
 /// Event rows in a sequence range, by type or message.
 pub const EVENTS: SessionCommand = read("events", "event rows in a range, by type or message");
@@ -152,6 +158,7 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     ACTIVATE,
     SPEND_HOLD,
     MODEL,
+    DEFINITION,
     EVENTS,
     LOG,
     TRACE,

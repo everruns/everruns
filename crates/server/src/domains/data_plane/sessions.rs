@@ -124,6 +124,134 @@ async fn session_definition(
     Ok(package)
 }
 
+/// What `session` runs, as its agent's key and, when it has settings of
+/// its own (`layer`), its own declaration; the agent's current revision is
+/// published first. Shared by a create and a redefinition ([`redefine`]),
+/// so both send the same thing.
+async fn declaration(
+    cp: &ControlPlane,
+    org_id: i64,
+    session: SessionId,
+    record: Option<&crate::storage::SessionRow>,
+    harness_id: HarnessId,
+    agent_id: Option<AgentId>,
+    mut layer: Option<AgentConfigOverlay>,
+) -> anyhow::Result<(String, Option<serde_json::Value>)> {
+    // Only the persisted, server-owned source can attach email tools. A
+    // caller-supplied capability still goes through normal write validation.
+    // Attach after that validation, before the controller replaces the ref
+    // with its own trusted MCP definition and session-token audience.
+    if record.is_some_and(|row| row.source == "email") {
+        layer
+            .get_or_insert_with(AgentConfigOverlay::default)
+            .capabilities
+            .push(everruns_contracts::CapabilityRef::new("injected:email"));
+    }
+    let (key, revision) = key_for(&cp.db, org_id, harness_id, agent_id).await?;
+    agent_published(cp, &key, org_id, &revision).await?;
+    let definition = match layer {
+        Some(layer) => {
+            Some(session_definition(cp, org_id, &key, session, harness_id, agent_id, layer).await?)
+        }
+        None => None,
+    };
+    Ok((key, definition))
+}
+
+/// `org_id`'s config delivered to its data plane: a no-op when the
+/// dispatcher already did, so the data plane holds the agent revision a
+/// session is about to run.
+async fn delivered(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
+    let org = cp
+        .db
+        .dp_org(org_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("org {org_id} left its data plane"))?;
+    if org.delivered_version < org.version || !org.enabled {
+        let epoch = cp.db.dp_epoch().await?;
+        outbox::deliver(cp, &org, epoch).await?;
+    }
+    Ok(())
+}
+
+/// Send `session` what it runs now, after its agent, a harness or an org
+/// default was edited: v1 read its agent afresh every turn, so a v2
+/// session runs the edit from its next turn (the data plane's `definition`
+/// command; a turn under way finishes on what it started with). Its own
+/// settings are read back from its record, as a move reads them. Whether
+/// its next turn runs something new; a session not on a data plane, or
+/// gone, is left alone.
+pub async fn redefine(cp: &ControlPlane, org_id: i64, session: SessionId) -> anyhow::Result<bool> {
+    let Some(plane) = super::session_plane::SessionPlane::with(cp, org_id, session).await? else {
+        return Ok(false);
+    };
+    let Some(row) = cp.db.get_session(org_id, session).await? else {
+        return Ok(false);
+    };
+    let harness_id = match row.harness_id {
+        Some(harness_id) => harness_id,
+        None => crate::setup::org_init::base_harness_id(&cp.db, org_id).await?,
+    };
+    let layer = super::moves::layer(&row);
+    let (key, definition) = declaration(
+        cp,
+        org_id,
+        session,
+        Some(&row),
+        harness_id,
+        row.agent_id,
+        layer,
+    )
+    .await?;
+    let sandbox = super::sandboxes::pinned(cp, org_id, session).await?;
+    delivered(cp, org_id).await?;
+    let mut body = serde_json::json!({ "agent_ref": key });
+    if let Some(definition) = definition {
+        body["definition"] = definition;
+    }
+    if let Some(sandbox) = sandbox {
+        body["sandbox"] = sandbox;
+    }
+    let reply = plane.command(&session_commands::DEFINITION, &body).await?;
+    Ok(reply["next_turn"].as_bool().unwrap_or(false))
+}
+
+/// [`redefine`] every session of `org_id` running agent key `agent_key`, a
+/// few at a time; how many run something new from their next turn. One
+/// that fails is logged and keeps what it runs until the next edit.
+///
+/// Boxed: publishing an agent starts this, and a redefinition publishes
+/// the agent it reads, so an unboxed future would contain itself.
+pub fn redefine_agent_sessions(
+    cp: ControlPlane,
+    org_id: i64,
+    agent_key: String,
+) -> futures::future::BoxFuture<'static, anyhow::Result<usize>> {
+    use futures::StreamExt as _;
+    Box::pin(async move {
+        let cp = &cp;
+        let sessions = cp.db.dp_agent_sessions(org_id, &agent_key).await?;
+        let changed = futures::stream::iter(sessions)
+            .map(|session| async move {
+                let Ok(id) = session.parse::<SessionId>() else {
+                    return false;
+                };
+                match redefine(cp, org_id, id).await {
+                    Ok(changed) => changed,
+                    Err(error) => {
+                        tracing::warn!(org_id, %session, %error, "an edited agent did not reach a v2 session");
+                        false
+                    }
+                }
+            })
+            .buffer_unordered(8)
+            .filter(|changed| std::future::ready(*changed))
+            .count()
+            .await;
+        Ok(changed)
+    })
+}
+
 /// Create the record `session`'s running session on `org_id`'s data plane.
 /// A v1 org is left alone.
 pub async fn created(
@@ -204,29 +332,21 @@ pub(crate) async fn create_on_plane(
 ) -> anyhow::Result<(String, String)> {
     let Joining {
         initial_files,
-        mut layer,
+        layer,
         importing,
         check,
     } = joining;
     let record = cp.db.get_session(org_id, session).await?;
-    // Only the persisted, server-owned source can attach email tools. A
-    // caller-supplied capability still goes through normal write validation.
-    // Attach after that validation, before the controller replaces the ref
-    // with its own trusted MCP definition and session-token audience.
-    if record.as_ref().is_some_and(|row| row.source == "email") {
-        layer
-            .get_or_insert_with(AgentConfigOverlay::default)
-            .capabilities
-            .push(everruns_contracts::CapabilityRef::new("injected:email"));
-    }
-    let (key, revision) = key_for(&cp.db, org_id, harness_id, agent_id).await?;
-    agent_published(cp, &key, org_id, &revision).await?;
-    let definition = match layer {
-        Some(layer) => {
-            Some(session_definition(cp, org_id, &key, session, harness_id, agent_id, layer).await?)
-        }
-        None => None,
-    };
+    let (key, definition) = declaration(
+        cp,
+        org_id,
+        session,
+        record.as_ref(),
+        harness_id,
+        agent_id,
+        layer,
+    )
+    .await?;
     // Sealed before the config is delivered below, so the data plane holds
     // the sandbox's key when the session first calls it.
     let sandbox = super::sandboxes::pinned(cp, org_id, session).await?;
@@ -239,18 +359,9 @@ pub(crate) async fn create_on_plane(
         if attempt > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(200 * u64::from(attempt))).await;
         }
-        // Up to date first: a no-op when the dispatcher already delivered.
-        let org = cp
-            .db
-            .dp_org(org_id)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("org {org_id} left its data plane"))?;
-        if org.delivered_version < org.version || !org.enabled {
-            let epoch = cp.db.dp_epoch().await?;
-            if let Err(error) = outbox::deliver(cp, &org, epoch).await {
-                last = Some(error);
-                continue;
-            }
+        if let Err(error) = delivered(cp, org_id).await {
+            last = Some(error);
+            continue;
         }
         let new = super::NewSession {
             id: session,

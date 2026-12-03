@@ -664,6 +664,19 @@ impl Database {
         )
     }
 
+    /// The public ids of `org_id`'s v2 sessions that run agent key
+    /// `agent_key`, most recently active first.
+    pub async fn dp_agent_sessions(&self, org_id: i64, agent_key: &str) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT session_id FROM dp_session_summaries
+              WHERE org_id = $1 AND agent_id = $2 ORDER BY last_activity_at DESC",
+        )
+        .bind(org_id)
+        .bind(agent_key)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// v2 sessions of `org_id`, most recently active first.
     pub async fn dp_session_summaries(
         &self,

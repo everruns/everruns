@@ -882,6 +882,7 @@ fn stub(s: &SessionState) -> SessionState {
         agent: s.agent.clone(),
         definition: s.definition.clone(),
         definition_ref: None,
+        next_definition: s.next_definition.clone(),
         created_ms: s.created_ms,
         offloaded: s.flushed(),
         segments: s.segments.clone(),

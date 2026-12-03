@@ -322,3 +322,62 @@ async fn a_model_changed_on_a_running_session_answers_its_next_turn() {
     let next = follow(&fleet, &session, last, "turn.completed").await;
     assert_eq!(answered_by(&next), ["slow-chat"], "{next:?}");
 }
+
+/// An edited agent (the control plane's `definition` command) runs from
+/// the session's next turn, as a v1 turn read its agent afresh: the same
+/// declaration again changes nothing, and a declaration the data plane
+/// would not run is refused like a create of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edited_agent_runs_from_the_sessions_next_turn() {
+    let (fleet, cp) = org_fleet(&[]).await;
+    let session = session(&fleet, &cp).await;
+    fleet.say(&session, "hello").await;
+    let first = follow(&fleet, &session, 0, "turn.completed").await;
+    let last = first.last().unwrap()["sequence"].as_i64().unwrap();
+
+    let mut edited = everruns_agentd_testkit::definition("echo").unwrap();
+    edited["name"] = json!("helper");
+    edited["model"] = json!({ "provider": "llmsim", "model": "slow-chat" });
+    let redefine = |definition: Value| json!({ "agent_ref": "helper", "definition": definition });
+    let (status, sent) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "definition",
+        redefine(edited.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(sent["next_turn"], true, "{sent}");
+    let (status, refused) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "definition",
+        redefine(json!({ "name": "helper", "model": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    fleet.say(&session, "again").await;
+    let next = follow(&fleet, &session, last, "turn.completed").await;
+    // The edited agent answered: its name, and its model's answer (the test
+    // host's `slow-chat` is a simulated model, which names itself
+    // `llmsim-model` in events).
+    let started = next
+        .iter()
+        .find(|event| event["type"] == "turn.started")
+        .unwrap_or_else(|| panic!("{next:?}"));
+    assert_eq!(started["data"]["agent_name"], "helper", "{next:?}");
+    let answer: Vec<_> = next
+        .iter()
+        .filter(|event| event["type"] == "output.message.completed")
+        .map(|event| event["data"]["message"]["content"][0]["text"].clone())
+        .collect();
+    assert_eq!(answer, [json!("Thought about it for a while.")], "{next:?}");
+    // Taken: the same declaration again is the one it runs.
+    let (_, again) = command(&fleet, &cp, ORG, &session, "definition", redefine(edited)).await;
+    assert_eq!(again["next_turn"], false, "{again}");
+}
