@@ -64,6 +64,14 @@ pub enum Command {
     },
     /// Read the authorization tenant through the log, after committed Assign.
     Tenant { session: SessionId },
+    /// The control plane's new declaration of `session`'s agent: its agent,
+    /// a harness or an org default was edited. Held as the session's next
+    /// definition and taken when its next turn starts (`claim`), so a turn
+    /// always finishes on the definition it started with.
+    Redefine {
+        session: SessionId,
+        definition: serde_json::Value,
+    },
     /// Hold `session` closed to messages while the control plane imports a
     /// moved v1 session into it (`on`), or open it once the import is done.
     /// Proposed before the create, so the session never takes a message
@@ -466,6 +474,10 @@ pub struct SessionState {
     /// In a snapshot: the key of `definition` in [`ShardState::definitions`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition_ref: Option<String>,
+    /// The definition the session runs from its next turn
+    /// ([`Command::Redefine`]), until a claim takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_definition: Option<serde_json::Value>,
     pub created_ms: i64,
     /// Events `1..=offloaded` are only in the object store; `events` holds
     /// the rest, in order. A replica unloads an idle session by flushing its
@@ -884,6 +896,22 @@ impl ShardState {
                 },
                 None => self.missing(session),
             },
+            Command::Redefine {
+                session,
+                definition,
+            } => {
+                let Some(state) = self.session_mut(session) else {
+                    return self.missing(session);
+                };
+                if state.placement != Placement::Live {
+                    return Response::Frozen;
+                }
+                let same = definitions::key(&definition) == definitions::key(&state.definition);
+                state.next_definition = (!same).then_some(definition);
+                Response::Value {
+                    value: serde_json::json!({ "next_turn": !same }),
+                }
+            }
             Command::Importing { session, on } => {
                 if on {
                     self.importing.insert(session);

@@ -655,6 +655,10 @@ pub async fn agent_published(
         .package()
         .map_err(|e| anyhow::anyhow!("agent {agent_key} {revision}: {e}"))?;
     let n: u64 = revision.trim_start_matches('r').parse().unwrap_or(1);
+    let held = db
+        .dp_item(org_id, "agent", agent_key)
+        .await?
+        .map(|item| item.revision);
     let mut package = declaration.agent;
     mcp::prepare(cp, org_id, agent_key, &mut package).await?;
     sandboxes::strip(&mut package);
@@ -674,6 +678,24 @@ pub async fn agent_published(
         Some(&change.to_value()),
     )
     .await?;
+    // An edit (a newer revision than the data plane held) reaches the
+    // sessions already running the agent from their next turn, as a v1
+    // turn read its agent afresh. Off the edit's request: an agent may
+    // have thousands of sessions.
+    if held.is_some_and(|held| held < n as i64) {
+        let redefined = sessions::redefine_agent_sessions(cp.clone(), org_id, agent_key.to_owned());
+        let agent_key = agent_key.to_owned();
+        tokio::spawn(async move {
+            match redefined.await {
+                Ok(changed) => {
+                    tracing::info!(org_id, %agent_key, changed, "edited agent sent to its v2 sessions")
+                }
+                Err(error) => {
+                    tracing::warn!(org_id, %agent_key, %error, "edited agent not sent to its v2 sessions")
+                }
+            }
+        });
+    }
     Ok(())
 }
 

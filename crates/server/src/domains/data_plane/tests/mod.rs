@@ -134,6 +134,7 @@ async fn stub() -> (String, Stub) {
         let files = seen.files.get(&session).cloned().unwrap_or_default();
         Json(match (command.as_str(), body["op"].as_str()) {
             ("seed", _) => json!({ "seeded": first_seed }),
+            ("definition", _) => json!({ "next_turn": true }),
             ("fs", Some("snapshot")) if seen.snapshot_refused => {
                 json!({ "result": "failed", "status": 413, "message": "too large" })
             }
@@ -1003,6 +1004,63 @@ async fn a_model_changed_on_a_v2_session_reaches_its_shard() {
             serde_json::from_value(cleared["model"].clone()).expect("a model binding");
         assert_ne!(binding.spec.model, "muse-1.3-changed-later");
     }
+}
+
+/// An edited agent reaches the v2 sessions running it: each is sent what a
+/// create of it would send now, its agent by key and, for one with settings
+/// of its own, its own declaration read back from its record.
+#[tokio::test]
+async fn an_edited_agent_reaches_the_v2_sessions_running_it() {
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let mut ids = Vec::new();
+    for prompt in [None, Some("Answer in French.")] {
+        let mut row = crate::storage::test_database::test_session_row(ORG);
+        row.harness_id = Some(harness);
+        row.system_prompt = prompt.map(str::to_owned);
+        let id = cp.db.create_session(row).await.unwrap().id;
+        let layer =
+            prompt.map(
+                |prompt| everruns_contracts::runtime::config_layer::AgentConfigOverlay {
+                    system_prompt: Some(prompt.to_owned()),
+                    ..Default::default()
+                },
+            );
+        sessions::created(&cp, ORG, id, harness, None, &[], layer)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    // A v1 session of the org is not the data plane's.
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    let v1 = cp.db.create_session(row).await.unwrap().id;
+    assert!(!sessions::redefine(&cp, ORG, v1).await.unwrap());
+
+    let (key, _) = crate::domains::agent_definitions::key_for(&cp.db, ORG, harness, None)
+        .await
+        .unwrap();
+    let changed = sessions::redefine_agent_sessions(cp.clone(), ORG, key.clone())
+        .await
+        .unwrap();
+    assert_eq!(changed, 2);
+    let seen = seen.lock();
+    let sent = |id: &everruns_contracts::typed_id::SessionId| -> Value {
+        seen.commands
+            .iter()
+            .find(|(s, c, _)| s == &id.to_string() && c == "definition")
+            .map(|(_, _, body)| body.clone())
+            .expect("sent its definition")
+    };
+    let plain = sent(&ids[0]);
+    assert_eq!(plain["agent_ref"], key.as_str(), "{plain}");
+    assert!(plain.get("definition").is_none(), "runs its agent: {plain}");
+    let own = sent(&ids[1]);
+    assert_eq!(own["agent_ref"], key.as_str(), "{own}");
+    assert!(
+        own["definition"].to_string().contains("Answer in French."),
+        "its own prompt on top: {own}"
+    );
 }
 
 /// An agent trigger's run on a v2 session goes to the data plane under the

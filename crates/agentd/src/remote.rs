@@ -116,6 +116,9 @@ pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
             Arc::new(serde_json::Value::Null)
         },
         definition_ref: None,
+        // The executor running the session hands its epoch back while one
+        // waits (`SessionState::redefining`).
+        next_definition: s.next_definition.clone(),
         created_ms: s.created_ms,
         offloaded: s.offloaded,
         segments: s.segments.clone(),
@@ -173,6 +176,17 @@ pub fn merge(state: &mut ShardState, session: SessionId, delta: SessionDelta) ->
         // A restore took the session back (`Command::Revert`): the mirror's
         // events past the point are not its history any more.
         if old.branch != new.branch {
+            return false;
+        }
+        // A new definition (`Command::Redefine`, taken at a claim) moves
+        // the build key; a partial view does not carry it.
+        let build = |s: &SessionState| {
+            s.authority
+                .binding
+                .as_ref()
+                .map(|b| b.behavior.agent.clone())
+        };
+        if build(&old) != build(&new) {
             return false;
         }
         new.definition = old.definition;

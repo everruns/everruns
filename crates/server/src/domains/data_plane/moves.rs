@@ -295,7 +295,7 @@ async fn check(
 }
 
 /// The session's own settings, as a layer over its agent.
-fn layer(row: &SessionRow) -> Option<AgentConfigOverlay> {
+pub(crate) fn layer(row: &SessionRow) -> Option<AgentConfigOverlay> {
     let layer = AgentConfigOverlay {
         system_prompt: row
             .system_prompt

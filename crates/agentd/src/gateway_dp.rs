@@ -374,9 +374,33 @@ async fn org_session_command(
         ));
     }
     let session = owned_session(&gateway, &org, &session).await?;
+    let body = if command == session_commands::DEFINITION.name {
+        redefinition(&gateway, &org, session, body).await?
+    } else {
+        body
+    };
     Ok(Json(
         gateway.session_command(session, &command, &body).await?,
     ))
+}
+
+/// The `definition` command's body for the shard: the control plane sends
+/// what a create of the session would (its agent, its own declaration, its
+/// sandbox), prepared and checked as the create is, so a session runs the
+/// same package whether it was created or redefined.
+async fn redefinition(
+    gateway: &Gateway,
+    org: &str,
+    session: everruns_contracts::typed_id::SessionId,
+    mut body: serde_json::Value,
+) -> Result<serde_json::Value, ApiError> {
+    body["id"] = serde_json::json!(session);
+    let body: OrgSession = serde_json::from_value(body)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("definition: {e}")))?;
+    let (package, _) = prepared(gateway, org, &body).await?;
+    crate::host::package(&package)
+        .map_err(|error| (StatusCode::BAD_REQUEST, format!("agent: {error}")))?;
+    Ok(serde_json::json!({ "definition": package }))
 }
 
 /// `GET /dp/v1/orgs/{org}/sessions/{session}/{read}`: one of

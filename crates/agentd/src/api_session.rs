@@ -89,6 +89,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/sessions/{session}/activate", post(activate))
         .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
         .route("/shard/sessions/{session}/model", post(set_model))
+        .route("/shard/sessions/{session}/definition", post(redefine))
         .with_state(node)
 }
 
@@ -294,6 +295,30 @@ async fn seed(
 }
 
 #[derive(Deserialize)]
+struct Redefine {
+    /// The package the gateway prepared, as a create's
+    /// (`gateway_dp::prepared`).
+    definition: Value,
+}
+
+/// The session's agent, harness or org defaults were edited: the control
+/// plane's new declaration, run from the session's next turn
+/// (`Command::Redefine`). `next_turn` is false when it is the one the
+/// session already runs.
+async fn redefine(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Json(body): Json<Redefine>,
+) -> Result<Json<ShardReply>, ApiError> {
+    let id = parse(&session)?;
+    let command = crate::state::Command::Redefine {
+        session: id,
+        definition: body.definition,
+    };
+    Ok(Json(proposed(&node, command).await?))
+}
+
+#[derive(Deserialize)]
 struct SetModel {
     model: everruns_contracts::ModelBinding,
 }
@@ -394,13 +419,19 @@ pub(crate) async fn platform(
     id: SessionId,
     action: crate::platform::Op,
 ) -> Result<ShardReply, ApiError> {
-    use crate::state::{Command, Response};
+    use crate::state::Command;
     let command = Command::Platform {
         session: id,
         action,
         now_ms: crate::node::now_ms(),
         seed: everruns_contracts::typed_id::EventId::new(),
     };
+    proposed(node, command).await
+}
+
+/// Propose `command`, its outcome as a [`ShardReply`].
+async fn proposed(node: &Node, command: crate::state::Command) -> Result<ShardReply, ApiError> {
+    use crate::state::Response;
     Ok(match node.propose(command).await {
         Ok((Response::Value { value }, _)) => ShardReply::Ok { value },
         Ok((Response::Ok, _)) => ShardReply::Ok {
