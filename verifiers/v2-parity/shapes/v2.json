@@ -903,7 +903,22 @@
       "outcome": "compiles"
     },
     "mcp:declared_catalog_service": {
-      "outcome": "refused: package: Configuration error: mcpServers.crm.oauth_provider_id: use a catalog name instead of a resource ID"
+      "definition": {
+        "display_name": "shape-catalog-mcp",
+        "instructions": "You are helpful.\n\nHelp.",
+        "mcpServers": {
+          "crm": {
+            "actsAs": "service",
+            "auth_mode": "oauth",
+            "oauth_provider_id": "mcp_oauth_<id>",
+            "type": "http",
+            "url": "https://crm.example/mcp"
+          }
+        },
+        "name": "shape-catalog-mcp",
+        "schema_version": 1
+      },
+      "outcome": "compiles"
     },
     "mcp:declared_inline": {
       "definition": {
