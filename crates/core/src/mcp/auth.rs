@@ -60,6 +60,22 @@ pub trait McpAuthProvider: Send + Sync {
         &self,
         request: &McpAuthRequest<'_>,
     ) -> anyhow::Result<Option<McpCredential>>;
+
+    /// The sign-in a person must give before `request`'s server accepts a
+    /// call, when this provider resolves its credential from a grant only a
+    /// person can create (the agent's own login, or the turn's person's).
+    ///
+    /// Decision: a host whose connection resolver cannot mark a missing grant
+    /// in advance (the data plane resolves grants per call) still owes the
+    /// person the same Connect card the control plane's worker shows. The
+    /// executor asks this after the server rejects the call, and for the
+    /// `sign_in_required` placeholder, instead of reporting a bare 401.
+    fn sign_in_required(
+        &self,
+        _request: &McpAuthRequest<'_>,
+    ) -> Option<everruns_contracts::ConnectionRequired> {
+        None
+    }
 }
 
 /// Provider that never returns a credential. Used for `auth_mode = None`

@@ -15,6 +15,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Check, LinkIcon, X } from "lucide-react";
 import { useConnectionProviders } from "@/hooks/use-user-connections";
+import { useSession } from "@/hooks/use-sessions";
 import { ApiKeyDialog } from "@/components/connections/api-key-dialog";
 import { ProviderIcon } from "@/components/connections/provider-icon";
 import { submitToolResults } from "@/lib/api/sessions";
@@ -58,8 +59,22 @@ export function SetupConnectionToolCall({
   // Only MCP OAuth providers use the popup authorize flow; GitHub/other OAuth
   // providers have their own dedicated connection flow.
   const isOAuth = providerInfo?.connection_type === "oauth" && provider.startsWith("mcp_oauth_");
-  const safeSetupUrl = sanitizeReturnTo(setupUrl);
-  const hasStructuredSetup = (subject === "agent" || subject === "user") && setupUrl != null;
+  // A data-plane host does not know the agent's id, so an agent sign-in can
+  // arrive without a route: it is signed in on the session agent's MCP tab.
+  const needsAgentRoute = subject === "agent" && setupUrl == null;
+  const { data: session, isLoading: sessionLoading } = useSession(
+    needsAgentRoute ? sessionId : undefined,
+  );
+  const agentRoutePending = needsAgentRoute && sessionLoading;
+  const resolvedSetupUrl =
+    setupUrl ??
+    (needsAgentRoute && !agentRoutePending
+      ? session?.agent_id
+        ? `/agents/${encodeURIComponent(session.agent_id)}?tab=mcp`
+        : "/agents"
+      : undefined);
+  const safeSetupUrl = sanitizeReturnTo(resolvedSetupUrl);
+  const hasStructuredSetup = subject === "agent" || (subject === "user" && setupUrl != null);
   const providerCanOpenDialog =
     isOAuth || (providerInfo?.connection_type === "api_key" && providerInfo.form_schema != null);
   const providerLookupPending = !hasStructuredSetup && !providerInfo && providersLoading;
@@ -89,7 +104,11 @@ export function SetupConnectionToolCall({
       await submitToolResults(sessionId, [
         {
           tool_call_id: toolCallId,
-          result: { connected: true, provider, ...(subject ? { subject } : {}) },
+          result: {
+            connected: true,
+            provider,
+            ...(subject ? { subject } : {}),
+          },
         },
       ]);
       setStatus("connected");
@@ -189,9 +208,11 @@ export function SetupConnectionToolCall({
           <p className="text-xs text-muted-foreground">
             {hasStructuredSetup
               ? setupDescription
-              : ui("Connect your {value0} account to continue", { value0: displayName })}
+              : ui("Connect your {value0} account to continue", {
+                  value0: displayName,
+                })}
           </p>
-          {hasStructuredSetup && !safeSetupUrl && (
+          {hasStructuredSetup && !safeSetupUrl && !agentRoutePending && (
             <p className="mt-1 text-xs text-destructive">{ui("The setup link is unavailable.")}</p>
           )}
           {submissionError && <p className="mt-1 text-xs text-destructive">{submissionError}</p>}

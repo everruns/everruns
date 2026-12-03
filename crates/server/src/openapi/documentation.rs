@@ -471,6 +471,7 @@ fn agent_summary(id: &str) -> Option<&'static str> {
         "agent_api_list_events" => "Read events",
         "agent_api_stream_events" => "Stream events",
         "agent_api_answer_questions" => "Answer questions",
+        "agent_api_answer_secret" => "Enter a secret",
         "agent_api_submit_tool_approvals" => "Approve tool calls",
         "agent_api_cancel" => "Cancel a turn",
         "agent_api_add_reaction" => "Add a reaction",

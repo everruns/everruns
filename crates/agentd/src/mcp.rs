@@ -635,6 +635,54 @@ pub struct AgentMcpAuth {
 
 #[async_trait::async_trait]
 impl McpAuthProvider for AgentMcpAuth {
+    /// Who must sign in when a server rejects a call for want of a grant.
+    /// The agent's own login is its managers' to give (the console fills in
+    /// the agent's MCP tab); the turn's person's is theirs, in Connections.
+    fn sign_in_required(
+        &self,
+        request: &McpAuthRequest<'_>,
+    ) -> Option<everruns_contracts::ConnectionRequired> {
+        use everruns_contracts::{ConnectionRequired, ConnectionRequiredSubject};
+        // The agent's own login is its `mcp_oauth` connection; the server's
+        // name stands in where the binding names none.
+        let agent = || ConnectionRequired {
+            provider: self
+                .bindings
+                .oauth
+                .get(request.server_name)
+                .cloned()
+                .unwrap_or_else(|| request.server_name.to_string()),
+            subject: Some(ConnectionRequiredSubject::Agent),
+            setup_url: None,
+        };
+        let person = |provider: &str| {
+            ConnectionRequired::with_setup(
+                provider,
+                ConnectionRequiredSubject::User,
+                "/settings/connections",
+            )
+        };
+        if self.bindings.oauth.contains_key(request.server_name) {
+            return Some(agent());
+        }
+        let grant = self
+            .bindings
+            .per_turn
+            .get(request.server_name)
+            .cloned()
+            .or_else(|| {
+                request.session_id.and_then(|session| {
+                    crate::user_mcp::grant(session, request.server_name, request.server_url)
+                })
+            })?;
+        // `user_or_service` with no usable login at all: the agent's serves
+        // everybody, so its managers are asked (as on the control plane).
+        Some(match grant.acts_as {
+            everruns_core::McpServerActsAs::User => person(&grant.provider),
+            _ => agent(),
+        })
+    }
+
     async fn authorization(
         &self,
         request: &McpAuthRequest<'_>,

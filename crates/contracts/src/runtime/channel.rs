@@ -547,6 +547,66 @@ pub trait ChannelDeliveryAdapter: Send + Sync {
     fn app_views(&self) -> Option<&dyn ChannelAppViewSurface> {
         None
     }
+
+    /// Sign-in prompts, when the platform can show one: a tool call stopped
+    /// because an MCP server or connection needs someone to sign in. `None`,
+    /// the default, leaves it to the agent's reply.
+    fn connections(&self) -> Option<&dyn ChannelConnectionPrompt> {
+        None
+    }
+}
+
+/// Who must sign in for a [`ConnectionPrompt`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionPromptSubject {
+    /// The agent's own login: someone who manages the agent signs it in.
+    Agent,
+    /// The person in the conversation connects their own account.
+    User,
+}
+
+/// A tool call that stopped for want of a sign-in, as a channel shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionPrompt {
+    /// The server or service, as people know it (an MCP server's name).
+    pub server: String,
+    /// The connection provider the sign-in is for.
+    pub provider: String,
+    /// Who must sign in.
+    pub subject: ConnectionPromptSubject,
+    /// Console-relative route where the sign-in is done, when the tool named
+    /// one. A channel makes it absolute against the console's address.
+    pub setup_url: Option<String>,
+}
+
+impl ConnectionPrompt {
+    /// The prompt as plain text, for a platform that cannot draw a button.
+    pub fn text(&self) -> String {
+        match self.subject {
+            ConnectionPromptSubject::Agent => format!(
+                "`{}` needs to be signed in again. Someone who manages this agent can do it on \
+                 the agent's MCP tab in Everruns.",
+                self.server
+            ),
+            ConnectionPromptSubject::User => format!(
+                "`{}` is not connected for you. Connect your account in Everruns (Settings, \
+                 Connections), then ask again.",
+                self.server
+            ),
+        }
+    }
+}
+
+/// Shows a sign-in prompt in a conversation. The person signs in in their
+/// browser and asks again; no answer path is needed here.
+#[async_trait]
+pub trait ChannelConnectionPrompt: Send + Sync {
+    async fn prompt(
+        &self,
+        session_id: SessionId,
+        prompt: &ConnectionPrompt,
+        context: &DeliveryContext,
+    ) -> DeliveryResult;
 }
 
 /// A view an MCP server shipped for a tool call (MCP Apps), as a channel

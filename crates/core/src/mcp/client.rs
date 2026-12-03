@@ -93,20 +93,34 @@ impl McpClient {
         }
     }
 
+    fn auth_request<'a>(&self, connection: &'a McpConnection) -> McpAuthRequest<'a> {
+        McpAuthRequest {
+            server_name: &connection.name,
+            server_url: match &connection.endpoint {
+                McpEndpoint::Http { url, .. } => Some(url.as_str()),
+                #[cfg(feature = "mcp-stdio")]
+                _ => None,
+            },
+            auth_mode: connection.auth_mode.clone(),
+            oauth_provider_id: connection.oauth_provider_id.as_deref(),
+            session_id: self.session,
+        }
+    }
+
     async fn credential(&self, connection: &McpConnection) -> Result<Option<McpCredential>> {
         self.auth
-            .authorization(&McpAuthRequest {
-                server_name: &connection.name,
-                server_url: match &connection.endpoint {
-                    McpEndpoint::Http { url, .. } => Some(url.as_str()),
-                    #[cfg(feature = "mcp-stdio")]
-                    _ => None,
-                },
-                auth_mode: connection.auth_mode.clone(),
-                oauth_provider_id: connection.oauth_provider_id.as_deref(),
-                session_id: self.session,
-            })
+            .authorization(&self.auth_request(connection))
             .await
+    }
+
+    /// The sign-in `connection`'s server needs from a person, when the auth
+    /// provider resolves its credential from a person-given grant
+    /// ([`McpAuthProvider::sign_in_required`]).
+    pub fn sign_in_required(
+        &self,
+        connection: &McpConnection,
+    ) -> Option<everruns_contracts::ConnectionRequired> {
+        self.auth.sign_in_required(&self.auth_request(connection))
     }
 
     /// Discover the tools a server exposes via `tools/list`.

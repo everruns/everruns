@@ -3029,6 +3029,109 @@
         }
       }
     },
+    "/v1/channels/{channel_id}/sessions/{session_id}/secret-answer": {
+      "post": {
+        "tags": [
+          "agent-execution"
+        ],
+        "summary": "Enter a secret",
+        "description": "Answer a secret question in a published Work Chat: store the value as the session secret the question names, then answer the question with a reference to it. Only a person signed in to the chat may call it.",
+        "operationId": "agent_api_answer_secret",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "description": "work_chat channel ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Session ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored and the turn resumed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionAnswersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a secret question, or an empty value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a person in a Work Chat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel, session or pending question not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not waiting, or already answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentCredential": []
+          }
+        ],
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agent-api",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/channels/{channel_id}/sessions/{session_id}/settings": {
       "post": {
         "tags": [
@@ -4913,6 +5016,114 @@
           "support": "preview"
         },
         "x-superseded-by": "agent_api_answer_questions"
+      }
+    },
+    "/v1/e/{channel_id}/sessions/{session_id}/secret-answer": {
+      "post": {
+        "tags": [
+          "agent-execution"
+        ],
+        "summary": "Enter a secret",
+        "description": "Answer a secret question in a published Work Chat: store the value as the session secret the question names, then answer the question with a reference to it. Only a person signed in to the chat may call it.",
+        "operationId": "agent_api_answer_secret_legacy",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "description": "work_chat channel ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Session ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored and the turn resumed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionAnswersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a secret question, or an empty value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a person in a Work Chat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel, session or pending question not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not waiting, or already answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true,
+        "security": [
+          {
+            "AgentCredential": []
+          }
+        ],
+        "x-deprecation": {
+          "migration": "Use the canonical channel route. The legacy alias remains available; no removal date has been announced."
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agent-api",
+          "support": "preview"
+        },
+        "x-superseded-by": "agent_api_answer_secret"
       }
     },
     "/v1/e/{channel_id}/sessions/{session_id}/settings": {
@@ -43300,6 +43511,16 @@
           "pinned": {
             "type": "boolean"
           },
+          "sign_in_needed": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SignInNeededView"
+            },
+            "description": "Sign-ins the latest turn stopped on: an MCP server or connection\nnobody is signed in to. Only `GET …/sessions/{id}` reads it. A\npublished chat shows a Connect button for `subject: user`\n(`POST /v1/virtual-users/me/connections/{provider}/authorize`)."
+          },
           "status": {
             "type": "string",
             "description": "`started`, `active`, `idle`, `waitingforinput` or `failed`.",
@@ -80746,6 +80967,30 @@
           }
         }
       },
+      "SecretAnswerRequest": {
+        "type": "object",
+        "description": "Body of `POST …/sessions/{id}/secret-answer`.",
+        "required": [
+          "tool_call_id",
+          "question_id",
+          "value"
+        ],
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "description": "The secret question's `id`."
+          },
+          "tool_call_id": {
+            "type": "string",
+            "description": "The `ask_user` call that asked."
+          },
+          "value": {
+            "type": "string",
+            "description": "The credential. Stored encrypted as the session secret the question\nnames; never returned, never written to an event or a tool result."
+          }
+        },
+        "additionalProperties": false
+      },
       "SecretAuth": {
         "oneOf": [
           {
@@ -83281,6 +83526,37 @@
           "Idempotent",
           "AtMostOnce"
         ]
+      },
+      "SignInNeededView": {
+        "type": "object",
+        "description": "A sign-in the latest turn needed.",
+        "required": [
+          "server",
+          "subject",
+          "provider"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "The connection provider the sign-in is for."
+          },
+          "server": {
+            "type": "string",
+            "description": "The MCP server or service, as people know it."
+          },
+          "subject": {
+            "type": "string",
+            "description": "`agent`: someone who manages the agent signs its own login in again.\n`user`: the person in the conversation connects their own account.",
+            "example": "user"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absolute console page where the sign-in is done. Left out for a\npublished chat's consumer, who has no console account."
+          }
+        }
       },
       "SimulatedUser": {
         "type": "object",

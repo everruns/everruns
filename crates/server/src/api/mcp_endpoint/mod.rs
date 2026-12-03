@@ -1263,6 +1263,13 @@ async fn tool_session_get_status(
             "ts": e["ts"],
         })).collect::<Vec<_>>()
     });
+    if let serde_json::Value::Object(needs) =
+        session_status::needs_from_person(session_id, org, state).await
+    {
+        for (key, value) in needs {
+            result[key] = value;
+        }
+    }
     link_builder(state).decorate_value_links(&mut result);
     pretty_json(&result)
 }

@@ -304,7 +304,7 @@ async fn load(
         "mcp_servers": servers,
         "skipped_mcp_servers": skipped,
         "note": match (skills.is_empty(), servers.is_empty()) {
-            (_, false) => "Loaded. Its skills are listed now (list_skills); its MCP tools arrive with your next turn. A server that signs in as the person asks them to sign in on first use.",
+            (_, false) => "Loaded. Its skills are listed now (list_skills); its MCP tools arrive with your next turn. If a server's only tool is sign_in_required, it needs a sign-in first: for a server that signs in as `user`, the person connects their own account in Everruns (Settings, Connections; in a published chat, the Connect button under your reply); otherwise someone who manages this agent signs it in on the agent's MCP tab. Tell the person which, then continue once they have.",
             (false, true) => "Loaded. Its skills are listed now (list_skills).",
             (true, true) => "Loaded, but it brings no skills or MCP servers this agent can use.",
         },

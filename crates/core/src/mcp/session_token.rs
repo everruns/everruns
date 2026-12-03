@@ -276,6 +276,16 @@ impl SessionTokenAuthProvider {
 
 #[async_trait]
 impl McpAuthProvider for SessionTokenAuthProvider {
+    fn sign_in_required(
+        &self,
+        request: &McpAuthRequest<'_>,
+    ) -> Option<everruns_contracts::ConnectionRequired> {
+        // Session-token servers never need a person's sign-in.
+        (request.auth_mode != McpServerAuthMode::SessionToken)
+            .then(|| self.inner.sign_in_required(request))
+            .flatten()
+    }
+
     async fn authorization(&self, request: &McpAuthRequest<'_>) -> Result<Option<McpCredential>> {
         if request.auth_mode != McpServerAuthMode::SessionToken {
             return self.inner.authorization(request).await;
