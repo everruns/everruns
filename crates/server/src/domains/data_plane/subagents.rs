@@ -20,6 +20,12 @@
 //! - A child names its agent by the id it has here, except a child of its
 //!   parent's own agent: the shard names that agent and its harness by the
 //!   Engine's session-local ids, and the record takes the parent's instead.
+//! - A detached peer (`origin.detached`) is recorded as a v1 detached spawn
+//!   is: no parent, source `api`, fork lineage to the session that spawned
+//!   it, and that session as its budget root, so its spend still counts
+//!   against the spawner's root (TM-DOS-030). It is owned as its spawner is.
+//!   The spawn itself was authorized before the shard started it
+//!   ([`authorize_creation`]).
 //! - A parent not recorded yet holds the record back rather than drop it: a
 //!   grandchild started on one shard can reach the feed before its parent,
 //!   a child of another shard, does (codex review, 2026-11-24). The record
@@ -125,7 +131,13 @@ pub async fn record(
             child.uuid(),
             CreateSessionRow {
                 org_id,
-                source: crate::domains::sessions::record::SessionSource::Subagent,
+                // A v1 detached spawn is created without a parent, so as an
+                // `api` session (`sessions::commands::create`).
+                source: if origin.detached {
+                    crate::domains::sessions::record::SessionSource::Api
+                } else {
+                    crate::domains::sessions::record::SessionSource::Subagent
+                },
                 harness_id: Some(harness_id),
                 agent_id,
                 virtual_user_id: parent_row.virtual_user_id,
@@ -134,11 +146,15 @@ pub async fn record(
                 resolved_owner_user_id: parent_row.resolved_owner_user_id,
                 title: origin.title.clone(),
                 locale: origin.locale.clone(),
-                parent_session_id: Some(parent),
+                parent_session_id: (!origin.detached).then_some(parent),
+                budget_root_session_id: origin.detached.then_some(parent),
                 ..CreateSessionRow::default()
             },
         )
         .await?;
+    if origin.detached {
+        cp.db.set_session_fork_lineage(child, parent, None).await?;
+    }
     // Pinned as a v1 subagent's create pins it. A sandbox that cannot be
     // resolved (no account for its provider) must not stall the feed: the
     // child then runs without one, as the shard started it.
@@ -241,8 +257,14 @@ pub async fn sandbox(
     }
     // A record already there is another session's id, or this child's
     // from an earlier try: only a child of this parent is answered.
+    let detached = params["detached"].as_bool() == Some(true);
     if let Some(existing) = ctx.db.get_session(org_id, child_id).await?
-        && existing.parent_session_id != Some(parent_id)
+        && (if detached {
+            existing.parent_session_id.is_some()
+                || existing.forked_from_session_id != Some(parent_id)
+        } else {
+            existing.parent_session_id != Some(parent_id)
+        })
     {
         return Ok(refused(
             Kind::NotFound,
@@ -251,6 +273,7 @@ pub async fn sandbox(
     }
     let origin = SubagentOrigin {
         parent_session_id: parent.to_owned(),
+        detached,
         harness_id: harness.to_owned(),
         agent_id: params["agent_id"].as_str().map(str::to_owned),
         title: params["title"].as_str().map(str::to_owned),
@@ -268,4 +291,74 @@ pub async fn sandbox(
     Ok(super::calls::Answer::Value(
         serde_json::json!({ "sandbox": entry }),
     ))
+}
+
+/// The platform commands server's `authorize_session_creation` operation:
+/// may the session `params` names start a detached peer, and against which
+/// budget root. The checks a v1 worker's `AuthorizeSessionCreation` makes:
+/// the person behind the turn (`input_message_id`, its invocation recorded
+/// from the token's person first, `calls::record_turn`) must hold
+/// `session.manage` with their current role; a turn no person opened is
+/// refused. The answer is the session's root, which the detached peer's
+/// caps and spend are counted against (THREAT[TM-AUTHZ-014][TM-DOS-030]).
+pub async fn authorize_creation(
+    cp: &ControlPlane,
+    ctx: &crate::domains::common::Ctx,
+    params: &serde_json::Value,
+) -> anyhow::Result<super::calls::Answer> {
+    use everruns_internal_protocol::proto::command_error::Kind;
+    let org_id = ctx.org_id();
+    let refused = |kind: Kind, message: &str| super::calls::Answer::Error {
+        kind: kind as i32,
+        message: message.to_owned(),
+    };
+    let Some(session) = params["session_id"]
+        .as_str()
+        .and_then(|id| id.parse::<SessionId>().ok())
+    else {
+        return Ok(refused(Kind::BadRequest, "Invalid session_id"));
+    };
+    let row = if super::sessions::runs_on_data_plane(cp, org_id, session).await? {
+        ctx.db.get_session(org_id, session).await?
+    } else {
+        None
+    };
+    let Some(row) = row else {
+        return Ok(refused(Kind::NotFound, "Session not found"));
+    };
+    let user = match params["input_message_id"]
+        .as_str()
+        .and_then(super::calls::input_message)
+    {
+        Some(message) => {
+            ctx.db
+                .runtime_invocation_management_user(row.id, message.uuid())
+                .await?
+        }
+        None => None,
+    };
+    let Some(user) = user else {
+        return Ok(refused(
+            Kind::Forbidden,
+            crate::worker_link::NO_PERSON_REFUSAL,
+        ));
+    };
+    let caller = match crate::auth::caller_resolution::caller_for_user(&ctx.db, org_id, user).await
+    {
+        Ok(caller) => caller,
+        Err(error) => {
+            // THREAT[TM-API-005]: a server-side diagnostic; the shard only
+            // needs the decision.
+            tracing::error!(%error, org_id, %session, "Failed to resolve session owner");
+            return Ok(refused(Kind::Forbidden, "Failed to resolve session owner"));
+        }
+    };
+    if let Err(error) = crate::domains::sessions::SESSION_MANAGE
+        .evaluate_with(ctx.permission_resolver.as_ref(), &caller)
+    {
+        return Ok(refused(Kind::Forbidden, &error.message));
+    }
+    Ok(super::calls::Answer::Value(serde_json::json!({
+        "budget_root_session_id": row.root_session_id.unwrap_or(row.id).to_string(),
+    })))
 }

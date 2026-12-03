@@ -15,6 +15,7 @@ fn unstorable(index: u64) -> FeedRecord {
             session_id: everruns_contracts::typed_id::SessionId::new().to_string(),
             origin: SubagentOrigin {
                 parent_session_id: everruns_contracts::typed_id::SessionId::new().to_string(),
+                detached: false,
                 harness_id: "not-a-harness-id".into(),
                 agent_id: None,
                 title: None,

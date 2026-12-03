@@ -262,6 +262,7 @@ fn a_subagent_is_reported_once_with_its_create() {
     let (mut state, session) = session();
     let origin = SubagentOrigin {
         parent_session_id: SessionId::new().to_string(),
+        detached: false,
         harness_id: "harness".into(),
         agent_id: None,
         title: Some("Researcher".into()),

@@ -16,6 +16,7 @@ async fn a_shards_subagent_gets_a_record_under_its_parent() {
     let parent = cp.db.create_session(row).await.unwrap();
     let origin = SubagentOrigin {
         parent_session_id: parent.id.to_string(),
+        detached: false,
         harness_id: harness.to_string(),
         agent_id: None,
         title: Some("Researcher".into()),
@@ -92,6 +93,7 @@ async fn a_grandchild_that_arrives_before_its_parent_waits_for_it() {
         .unwrap();
     let origin = |parent: SessionId| SubagentOrigin {
         parent_session_id: parent.to_string(),
+        detached: false,
         harness_id: harness.to_string(),
         agent_id: None,
         title: None,
@@ -141,6 +143,7 @@ async fn a_child_of_its_parents_own_agent_runs_the_parents_agent() {
 
     let origin = SubagentOrigin {
         parent_session_id: parent.id.to_string(),
+        detached: false,
         harness_id: everruns_contracts::typed_id::HarnessId::new().to_string(),
         agent_id: Some(everruns_contracts::typed_id::AgentId::new().to_string()),
         title: Some("Color check".into()),
@@ -277,6 +280,7 @@ async fn a_child_of_another_agent_gets_its_own_pinned_sandbox() {
     // The feed's record of it later changes nothing.
     let origin = SubagentOrigin {
         parent_session_id: parent.id.to_string(),
+        detached: false,
         harness_id: harness.to_string(),
         agent_id: Some(developer.to_string()),
         title: Some("Developer".into()),
@@ -307,4 +311,48 @@ async fn a_child_of_another_agent_gets_its_own_pinned_sandbox() {
         matches!(answer, Answer::Error { kind: 3, .. }),
         "{answer:?}"
     );
+}
+
+/// A detached peer a shard starts is recorded as a v1 detached spawn is:
+/// no parent, `api` source, lineage to its spawner, and the spawner's root
+/// as its own, so its spend still counts against that root.
+#[tokio::test]
+async fn a_detached_peer_is_recorded_without_a_parent_under_its_spawners_root() {
+    let (cp, _, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    let spawner = cp.db.create_session(row).await.unwrap();
+    sessions::created(&cp, ORG, spawner.id, harness, None, &[], None)
+        .await
+        .unwrap();
+    let origin = SubagentOrigin {
+        parent_session_id: spawner.id.to_string(),
+        detached: true,
+        harness_id: harness.to_string(),
+        agent_id: None,
+        title: Some("Watcher".into()),
+        locale: None,
+    };
+    let peer = SessionId::new();
+    subagents::record(
+        &cp,
+        ORG,
+        &peer.to_string(),
+        &origin,
+        chrono::Utc::now().timestamp_millis(),
+    )
+    .await
+    .unwrap();
+
+    let record = cp.db.get_session(ORG, peer).await.unwrap().unwrap();
+    assert_eq!(record.parent_session_id, None, "a peer, not a child");
+    assert_eq!(record.forked_from_session_id, Some(spawner.id));
+    assert_eq!(
+        record.root_session_id.unwrap_or(record.id),
+        spawner.root_session_id.unwrap_or(spawner.id),
+        "its spend counts against the spawner's root"
+    );
+    assert_eq!(record.source, "api");
+    assert!(sessions::runs_on_data_plane(&cp, ORG, peer).await.unwrap());
 }
