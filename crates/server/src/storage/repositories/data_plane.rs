@@ -73,6 +73,7 @@ pub struct DpSigningKeyRow {
     pub private_key_encrypted: Vec<u8>,
     pub public_jwk: Value,
     pub retired_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub revoked_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// One settlement as the ledger applies it.
@@ -872,25 +873,47 @@ impl Database {
 
     pub async fn dp_signing_keys(&self) -> Result<Vec<DpSigningKeyRow>> {
         Ok(sqlx::query_as(
-            "SELECT kid, private_key_encrypted, public_jwk, retired_at FROM dp_signing_keys
+            "SELECT kid, private_key_encrypted, public_jwk, retired_at, revoked_at FROM dp_signing_keys
               ORDER BY created_at DESC",
         )
         .fetch_all(&self.pool)
         .await?)
     }
 
-    /// Store a new signing key; a concurrent first key wins and is returned.
+    /// Store a signing key only if none is active.
     pub async fn dp_insert_signing_key(&self, row: &DpSigningKeyRow) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        // Concurrent first use after an emergency revocation must choose one key.
+        sqlx::query("LOCK TABLE dp_signing_keys IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "INSERT INTO dp_signing_keys (kid, private_key_encrypted, public_jwk)
              SELECT $1, $2, $3
-              WHERE NOT EXISTS (SELECT 1 FROM dp_signing_keys WHERE retired_at IS NULL)",
+              WHERE NOT EXISTS (
+                SELECT 1 FROM dp_signing_keys WHERE retired_at IS NULL AND revoked_at IS NULL
+              )",
         )
         .bind(&row.kid)
         .bind(&row.private_key_encrypted)
         .bind(&row.public_jwk)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Retain the record for audit while removing the key from issuance and JWKS.
+    /// Returns false only if the key id does not exist.
+    pub async fn dp_revoke_signing_key(&self, kid: &str) -> Result<bool> {
+        let result = sqlx::query(
+            "UPDATE dp_signing_keys
+                SET retired_at = COALESCE(retired_at, now()), revoked_at = COALESCE(revoked_at, now())
+              WHERE kid = $1",
+        )
+        .bind(kid)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(result.rows_affected() > 0)
     }
 }

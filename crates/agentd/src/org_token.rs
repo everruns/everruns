@@ -3,8 +3,8 @@
 //!
 //! Decisions:
 //! - Checked against the control plane's JWKS, fetched and cached; an
-//!   unknown `kid` refetches (at most every [`REFETCH`]), so a rotated key
-//!   is picked up without a restart and no request calls back otherwise.
+//!   new keys are picked up without a restart. After the remote cache
+//!   expires, verification requires a successful refresh.
 //! - Off unless configured (`AGENTD_JWKS_URL`): a test fleet and the step 6
 //!   suites run open, as before. Configured, every `/v1/sessions` call
 //!   needs a token with the `sessions:write` scope (or `admin`).
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use jsonwebtoken::jwk::JwkSet;
+use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, JwkSet, KeyAlgorithm};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use parking_lot::Mutex;
 
@@ -30,9 +30,9 @@ pub use everruns_contracts::dataplane::OrgTokenClaims;
 pub const SESSIONS: &str = "sessions:write";
 /// The scope that may do anything, including tenantless sessions.
 pub const ADMIN: &str = "admin";
-/// How often an unknown `kid` may refetch the JWKS.
+/// Minimum time between refresh attempts, including failed requests.
 const REFETCH: Duration = Duration::from_secs(10);
-/// How long fetched keys are trusted before they are refetched anyway.
+/// Maximum age of remotely fetched keys used to verify a token.
 const KEYS_FOR: Duration = Duration::from_secs(300);
 /// Clock skew allowed on an org token's expiry, in seconds.
 const LEEWAY_SECS: u64 = 5;
@@ -44,6 +44,7 @@ pub struct OrgTokens {
     data_plane: Option<String>,
     http: reqwest::Client,
     keys: Mutex<Keys>,
+    last_attempt: tokio::sync::Mutex<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -70,31 +71,55 @@ impl OrgTokens {
             data_plane,
             http: reqwest::Client::new(),
             keys: Mutex::default(),
+            last_attempt: tokio::sync::Mutex::new(None),
         }
     }
 
     /// Trust `set` (tests, and a JWKS handed over at start).
     pub fn trust(&self, set: &JwkSet) -> Result<(), String> {
+        self.replace_keys(set, Instant::now())
+    }
+
+    fn replace_keys(&self, set: &JwkSet, fetched: Instant) -> Result<(), String> {
         let mut by_kid = HashMap::new();
         for jwk in &set.keys {
             let Some(kid) = jwk.common.key_id.clone() else {
                 continue;
             };
-            by_kid.insert(kid, DecodingKey::from_jwk(jwk).map_err(|e| e.to_string())?);
+            // During a rollout the issuer can publish keys for newer verifiers.
+            // This verifier accepts Ed25519 signing keys only.
+            if !matches!(jwk.common.key_algorithm, None | Some(KeyAlgorithm::EdDSA))
+                || !matches!(&jwk.algorithm, AlgorithmParameters::OctetKeyPair(key)
+                    if key.curve == EllipticCurve::Ed25519)
+            {
+                continue;
+            }
+            let key = DecodingKey::from_jwk(jwk).map_err(|e| e.to_string())?;
+            if by_kid.insert(kid, key).is_some() {
+                return Err("duplicate org token signing key id".into());
+            }
         }
-        let mut keys = self.keys.lock();
-        keys.by_kid = by_kid;
-        keys.fetched = Some(Instant::now());
+        *self.keys.lock() = Keys {
+            by_kid,
+            fetched: Some(fetched),
+        };
         Ok(())
     }
 
-    async fn fetch(&self) -> Result<(), String> {
-        let Some(url) = &self.jwks_url else {
+    async fn refresh(&self, url: &str, kid: &str) -> Result<(), String> {
+        // Recheck after taking the lock so one fetch serves concurrent requests.
+        let mut last_attempt = self.last_attempt.lock().await;
+        if matches!(self.key(kid), Ok(Some(_)))
+            || last_attempt.is_some_and(|at| at.elapsed() < REFETCH)
+        {
             return Ok(());
-        };
+        }
+        let started = Instant::now();
+        *last_attempt = Some(started);
         let set: JwkSet = self
             .http
             .get(url)
+            .header(axum::http::header::CACHE_CONTROL, "no-cache")
             .timeout(Duration::from_secs(5))
             .send()
             .await
@@ -103,11 +128,18 @@ impl OrgTokens {
             .json()
             .await
             .map_err(|e| e.to_string())?;
-        self.trust(&set)
+        self.replace_keys(&set, started)
     }
 
-    fn key(&self, kid: &str) -> Option<DecodingKey> {
-        self.keys.lock().by_kid.get(kid).cloned()
+    fn key(&self, kid: &str) -> Result<Option<DecodingKey>, ApiError> {
+        let keys = self.keys.lock();
+        if self.jwks_url.is_some() && keys.fetched.is_none_or(|at| at.elapsed() >= KEYS_FOR) {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "org token: signing keys unavailable".into(),
+            ));
+        }
+        Ok(keys.by_kid.get(kid).cloned())
     }
 
     /// The claims of `token`, checked: signature, expiry, data plane.
@@ -119,21 +151,14 @@ impl OrgTokens {
         let kid = header
             .kid
             .ok_or_else(|| unauthorized("the token names no key"))?;
-        let (stale, may_refetch) = {
-            let keys = self.keys.lock();
-            let age = keys.fetched.map(|at| at.elapsed());
-            (
-                age.is_none_or(|a| a >= KEYS_FOR),
-                age.is_none_or(|a| a >= REFETCH),
-            )
-        };
-        if (stale || (self.key(&kid).is_none() && may_refetch))
-            && let Err(error) = self.fetch().await
+        if let Some(url) = &self.jwks_url
+            && !matches!(self.key(&kid), Ok(Some(_)))
+            && let Err(error) = self.refresh(url, &kid).await
         {
             tracing::warn!(%error, "the control plane's keys were not fetched");
         }
         let key = self
-            .key(&kid)
+            .key(&kid)?
             .ok_or_else(|| unauthorized("the token's key is not known"))?;
         let mut validation = Validation::new(Algorithm::EdDSA);
         validation.validate_aud = false;
@@ -216,6 +241,93 @@ pub fn cookie<'a>(headers: &'a axum::http::HeaderMap, name: &str) -> Option<&'a 
 mod tests {
     use super::*;
     use axum::http::{HeaderMap, HeaderValue, header};
+    use axum::response::IntoResponse;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn jwks(include_ed25519: bool) -> JwkSet {
+        let mut keys = vec![serde_json::json!({
+            "kty": "AKP", "alg": "ML-DSA-44", "kid": "future", "pub": "AA",
+        })];
+        if include_ed25519 {
+            keys.push(serde_json::json!({
+                "kty": "OKP", "alg": "EdDSA", "crv": "Ed25519", "kid": "current",
+                "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+            }));
+        }
+        serde_json::from_value(serde_json::json!({ "keys": keys })).unwrap()
+    }
+
+    #[test]
+    fn mixed_jwks_keeps_supported_keys_and_removes_keys_no_longer_published() {
+        let tokens = OrgTokens::new(None, None);
+        tokens.trust(&jwks(true)).unwrap();
+        assert!(tokens.key("current").unwrap().is_some());
+        assert!(tokens.key("future").unwrap().is_none());
+        tokens.trust(&jwks(false)).unwrap();
+        assert!(tokens.key("current").unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn remote_keys_expire_when_jwks_refresh_fails() {
+        let available = Arc::new(AtomicBool::new(false));
+        let app = axum::Router::new()
+            .route("/jwks", axum::routing::get(
+                |axum::extract::State(available): axum::extract::State<Arc<AtomicBool>>| async move {
+                    if available.load(Ordering::Relaxed) {
+                        axum::Json(jwks(false)).into_response()
+                    } else {
+                        StatusCode::SERVICE_UNAVAILABLE.into_response()
+                    }
+                },
+            ))
+            .with_state(available.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let tokens = OrgTokens::new(Some(format!("http://{addr}/jwks")), None);
+        // Start with only the supported key to reproduce the old verifier's behavior.
+        let mut set = jwks(true);
+        set.keys.remove(0);
+        tokens.trust(&set).unwrap();
+        let mut der = hex::decode("302e020100300506032b657004220420").unwrap();
+        der.extend(
+            hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+                .unwrap(),
+        );
+        let mut header = jsonwebtoken::Header::new(Algorithm::EdDSA);
+        header.kid = Some("current".into());
+        let token = jsonwebtoken::encode(
+            &header,
+            &OrgTokenClaims {
+                sub: "user".into(),
+                org: "org".into(),
+                dp: "dp".into(),
+                scope: SESSIONS.into(),
+                iat: 0,
+                exp: 4_102_444_800,
+                jti: "test".into(),
+            },
+            &jsonwebtoken::EncodingKey::from_ed_der(&der),
+        )
+        .unwrap();
+        assert!(tokens.verify(&token).await.is_ok());
+        tokens.keys.lock().fetched = Some(Instant::now() - KEYS_FOR);
+        assert_eq!(
+            tokens.verify(&token).await.unwrap_err().0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        available.store(true, Ordering::Relaxed);
+        assert_eq!(
+            tokens.verify(&token).await.unwrap_err().0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        *tokens.last_attempt.lock().await = Some(Instant::now() - REFETCH);
+        assert_eq!(
+            tokens.verify(&token).await.unwrap_err().0,
+            StatusCode::UNAUTHORIZED
+        );
+        server.abort();
+    }
 
     #[test]
     fn the_org_token_header_wins_then_the_cookie_then_the_bearer() {

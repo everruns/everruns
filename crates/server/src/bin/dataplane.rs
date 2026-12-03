@@ -32,6 +32,7 @@ USAGE:
     everruns-dataplane check-orgs <org_public_id>... [--archived]
     everruns-dataplane settle-moved <org_public_id>...
     everruns-dataplane to-v1 <data_plane_id> [<org_public_id>...]
+    everruns-dataplane revoke-org-signing-key <kid>
 
 `enable` switches an org to a data plane: its new sessions run there. After a
 database restore, run `diff` for every v2 org, resolve what it lists, then
@@ -78,6 +79,11 @@ moved before that left running.
 NDJSON files under `warehouse/<org>/date=.../hour=.../` in the control
 plane's object storage (STORAGE_BLOB_BACKEND=s3).
 
+`revoke-org-signing-key` is for a compromised control-plane signing key.
+It removes the key from JWKS and invalidates org tokens signed by it as
+gateway caches refresh. The control plane creates a replacement on demand.
+Upgrade the control plane, edge and gateways before using this operation.
+
 ENVIRONMENT:
     DATABASE_URL              PostgreSQL connection string (required)
     SECRETS_ENCRYPTION_KEY    The server's secrets key (stores org data keys)
@@ -113,8 +119,21 @@ async fn main() -> Result<()> {
     let pool = sqlx::PgPool::connect(&database_url)
         .await
         .context("could not connect to the database")?;
+    let database = Database::new(pool);
+    // Revocation only needs the database, including during a storage or link outage.
+    if command == "revoke-org-signing-key" {
+        let [_, kid] = args.as_slice() else {
+            anyhow::bail!("revoke-org-signing-key requires exactly one key id");
+        };
+        anyhow::ensure!(
+            database.dp_revoke_signing_key(kid).await?,
+            "unknown signing key {kid}"
+        );
+        println!("revoked org signing key {kid}");
+        return Ok(());
+    }
     let db = Arc::new(
-        StorageBackend::from_database(Database::new(pool))
+        StorageBackend::from_database(database)
             .with_blob_store(everruns_server::storage::blob_store::blob_store_from_env()?),
     );
     let encryption = EncryptionService::from_env().ok().map(Arc::new);
