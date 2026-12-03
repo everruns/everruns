@@ -954,6 +954,57 @@ async fn a_v2_session_with_its_own_model_runs_that_model() {
     assert!(!text.contains(&chosen.uuid().to_string()), "{text}");
 }
 
+/// A model changed on a running v2 session goes to its shard as the binding
+/// the control plane resolves; clearing it sends the agent's own model
+/// again, and a v1 session is left to its record.
+#[tokio::test]
+async fn a_model_changed_on_a_v2_session_reaches_its_shard() {
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let chosen = model(&cp.db, ORG, "muse-1.3-changed-later").await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    let id = cp.db.create_session(row).await.unwrap().id;
+    // Not on the data plane yet: nothing to send.
+    sessions::model_changed(&cp, ORG, id, harness, None, Some(chosen))
+        .await
+        .unwrap();
+    assert!(seen.lock().commands.is_empty());
+
+    sessions::created(&cp, ORG, id, harness, None, &[], None)
+        .await
+        .unwrap();
+    sessions::model_changed(&cp, ORG, id, harness, None, Some(chosen))
+        .await
+        .unwrap();
+    let sent = |seen: &Seen| -> Vec<Value> {
+        seen.commands
+            .iter()
+            .filter(|(s, c, _)| s == &id.to_string() && c == "model")
+            .map(|(_, _, body)| body.clone())
+            .collect()
+    };
+    let bodies = sent(&seen.lock());
+    assert_eq!(bodies.len(), 1);
+    let binding: everruns_contracts::ModelBinding =
+        serde_json::from_value(bodies[0]["model"].clone()).expect("a model binding");
+    assert_eq!(binding.spec.model, "muse-1.3-changed-later");
+    assert!(
+        !bodies[0].to_string().contains(&chosen.uuid().to_string()),
+        "the shard gets the model, not the control plane's id"
+    );
+
+    sessions::model_changed(&cp, ORG, id, harness, None, None)
+        .await
+        .unwrap();
+    // The harness's own model, when it has one; none leaves the shard's.
+    if let Some(cleared) = sent(&seen.lock()).get(1) {
+        let binding: everruns_contracts::ModelBinding =
+            serde_json::from_value(cleared["model"].clone()).expect("a model binding");
+        assert_ne!(binding.spec.model, "muse-1.3-changed-later");
+    }
+}
+
 /// An agent trigger's run on a v2 session goes to the data plane under the
 /// trigger's origin, with an id a retried dispatch repeats; a v1 session is
 /// left to the ordinary path, and a saved script's run carries its script.

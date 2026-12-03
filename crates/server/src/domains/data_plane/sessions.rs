@@ -19,7 +19,10 @@
 //!   with the create rather than published as config, so an org's config
 //!   does not grow with its sessions and every node does not hold every
 //!   session's agent. A v2 session keeps the definition it was created
-//!   with, as every v2 session does (parity gap 4). Its credentials are
+//!   with, as every v2 session does (parity gap 4), except its model: a
+//!   model changed on the session afterwards (`PATCH /v1/sessions/{id}`)
+//!   is sent to its shard as the `model` command ([`model_changed`]),
+//!   which selects it live, as v1 reads the session's model every turn. Its credentials are
 //!   bound under the session's own key (`{agent key}:{session}`), never
 //!   shared with the agent's.
 //! - Its own starter files are taken (step 11.1): the data plane writes
@@ -307,6 +310,40 @@ pub async fn runs_on_data_plane(
         return Ok(false);
     }
     cp.db.dp_session_on_data_plane(&session.to_string()).await
+}
+
+/// A person changed `session`'s model (`model_id`, `None` for its agent's
+/// own again) after it started. On a data plane, the shard selects the
+/// binding the control plane resolves for it, as the create does
+/// ([`session_definition`]), before the record changes: a model the
+/// session cannot reach is refused and the record keeps the old one.
+/// A session not on a data plane, or with no model to resolve, is left
+/// alone; v1 reads the record every turn.
+pub async fn model_changed(
+    cp: &ControlPlane,
+    org_id: i64,
+    session: SessionId,
+    harness_id: HarnessId,
+    agent_id: Option<AgentId>,
+    model_id: Option<everruns_contracts::typed_id::ModelId>,
+) -> anyhow::Result<()> {
+    let Some(plane) = super::session_plane::SessionPlane::with(cp, org_id, session).await? else {
+        return Ok(());
+    };
+    let layers = crate::domains::agent_definitions::resolve_with_model(
+        &cp.db, org_id, harness_id, agent_id, model_id,
+    )
+    .await?;
+    let Some(model) = layers.model else {
+        return Ok(());
+    };
+    plane
+        .command(
+            &session_commands::MODEL,
+            &serde_json::json!({ "model": model }),
+        )
+        .await?;
+    Ok(())
 }
 
 /// An agent trigger's run, when its session may be on a data plane.

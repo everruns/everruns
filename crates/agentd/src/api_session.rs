@@ -88,6 +88,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/sessions/{session}/sender", post(sender))
         .route("/shard/sessions/{session}/activate", post(activate))
         .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
+        .route("/shard/sessions/{session}/model", post(set_model))
         .with_state(node)
 }
 
@@ -286,6 +287,46 @@ async fn seed(
     {
         Ok(seeded) => ShardReply::Ok {
             value: json!({ "seeded": seeded }),
+        },
+        Err(error) => reply_of(error),
+    };
+    Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+struct SetModel {
+    model: everruns_contracts::ModelBinding,
+}
+
+/// Select the model the control plane resolved after a person changed the
+/// session's model (`PATCH /v1/sessions/{id}`). The session's definition is
+/// fixed when it is created, so the change goes through Engine's live model
+/// setting, as a model picked in the chat does: the next model call uses
+/// it, and a provider the session cannot reach is refused, leaving the
+/// current model in place. Selecting the same model again changes nothing.
+async fn set_model(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Json(body): Json<SetModel>,
+) -> Result<Json<ShardReply>, ApiError> {
+    let id = parse(&session)?;
+    let handle = match resume(&node, id).await {
+        Ok(handle) => handle,
+        Err(reply) => return Ok(Json(reply)),
+    };
+    let binding = body.model;
+    // Engine checks the provider is one the session reaches and keeps the
+    // selection in the session's authority configuration, which the
+    // executor running the next turn reads.
+    let reply = match handle
+        .set_model_with_defaults(
+            everruns::Model::on(binding.spec.provider.as_str(), binding.spec.model),
+            binding.request_defaults,
+        )
+        .await
+    {
+        Ok(spec) => ShardReply::Ok {
+            value: json!({ "model": spec.model }),
         },
         Err(error) => reply_of(error),
     };

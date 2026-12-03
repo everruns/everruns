@@ -269,3 +269,56 @@ async fn bench_channel_replies_and_tapped_events() {
     assert!(percentile(&replies, 99) < Duration::from_secs(5));
     assert!(feed_p99 < Duration::from_secs(120));
 }
+
+/// The model that answered a turn, from its `output.message.started`.
+fn answered_by(events: &[Value]) -> Vec<String> {
+    events
+        .iter()
+        .filter(|e| e["type"] == "output.message.started")
+        .filter_map(|e| e["data"]["model"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A model a person changes on a running session (the control plane's
+/// `model` command, from `PATCH /v1/sessions/{id}`) answers its next turn;
+/// a provider the session cannot reach is refused and changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_changed_on_a_running_session_answers_its_next_turn() {
+    let (fleet, cp) = org_fleet(&[]).await;
+    let session = session(&fleet, &cp).await;
+    fleet.say(&session, "hello").await;
+    let first = follow(&fleet, &session, 0, "turn.completed").await;
+    let own = answered_by(&first);
+    assert_eq!(own.len(), 1, "{first:?}");
+    assert_ne!(own[0], "slow-chat", "the agent's own model");
+    let last = first.last().unwrap()["sequence"].as_i64().unwrap();
+
+    let change =
+        |provider: &str, model: &str| json!({ "model": { "provider": provider, "model": model } });
+    let (status, refused) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "model",
+        change("no-such-provider", "x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    let (status, changed) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "model",
+        change("llmsim", "slow-chat"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["model"], "slow-chat", "{changed}");
+
+    fleet.say(&session, "again").await;
+    let next = follow(&fleet, &session, last, "turn.completed").await;
+    assert_eq!(answered_by(&next), ["slow-chat"], "{next:?}");
+}
