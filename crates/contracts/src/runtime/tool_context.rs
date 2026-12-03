@@ -110,6 +110,35 @@ pub enum ToolContextService {
 }
 
 impl ToolContextService {
+    /// Every service, in declaration order.
+    pub const ALL: &'static [ToolContextService] = &[
+        Self::SessionFileSystem,
+        Self::SessionStorageStore,
+        Self::ImageArtifactStore,
+        Self::ProviderCredentialStore,
+        Self::UtilityLlmService,
+        Self::DecisionsService,
+        Self::McpInvoker,
+        Self::EgressService,
+        Self::MessageRetriever,
+        Self::SessionStore,
+        Self::AgentStore,
+        Self::ConnectionResolver,
+        Self::ScheduleStore,
+        Self::SubagentSessionDelegate,
+        Self::LeasedResourceStore,
+        Self::SessionResourceRegistry,
+        Self::SessionTaskRegistry,
+        Self::EventEmitter,
+        Self::CapabilityRegistry,
+        Self::ToolRegistry,
+        Self::OrgId,
+        Self::BudgetChecker,
+        Self::SessionCreationAuthority,
+        Self::SubagentSpawnStore,
+        Self::ReasoningEffortHandle,
+    ];
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::SessionFileSystem => "SessionFileSystem",
@@ -212,6 +241,35 @@ impl ToolContextServices {
             ToolContextService::ReasoningEffortHandle => self.reasoning_effort_handle.is_some(),
         }
     }
+
+    /// What tools built from these services receive, by name ([`wiring`]).
+    pub fn installed(&self) -> Vec<String> {
+        wiring(|service| self.provides(service), &self.extensions)
+    }
+}
+
+/// The names of what a tool context carries: `service:<name>` for each
+/// [`ToolContextService`] provided and `extension:<type>` for each extension,
+/// sorted.
+///
+/// Diagnostics, not a contract: the v2 parity verifier (`verifiers/v2-parity`,
+/// point W1) compares what the v1 worker and agentd hand a turn's tools per
+/// capability, because a service one plane forgets to install shows up only
+/// when a tool needs it in production.
+fn wiring(provides: impl Fn(ToolContextService) -> bool, extensions: &ToolContextExtensions) -> Vec<String> {
+    let mut names: Vec<String> = ToolContextService::ALL
+        .iter()
+        .filter(|service| provides(**service))
+        .map(|service| format!("service:{}", service.name()))
+        .chain(
+            extensions
+                .type_names()
+                .into_iter()
+                .map(|name| format!("extension:{name}")),
+        )
+        .collect();
+    names.sort();
+    names
 }
 
 /// Type-erased bag of host-supplied extension services carried on a
@@ -220,25 +278,52 @@ impl ToolContextServices {
 /// hosted service (EVE-839).
 #[derive(Clone, Default)]
 pub struct ToolContextExtensions {
-    values: Arc<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    values: Arc<HashMap<TypeId, Extension>>,
+}
+
+/// An extension and its type's name (kept for [`ToolContextExtensions::type_names`]).
+#[derive(Clone)]
+struct Extension {
+    name: &'static str,
+    value: Arc<dyn Any + Send + Sync>,
 }
 
 impl ToolContextExtensions {
     /// Insert (or replace) an extension keyed by its concrete type.
     pub fn insert<T: Any + Send + Sync>(&mut self, value: Arc<T>) {
-        Arc::make_mut(&mut self.values).insert(TypeId::of::<T>(), value);
+        Arc::make_mut(&mut self.values).insert(
+            TypeId::of::<T>(),
+            Extension {
+                name: short_type_name(std::any::type_name::<T>()),
+                value,
+            },
+        );
     }
 
     /// Resolve an extension by its concrete type.
     pub fn get<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
         self.values
             .get(&TypeId::of::<T>())
-            .and_then(|value| value.clone().downcast::<T>().ok())
+            .and_then(|extension| extension.value.clone().downcast::<T>().ok())
+    }
+
+    /// The installed extensions' type names without their module paths,
+    /// sorted (diagnostics, see [`ToolContextServices::installed`]).
+    pub fn type_names(&self) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self.values.values().map(|e| e.name).collect();
+        names.sort_unstable();
+        names
     }
 
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
+}
+
+/// `a::b::Name<c::D>` -> `Name`: the type's own name, stable across module moves.
+fn short_type_name(full: &'static str) -> &'static str {
+    let outer = full.split('<').next().unwrap_or(full);
+    outer.rsplit("::").next().unwrap_or(outer)
 }
 
 impl std::fmt::Debug for ToolContextExtensions {
@@ -429,6 +514,44 @@ pub struct ToolContext {
 }
 
 impl ToolContext {
+    /// Whether this context carries `service`.
+    pub fn provides(&self, service: ToolContextService) -> bool {
+        match service {
+            ToolContextService::SessionFileSystem => self.file_store.is_some(),
+            ToolContextService::SessionStorageStore => self.storage_store.is_some(),
+            ToolContextService::ImageArtifactStore => self.image_store.is_some(),
+            ToolContextService::ProviderCredentialStore => self.provider_credential_store.is_some(),
+            ToolContextService::UtilityLlmService => self.utility_llm_service.is_some(),
+            ToolContextService::DecisionsService => self.decisions.is_some(),
+            ToolContextService::McpInvoker => self.mcp_invoker.is_some(),
+            ToolContextService::EgressService => self.egress_service.is_some(),
+            ToolContextService::MessageRetriever => self.message_retriever.is_some(),
+            ToolContextService::SessionStore => self.session_store.is_some(),
+            ToolContextService::AgentStore => self.agent_store.is_some(),
+            ToolContextService::ConnectionResolver => self.connection_resolver.is_some(),
+            ToolContextService::ScheduleStore => self.schedule_store.is_some(),
+            ToolContextService::SubagentSessionDelegate => self.subagent_delegate.is_some(),
+            ToolContextService::LeasedResourceStore => self.leased_resource_store.is_some(),
+            ToolContextService::SessionResourceRegistry => self.session_resource_registry.is_some(),
+            ToolContextService::SessionTaskRegistry => self.session_task_registry.is_some(),
+            ToolContextService::EventEmitter => self.event_emitter.is_some(),
+            ToolContextService::CapabilityRegistry => self.capability_registry.is_some(),
+            ToolContextService::ToolRegistry => self.tool_registry.is_some(),
+            ToolContextService::OrgId => self.org_id.is_some(),
+            ToolContextService::BudgetChecker => self.budget_checker.is_some(),
+            ToolContextService::SessionCreationAuthority => {
+                self.session_creation_authority.is_some()
+            }
+            ToolContextService::SubagentSpawnStore => self.subagent_spawn_store.is_some(),
+            ToolContextService::ReasoningEffortHandle => self.reasoning_effort_handle.is_some(),
+        }
+    }
+
+    /// What this context carries, by name ([`ToolContextServices::installed`]).
+    pub fn installed(&self) -> Vec<String> {
+        wiring(|service| self.provides(service), &self.extensions)
+    }
+
     /// The virtual-file-store key for this execution, derived from the attached
     /// workspace. Carried through the `SessionFileSystem` trait's `SessionId`
     /// parameter (the store keys by `.uuid()`), so a shared-workspace session
@@ -897,5 +1020,26 @@ impl std::fmt::Debug for ToolContext {
             .field("subagent_nesting_policy", &self.subagent_nesting_policy)
             .field("org_id", &self.org_id)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod wiring_tests {
+    use super::*;
+
+    struct Probe;
+
+    #[test]
+    fn installed_names_services_and_extension_types_without_paths() {
+        let mut services = ToolContextServices {
+            org_id: Some(crate::runtime::typed_id::OrgId::from_seed(1)),
+            ..Default::default()
+        };
+        services.extensions.insert(Arc::new(Probe));
+        assert_eq!(
+            services.installed(),
+            vec!["extension:Probe".to_owned(), "service:OrgId".to_owned()]
+        );
+        assert_eq!(ToolContextService::ALL.len(), 25);
     }
 }

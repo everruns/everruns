@@ -86,6 +86,8 @@ mod turn_loop;
 mod turn_resume;
 mod turn_strategy;
 mod turn_tool_context;
+#[doc(hidden)]
+pub use turn_tool_context::runtime_tool_context_wiring;
 #[cfg(feature = "direct-egress")]
 pub mod web_bot_auth;
 mod workspace;

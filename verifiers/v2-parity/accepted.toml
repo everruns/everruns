@@ -1,0 +1,47 @@
+# Intended differences between the planes (owner, 2026-12-03, decision 3):
+# a W1 or D1 difference counts as matching only when it is listed here with
+# a reason the owner approved. Each entry names what differs exactly, so a
+# new difference is never covered by an old entry.
+#
+# [[accepted]]
+# point = "W1"                 # W1 or D1
+# capability = "platform"      # W1: the capability ("*" for every one)
+# item = "extension:CatalogCommandSource"   # W1: a tool, service:<name> or extension:<type>
+# side = "v1"                  # which plane has it and the other lacks
+# reason = "..."
+# approved = "2026-12-03 owner, project thread"
+
+# Proposed 2026-12-03 from the first W1 run; each passes only once the owner
+# fills `approved`.
+
+[[accepted]]
+point = "W1"
+capability = "(none)"
+item = "extension:SlackActionInvokerExt"
+side = "v1"
+reason = "Slack's tools run in the control plane on v2: the package carries injected:slack (server/src/injected/mod.rs attach), whose context has the v1 invoker; the shard keeps only slack_model_view."
+approved = ""
+
+[[accepted]]
+point = "W1"
+capability = "(none)"
+item = "extension:PoppyInvokerExt"
+side = "v1"
+reason = "Poppy's client tools are served by the control plane (injected hosted::poppy) and run with the v1 invoker there."
+approved = ""
+
+[[accepted]]
+point = "W1"
+capability = "(none)"
+item = "extension:PluginsInvokerExt"
+side = "v1"
+reason = "The plugins tools are served by the control plane (injected hosted::plugins) and run with the v1 invoker there."
+approved = ""
+
+[[accepted]]
+point = "W1"
+capability = "platform"
+item = "extension:CliCommandSourceHandle"
+side = "v1"
+reason = "The shell's everruns builtin takes the forwarding route on v2: the platform_commands injected tool declares the CLI spelling (bashkit installation.rs, agentd platform_calls.rs), so the command tree stays in the control plane."
+approved = ""

@@ -396,6 +396,71 @@ impl everruns::ChatDriver for EyesSim {
     }
 }
 
+/// The v2 parity verifier's wiring probe (`verifiers/v2-parity`, W1): calls
+/// `wiring`, then answers with one JSON line, `{"tools", "registered",
+/// "installed"}`: the tools the turn offered the model, the tools registered
+/// for it (offered or not), and what the `wiring` tool's context carried
+/// (services and extensions, by name).
+struct WiringSim;
+
+#[async_trait::async_trait]
+impl everruns::ChatDriver for WiringSim {
+    async fn chat_completion_stream(
+        &self,
+        endpoint: &everruns::ProviderEndpoint,
+        messages: Vec<everruns_contracts::Message>,
+        config: &everruns::LlmCallConfig,
+    ) -> everruns_contracts::Result<everruns::LlmResponseStream> {
+        use everruns_contracts::MessageRole;
+        // The probe's result, wherever it sits: a capability may add a
+        // message after it (`current_time` stamps the time). A session here
+        // has one turn, so any tool result is this turn's.
+        let turn = match messages.iter().rev().find(|m| m.role == MessageRole::Tool) {
+            Some(last) => {
+                let mut tools: Vec<&str> = config.tools.iter().map(|tool| tool.name()).collect();
+                tools.sort_unstable();
+                let installed: Value =
+                    serde_json::from_str(&last.content.to_text()).unwrap_or(Value::Null);
+                SimTurn::Assistant(
+                    json!({
+                        "tools": tools,
+                        "installed": installed["installed"],
+                        "registered": installed["registered"],
+                    })
+                    .to_string(),
+                )
+            }
+            None => SimTurn::ToolCalls(vec![SimToolCall {
+                name: "wiring".into(),
+                arguments: json!({}),
+                id: None,
+            }]),
+        };
+        everruns_llmsim::LlmSimDriver::new(LlmSimConfig::scripted(vec![turn]))
+            .chat_completion_stream(endpoint, messages, config)
+            .await
+    }
+}
+
+fn wiring_model() -> Model {
+    Model::new("wiring", everruns::Provider::new("llmsim", WiringSim))
+}
+
+/// What this call's context carries (services and extensions, by name).
+fn wiring_tool() -> FunctionTool {
+    FunctionTool::with_context(
+        "wiring",
+        "Report what this tool call's context carries.",
+        json!({ "type": "object", "properties": {} }),
+        |context, _args: Value| async move {
+            Ok::<_, String>(json!({
+                "installed": context.installed(),
+                "registered": context.registered_tools(),
+            }))
+        },
+    )
+}
+
 fn eyes_model() -> Model {
     Model::new("eyes", everruns::Provider::new("llmsim", EyesSim))
 }
@@ -702,6 +767,7 @@ pub fn host() -> StandardHost {
                 "files" => files_model(),
                 "stamp" => stamp_model(),
                 "eyes" => eyes_model(),
+                "wiring" => wiring_model(),
                 "approve" => approve_model("guarded"),
                 "gate" => approve_model("note"),
                 // A plain answer that takes `AGENTD_MODEL_DELAY_MS`: a turn
@@ -722,6 +788,7 @@ pub fn host() -> StandardHost {
         .tool(|| file_tool("stat_file", "Describe a file."))
         .tool(bash_tool)
         .tool(blob_tool)
+        .tool(wiring_tool)
         .egress(std::sync::Arc::new(stub_mcp::StubMcpEgress::over_runtime()))
 }
 
@@ -778,6 +845,9 @@ pub fn definition(name: &str) -> Option<Value> {
         "stamp" => agent("stamp", "Answer.", "stamp", &[]),
         // Says which images and files the person's message showed it.
         "eyes" => agent("eyes", "Answer.", "eyes", &[]),
+        // Reports the tools it is offered and what a tool's context carries
+        // (the v2 parity verifier's wiring diff).
+        "wiring" => agent("wiring", "Answer.", "wiring", &["wiring"]),
         // Calls a tool that waits for a person's approval.
         "approve" => agent("approve", "Ask, then change.", "approve", &["guarded"]),
         // Its `tool_approval` capability gates a state-changing tool.

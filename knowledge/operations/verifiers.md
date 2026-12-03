@@ -1,7 +1,7 @@
 ---
 type: Design
 title: Verifiers
-description: Executable requirements that score how close the system is to a goal; a generic engine plus one self-contained folder per goal (1M and 75k agents so far).
+description: Executable requirements that score how close the system is to a goal; a generic engine plus one self-contained folder per goal (1M agents, 75k agents, v2 parity).
 tags:
   - operations
   - load-testing
@@ -21,7 +21,10 @@ run 1,000,000 agents at once. Research behind it, the coding-session
 analysis and the first baseline: [agents-1m analysis](agents-1m-analysis.md).
 The second is [`verifiers/agents-75k`](../../verifiers/agents-75k/README.md):
 the 75k gate plus the reliability, durability and recoverability it must
-prove (see [Reliability at 75k](#reliability-at-75k)).
+prove (see [Reliability at 75k](#reliability-at-75k)). The third is
+[`verifiers/v2-parity`](../../verifiers/v2-parity/README.md): every shape
+that runs on the v1 worker runs on data plane v2 with the same result (see
+[v2 parity](#v2-parity)).
 
 ## Shape
 
@@ -175,3 +178,29 @@ their real verdicts, the cluster simulation, the coding profile's privacy
 end. Planted-fault runs on the Mac mini (a point with no fault that fails it
 is not trusted) and repeatability (three runs on unchanged code within one
 point) are the next layer.
+
+## v2 parity
+
+Owner, 2026-12-03, after moving active orgs to v2 surfaced features that only
+broke on real payloads (a subagent of another agent with no sandbox, a
+repository tool without the sandbox workspace, an OAuth MCP grant with no
+token): v2 was meant as an architecture swap with no functional change, so
+parity is a goal with its own verifier, not a feature-by-feature check. Its
+points (weights and gates in `points.toml`) cover wiring, production
+shapes, differential scenarios on both planes, moves, and a read-only
+`check-orgs` against production. Decisions:
+
+- **No staging level.** L1 is cargo tests, L2 a local stack with both
+  planes, L4 the production plane read-only. Production definitions never
+  leave production: the lower levels use fixtures built from counted shapes.
+- **Wiring is compared, not listed (W1, a gate).** The two planes compose a
+  turn's tools separately (the worker's `WorkerRuntimeHost`, agentd's
+  `prepare_activation` chain), which is where pieces went missing. Each
+  plane writes what a turn's tools get per capability (tools, services,
+  extensions) to a checked manifest, and the verifier diffs them.
+- **Intended differences are written down once.** A difference passes only
+  when `accepted.toml` names it exactly, with the owner's reason.
+- **A move checks before it switches.** Since the session check endpoint,
+  a session v2 would refuse stays on v1 untouched, so P1 finds the refusals
+  before a move batch rather than after.
+

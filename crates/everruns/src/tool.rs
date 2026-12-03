@@ -282,6 +282,29 @@ impl ToolCallContext {
         &self.inner.tool_name
     }
 
+    /// The platform services and extensions this call's context carries, by
+    /// name. Diagnostics for the v2 parity verifier's wiring diff, not a
+    /// contract.
+    #[doc(hidden)]
+    pub fn installed(&self) -> Vec<String> {
+        self.inner.context.installed()
+    }
+
+    /// The tools registered for this call's turn, sorted, including those
+    /// the model is not offered right now. Diagnostics, as [`Self::installed`].
+    #[doc(hidden)]
+    pub fn registered_tools(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .inner
+            .context
+            .tool_registry
+            .as_ref()
+            .map(|registry| registry.tool_names().into_iter().map(str::to_owned).collect())
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
     /// Report human-readable progress for this call.
     ///
     /// Best effort: the event is emitted to the session's event stream and

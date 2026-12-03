@@ -50,6 +50,8 @@ pub mod unified_worker;
 mod unified_worker_test_adapters;
 #[cfg(test)]
 mod unified_worker_wake_tests;
+#[cfg(test)]
+mod wiring_manifest_tests;
 pub mod worker_adapters;
 pub mod write_behind;
 
