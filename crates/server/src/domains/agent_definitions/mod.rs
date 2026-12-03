@@ -183,6 +183,20 @@ pub async fn resolve(
     harness_id: HarnessId,
     agent_id: Option<AgentId>,
 ) -> anyhow::Result<PlatformLayers> {
+    resolve_with_model(db, org_id, harness_id, agent_id, None).await
+}
+
+/// [`resolve`] for one session that chose its own model (`session_model`,
+/// the session record's `model_id`): that model wins over the agent's, the
+/// harness's and the org's, as a v1 turn picks it
+/// (`research_model::turn_model_selection`).
+pub async fn resolve_with_model(
+    db: &StorageBackend,
+    org_id: i64,
+    harness_id: HarnessId,
+    agent_id: Option<AgentId>,
+    session_model: Option<everruns_contracts::typed_id::ModelId>,
+) -> anyhow::Result<PlatformLayers> {
     let mut agent = match agent_id {
         Some(agent_id) => Some(
             crate::domains::agents::queries::get_for_execution(db, org_id, &agent_id.to_string())
@@ -213,7 +227,7 @@ pub async fn resolve(
     let selection = crate::domains::organizations::research_model::turn_model_selection(
         db,
         org_id,
-        None,
+        session_model,
         agent.as_ref(),
         Some(harness_definition.name.as_str()),
         harness_definition.default_model_id,

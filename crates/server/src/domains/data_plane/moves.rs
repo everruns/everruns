@@ -310,9 +310,23 @@ fn layer(row: &SessionRow) -> Option<AgentConfigOverlay> {
         max_iterations: crate::max_iterations::from_db(row.max_iterations),
         parallel_tool_calls: row.parallel_tool_calls,
         default_model_id: row.model_id,
+        // Its own capabilities (a sandbox one is stripped later, the data
+        // plane pins its own) and a room's explicit sends, as a new v2
+        // session's layer carries them (`sessions::session_layer`): a moved
+        // session lost both (v2 parity S1).
+        capabilities: serde_json::from_value(row.capabilities.clone()).unwrap_or_default(),
+        communication: row
+            .hints
+            .as_ref()
+            .and_then(|hints| {
+                hints.get(everruns_contracts::runtime::config_layer::COMMUNICATION_HINT)
+            })
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
         ..AgentConfigOverlay::default()
     };
     let empty = layer.system_prompt.is_none()
+        && layer.capabilities.is_empty()
+        && layer.communication.is_none()
         && layer.tools.is_empty()
         && layer.mcp_servers.is_empty()
         && layer.network_access.is_none()
