@@ -66,7 +66,11 @@ async fn a_v2_sessions_events_and_messages_come_from_its_shard() {
         "events".into(),
         json!([
             shard_row(1, "input.message", json!({ "message": message })),
-            shard_row(2, "turn.completed", json!({})),
+            shard_row(
+                2,
+                "turn.completed",
+                json!({ "turn_id": everruns_contracts::typed_id::TurnId::new(), "iterations": 1 }),
+            ),
         ]),
     );
     let db = cp.db.clone();

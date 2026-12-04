@@ -8841,7 +8841,11 @@ export interface paths {
      *       with the count of non-delta events for the session
      *     - Turn boundary snapping: when fetching older pages, the batch boundary
      *       snaps to the nearest `turn.started` event to avoid splitting turns
-     *     - Without `limit`, all events are returned (backward compatible)
+     *     - Without `limit`, events are returned forward from `since_id`
+     *     - Every response is bounded by rows and by about 4 MiB of event data
+     *       (at least one event). When matching events were left, the response
+     *       carries `X-Has-More: true`: continue after the last event, or before
+     *       the first when paging backward.
      */
     get: operations["list_events"];
     put?: never;
@@ -62440,6 +62444,8 @@ export interface operations {
       /** @description Events list */
       200: {
         headers: {
+          /** @description Present (true) when the response stopped at its row or byte bound with matching events left */
+          "X-Has-More"?: boolean;
           /** @description Total non-delta event count for the session (only present when limit is used) */
           "X-Total-Count"?: number;
           [name: string]: unknown;

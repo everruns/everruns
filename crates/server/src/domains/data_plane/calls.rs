@@ -144,7 +144,7 @@ pub async fn answer(
     {
         return Ok(Answer::Error {
             kind: everruns_internal_protocol::proto::command_error::Kind::NotFound as i32,
-            message: "Session not found.".to_owned(),
+            message: "Session not found".to_owned(),
         });
     }
     if call.person

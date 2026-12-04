@@ -204,8 +204,9 @@ async fn a_platform_call_runs_as_the_named_member_and_never_as_the_org() {
 }
 
 /// A Slack action runs as the session's own endpoint, resolved within the
-/// org: a session that did not come through Slack, or another org's, has
-/// none, and the refusal comes back as the action's own error.
+/// org: a session that did not come through Slack has none, and the refusal
+/// comes back as the action's own error. Another org's session is not found
+/// before any action runs (`answer`'s session check).
 #[tokio::test]
 async fn a_slack_action_needs_the_sessions_own_slack_endpoint() {
     use crate::domains::data_plane::calls::SLACK_ACTION;
@@ -228,23 +229,32 @@ async fn a_slack_action_needs_the_sessions_own_slack_endpoint() {
     let react = json!({
         "action": "add_reaction", "channel": "C1", "timestamp": "1.2", "name": "eyes"
     });
-    for session in [mine, stranger] {
-        let answer = ask(
-            &cp,
-            ORG,
-            SLACK_ACTION,
-            json!({ "session_id": session.to_string(), "action": react }),
-        )
-        .await;
-        let Answer::Value(answer) = answer else {
-            panic!("a refusal is the action's error: {answer:?}");
-        };
-        assert_eq!(
-            answer["error"]["error"],
-            json!("no_slack_session"),
-            "{answer}"
-        );
-    }
+    let answer = ask(
+        &cp,
+        ORG,
+        SLACK_ACTION,
+        json!({ "session_id": mine.to_string(), "action": react.clone() }),
+    )
+    .await;
+    let Answer::Value(answer) = answer else {
+        panic!("a refusal is the action's error: {answer:?}");
+    };
+    assert_eq!(
+        answer["error"]["error"],
+        json!("no_slack_session"),
+        "{answer}"
+    );
+    let answer = ask(
+        &cp,
+        ORG,
+        SLACK_ACTION,
+        json!({ "session_id": stranger.to_string(), "action": react }),
+    )
+    .await;
+    assert!(
+        matches!(answer, Answer::Error { kind: 3, .. }),
+        "another org's session: {answer:?}"
+    );
 
     let answer = ask(
         &cp,
