@@ -2,7 +2,8 @@
 //! the link's token), the org token keys, and the org token exchange.
 
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use everruns_contracts::dataplane::{AllowanceGrant, AllowanceRequest, FeedAck, FeedBatch};
@@ -117,12 +118,10 @@ async fn allowances(
         .map_err(internal)
 }
 
-async fn jwks(State(state): State<ApiState>) -> Reply<Value> {
+async fn jwks(State(state): State<ApiState>) -> Result<impl IntoResponse, (StatusCode, String)> {
     let cp = control_plane(&state)?;
-    dp_domain::tokens::jwks(&cp)
-        .await
-        .map(Json)
-        .map_err(internal)
+    let keys = dp_domain::tokens::jwks(&cp).await.map_err(internal)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(keys)))
 }
 
 #[derive(Deserialize, Default)]

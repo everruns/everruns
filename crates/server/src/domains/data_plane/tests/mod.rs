@@ -806,6 +806,29 @@ async fn an_org_token_verifies_with_the_published_keys() {
     assert!(tokens::issue(&cp, 3, "user-1").await.is_err());
 }
 
+#[tokio::test]
+async fn revoking_an_org_signing_key_removes_it_and_creates_one_replacement() {
+    let (cp, _, _) = control_plane().await;
+    let (token, _) = tokens::issue(&cp, ORG, "user-1").await.unwrap();
+    let kid = jsonwebtoken::decode_header(&token).unwrap().kid.unwrap();
+    assert!(!cp.db.dp_revoke_signing_key("unknown").await.unwrap());
+    assert!(cp.db.dp_revoke_signing_key(&kid).await.unwrap());
+    assert!(cp.db.dp_revoke_signing_key(&kid).await.unwrap());
+
+    let (published, issued) = tokio::join!(tokens::jwks(&cp), tokens::issue(&cp, ORG, "user-1"));
+    let jwks: jsonwebtoken::jwk::JwkSet = serde_json::from_value(published.unwrap()).unwrap();
+    let (replacement, _) = issued.unwrap();
+    let replacement_kid = jsonwebtoken::decode_header(&replacement)
+        .unwrap()
+        .kid
+        .unwrap();
+    assert_ne!(replacement_kid, kid);
+    assert_eq!(jwks.keys.len(), 1);
+    assert!(jwks.find(&replacement_kid).is_some());
+    assert!(jwks.find(&kid).is_none());
+    assert_eq!(cp.db.dp_signing_keys().await.unwrap().len(), 2);
+}
+
 #[test]
 fn org_ids_round_trip_and_strangers_do_not_parse() {
     assert_eq!(org_internal(&org_public(ORG)), Some(ORG));
