@@ -62,7 +62,7 @@ pub mod execution_phase;
 pub mod form_elicitation_types;
 pub mod hosted_mcp;
 /// Bounded reads of HTTP response bodies.
-#[cfg(feature = "http-body")]
+#[cfg(all(feature = "http-body", not(target_arch = "wasm32")))]
 pub mod http_body;
 pub mod idempotency;
 pub use idempotency::{IdempotencyKey, InvalidIdempotencyKey};
