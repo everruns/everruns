@@ -6,6 +6,7 @@ kind: fix
 significance: notable
 products: [platform, cloud]
 surfaces: [ui]
+cloud: 2026-12-04
 ---
 
 An MCP server needing sign-in now appears as a warning. It explains the affected
