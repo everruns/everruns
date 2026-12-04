@@ -558,6 +558,66 @@ mod credentials_server {
         assert_eq!(fixture.turns.lock()[0], open.turn);
     }
 
+    /// A subagent's first turn asks for its grants before the control plane
+    /// has its record (the shard reports it on the feed about a second
+    /// later): the lookup asks again instead of giving up on the turn's
+    /// GitHub tools (prod 2026-12-04 20:51Z).
+    #[tokio::test]
+    async fn a_grant_for_a_session_not_recorded_yet_is_asked_again() {
+        let not_found = json!({ "error": { "kind": 3, "message": "Session not found" } });
+        let fixture = Fixture::new(
+            CREDENTIALS,
+            URL,
+            &[(
+                CREDENTIAL_TOOL,
+                json!({ "sequence": [not_found.clone(), not_found, { "ok": "svc-t0k" }] }),
+            )],
+        );
+        let session = SessionId::new();
+        fixture
+            .executor
+            .open_turns
+            .lock()
+            .insert(session, MessageId::new());
+        let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
+        let token = lookups
+            .open_turn_mcp_token(session, "github", "mcp_oauth_github", "service")
+            .await
+            .unwrap();
+        assert_eq!(token.as_deref(), Some("svc-t0k"));
+        assert_eq!(
+            fixture.asked.lock().len(),
+            3,
+            "asked until the record landed"
+        );
+    }
+
+    /// Any other refusal is final: it is not the ship lag.
+    #[tokio::test]
+    async fn another_refusal_is_not_asked_again() {
+        let fixture = Fixture::new(
+            CREDENTIALS,
+            URL,
+            &[(
+                CREDENTIAL_TOOL,
+                json!({ "error": { "kind": 3, "message": "Linked MCP server not found" } }),
+            )],
+        );
+        let session = SessionId::new();
+        fixture
+            .executor
+            .open_turns
+            .lock()
+            .insert(session, MessageId::new());
+        let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
+        let token = lookups
+            .open_turn_mcp_token(session, "github", "mcp_oauth_github", "service")
+            .await
+            .unwrap();
+        assert_eq!(token, None);
+        assert_eq!(fixture.asked.lock().len(), 1);
+    }
+
     /// A turn no person opened (a channel message, a trigger) still names
     /// its message, so the control plane finds the invocation an agent-acting
     /// grant resolves through, as for a v1 worker (2026-12-03: Housekeeping's

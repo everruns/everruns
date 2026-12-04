@@ -61,7 +61,21 @@ impl Tool for Echo {
             .lock()
             .push((self.name.clone(), arguments, self.actor.clone()));
         self.turns.lock().push(self.turn.clone());
-        ToolExecutionResult::success(Value::String(self.answer.to_string()))
+        // `{"sequence": [a, b, ...]}` answers a, then b, ..., then the last
+        // again: a server whose answer changes between calls.
+        let answer = match self.answer.get("sequence").and_then(Value::as_array) {
+            Some(answers) => {
+                let served = self
+                    .asked
+                    .lock()
+                    .iter()
+                    .filter(|(n, ..)| *n == self.name)
+                    .count();
+                answers[(served - 1).min(answers.len() - 1)].clone()
+            }
+            None => self.answer.clone(),
+        };
+        ToolExecutionResult::success(Value::String(answer.to_string()))
     }
 }
 
