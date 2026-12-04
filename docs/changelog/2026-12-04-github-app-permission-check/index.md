@@ -10,21 +10,19 @@ links:
   docs: [/features/mcp/]
 ---
 
-A housekeeping agent was given the GitHub MCP server's Dependabot tools and
-told to patch alerts. Its GitHub App had never been asked for Dependabot
-alerts, so the first run would only have found out from a 403. The same agent
-already had one merge refused because the App could not touch workflow files.
+A housekeeping agent got the GitHub MCP server's Dependabot tools, but its
+GitHub App was never granted Dependabot alerts, so the first run would only
+learn that from a 403. A merge had already been refused for a workflow edit.
 
-Everruns now works out what each agent's App needs from what the agent does:
-Workflows write when it may merge, and Dependabot, code scanning or secret
-scanning reads when a GitHub MCP server acting as the agent exposes those
-tools. New Apps ask for exactly that. For existing Apps, every 6 hours (or when
-you press **Check again**) Everruns reads the installation's permissions from
-GitHub and opens a Health issue naming what is missing, in the words GitHub's
-settings use:
+Everruns now derives what an agent's App needs from what the agent does:
+Workflows write when it may merge, and alert reads when a GitHub MCP server
+acting as the agent exposes alert tools. New Apps ask for exactly that. For
+existing Apps, a Health issue names the gap and links the App's settings; it
+closes once the installation accepts. Check any agent from the CLI:
 
-> Housekeeping's work needs Dependabot alerts: Read-only, Workflows: Read and
-> write, which its GitHub App was never granted.
+```bash
+everruns agents github get --agent-id agent_01h9
+# "missing_permissions": ["vulnerability_alerts:read", "workflows:write"]
+```
 
-**Open App settings** goes straight to the App's permissions page. The issue
-closes on its own once the installation accepts the change.
+See [MCP](/features/mcp/).
