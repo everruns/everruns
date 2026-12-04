@@ -10,12 +10,15 @@
 pub const ERROR_BODY_MAX: usize = 16 * 1024;
 
 /// `response`'s body as text, at most [`ERROR_BODY_MAX`] bytes of it (cut
-/// ones end in `…`); empty when it cannot be read.
+/// ones end in `…`); empty when it cannot be read. Not on wasm32, which has
+/// no `reqwest` (its transport reads through `HttpResponse::error_text`).
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn error_text(response: reqwest::Response) -> String {
     capped_text(response, ERROR_BODY_MAX).await
 }
 
 /// `response`'s body as text, at most `max` bytes of it.
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn capped_text(mut response: reqwest::Response, max: usize) -> String {
     let mut body = Vec::new();
     let mut cut = false;
