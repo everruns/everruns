@@ -156,6 +156,10 @@ pub(super) async fn start(
         );
     }
     supervisor.track(
+        "github_access_health_sweep",
+        crate::domains::health_issues::github_access::spawn_sweep(db.clone(), encryption.clone()),
+    );
+    supervisor.track(
         "background_work_health_sweep",
         crate::domains::health_issues::background_work::spawn_sweep(db),
     );

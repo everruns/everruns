@@ -199,11 +199,15 @@ pub(crate) async fn identity_app_needs(
     for agent in db.list_agents_with_identity(org_id, identity_id).await? {
         let own =
             crate::domains::agents::queries::get_capabilities(db, org_id, agent.id.uuid()).await?;
-        let inherited =
+        let harness =
             crate::domains::harnesses::queries::resolve_effective(db, org_id, agent.harness_id)
-                .await?
-                .map(|harness| harness.capabilities)
-                .unwrap_or_default();
+                .await?;
+        let (inherited, harness_servers) = harness
+            .map(|harness| (harness.capabilities, harness.mcp_servers))
+            .unwrap_or_default();
+        let own_servers: everruns_contracts::runtime::mcp_server::ScopedMcpServers =
+            serde_json::from_value(agent.mcp_servers.clone()).unwrap_or_default();
+        github_mcp_needs(db, org_id, &harness_servers, &own_servers, &mut needs).await?;
         // The agent's own config replaces the harness's, as at session start.
         let config_of = |id: &str| {
             own.iter()
@@ -217,6 +221,73 @@ pub(crate) async fn identity_app_needs(
             config_of(GITHUB_CAPABILITY_ID).is_some_and(GitHubConfig::config_allows_merge);
     }
     Ok(needs)
+}
+
+/// Fold the tools of GitHub MCP servers that act as the agent into `needs`.
+///
+/// Decisions:
+/// - Only a catalog preset backed by the agent's GitHub connection
+///   (`service_connection_provider = "github"`) and acting as the agent
+///   counts: its calls run with the App's token, so a tool the App has no
+///   permission for fails with 403 at run time. A person's own grant is
+///   theirs, not the App's.
+/// - The agent layer replaces the harness layer by name, as at session start.
+///   Capability-contributed servers are left out: no capability brings the
+///   GitHub MCP server today.
+/// - Tools come from the preset's cached tool list. Before it is cached, the
+///   `X-MCP-Toolsets` header names the toolsets that will be exposed.
+async fn github_mcp_needs(
+    db: &StorageBackend,
+    org_id: i64,
+    harness_servers: &everruns_contracts::runtime::mcp_server::ScopedMcpServers,
+    own_servers: &everruns_contracts::runtime::mcp_server::ScopedMcpServers,
+    needs: &mut AppNeeds,
+) -> Result<(), CommandError> {
+    let mut servers = harness_servers.clone();
+    servers.extend(own_servers.clone());
+    for server in servers.values() {
+        let Some(preset) = server.preset.as_ref() else {
+            continue;
+        };
+        if !server.acts_as.uses_service_grant() {
+            continue;
+        }
+        let Some(row) = db
+            .get_mcp_server_by_name(org_id, preset.catalog_name())
+            .await?
+            .filter(|row| row.status == "active")
+        else {
+            continue;
+        };
+        let settings = crate::domains::mcp_servers::McpServerService::settings_from_row(&row);
+        if settings.service_connection_provider.as_deref() != Some(GITHUB_PROVIDER) {
+            continue;
+        }
+        needs.add_mcp_tools(
+            row.cached_tools
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|tool| tool.get("name").and_then(|name| name.as_str())),
+        );
+        let toolsets = row
+            .headers
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("x-mcp-toolsets"))
+            .filter_map(|(_, value)| value.as_str())
+            .flat_map(|value| value.split(','))
+            .map(|toolset| match toolset.trim() {
+                // Toolset names of the official server.
+                "code_security" => "code_scanning",
+                "secret_protection" => "secret_scanning",
+                other => other,
+            })
+            .collect::<Vec<_>>();
+        needs.add_mcp_tools(toolsets);
+    }
+    Ok(())
 }
 
 /// The status the agent page shows.
