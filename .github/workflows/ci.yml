@@ -881,6 +881,8 @@ jobs:
       run: bash scripts/lib/check-server-api-layering.sh
     - name: Check control plane features read session events through the port
       run: bash scripts/lib/check-session-events-port.sh
+    - name: Check production HTTP clients have timeouts
+      run: bash scripts/lib/check-http-client-timeouts.sh
     - name: Check a shard calls its control plane only through host calls
       run: bash scripts/lib/check-agentd-control-plane-calls.sh
     - name: Check server modules use folder mod.rs and no path attributes

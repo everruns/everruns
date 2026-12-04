@@ -53,7 +53,11 @@ impl ProfileClient {
 
     pub fn with_base_url(api_token: String, api_base: String) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
             api_token,
             api_base,
         }

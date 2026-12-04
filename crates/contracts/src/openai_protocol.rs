@@ -316,7 +316,7 @@ impl OpenAIProtocolChatDriver {
                             None
                         };
 
-                        let error_text = response.text().await.unwrap_or_default();
+                        let error_text = response.error_text().await;
 
                         // Don't retry a request-too-large error (not transient).
                         if is_openai_request_too_large(status, &error_text) {
@@ -358,7 +358,7 @@ impl OpenAIProtocolChatDriver {
                     let retry_after = is_rate_limit_status(status)
                         .then(|| RateLimitInfo::from_openai_headers(response.headers()))
                         .and_then(|info| info.retry_after_secs);
-                    let error_text = response.text().await.unwrap_or_default();
+                    let error_text = response.error_text().await;
                     let error_msg = format!("OpenAI API error ({}): {}", status, error_text);
 
                     // Check if this is a model-not-found error

@@ -518,7 +518,7 @@ impl GeminiChatDriver {
                 let last_error = Arc::clone(&last_error);
                 async move {
                     let status = response.status();
-                    let error_text = response.text().await.unwrap_or_default();
+                    let error_text = everruns_contracts::http_body::error_text(response).await;
 
                     // Don't retry if this is a request-too-large error.
                     if is_gemini_request_too_large(status, &error_text) {
@@ -733,7 +733,7 @@ impl ChatDriver for GeminiChatDriver {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             return Err(AgentLoopError::llm(format!(
                 "Models API returned {}: {}",
                 status, body

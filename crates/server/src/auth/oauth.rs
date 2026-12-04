@@ -95,7 +95,11 @@ impl GoogleOAuthService {
 
     /// Exchange authorization code for user info
     pub async fn exchange_code(&self, code: &str) -> Result<OAuthUserInfo> {
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
 
         // Exchange code for token
         let token_response: GoogleTokenResponse = client
@@ -192,7 +196,11 @@ impl GitHubOAuthService {
 
     /// Exchange authorization code for user info
     pub async fn exchange_code(&self, code: &str) -> Result<OAuthUserInfo> {
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
 
         // Exchange code for token
         let token_response: GitHubTokenResponse = client
@@ -406,7 +414,11 @@ impl GitHubAppService {
         installation_id: i64,
     ) -> Result<GitHubInstallationResult> {
         let jwt = self.create_app_jwt()?;
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
 
         let response = client
             .get(self.api_url(&format!("/app/installations/{installation_id}")))
@@ -420,7 +432,7 @@ impl GitHubAppService {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             anyhow::bail!(
                 "GitHub API returned {status} verifying installation {installation_id}: {body}"
             );
@@ -447,7 +459,11 @@ impl GitHubAppService {
     /// Called at tool execution time to get a fresh token for git operations.
     pub async fn mint_installation_token(&self, installation_id: i64) -> Result<String> {
         let jwt = self.create_app_jwt()?;
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
 
         let response = client
             .post(self.api_url(&format!(
@@ -463,7 +479,7 @@ impl GitHubAppService {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             anyhow::bail!(
                 "GitHub API returned {status} minting installation token for {installation_id}: {body}"
             );

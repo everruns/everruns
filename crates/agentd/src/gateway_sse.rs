@@ -159,7 +159,7 @@ async fn connect(
                 // session yet (`catchup::guard`): the next one streams it.
                 StatusCode::MISDIRECTED_REQUEST => continue,
                 status => {
-                    let text = reply.text().await.unwrap_or_default();
+                    let text = everruns_contracts::http_body::error_text(reply).await;
                     return Err((status, text));
                 }
             }

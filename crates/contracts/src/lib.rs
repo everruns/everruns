@@ -61,6 +61,9 @@ pub mod execution_api;
 pub mod execution_phase;
 pub mod form_elicitation_types;
 pub mod hosted_mcp;
+/// Bounded reads of HTTP response bodies.
+#[cfg(feature = "http-body")]
+pub mod http_body;
 pub mod idempotency;
 pub use idempotency::{IdempotencyKey, InvalidIdempotencyKey};
 #[cfg(feature = "http")]

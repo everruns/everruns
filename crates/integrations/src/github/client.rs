@@ -272,7 +272,11 @@ impl GitHubClient {
 
     pub fn with_base_url(token: String, api_base: String) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
             token,
             api_base,
         }
@@ -381,7 +385,7 @@ impl GitHubClient {
             .map_err(|e| format!("Failed to connect to GitHub API: {e}"))?;
         let status = response.status();
         if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             return Err(format!("GitHub API error ({status}): {body}"));
         }
         let mut bytes = Vec::new();
