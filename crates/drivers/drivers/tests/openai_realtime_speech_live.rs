@@ -11,11 +11,11 @@ use everruns_contracts::voice::{SpeechDriver, SpeechRequest};
 use everruns_drivers::openai::OpenAISpeechDriver;
 
 #[tokio::test]
-async fn realtime_speech_returns_pcm_from_openai() {
+async fn realtime_speech_returns_pcm_from_openai() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var("EVERRUNS_OPENAI_SPEECH_LIVE").as_deref() != Ok("1") {
-        return;
+        return Ok(());
     }
-    let key = std::env::var("OPENAI_API_KEY").expect("OPENAI_API_KEY is required for live speech");
+    let key = std::env::var("OPENAI_API_KEY")?;
     let endpoint = ProviderEndpoint::from_parts("https://api.openai.com/v1", BearerAuth::new(key));
     let request = SpeechRequest {
         model: "gpt-realtime-2.1-mini".into(),
@@ -27,17 +27,16 @@ async fn realtime_speech_returns_pcm_from_openai() {
     let bytes = tokio::time::timeout(Duration::from_secs(75), async {
         let mut stream = OpenAISpeechDriver::new()
             .synthesize(&endpoint, &request)
-            .await
-            .expect("OpenAI accepted the speech request");
+            .await?;
         let mut bytes = 0;
         while let Some(frame) = stream.recv().await {
-            let frame = frame.expect("OpenAI completed the speech response");
+            let frame = frame?;
             assert_eq!(frame.len() % 2, 0, "PCM frames must contain whole samples");
             bytes += frame.len();
         }
-        bytes
+        Ok::<_, Box<dyn std::error::Error>>(bytes)
     })
-    .await
-    .expect("OpenAI speech finished within the response deadline");
+    .await??;
     assert!(bytes > 0, "OpenAI returned no speech audio");
+    Ok(())
 }
