@@ -60,7 +60,10 @@ and hour, and every sandbox runs in one App, so it cannot be split per session. 
 therefore computed as providers bill it: reserved resources from the pinned profile x
 time in each state x the published rate, effective-dated so old sessions keep their
 rate. An org rate wins (discounts, flat plans) and covers running time only; Daytona's
-stopped-disk charge is added at list price.
+stopped-disk charge is added at list price. A provider-stop observation or
+move closure does not prove past runtime: any affected sandbox total stays
+unpriced, preserving its recorded bounds. The session tool therefore cannot
+reintroduce an estimate withdrawn by [cost accounting](../security/budgeting.md#sandbox-time).
 
 ## Privacy
 

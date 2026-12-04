@@ -12417,11 +12417,55 @@ export interface components {
        */
       time_zone: string;
     };
+    /**
+     * @description A recorded service/provider source. The list is extensible across meters;
+     *     it is not a complete provider invoice or a token-only price breakdown.
+     */
+    AgentStatsCostSource: {
+      /**
+       * @description Pricing provenance, or mixed when the records have different bases.
+       * @example list_price
+       */
+      basis: string;
+      /**
+       * Format: double
+       * @description Known USD subtotal. Unknown components contribute no invented amount.
+       * @example 4.5
+       */
+      cost_usd: number;
+      /**
+       * @description Opaque stable key for combining the same source across disjoint groups.
+       * @example ["sandbox_time", "provider:daytona"]
+       */
+      key: string;
+      /**
+       * @description Reported meter kind; new kinds do not require a Stats schema change.
+       * @example sandbox_time
+       */
+      kind: string;
+      /**
+       * @description Human-readable service or provider label.
+       * @example Daytona
+       */
+      label: string;
+      /**
+       * Format: int64
+       * @description Usage records represented by this source.
+       * @example 3
+       */
+      records: number;
+      /**
+       * Format: int64
+       * @description Usage records with any unknown cost component or unverified runtime.
+       * @example 1
+       */
+      unpriced_records: number;
+    };
     /** @description One group's activity on one day. */
     AgentStatsDay: {
       /**
        * Format: double
-       * @description Cost that day in USD: actual where reported, else the estimate.
+       * @description Known recorded cost posted that day in USD, across service sources.
        * @example 0.42
        */
       cost_usd: number;
@@ -12471,6 +12515,8 @@ export interface components {
       agent_name?: string | null;
       /** @description The other agent is archived or deleted; its past work still counts. */
       archived: boolean;
+      /** @description Every cost source recorded for these sessions in the selected posting window. */
+      cost_sources: components["schemas"]["AgentStatsCostSource"][];
       /** @description The other agent was created as part of this one (`owner_agent_id`). */
       created_here: boolean;
       /**
@@ -12486,7 +12532,20 @@ export interface components {
        * @example agent
        */
       kind: string;
+      /**
+       * Format: double
+       * @description Priced sandbox estimates posted in the selected period, separate from model cost.
+       * @example 4.5
+       */
+      sandbox_cost_usd: number;
+      /** @description Legacy execution and model-request history. Service costs are in `cost_sources`. */
       stats: components["schemas"]["ResourceStats"];
+      /**
+       * Format: int64
+       * @description Sandbox intervals with no reliable price or runtime; the estimate is partial.
+       * @example 1
+       */
+      unpriced_sandbox_records: number;
     };
     /**
      * @description Agent lifecycle status.

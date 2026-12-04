@@ -505,6 +505,9 @@ impl BudgetService {
     /// does not have yet. Run by a background job; each span is journaled
     /// once (the journal's unique source index).
     pub async fn meter_sandbox_spans(&self, limit: i64) -> anyhow::Result<usize> {
+        self.db
+            .reconcile_sandbox_runtime_estimates(limit.clamp(0, 500) as i32)
+            .await?;
         let spans = self.db.unmetered_sandbox_spans(limit).await?;
         let mut metered = 0;
         for span in spans {
@@ -525,13 +528,22 @@ impl BudgetService {
                 0.0,
                 span.end_at,
             );
-            let rated = crate::domains::budgets::costs::rate_sandbox(
+            let mut rated = crate::domains::budgets::costs::rate_sandbox(
                 &span.provider,
                 span.profile_name.as_deref(),
                 seconds,
                 list_usd,
                 &rates,
             );
+            // A rate cannot fill a gap in runtime evidence. Preserve the raw
+            // bounds, but never debit dollar policies for an invented duration.
+            if span.runtime_unverified {
+                rated = RatedCost {
+                    amount: None,
+                    basis: CostBasis::Unpriced,
+                    rate_id: None,
+                };
+            }
             let session = match span.session_id {
                 Some(id) => self
                     .db
@@ -596,6 +608,7 @@ impl BudgetService {
                         "source_label": label,
                         "started_at": span.start_at,
                         "ended_at": span.end_at,
+                        "runtime_unverified": span.runtime_unverified,
                     }),
                 })
                 .await

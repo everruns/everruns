@@ -1,5 +1,30 @@
 // zh-CN product copy for the agent Stats tab.
 export const messages: Readonly<Record<string, string>> = {
+  "Recorded cost per day": "每日已记录费用",
+  "Share of recorded cost": "已记录费用占比",
+  "Known amounts only; unpriced costs are not zero.": "仅显示已知金额；未定价费用不等于零。",
+  "Model requests": "模型请求",
+  "Sandbox runtime": "沙箱运行时间",
+
+  "Other recorded sources": "其他已记录来源",
+  "Model request cost": "模型请求费用",
+  "Recorded cost": "已记录费用",
+  "Recorded usage only · Not a complete bill": "仅含已记录用量 · 非完整账单",
+  "Cost breakdown": "费用明细",
+  "Shared organization charges and unreported costs are excluded.":
+    "不含组织共享费用和未上报费用。",
+  "No recorded costs in this period.": "此期间没有已记录费用。",
+  "Model requests can include provider-hosted tools and containers. Images, paid search, web fetch, storage, indexing and other services appear when their costs are reported. Provider bills may include charges outside this view.":
+    "模型请求可能包含供应商托管的工具和容器。图片、付费搜索、网页抓取、存储、索引和其他服务在费用上报后显示。供应商账单可能包含此视图之外的费用。",
+
+  "unpriced record": "条未定价记录",
+  "Session lifetime": "会话存续时间",
+  "Includes idle time": "包含空闲时间",
+  Unpriced: "未定价",
+  "unpriced records": "条未定价记录",
+  "Partial estimate": "部分估算",
+  "Review costs": "查看费用",
+
   "Agents in these runs": "这些运行中的智能体",
   "All time": "全部时间",
   Avg: "平均",

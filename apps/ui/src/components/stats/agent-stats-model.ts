@@ -102,6 +102,15 @@ export function totalTokens(s: ResourceStats): number {
   );
 }
 
+/** Known recorded costs only; unknown expenses remain explicit on each source. */
+export function recordedCost(group: AgentStatsGroup): number {
+  return (group.cost_sources ?? []).reduce((sum, source) => sum + source.cost_usd, 0);
+}
+
+export function unpricedRecords(group: AgentStatsGroup): number {
+  return (group.cost_sources ?? []).reduce((sum, source) => sum + source.unpriced_records, 0);
+}
+
 /** Another agent took part: in the runs, or as the starter of this agent's sessions. */
 export function hasOtherAgents(groups: AgentStatsGroup[]): boolean {
   return groups.some((g) => g.kind === "agent" || g.kind === "other");

@@ -427,6 +427,9 @@ impl StorageBackend {
                 LEFT JOIN sessions s ON s.id = l.session_id AND s.org_id = b.org_id
                 WHERE b.subject_type = 'org_unattended' AND l.amount > 0
                   AND l.created_at >= $3::timestamptz - INTERVAL '7 days' AND l.created_at < $3::timestamptz
+                  AND (l.meter_source = 'host_correction' OR NOT EXISTS (SELECT 1 FROM usage_ledger correction
+                      WHERE correction.journal_id = l.journal_id AND correction.org_id = l.org_id
+                        AND correction.budget_id IS NULL AND correction.meter_source = 'cost_invalidated'))
                 GROUP BY b.org_id, COALESCE(l.agent_id, s.agent_id)
             )
             SELECT org_id, agent_id, COALESCE(last_day, 0)::float8 AS last_day_usd,
@@ -457,6 +460,9 @@ impl StorageBackend {
              JOIN sessions s ON s.id = l.session_id AND s.org_id = l.org_id
              WHERE l.org_id = $1 AND b.subject_type = 'org_unattended'
                AND COALESCE(l.agent_id, s.agent_id) = $2 AND l.amount > 0
+               AND (l.meter_source = 'host_correction' OR NOT EXISTS (SELECT 1 FROM usage_ledger correction
+                   WHERE correction.journal_id = l.journal_id AND correction.org_id = l.org_id
+                     AND correction.budget_id IS NULL AND correction.meter_source = 'cost_invalidated'))
                AND l.created_at >= $3::timestamptz - INTERVAL '1 day' AND l.created_at < $3::timestamptz
              GROUP BY s.id ORDER BY SUM(l.amount) DESC, s.id LIMIT 5",
         )

@@ -83,6 +83,10 @@ async fn work(db: &StorageBackend, session: SessionId, cost: f64, days_ago: i64)
     )
     .await
     .unwrap();
+    let journal: Uuid = sqlx::query_scalar("INSERT INTO usage_journal (org_id, kind, session_id, created_at) VALUES ($1, 'llm_generation', $2, $3) RETURNING id")
+        .bind(DEFAULT_ORG_ID).bind(session.uuid()).bind(at).fetch_one(db.database().pool()).await.unwrap();
+    sqlx::query("INSERT INTO usage_ledger (journal_id, org_id, session_id, currency, amount, meter_source, basis, created_at) VALUES ($1, $2, $3, 'usd', $4, 'cost', 'provider', $5)")
+        .bind(journal).bind(DEFAULT_ORG_ID).bind(session.uuid()).bind(cost).bind(at).execute(db.database().pool()).await.unwrap();
 }
 
 fn find<'a>(
@@ -214,4 +218,181 @@ async fn agent_breakdown_counts_handoffs_by_outcome() {
         (counts.finished, counts.not_finished, counts.open),
         (2, 1, 1)
     );
+}
+
+#[tokio::test]
+async fn sandbox_estimates_follow_the_selected_run_scope_without_changing_model_cost() {
+    let db = StorageBackend::test_database();
+    let lead = agent(&db, "sandbox-lead").await;
+    let worker = agent(&db, "sandbox-worker").await;
+    let root = session(&db, lead, None).await;
+    let child = session(&db, worker, Some(root)).await;
+    let unrelated = session(&db, worker, None).await;
+    for (session, amount, basis) in [
+        (root, 1.25, "list_price"),
+        (child, 0.0, "unpriced"),
+        (unrelated, 100.0, "list_price"),
+    ] {
+        let journal: Uuid = sqlx::query_scalar("INSERT INTO usage_journal (org_id, kind, session_id) VALUES ($1, 'sandbox_time', $2) RETURNING id")
+            .bind(DEFAULT_ORG_ID).bind(session.uuid()).fetch_one(db.database().pool()).await.unwrap();
+        sqlx::query("INSERT INTO usage_ledger (journal_id, org_id, currency, amount, meter_source, basis) VALUES ($1, $2, 'usd', $3, 'cost', $4)")
+            .bind(journal).bind(DEFAULT_ORG_ID).bind(amount).bind(basis).execute(db.database().pool()).await.unwrap();
+    }
+    let since = Some(Utc::now() - chrono::Duration::days(1));
+    let runs = db
+        .agent_breakdown_groups(DEFAULT_ORG_ID, lead, AgentBreakdownScope::Runs, since)
+        .await
+        .unwrap();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(find(&runs, "self", None).sandbox_cost_usd, 1.25);
+    assert_eq!(
+        find(&runs, "agent", Some(worker)).unpriced_sandbox_records,
+        1
+    );
+    assert!(runs.iter().all(|r| r.stats.total_cost_usd == 0.0));
+    let own = db
+        .agent_breakdown_groups(DEFAULT_ORG_ID, lead, AgentBreakdownScope::StartedBy, since)
+        .await
+        .unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].sandbox_cost_usd, 1.25);
+    assert_eq!(own[0].unpriced_sandbox_records, 0);
+}
+
+#[tokio::test]
+async fn recorded_cost_sources_are_extensible_and_include_ledger_attribution_and_partial_components()
+ {
+    let db = StorageBackend::test_database();
+    let lead = agent(&db, "cost-source-lead").await;
+    let worker = agent(&db, "cost-source-worker").await;
+    let root = session(&db, lead, None).await;
+    let child = session(&db, worker, Some(root)).await;
+    let independent = session(&db, worker, None).await;
+    for (session, kind, amount, partial, journal_scope) in [
+        (root, "llm_generation", 1.0, true, true),
+        (child, "image_generation", 0.5, false, true),
+        (child, "custom_service", 2.0, false, false),
+        (independent, "custom_service", 100.0, false, true),
+    ] {
+        let metadata = if partial {
+            serde_json::json!({"source_label":"Provider request", "cost_unknown_components":["container:hosted"]})
+        } else {
+            serde_json::json!({"source_label":kind})
+        };
+        let journal: Uuid = sqlx::query_scalar("INSERT INTO usage_journal (org_id, kind, session_id, metadata) VALUES ($1, $2, $3, $4) RETURNING id")
+            .bind(DEFAULT_ORG_ID).bind(kind).bind(journal_scope.then_some(session.uuid())).bind(metadata).fetch_one(db.database().pool()).await.unwrap();
+        sqlx::query("INSERT INTO usage_ledger (journal_id, org_id, session_id, agent_id, currency, amount, meter_source, basis) VALUES ($1, $2, $3, $5, 'usd', $4, 'cost', 'provider')")
+            .bind(journal).bind(DEFAULT_ORG_ID).bind(session.uuid()).bind(amount).bind(if session == root { lead.uuid() } else { worker.uuid() }).execute(db.database().pool()).await.unwrap();
+    }
+    let runs = db
+        .agent_breakdown_groups(DEFAULT_ORG_ID, lead, AgentBreakdownScope::Runs, None)
+        .await
+        .unwrap();
+    let own = find(&runs, "self", None);
+    assert_eq!(own.cost_sources.len(), 1);
+    assert_eq!(
+        own.cost_sources[0].unpriced_records, 1,
+        "known cost does not conceal an unpriced component"
+    );
+    let child = find(&runs, "agent", Some(worker));
+    assert_eq!(child.cost_sources.len(), 2);
+    assert_eq!(
+        child.cost_sources.iter().map(|s| s.cost_usd).sum::<f64>(),
+        2.5,
+        "new sources and data-plane ledger attribution work, without independent runs"
+    );
+    let own = db
+        .agent_breakdown_groups(DEFAULT_ORG_ID, lead, AgentBreakdownScope::StartedBy, None)
+        .await
+        .unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].cost_sources.len(), 1);
+    let daily = db
+        .agent_breakdown_daily(
+            DEFAULT_ORG_ID,
+            lead,
+            AgentBreakdownScope::Runs,
+            Utc::now() - chrono::Duration::days(1),
+            "UTC",
+        )
+        .await
+        .unwrap();
+    assert!(
+        (daily.iter().map(|row| row.cost_usd).sum::<f64>() - 3.5).abs() < 1e-9,
+        "daily costs use the same recorded sources as the totals"
+    );
+    let summary = db
+        .cost_summary(
+            DEFAULT_ORG_ID,
+            Utc::now() - chrono::Duration::days(1),
+            Utc::now(),
+            "basis",
+            "UTC",
+        )
+        .await
+        .unwrap();
+    assert_eq!(summary.iter().map(|r| r.unpriced).sum::<i64>(), 1);
+    let since = Utc::now() - chrono::Duration::days(1);
+    assert_eq!(
+        db.agent_cost_since(DEFAULT_ORG_ID, lead.uuid(), since)
+            .await
+            .unwrap(),
+        (1.0, 1),
+        "agent cost keeps ledger attribution and unknown components"
+    );
+    assert_eq!(
+        db.agent_cost_since(DEFAULT_ORG_ID, worker.uuid(), since)
+            .await
+            .unwrap(),
+        (102.5, 0),
+        "an agent's cost includes its own independent work and v2 ledger-only usage"
+    );
+    let filter = crate::storage::costs::CostFilter {
+        agent_id: Some(worker.uuid()),
+        ..Default::default()
+    };
+    let summary = db
+        .cost_summary_filtered(DEFAULT_ORG_ID, since, Utc::now(), "agent", "UTC", &filter)
+        .await
+        .unwrap();
+    assert_eq!(summary.len(), 1);
+    assert!(summary[0].key.is_some());
+    assert_eq!(summary[0].amount_usd, 102.5);
+    let joint = db
+        .cost_breakdown(
+            DEFAULT_ORG_ID,
+            since,
+            Utc::now(),
+            "UTC",
+            &filter,
+            &["agent", "session"],
+        )
+        .await
+        .unwrap();
+    assert_eq!(joint.iter().map(|row| row.cost_usd).sum::<f64>(), 102.5);
+    assert!(joint.iter().all(|row| row.dimensions["agent"].is_string() && row.dimensions["session"].is_string()));
+    let runs = db
+        .runs_with_agents_cost(DEFAULT_ORG_ID, since, Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(runs.iter().map(|row| row.cost_usd).sum::<f64>(), 3.5);
+}
+
+#[tokio::test]
+async fn many_cost_sources_are_bounded_without_dropping_spend() {
+    let db = StorageBackend::test_database();
+    let lead = agent(&db, "many-cost-sources").await;
+    let root = session(&db, lead, None).await;
+    sqlx::query("WITH j AS (INSERT INTO usage_journal (org_id, kind, session_id, metadata) SELECT $1, 'custom_service', $2, jsonb_build_object('source_key', 'meter-' || n, 'source_label', 'Meter ' || n) FROM generate_series(1, 105) n RETURNING id, org_id, session_id) INSERT INTO usage_ledger (journal_id, org_id, session_id, currency, amount, meter_source, basis) SELECT id, org_id, session_id, 'usd', 1, 'cost', 'provider' FROM j")
+        .bind(DEFAULT_ORG_ID).bind(root.uuid()).execute(db.database().pool()).await.unwrap();
+    let groups = db
+        .agent_breakdown_groups(DEFAULT_ORG_ID, lead, AgentBreakdownScope::Runs, None)
+        .await
+        .unwrap();
+    let sources = &groups[0].cost_sources;
+    assert_eq!(sources.len(), 101);
+    assert_eq!(sources.iter().map(|s| s.cost_usd).sum::<f64>(), 105.0);
+    let remaining = sources.iter().find(|s| s.key == "aggregate:other").unwrap();
+    assert_eq!(remaining.cost_usd, 5.0);
+    assert_eq!(remaining.records, 5);
 }

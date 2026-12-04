@@ -58,7 +58,8 @@ no `budget_id`, `currency = usd`, and a `basis`. Bases, in priority order
 5. `unpriced`: no price anywhere. The cost is unknown, never zero, and never a
    token count read as dollars (that fallback was a bug before 2026-11-01).
 
-Totals that include unpriced usage are partial and the UI says so.
+Totals that include unpriced usage or components are partial and the UI says so.
+A known subtotal cannot hide an unknown tool, container or model component.
 
 ### Price list
 
@@ -84,6 +85,21 @@ self-hosted targets have no list price and stay unpriced without a rate.
 Running sandboxes are charged when they stop; stopped time is not metered here,
 but a session's own spend (`get_session_info`) adds Daytona's stopped-disk
 charge.
+
+A late observation that the provider stopped or lost a sandbox does not prove
+when it stopped. Neither does settling an old sandbox after a data-plane move.
+These recorded intervals remain visible as **unpriced**, even when a rate exists;
+recorded bounds are evidence, not an invoice. Ordinary recorded pauses still
+receive resource-based estimates. Lifecycle causes may arrive shortly after the
+state transition, so the meter defers fresh closures and reconciles late evidence.
+
+Reconciliation appends an estimate withdrawal and a matching policy-debit reversal.
+It preserves the original ledger and any host-reported charge. Only debits from a
+policy's current window restore its current balance; paused or disabled policies
+stay so. Invalidated estimates do not contribute to spend-spike evidence. Cost
+reads apply later corrections to the original usage's posting window, so reopening
+an older period cannot resurrect the estimate. This repairs internal accounting;
+it is not a provider refund or an allocation of an aggregate provider invoice.
 
 ### Host charges
 
@@ -425,7 +441,8 @@ The existing cost summary accepts agent, session, source and starter filters and
 an allowlisted joint grouping. Filters apply before every breakdown, including
 delegated-run cost, and each usage fact is grouped after aggregating its cost
 postings and host correction. Usage-policy debits never become extra charges.
-The Costs page labels unrecorded starters Unknown instead of assigning them to people.
+Corrected reads retain the original posting’s resolved attribution, including
+feed usage whose journal has no agent or session. The Costs page labels unrecorded starters Unknown instead of assigning them to people.
 Unpriced records remain visible and missing historical starter attribution is
 `unknown`. Joint results are bounded and report truncation.
 

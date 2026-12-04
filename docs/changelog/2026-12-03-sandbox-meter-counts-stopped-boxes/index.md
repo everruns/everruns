@@ -10,13 +10,22 @@ links:
   docs: [/features/sandbox-templates/]
 ---
 
-A 30-day Daytona bill of $27 showed up in Everruns as about $600 of Sandbox
-time. Daytona's own auto-stop was set to 5 minutes, shorter than Everruns'
-idle pause, so Daytona stopped boxes first and Everruns kept recording them as
-running, sometimes for weeks.
+A $27 Daytona bill appeared as about $600 of sandbox time: Daytona stopped
+boxes first, while Everruns kept recording them as running for weeks.
 
-Now Everruns pauses idle Sandboxes itself, and Daytona's auto-stop is only a
-last resort, 15 minutes past **Idle after**. When a provider stops or loses a
-Sandbox anyway, the regular status check records it as paused or lost within a
-few minutes, logs why in the Sandbox's events, and the meter stops counting.
-See [Idle and retention](/features/sandbox-templates/#idle-and-retention).
+Everruns now pauses idle sandboxes itself. Daytona's auto-stop acts 15 minutes
+past **Idle after**, and status checks close records the provider stopped or
+lost. See [Idle and retention](/features/sandbox-templates/#idle-and-retention).
+
+## Update 2026-12-03
+
+Closing an old record no longer prices its full stale interval. Provider-stop
+observations and data-plane move closures leave unverified runtime unpriced.
+Audit-preserving corrections withdraw earlier estimates and reverse their
+applicable budget debits. Provider charges and configured limits stay intact.
+
+Agent Stats shows **Recorded cost** by source, preserves unknown components,
+and labels session lifetime as including idle time. Shared organization charges
+and unreported costs stay excluded; this is not a complete provider bill.
+
+![Agent Stats shows recorded costs and pricing confidence](./cost-scope@2x.png)
