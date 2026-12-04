@@ -50,9 +50,19 @@ async fn validate(
     operation: &McpOperation<'_>,
 ) -> Result<(SessionId, McpServerActsAs), CommandError> {
     let acts_as = parse_acts_as(operation.acts_as)?;
-    let input = operation
-        .input_message_id
-        .ok_or_else(|| CommandError::forbidden("MCP operation requires an invocation"))?;
+    // Decision: a grant that acts as the agent (`service`) needs no
+    // invocation: it is the session's agent's own connection, whoever sent
+    // the message, and the attachment check below still holds. A person's
+    // grant (`user`, `user_or_service`) does: the invocation names the
+    // person. A data plane executor resolves MCP servers when it activates a
+    // session, sometimes outside any turn, so requiring one dropped an
+    // agent's GitHub MCP from v2 turns ("not set up", prod 2026-12-04).
+    let input = operation.input_message_id;
+    if input.is_none() && acts_as != McpServerActsAs::Service {
+        return Err(CommandError::forbidden(
+            "MCP operation requires an invocation",
+        ));
+    }
     let prefix = operation
         .server_prefix
         .ok_or_else(|| CommandError::forbidden("MCP attachment scope required"))?;
@@ -89,7 +99,7 @@ async fn validate(
         &lookup,
         ctx.org_id(),
         Some(session_id.uuid()),
-        Some(input),
+        input,
         prefix,
     )
     .await
