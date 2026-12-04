@@ -6,6 +6,7 @@ kind: fix
 significance: notable
 products: [platform, cloud]
 surfaces: [ui, api]
+cloud: 2026-12-04
 links:
   docs: [/features/sandbox-templates/]
 ---
