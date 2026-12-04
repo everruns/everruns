@@ -1,5 +1,12 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-04
+
+- Refresh the UI's transitive DOMPurify override and lock resolution to 3.5.0
+  after a production advisory gate rejected 3.4.17. Keep Mermaid rendering
+  covered by UI tests; the advisory alone does not prove app reachability. See
+  [maintenance](project/maintenance.md).
+
 ## 2026-12-03
 
 - Preserve first-send text and attachments while Work Chat selects its initial
