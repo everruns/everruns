@@ -218,6 +218,58 @@ impl Database {
         Ok(done.rows_affected())
     }
 
+    /// Rename data plane `from` to `to`, in one transaction: `to` is
+    /// registered at `from`'s addresses (unless it already is), and every org
+    /// and session summary on `from` moves to it. `from`'s row stays (records
+    /// are never purged); nothing points at it any more. Running it again
+    /// moves what was written for `from` since, such as summaries a fleet
+    /// still reporting `from` stored. Returns the orgs and summaries moved.
+    ///
+    /// Decision: the ids are labels, not keys into the fleet's storage (a
+    /// shard's log does not hold its plane id), so renaming needs no fleet
+    /// downtime. The fleet accepts both ids while it is renamed
+    /// (`AGENTD_DATA_PLANE=new,old` in everruns-agentd), since org tokens name
+    /// the new one from this commit on.
+    pub async fn dp_rename_data_plane(&self, from: &str, to: &str) -> Result<(u64, u64)> {
+        anyhow::ensure!(from != to, "the data plane is already named {to}");
+        let mut tx = self.pool.begin().await?;
+        let row: Option<DataPlaneRow> = sqlx::query_as(
+            "SELECT data_plane_id, url, admin_url FROM data_planes WHERE data_plane_id = $1",
+        )
+        .bind(from)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let row = row.ok_or_else(|| anyhow::anyhow!("data plane {from} is not registered"))?;
+        sqlx::query(
+            "INSERT INTO data_planes (data_plane_id, url, admin_url) VALUES ($1, $2, $3)
+             ON CONFLICT (data_plane_id) DO NOTHING",
+        )
+        .bind(to)
+        .bind(&row.url)
+        .bind(&row.admin_url)
+        .execute(&mut *tx)
+        .await?;
+        let orgs = sqlx::query(
+            "UPDATE dp_orgs SET data_plane_id = $2, updated_at = now() WHERE data_plane_id = $1",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let summaries = sqlx::query(
+            "UPDATE dp_session_summaries SET data_plane_id = $2, updated_at = now()
+              WHERE data_plane_id = $1",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok((orgs, summaries))
+    }
+
     pub async fn dp_org(&self, org_id: i64) -> Result<Option<DpOrgRow>> {
         Ok(sqlx::query_as(concat!(
             "SELECT ",

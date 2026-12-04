@@ -943,7 +943,7 @@ impl crate::providers::OrgMaterial for Executor {
     ) -> Option<everruns_contracts::runtime::capabilities::injected::SessionActor> {
         let state = self.remote.shared.state.read();
         let s = state.sessions.get(&session)?;
-        let message = s.authority.open.and(s.authority.open_input)?;
+        let message = s.turn_input()?;
         s.platform.senders.of(message).map(|sub| {
             everruns_contracts::runtime::capabilities::injected::SessionActor {
                 sub: sub.to_owned(),
@@ -954,8 +954,7 @@ impl crate::providers::OrgMaterial for Executor {
 
     fn open_turn(&self, session: SessionId) -> Option<everruns_contracts::typed_id::MessageId> {
         let state = self.remote.shared.state.read();
-        let s = state.sessions.get(&session)?;
-        s.authority.open.and(s.authority.open_input)
+        state.sessions.get(&session)?.turn_input()
     }
 
     fn message_actor(

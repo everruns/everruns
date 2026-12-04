@@ -26,6 +26,7 @@ USAGE:
     everruns-dataplane diff <org_public_id>
     everruns-dataplane bump-epoch
     everruns-dataplane rejoin <data_plane_id>
+    everruns-dataplane rename <data_plane_id> <new_data_plane_id>
     everruns-dataplane reconcile <org_public_id> [--keep | --drop]
     everruns-dataplane move <org_public_id> [<session_id> | --archived]
     everruns-dataplane move-orgs <data_plane_id> <org_public_id>... [--archived]
@@ -49,6 +50,13 @@ back on a data plane later.
 prefix): every org on it is enabled again and sent a full snapshot, since
 the control plane cannot tell that the data plane lost what it had. A data
 plane restored from its store keeps its orgs and needs no rejoin.
+
+`rename` renames a data plane without stopping it: its orgs and session
+summaries move to the new id, which org tokens name from then on; the old
+row is kept. Start the fleet accepting both ids first
+(`AGENTD_DATA_PLANE=<old>,<new>`), rename, switch the fleet to
+`<new>,<old>` so it reports the new id, run `rename` again for what it
+reported meanwhile, then drop the old id.
 
 `move` moves a running v1 session onto the org's data plane (the org must be
 enabled), keeping its id: its conversation, values, secrets and files go to a
@@ -225,6 +233,12 @@ async fn main() -> Result<()> {
             );
             let orgs = db.dp_rejoin(plane).await?;
             println!("{plane}: {orgs} orgs enabled again, each gets a full snapshot");
+        }
+        "rename" => {
+            let from = args.get(1).context("the data plane id is required")?;
+            let to = args.get(2).context("the new data plane id is required")?;
+            let (orgs, summaries) = db.dp_rename_data_plane(from, to).await?;
+            println!("{from} is now {to}: {orgs} orgs, {summaries} session summaries moved");
         }
         "move" => {
             let org_id = org(&db, args.get(1)).await?;
