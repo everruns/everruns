@@ -434,6 +434,22 @@ pub fn attach(
             extensions
         }));
     }
+    // Managed sandboxes are labelled with the session's real org, not the
+    // cell's default one, so the control plane's orphan scan finds them.
+    if let Some(lookups) = &lookups {
+        let owner = Arc::new(
+            everruns_contracts::runtime::sandbox_context::ResourceOwnerOrg(lookups.org.clone()),
+        );
+        let embedder = backends.tool_context_extensions_factory.take();
+        backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+            let mut extensions = embedder
+                .as_ref()
+                .map(|factory| factory(org, session))
+                .unwrap_or_default();
+            extensions.insert(owner.clone());
+            extensions
+        }));
+    }
     if backends.connection_resolver.is_none() {
         backends.connection_resolver = Some(with_lookups(keys, lookups));
     }

@@ -222,6 +222,42 @@ async fn a_request_that_does_not_match_the_attachment_reads_nothing() {
     );
 }
 
+/// A grant acting as the agent needs no invocation, but still has to match
+/// the attachment: here the attachment acts as no one, so it is refused for
+/// the mismatch, not for the missing invocation. A person's grant without an
+/// invocation is refused for that.
+#[tokio::test]
+async fn an_agent_grant_needs_no_invocation_but_still_the_attachment() {
+    let fixture = fixture().await;
+    let resolver = Recording::default();
+    let ctx = fixture.ctx(Caller::internal(DEFAULT_ORG_ID), &resolver);
+    let refusal = |acts_as: &str| {
+        let mut params = fixture.params(acts_as);
+        params["input_message_id"] = Value::Null;
+        params
+    };
+    for name in COMMANDS {
+        let error = run(&ctx, name, refusal("service"))
+            .await
+            .expect_err("service");
+        assert!(
+            matches!(&error.kind, CommandErrorKind::Forbidden(m) if m.contains("does not match")),
+            "{name}: {error:?}"
+        );
+        for acts_as in ["user", "user_or_service", "none"] {
+            let error = run(&ctx, name, refusal(acts_as)).await.expect_err(acts_as);
+            assert!(
+                matches!(&error.kind, CommandErrorKind::Forbidden(m) if m.contains("requires an invocation")),
+                "{name} {acts_as}: {error:?}"
+            );
+        }
+    }
+    assert!(
+        resolver.0.lock().unwrap().is_empty(),
+        "no grant was touched"
+    );
+}
+
 /// THREAT[TM-TENANT-001]: a worker acting for another org cannot reach this
 /// session's MCP grants. The RPCs found the org from the session itself.
 #[tokio::test]

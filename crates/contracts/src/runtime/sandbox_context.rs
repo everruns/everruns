@@ -9,6 +9,19 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 use crate::runtime::tool_context::ToolContext;
+
+/// The organization a host's managed resources belong to, when its session
+/// records name another one: a data plane cell keeps every session under
+/// its own default org, so without this its sandboxes were labelled
+/// `org_00000000000000000000000000000001` and the control plane's orphan
+/// scan, which lists an org's sandboxes by that label, never saw them.
+/// When the tool context carries it, [`resource_labels`] stamps it as
+/// `everruns.org_id` (the public `org_…` id).
+///
+/// [`resource_labels`]: SessionSandboxContext::resource_labels
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceOwnerOrg(pub String);
+
 #[async_trait]
 impl SessionSandboxContext for ToolContext {
     fn session_id(&self) -> crate::runtime::typed_id::SessionId {
@@ -102,6 +115,12 @@ impl SessionSandboxContext for ToolContext {
                 labels.insert("everruns.agent_id".to_string(), json!(agent_id.to_string()));
             }
         }
+        if let Some(owner) = self.extensions.get::<ResourceOwnerOrg>() {
+            labels.insert(
+                crate::session_sandbox::LABEL_ORG_ID.to_string(),
+                json!(owner.0),
+            );
+        }
         labels
     }
 
@@ -186,5 +205,31 @@ impl SessionSandboxContext for ToolContext {
             .await
             .map_err(ToolExecutionResult::internal_error)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::typed_id::SessionId;
+    use crate::session_sandbox::{LABEL_ORG_ID, LABEL_SESSION_ID};
+
+    #[tokio::test]
+    async fn a_resource_owner_names_the_org_label() {
+        let session = SessionId::new();
+        let mut context = ToolContext::new(session);
+        let labels = context.resource_labels().await;
+        assert_eq!(labels.get(LABEL_ORG_ID), None);
+
+        context.extensions.insert(Arc::new(ResourceOwnerOrg(
+            "org_0123456789abcdef0123456789abcdef".into(),
+        )));
+        let labels = context.managed_resource_labels().await;
+        assert_eq!(
+            labels[LABEL_ORG_ID],
+            json!("org_0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(labels[LABEL_SESSION_ID], json!(session.to_string()));
+        assert_eq!(labels[crate::session_sandbox::LABEL_MANAGED], json!("true"));
     }
 }
