@@ -312,7 +312,9 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
             &SessionTokenRequest {
                 session_id: fixture.session.uuid(),
                 capability_id: "injected:knowledge_base".into(),
-                audience: fixture.definition.server.url.clone(),
+                audience:
+                    everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+                        .into(),
             },
             Some(fixture.org.to_string()),
         )
@@ -333,7 +335,9 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
             &SessionTokenRequest {
                 session_id: fixture.session.uuid(),
                 capability_id: "injected:knowledge_base".into(),
-                audience: fixture.definition.server.url.clone(),
+                audience:
+                    everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+                        .into(),
             },
             Some(fixture.org.to_string()),
         )
@@ -442,13 +446,13 @@ async fn the_linked_data_planes_tokens_are_trusted_from_its_key_alone() {
     ));
     let verifier = super::linked_data_plane_verifier(&dp_key).unwrap();
     let capabilities = InjectedCapabilities::new(BASE_URL, Some(verifier)).register(service);
-    let url = capabilities.definitions().remove(0).server.url;
     let router = routes(Arc::new(capabilities), "/v1");
     let path = "/v1/injected/knowledge_base/mcp";
     let request = SessionTokenRequest {
         session_id: session.uuid(),
         capability_id: "injected:knowledge_base".into(),
-        audience: url,
+        audience: everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+            .into(),
     };
     // What a shard's executor signs with (`mcp.rs` in everruns-agentd).
     let executor =
