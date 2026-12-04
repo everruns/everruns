@@ -131,11 +131,6 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    fixture_answering(None)
-}
-
-/// [`fixture`], also answering tokens for addresses under `also`.
-fn fixture_answering(also: Option<&str>) -> Fixture {
     let signer = Arc::new(SessionTokenSigner::generate("https://dp.example").unwrap());
     let verifier =
         SessionTokenVerifier::from_jwks(&signer.jwks(), vec!["https://dp.example".into()]).unwrap();
@@ -146,10 +141,7 @@ fn fixture_answering(also: Option<&str>) -> Fixture {
         Arc::new(OneSession { org, session }),
         Arc::new(OneEntry),
     ));
-    let mut capabilities = InjectedCapabilities::new(BASE_URL, Some(verifier)).register(service);
-    if let Some(also) = also {
-        capabilities = capabilities.also_answering(also);
-    }
+    let capabilities = InjectedCapabilities::new(BASE_URL, Some(verifier)).register(service);
     let definition = capabilities.definitions().remove(0);
     let router = routes(Arc::new(capabilities), "/v1");
     Fixture {
@@ -320,7 +312,9 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
             &SessionTokenRequest {
                 session_id: fixture.session.uuid(),
                 capability_id: "injected:knowledge_base".into(),
-                audience: fixture.definition.server.url.clone(),
+                audience:
+                    everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+                        .into(),
             },
             Some(fixture.org.to_string()),
         )
@@ -341,7 +335,9 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
             &SessionTokenRequest {
                 session_id: fixture.session.uuid(),
                 capability_id: "injected:knowledge_base".into(),
-                audience: fixture.definition.server.url.clone(),
+                audience:
+                    everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+                        .into(),
             },
             Some(fixture.org.to_string()),
         )
@@ -375,66 +371,47 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
     );
 }
 
-/// A token names the control plane, not an address. A deployment that
-/// moved its injected servers to an internal address
-/// (`INJECTED_CAPABILITIES_BASE_URL`) also still answers a token naming its
-/// public one, which a data plane not yet rolled signs, and still refuses
-/// one naming any other server.
+/// A token names the control plane, never an address: one naming this
+/// server's own URL, or any other, is refused.
 #[tokio::test]
-async fn a_moved_server_answers_tokens_for_its_old_public_address_too() {
-    let moved = fixture_answering(Some("https://public.example/api"));
+async fn only_tokens_naming_the_control_plane_are_answered() {
+    let fixture = fixture();
     let path = "/v1/injected/knowledge_base/mcp";
     let token = |audience: &str| {
-        moved
+        fixture
             .signer
             .sign(
                 &SessionTokenRequest {
-                    session_id: moved.session.uuid(),
+                    session_id: fixture.session.uuid(),
                     capability_id: "injected:knowledge_base".into(),
                     audience: audience.into(),
                 },
-                Some(moved.org.to_string()),
+                Some(fixture.org.to_string()),
             )
             .unwrap()
     };
+    assert_eq!(
+        post(
+            &fixture.router,
+            path,
+            Some(&token(
+                everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+            ))
+        )
+        .await,
+        StatusCode::OK
+    );
     for audience in [
-        everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE.to_string(),
-        moved.definition.server.url.clone(),
+        fixture.definition.server.url.clone(),
         "https://public.example/api/v1/injected/knowledge_base/mcp".to_string(),
+        "https://evil.example/api/v1/injected/knowledge_base/mcp".to_string(),
     ] {
         assert_eq!(
-            post(&moved.router, path, Some(&token(&audience))).await,
-            StatusCode::OK,
-            "{audience}"
-        );
-    }
-    for audience in [
-        "https://evil.example/api/v1/injected/knowledge_base/mcp",
-        "https://public.example/api/v1/injected/poppy/mcp",
-    ] {
-        assert_eq!(
-            post(&moved.router, path, Some(&token(audience))).await,
+            post(&fixture.router, path, Some(&token(&audience))).await,
             StatusCode::UNAUTHORIZED,
             "{audience}"
         );
     }
-    // Without it, the public address's token is refused.
-    let strict = fixture();
-    let public = strict
-        .signer
-        .sign(
-            &SessionTokenRequest {
-                session_id: strict.session.uuid(),
-                capability_id: "injected:knowledge_base".into(),
-                audience: "https://public.example/api/v1/injected/knowledge_base/mcp".into(),
-            },
-            Some(strict.org.to_string()),
-        )
-        .unwrap();
-    assert_eq!(
-        post(&strict.router, path, Some(&public)).await,
-        StatusCode::UNAUTHORIZED
-    );
 }
 
 #[tokio::test]
@@ -469,13 +446,13 @@ async fn the_linked_data_planes_tokens_are_trusted_from_its_key_alone() {
     ));
     let verifier = super::linked_data_plane_verifier(&dp_key).unwrap();
     let capabilities = InjectedCapabilities::new(BASE_URL, Some(verifier)).register(service);
-    let url = capabilities.definitions().remove(0).server.url;
     let router = routes(Arc::new(capabilities), "/v1");
     let path = "/v1/injected/knowledge_base/mcp";
     let request = SessionTokenRequest {
         session_id: session.uuid(),
         capability_id: "injected:knowledge_base".into(),
-        audience: url,
+        audience: everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+            .into(),
     };
     // What a shard's executor signs with (`mcp.rs` in everruns-agentd).
     let executor =

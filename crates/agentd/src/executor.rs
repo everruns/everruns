@@ -988,14 +988,32 @@ impl crate::providers::OrgMaterial for Executor {
                 ),
             );
         }
-        let state = self.remote.shared.state.read();
-        state
-            .sessions
-            .get(&session)?
-            .platform
-            .servers
-            .get(name)
-            .cloned()
+        let url = {
+            let state = self.remote.shared.state.read();
+            state
+                .sessions
+                .get(&session)?
+                .platform
+                .servers
+                .get(name)
+                .cloned()
+        }?;
+        // Decision: say it once, loudly. Without `AGENTD_CONTROL_PLANE` the
+        // MCP client trusts no control-plane origin, so a session address on
+        // an internal host (a cluster service) is refused as a private
+        // address and every injected capability and Memory call fails. That
+        // took down injected calls on prod once (2026-12-04) with only
+        // per-call refusals to show for it.
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            tracing::warn!(
+                url = %url,
+                "executor has no AGENTD_CONTROL_PLANE: injected capabilities use the session's \
+                 address, which is refused if it is internal; set AGENTD_CONTROL_PLANE to the \
+                 linked control plane"
+            );
+        });
+        Some(url)
     }
 
     async fn data_key(
