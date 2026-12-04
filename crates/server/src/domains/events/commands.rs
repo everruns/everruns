@@ -19,7 +19,17 @@ pub struct ListEventsResult {
     pub data: Vec<Event>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<i64>,
+    /// The read stopped at its row or byte bound with matching events
+    /// left: continue after the last event (before the first, reading
+    /// backward). Every read is bounded by bytes as well as rows, so one
+    /// request cannot hold a long session's payloads in memory.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_more: bool,
 }
+
+/// Rows the read without a `limit` returns at most, as before its byte
+/// bound; the bytes usually stop it first.
+const FORWARD_LIMIT: i32 = 10_000;
 
 /// Strip opaque provider replay state from every event leaving this read path
 /// (EVE-933). The stored event keeps it — turn replay reconstructs messages from
@@ -133,6 +143,32 @@ impl ListEvents {
     }
 }
 
+impl ListEvents {
+    /// The advanced read's parameters.
+    fn params(&self, session_id: everruns_contracts::typed_id::SessionId) -> ListEventsParams {
+        ListEventsParams {
+            session_id,
+            after_sequence: self.after_sequence,
+            since_id: self.since_id,
+            before_sequence: self.before_sequence,
+            around_id: self.around,
+            window: self.window,
+            filter_types: self.types.clone(),
+            exclude_types: self.exclude.clone(),
+            from_ts: self.from_ts,
+            to_ts: self.to_ts,
+            turn_id: self.turn_id.clone(),
+            exec_id: self.exec_id.clone(),
+            trace_id: self.trace_id.clone(),
+            tags: self.tags.clone(),
+            tool_name: self.tool_name.clone(),
+            q: self.q.clone(),
+            order_desc: self.order_desc,
+            limit: self.limit,
+        }
+    }
+}
+
 #[command(
     name = "list_events",
     category = "events",
@@ -211,30 +247,49 @@ impl Command for ListEvents {
 
         let is_paginated = self.limit.is_some();
 
-        // Route to the advanced path when any debug filter is set; otherwise
-        // keep the legacy path (preserves turn-boundary snapping for UI paging).
-        if self.uses_advanced() {
-            let params = ListEventsParams {
-                session_id,
-                after_sequence: self.after_sequence,
-                since_id: self.since_id,
-                before_sequence: self.before_sequence,
-                around_id: self.around,
-                window: self.window,
-                filter_types: self.types.clone(),
-                exclude_types: self.exclude.clone(),
-                from_ts: self.from_ts,
-                to_ts: self.to_ts,
-                turn_id: self.turn_id.clone(),
-                exec_id: self.exec_id.clone(),
-                trace_id: self.trace_id.clone(),
-                tags: self.tags.clone(),
-                tool_name: self.tool_name.clone(),
-                q: self.q.clone(),
-                order_desc: self.order_desc,
-                limit: self.limit,
+        // A v2 session's events are in its shard: read them through the
+        // port, as every other control plane reader does. The event service
+        // reads the platform's table only, which has none of them, so this
+        // command (the CLI, MCP and Platform Chat) answered an empty session.
+        // A shard keeps no count, so `total` is left out there.
+        let port = crate::domains::sessions::events::SessionEvents::of(&ctx.db, session_id).await?;
+        if matches!(
+            port,
+            crate::domains::sessions::events::SessionEvents::DataPlane(_)
+        ) {
+            let page = if self.uses_advanced() {
+                port.advanced_page(&self.params(session_id)).await?
+            } else {
+                port.list_page(
+                    None,
+                    self.since_id,
+                    &self.types,
+                    &self.exclude,
+                    self.before_sequence,
+                    self.limit,
+                )
+                .await?
             };
-            let events = q::event_service(ctx)?.list_advanced(&params).await?;
+            let events = page
+                .rows
+                .into_iter()
+                .map(crate::services::EventService::row_to_event)
+                .filter(|event| !event.is_unsupported())
+                .collect();
+            return Ok(ListEventsResult {
+                data: into_public(events),
+                total: None,
+                has_more: page.more,
+            });
+        }
+
+        // Every platform read is a byte-bounded page (2026-12-04): a row
+        // cap alone let one request load thousands of 300 KB rows.
+        // Route to the advanced path when any debug filter is set; otherwise
+        // keep the legacy shape (preserves turn-boundary snapping for UI paging).
+        if self.uses_advanced() {
+            let params = self.params(session_id);
+            let (events, _, has_more) = q::event_service(ctx)?.list_advanced_page(&params).await?;
             let total = if is_paginated {
                 Some(
                     q::event_service(ctx)?
@@ -247,20 +302,30 @@ impl Command for ListEvents {
             return Ok(ListEventsResult {
                 data: into_public(events),
                 total,
+                has_more,
             });
         }
 
-        let mut events = q::event_service(ctx)?
-            .list(
-                session_id.uuid(),
-                None,
-                self.since_id.map(|id| id.uuid()),
-                &self.types,
-                &self.exclude,
-                self.before_sequence,
-                self.limit,
-            )
-            .await?;
+        // Without a limit: forward from the cursor. With one: the newest
+        // `limit` before `before_sequence`, oldest first.
+        let params = ListEventsParams {
+            session_id,
+            since_id: if is_paginated { None } else { self.since_id },
+            before_sequence: if is_paginated {
+                self.before_sequence
+            } else {
+                None
+            },
+            filter_types: self.types.clone(),
+            exclude_types: self.exclude.clone(),
+            order_desc: is_paginated,
+            limit: Some(self.limit.unwrap_or(FORWARD_LIMIT)),
+            ..ListEventsParams::default()
+        };
+        let (mut events, _, has_more) = q::event_service(ctx)?.list_advanced_page(&params).await?;
+        if is_paginated {
+            events.reverse();
+        }
 
         if is_paginated && !events.is_empty() && self.before_sequence.is_some() {
             let first_seq = events[0].sequence.unwrap_or(0);
@@ -270,20 +335,24 @@ impl Command for ListEvents {
                     .await
                 && turn_seq < first_seq
                 && let Some(prefix_limit) = first_seq.checked_sub(turn_seq)
-                && let Ok(mut prefix) = q::event_service(ctx)?
-                    .list(
-                        session_id.uuid(),
-                        Some(turn_seq - 1),
-                        None,
-                        &self.types,
-                        &self.exclude,
-                        Some(first_seq),
-                        Some(prefix_limit),
-                    )
+                && let Ok((prefix, _, false)) = q::event_service(ctx)?
+                    .list_advanced_page(&ListEventsParams {
+                        session_id,
+                        after_sequence: Some(turn_seq - 1),
+                        before_sequence: Some(first_seq),
+                        filter_types: self.types.clone(),
+                        exclude_types: self.exclude.clone(),
+                        // One over, so a whole prefix does not read as cut.
+                        limit: Some(prefix_limit.saturating_add(1)),
+                        ..ListEventsParams::default()
+                    })
                     .await
             {
-                prefix.extend(events);
-                events = prefix;
+                // A prefix past the bounds is left out, not cut: the page
+                // keeps no gap.
+                let mut snapped = prefix;
+                snapped.extend(events);
+                events = snapped;
             }
         }
 
@@ -300,6 +369,7 @@ impl Command for ListEvents {
         Ok(ListEventsResult {
             data: into_public(events),
             total,
+            has_more,
         })
     }
 }

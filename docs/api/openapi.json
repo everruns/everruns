@@ -33003,7 +33003,7 @@
           "events"
         ],
         "summary": "List events (JSON)",
-        "description": "Returns events for a session as a JSON array. Supports filtering by event type\nvia `types` (positive: only these types) and `exclude` (negative: remove these types).\nWhen both are provided, `types` narrows first, then `exclude` removes from that set.\nBoth accept only known event types (max 25 per parameter). Unknown types return 400.\n\n## Pagination\n\nSupports backward pagination via `limit` and `before_sequence`:\n- `limit=200` returns the last 200 events (oldest→newest)\n- `limit=200&before_sequence=4500` returns 200 events before sequence 4500\n- When `limit` is provided, the response includes an `X-Total-Count` header\n  with the count of non-delta events for the session\n- Turn boundary snapping: when fetching older pages, the batch boundary\n  snaps to the nearest `turn.started` event to avoid splitting turns\n- Without `limit`, all events are returned (backward compatible)",
+        "description": "Returns events for a session as a JSON array. Supports filtering by event type\nvia `types` (positive: only these types) and `exclude` (negative: remove these types).\nWhen both are provided, `types` narrows first, then `exclude` removes from that set.\nBoth accept only known event types (max 25 per parameter). Unknown types return 400.\n\n## Pagination\n\nSupports backward pagination via `limit` and `before_sequence`:\n- `limit=200` returns the last 200 events (oldest→newest)\n- `limit=200&before_sequence=4500` returns 200 events before sequence 4500\n- When `limit` is provided, the response includes an `X-Total-Count` header\n  with the count of non-delta events for the session\n- Turn boundary snapping: when fetching older pages, the batch boundary\n  snaps to the nearest `turn.started` event to avoid splitting turns\n- Without `limit`, events are returned forward from `since_id`\n- Every response is bounded by rows and by about 4 MiB of event data\n  (at least one event). When matching events were left, the response\n  carries `X-Has-More: true`: continue after the last event, or before\n  the first when paging backward.",
         "operationId": "list_events",
         "parameters": [
           {
@@ -33243,6 +33243,12 @@
           "200": {
             "description": "Events list",
             "headers": {
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                },
+                "description": "Present (true) when the response stopped at its row or byte bound with matching events left"
+              },
               "X-Total-Count": {
                 "schema": {
                   "type": "integer",

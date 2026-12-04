@@ -152,7 +152,7 @@ impl FakeCp {
         };
         let app = Router::new()
             .route("/dp/v1/tenants/{org}/allowances", post(allowance))
-            .route("/injected/{name}/mcp", post(injected::serve))
+            .route("/v1/injected/{name}/mcp", post(injected::serve))
             .route("/dp/v1/feed", post(feed))
             .route("/.well-known/jwks.json", axum::routing::get(jwks))
             .route("/v1/platform/auth/token", post(exchange))

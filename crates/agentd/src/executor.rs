@@ -66,6 +66,10 @@ pub struct ExecutorConfig {
     pub dream_sweep: Duration,
     /// Memory limit in bytes; 0: the container's, if any.
     pub memory_limit: u64,
+    /// The linked control plane's API root (`AGENTD_CONTROL_PLANE`): its
+    /// injected servers are at the well-known addresses under it
+    /// (`injected_server_url`), whatever a session's create named.
+    pub control_plane: Option<String>,
 }
 
 pub struct Executor {
@@ -114,6 +118,7 @@ impl Executor {
         let services = crate::host::OrgServices {
             providers: orgs.host_providers(),
             mcp: mcp.clone(),
+            controller: cfg.control_plane.clone(),
         };
         let engine = crate::node::engine(hosting.clone(), host, Some(services));
         let executor = Arc::new(Self {
@@ -974,6 +979,15 @@ impl crate::providers::OrgMaterial for Executor {
     }
 
     fn controller_url(&self, session: SessionId, name: &str) -> Option<String> {
+        // The linked control plane's well-known address wins over the one a
+        // session's create named (`injected_server_url`).
+        if let Some(root) = &self.cfg.control_plane {
+            return Some(
+                everruns_contracts::runtime::capabilities::injected::injected_server_url(
+                    root, name,
+                ),
+            );
+        }
         let state = self.remote.shared.state.read();
         state
             .sessions

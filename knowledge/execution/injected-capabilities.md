@@ -34,7 +34,8 @@ An injected capability is a declarative capability
 controller runs. Its id is `injected:{name}`. Fields beyond the declarative
 shape:
 
-- `server.url`: the Streamable HTTP endpoint. It is also the token audience.
+- `server.url`: the Streamable HTTP endpoint a data plane with no linked
+  control plane calls (a linked one uses the well-known address, below).
 - `attach`: `on_request` (default, the agent lists `injected:{name}`) or
   `always` (every session whose labels match).
 - `match`: session labels that must all match. Empty matches every session.
@@ -59,14 +60,19 @@ and `act` (RFC 8693, `{"sub": <public user id>, "turn": <input message id>}`)
 the person whose message opened the session's turn, and that message, when
 one did.
 The server verifies signature, `typ`, issuer, audience, `cap` and expiry against
-the JWKS of the data planes it trusts. A token for one server never verifies at
-another. Source: `crates/core/src/mcp/session_token.rs` (feature
+the JWKS of the data planes it trusts. The audience is the control plane
+(`SESSION_TOKEN_AUDIENCE`), not a server URL: a token is scoped by what it
+names (session, org, person, turn, one capability), so no address change
+invalidates one, and a token for one capability never verifies at another.
+Source: `crates/core/src/mcp/session_token.rs` (feature
 `session-token`).
 
 THREAT: a session token is a bearer credential for one session in one
-organization. It is minted per call and never stored, and the audience pin
-stops a server from replaying it elsewhere. The server resolves every lookup
-inside `grp`, so a session id from another organization reads as missing. The
+organization. It is minted per call and never stored, and the `cap` pin
+stops a server from replaying it at another capability. The server resolves every lookup
+inside `grp`, so a session id from another organization reads as missing:
+every call of the control plane's own servers is refused, before its command
+runs, unless the token's session is `grp`'s (`domains/data_plane/calls.rs`). The
 data plane vouches for `act` from its own record of who sent the turn, never
 from the turn's tools; a server that acts as the person rechecks that they are
 a member of `grp`, with their current role, and refuses without one.
@@ -117,6 +123,18 @@ the same normalized endpoint. A shard
 trusts its configured control plane's origin (`AGENTD_CONTROL_PLANE`) and skips
 the MCP client's private-address check only there.
 
+A data plane linked to a control plane calls these servers at their well-known
+addresses under `AGENTD_CONTROL_PLANE` (`injected_server_url` in
+`everruns-contracts`), not at the addresses a session's create or package
+carried: an address is a fact of how the control plane is deployed, not of a
+session. Copies in every session went stale for good (2026-12-03: sessions made
+before the credentials server existed had none, and the public URL sent every
+call out through the internet and back). So the deployment's
+`INJECTED_CAPABILITIES_BASE_URL` must name the same root as the data plane's
+`AGENTD_CONTROL_PLANE`. The control plane still answers tokens whose audience
+is its server's URL, under its configured or default public root, which a data
+plane not yet rolled to the control-plane audience signs.
+
 THREAT: the exemption follows operator configuration, never a URL an agent,
 tool or package names; every other MCP server keeps the DNS-pinned check.
 
@@ -155,8 +173,10 @@ Built (side by side with today's paths, nothing switched over):
   one, a save as the turn's sender; `everruns-agentd` `saved_scripts.rs`).
 - Memory is a remote mount: the control plane serves it as the
   `memory_files` files server (`hosted.rs` `memory`, with the v1 worker's
-  mount check). The URLs of these control plane servers
-  (`CONTROLLER_SERVERS`) come with each create, never from a package; a shard
+  mount check). These control plane servers
+  (`CONTROLLER_SERVERS`) are at the linked control plane's well-known
+  addresses, never from a package (a create's `servers` only serve an agentd
+  with no linked control plane); a shard
   mounts the session's Memory from it with a session token (`everruns-agentd`
   `memory.rs`); a create with no files server mounts no Memory.
 - The turn's person's own MCP servers (`user_mcp`) stay native in the shard

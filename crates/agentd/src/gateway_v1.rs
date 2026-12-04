@@ -354,8 +354,13 @@ async fn messages(
     Path(session): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
-    let events = read_events(&gateway, session, 0).await?;
-    let data: Vec<Value> = events.iter().filter_map(message_of).collect();
+    // A page at a time: only the messages are kept, not every payload.
+    let mut data: Vec<Value> = Vec::new();
+    each_event_page(&gateway, session, 0, i32::MAX, |page| {
+        data.extend(page.iter().filter_map(message_of));
+        true
+    })
+    .await?;
     Ok(Json(json!({ "data": data })))
 }
 
@@ -563,35 +568,70 @@ async fn events_summary(
     Path(session): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
-    let events = read_events(&gateway, session, 0).await?;
-    Ok(Json(summary(&events)))
+    // A page at a time: only the counts are kept, not every payload.
+    let mut fold = Summary::default();
+    each_event_page(&gateway, session, 0, i32::MAX, |page| {
+        page.iter().for_each(|event| fold.push(event));
+        true
+    })
+    .await?;
+    Ok(Json(fold.finish()))
 }
 
+#[cfg(test)]
 fn summary(events: &[Event]) -> Value {
-    let mut by_type: std::collections::BTreeMap<&str, i64> = Default::default();
-    for event in events {
-        *by_type.entry(event.event_type.as_str()).or_default() += 1;
+    let mut fold = Summary::default();
+    events.iter().for_each(|event| fold.push(event));
+    fold.finish()
+}
+
+/// [`events_summary`]'s counts, an event at a time.
+#[derive(Default)]
+struct Summary {
+    by_type: std::collections::BTreeMap<String, i64>,
+    total: usize,
+    first_ts: Option<chrono::DateTime<chrono::Utc>>,
+    last_ts: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl Summary {
+    fn push(&mut self, event: &Event) {
+        *self.by_type.entry(event.event_type.clone()).or_default() += 1;
+        self.total += 1;
+        self.first_ts = Some(self.first_ts.map_or(event.ts, |t| t.min(event.ts)));
+        self.last_ts = Some(self.last_ts.map_or(event.ts, |t| t.max(event.ts)));
     }
-    let turn_count = by_type.get("turn.started").copied().unwrap_or(0);
-    let error_count: i64 = by_type
-        .iter()
-        .filter(|(kind, _)| {
-            matches!(**kind, "turn.failed" | "tool.failed" | "subagent.failed")
-                || kind.ends_with(".error")
-        })
-        .map(|(_, count)| count)
-        .sum();
-    json!({
-        "total": events.len(),
-        "by_type": by_type
+
+    fn finish(self) -> Value {
+        let Self {
+            by_type,
+            total,
+            first_ts,
+            last_ts,
+        } = self;
+        let turn_count = by_type.get("turn.started").copied().unwrap_or(0);
+        let error_count: i64 = by_type
             .iter()
-            .map(|(kind, count)| json!({ "event_type": kind, "count": count }))
-            .collect::<Vec<_>>(),
-        "first_ts": events.iter().map(|e| e.ts).min(),
-        "last_ts": events.iter().map(|e| e.ts).max(),
-        "turn_count": turn_count,
-        "error_count": error_count,
-    })
+            .filter(|(kind, _)| {
+                matches!(
+                    kind.as_str(),
+                    "turn.failed" | "tool.failed" | "subagent.failed"
+                ) || kind.ends_with(".error")
+            })
+            .map(|(_, count)| count)
+            .sum();
+        json!({
+            "total": total,
+            "by_type": by_type
+                .iter()
+                .map(|(kind, count)| json!({ "event_type": kind, "count": count }))
+                .collect::<Vec<_>>(),
+            "first_ts": first_ts,
+            "last_ts": last_ts,
+            "turn_count": turn_count,
+            "error_count": error_count,
+        })
+    }
 }
 
 /// `POST /v1/sessions/{id}/cancel`: cancel the running turn.

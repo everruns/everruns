@@ -8,7 +8,7 @@
 //! implementation per feature keeps validation, attribution and policy in
 //! one place for both planes.
 
-use everruns_contracts::dataplane::SessionEventRow;
+use everruns_contracts::dataplane::{SESSION_EVENTS_MAX_ROWS, SessionEventPage, SessionEventRow};
 use everruns_contracts::session_commands::{self, SessionCommand};
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::{INPUT_MESSAGE, OUTPUT_MESSAGE_COMPLETED};
@@ -21,6 +21,31 @@ use crate::storage::StorageBackend;
 const LOG_PAGE: usize = 1_000;
 /// Events an export reads at most.
 pub const MAX_LOG: usize = 200_000;
+
+/// A whole-log read stopped at its byte budget.
+#[derive(Debug, thiserror::Error)]
+#[error("the session's history is larger than {max_bytes} bytes")]
+pub struct LogTooLarge {
+    pub max_bytes: usize,
+}
+
+/// The JSON size of `value`, counted without building the text.
+pub fn json_len(value: &impl serde::Serialize) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // Plain data into a counter: nothing to fail on.
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
+}
 
 /// One of an org's sessions on its data plane.
 pub struct SessionPlane {
@@ -56,7 +81,9 @@ impl SessionPlane {
     }
 
     /// The session's committed events in `from..=to`, of `types` (all
-    /// when empty), at most the `last` of them when given.
+    /// when empty), the newest `last` of them when given: one page,
+    /// bounded by rows and bytes (`SESSION_EVENTS_MAX_*`). A reader that
+    /// must see the whole range pages with [`Self::events_page`].
     pub async fn events(
         &self,
         from: i32,
@@ -64,6 +91,18 @@ impl SessionPlane {
         types: &[&str],
         last: Option<usize>,
     ) -> anyhow::Result<Vec<SessionEventRow>> {
+        Ok(self.events_page(from, to, types, last).await?.events)
+    }
+
+    /// [`Self::events`], and whether rows in the range remain past the
+    /// page.
+    pub async fn events_page(
+        &self,
+        from: i32,
+        to: i32,
+        types: &[&str],
+        last: Option<usize>,
+    ) -> anyhow::Result<SessionEventPage> {
         self.select(from, to, types, &[], last).await
     }
 
@@ -89,7 +128,17 @@ impl SessionPlane {
             return Ok(Vec::new());
         }
         let types = [INPUT_MESSAGE, OUTPUT_MESSAGE_COMPLETED];
-        self.select(1, i32::MAX, &types, ids, None).await
+        let mut rows = Vec::new();
+        let mut from = 1;
+        loop {
+            let page = self.select(from, i32::MAX, &types, ids, None).await?;
+            let next = page.events.last().map(|r| r.sequence.saturating_add(1));
+            rows.extend(page.events);
+            match next {
+                Some(next) if page.more && next > from => from = next,
+                _ => return Ok(rows),
+            }
+        }
     }
 
     async fn select(
@@ -99,19 +148,28 @@ impl SessionPlane {
         types: &[&str],
         messages: &[String],
         last: Option<usize>,
-    ) -> anyhow::Result<Vec<SessionEventRow>> {
+    ) -> anyhow::Result<SessionEventPage> {
         let query = events_query(from, to, types, messages, last);
         let value = self
             .plane
             .session_read(&self.org, self.session, &session_commands::EVENTS, &query)
             .await?;
-        Ok(serde_json::from_value(value)?)
+        page_of(value)
     }
 
     /// The session's whole committed log (an export), in public form,
-    /// without deltas, at most [`MAX_LOG`] events.
-    pub async fn log(&self) -> anyhow::Result<Vec<everruns_core::events::Event>> {
+    /// without deltas, at most [`MAX_LOG`] events and `max_bytes` of them
+    /// ([`LogTooLarge`] past that: a long session's log is hundreds of MB,
+    /// more than one request may hold). Pages are byte-bounded too.
+    pub async fn log(&self, max_bytes: usize) -> anyhow::Result<Vec<everruns_core::events::Event>> {
+        #[derive(serde::Deserialize)]
+        struct Page {
+            events: Vec<everruns_core::events::Event>,
+            #[serde(default)]
+            more: bool,
+        }
         let mut all: Vec<everruns_core::events::Event> = Vec::new();
+        let mut bytes = 0usize;
         loop {
             let after = all.last().and_then(|e| e.sequence).unwrap_or(0);
             let value = self
@@ -120,13 +178,24 @@ impl SessionPlane {
                     &self.org,
                     self.session,
                     &session_commands::LOG,
-                    &format!("after={after}"),
+                    &format!("after={after}&paged=1"),
                 )
                 .await?;
-            let page: Vec<everruns_core::events::Event> = serde_json::from_value(value)?;
-            let short = page.len() < LOG_PAGE;
+            // A gateway from before pages answers the bare events.
+            let (page, more) = if value.is_array() {
+                let page: Vec<everruns_core::events::Event> = serde_json::from_value(value)?;
+                let more = page.len() >= LOG_PAGE;
+                (page, more)
+            } else {
+                let page: Page = serde_json::from_value(value)?;
+                (page.events, page.more)
+            };
+            bytes += page.iter().map(json_len).sum::<usize>();
+            if bytes > max_bytes {
+                return Err(LogTooLarge { max_bytes }.into());
+            }
             all.extend(page);
-            if short || all.len() >= MAX_LOG {
+            if !more || all.len() >= MAX_LOG {
                 return Ok(all);
             }
         }
@@ -293,7 +362,19 @@ fn events_query(
     if let Some(last) = last {
         query.append_pair("last", &last.to_string());
     }
+    query.append_pair("paged", "1");
     query.finish()
+}
+
+/// An `events` read's answer: a page, or the bare rows of a gateway from
+/// before pages, which stopped only at its row bound.
+fn page_of(value: Value) -> anyhow::Result<SessionEventPage> {
+    if value.is_array() {
+        let events: Vec<SessionEventRow> = serde_json::from_value(value)?;
+        let more = events.len() >= SESSION_EVENTS_MAX_ROWS;
+        return Ok(SessionEventPage { events, more });
+    }
+    Ok(serde_json::from_value(value)?)
 }
 
 #[cfg(test)]
@@ -362,10 +443,10 @@ mod tests {
 
     #[test]
     fn an_events_query_names_what_it_asks() {
-        assert_eq!(events_query(1, 9, &[], &[], None), "from=1&to=9");
+        assert_eq!(events_query(1, 9, &[], &[], None), "from=1&to=9&paged=1");
         assert_eq!(
             events_query(2, 3, &["a.b", "c"], &["message_1".into()], Some(4)),
-            "from=2&to=3&types=a.b%2Cc&messages=message_1&last=4"
+            "from=2&to=3&types=a.b%2Cc&messages=message_1&last=4&paged=1"
         );
     }
 

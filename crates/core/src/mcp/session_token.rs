@@ -7,9 +7,10 @@
 //! - One token per call, minted just before the request and never stored.
 //!   The TTL ([`SESSION_TOKEN_TTL_SECS`]) only has to cover one request and
 //!   clock skew.
-//! - The audience is the exact server URL, and verification requires it, the
-//!   `typ` header and the `cap` claim the server serves. A token for one
-//!   server cannot be replayed at another.
+//! - The audience is the control plane ([`SESSION_TOKEN_AUDIENCE`]), never a
+//!   server URL: verification requires it, the `typ` header and the `cap`
+//!   claim the server serves, so a token for one capability cannot be
+//!   replayed at another, and no address change invalidates one.
 //! - The signer and the verifier never share a process in production: the
 //!   data plane signs, the server verifies against the data plane's published
 //!   JWKS. Both live here so every host and test uses the same code.
@@ -21,8 +22,8 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use ed25519_dalek::SigningKey;
 use everruns_contracts::runtime::capabilities::injected::{
-    SESSION_TOKEN_TTL_SECS, SESSION_TOKEN_TYP, SessionActor, SessionTokenClaims,
-    injected_capability_id,
+    SESSION_TOKEN_AUDIENCE, SESSION_TOKEN_TTL_SECS, SESSION_TOKEN_TYP, SessionActor,
+    SessionTokenClaims, injected_capability_id,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
@@ -50,7 +51,7 @@ pub struct SessionTokenRequest {
     pub session_id: uuid::Uuid,
     /// The injected capability id (`injected:{name}`).
     pub capability_id: String,
-    /// The server URL the call goes to.
+    /// Who it is for: [`SESSION_TOKEN_AUDIENCE`].
     pub audience: String,
 }
 
@@ -232,7 +233,7 @@ impl SessionTokenVerifier {
         self.keys.is_empty()
     }
 
-    /// Verify a token minted for `audience` (this server's URL) and
+    /// Verify a token minted for `audience` ([`SESSION_TOKEN_AUDIENCE`]) and
     /// `capability_id`. Every failure is an error with no detail worth
     /// returning to the caller.
     pub fn verify(
@@ -312,16 +313,13 @@ impl McpAuthProvider for SessionTokenAuthProvider {
                 request.server_name
             )
         })?;
-        let audience = request
-            .server_url
-            .ok_or_else(|| anyhow!("injected capability '{}' has no URL", request.server_name))?;
         let token = self
             .minter
             .mint(&SessionTokenRequest {
                 session_id,
                 // Injected servers are named after their capability.
                 capability_id: injected_capability_id(request.server_name),
-                audience: audience.to_string(),
+                audience: SESSION_TOKEN_AUDIENCE.to_string(),
             })
             .await?;
         Ok(Some(McpCredential::bearer(token)))
@@ -470,7 +468,11 @@ mod tests {
             .strip_prefix("Bearer ")
             .unwrap()
             .to_string();
-        let claims = verifier_for(&signer).verify(&token, AUD, CAP).unwrap();
+        // For the control plane, whatever the server's address.
+        let claims = verifier_for(&signer)
+            .verify(&token, SESSION_TOKEN_AUDIENCE, CAP)
+            .unwrap();
+        assert!(verifier_for(&signer).verify(&token, AUD, CAP).is_err());
         assert_eq!(claims.sub, session.to_string());
         assert_eq!(claims.grp.as_deref(), Some("org_1"));
 

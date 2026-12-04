@@ -484,6 +484,9 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 pull_wait: Duration::from_secs(1),
                 dream_sweep: Duration::from_secs(60),
                 memory_limit: memory_limit_mb << 20,
+                control_plane: std::env::var("AGENTD_CONTROL_PLANE")
+                    .ok()
+                    .filter(|url| !url.is_empty()),
             };
             serve_executor(cfg, host, listen).await
         }

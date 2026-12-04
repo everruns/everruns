@@ -95,12 +95,41 @@ pub const CONTROLLER_SERVERS: [&str; 4] =
     [MEMORY_FILES, PLATFORM_COMMANDS, PERSON_MCP, CREDENTIALS];
 
 pub const SESSION_TOKEN_TYP: &str = "everruns-session+jwt";
+/// The audience of every session token: the control plane, not one of its
+/// server URLs.
+///
+/// Decision (user, 2026-12-04: tokens scoped to what the session can do,
+/// checked on the control plane): a token names the session, its org, the
+/// person and turn it acts for, and the one capability it calls (`cap`);
+/// the control plane checks those. Its address carries no meaning, so a
+/// control plane that moves its servers (a public address to the
+/// cluster's own) or a data plane that calls them at another address never
+/// invalidates a token. Before, the audience was the server's URL.
+pub const SESSION_TOKEN_AUDIENCE: &str = "everruns-control-plane";
 /// How long a minted session token stays valid. Short, like the host-call
 /// receipts it replaces: a token is minted per call, never stored.
 pub const SESSION_TOKEN_TTL_SECS: u64 = 300;
 /// Well-known path where a data plane publishes the keys that verify its
 /// session tokens.
 pub const SESSION_TOKEN_JWKS_PATH: &str = "/.well-known/jwks.json";
+
+/// The well-known address of a control plane's injected server `name`,
+/// under its API root (`.../api`, or one already ending in `/v1`): the
+/// one schema both sides build it with, and the audience of its session
+/// tokens.
+///
+/// Decision: a data plane builds these from its own linked control plane
+/// (`AGENTD_CONTROL_PLANE`) rather than from addresses a session's create
+/// carried. An address is a fact of how the control plane is deployed
+/// (inside the cluster or behind the public edge), not of a session: a
+/// copy in every session went stale for good, as when the credentials
+/// server was added (sessions made before had none) and when the public
+/// URL sent internal calls out through the internet and back.
+pub fn injected_server_url(api_root: &str, name: &str) -> String {
+    let base = api_root.trim_end_matches('/');
+    let version = if base.ends_with("/v1") { "" } else { "/v1" };
+    format!("{base}{version}/injected/{name}/mcp")
+}
 
 pub fn injected_capability_id(name: &str) -> String {
     format!("{INJECTED_CAPABILITY_PREFIX}{name}")

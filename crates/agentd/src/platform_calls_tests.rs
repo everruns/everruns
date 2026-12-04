@@ -104,10 +104,11 @@ impl EgressService for ControlPlane {
             .and_then(|(_, value)| value.strip_prefix("Bearer "))
             .unwrap_or_default()
             .to_string();
-        let Ok(claims) =
-            self.verifier
-                .verify(&bearer, URL, &injected_capability_id(PLATFORM_COMMANDS))
-        else {
+        let Ok(claims) = self.verifier.verify(
+            &bearer,
+            everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE,
+            &injected_capability_id(PLATFORM_COMMANDS),
+        ) else {
             return Ok(EgressResponse {
                 status: 401,
                 headers: BTreeMap::new(),

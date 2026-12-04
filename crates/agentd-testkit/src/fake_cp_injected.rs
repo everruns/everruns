@@ -60,8 +60,9 @@ impl FakeCp {
         json!(servers)
     }
 
+    /// The well-known address agentd calls it at, under its API root.
     fn server_url(&self, name: &str) -> String {
-        format!("{}/injected/{name}/mcp", self.url)
+        everruns_contracts::runtime::capabilities::injected::injected_server_url(&self.url, name)
     }
 
     /// Verify the session tokens of a data plane whose key is `key`.
@@ -106,7 +107,7 @@ impl FakeCp {
     }
 }
 
-/// `POST /injected/{name}/mcp`: one JSON-RPC message, with a session token
+/// `POST /v1/injected/{name}/mcp`: one JSON-RPC message, with a session token
 /// for the server.
 pub(super) async fn serve(
     State(cp): State<FakeCp>,
@@ -123,7 +124,7 @@ pub(super) async fn serve(
     let bearer = everruns_agentd::org_token::bearer(&headers).unwrap_or_default();
     let Ok(claims) = verifier.verify(
         bearer,
-        &cp.server_url(&name),
+        everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE,
         &injected_capability_id(&name),
     ) else {
         return StatusCode::UNAUTHORIZED.into_response();

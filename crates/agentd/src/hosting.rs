@@ -500,6 +500,8 @@ impl SessionHosting for RaftHosting {
             .await?;
         let backends = crate::capability_files::attach(backends, &definition);
         let material = self.inner.material.get();
+        let servers = crate::platform::current_servers(material, session, servers);
+        let memory = memory.on_linked(material, session);
         let backends = crate::memory::attach(backends, material, session, &memory);
         // The session's resources and leases (`session_records.rs`).
         let backends = crate::session_records::attach(
@@ -1407,6 +1409,7 @@ impl SessionEpoch for Ports {
                 .peek(self.session, |s| SessionMemory::of(&s.platform))
         {
             let material = self.inner.material.get();
+            let memory = memory.on_linked(material, self.session);
             backends = crate::memory::attach(backends, material, self.session, &memory);
         }
         backends

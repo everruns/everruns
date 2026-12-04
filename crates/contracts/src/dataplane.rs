@@ -814,6 +814,28 @@ pub struct SessionEventRow {
     pub data: Value,
 }
 
+/// Rows one `events` session read returns at most.
+pub const SESSION_EVENTS_MAX_ROWS: usize = 1_000;
+
+/// Bytes of rows one `events` session read returns at most, by their JSON
+/// size; one larger row still comes back alone.
+///
+/// Decision (user 2026-12-04, after a single events read ran a server pod
+/// out of memory): every event read is bounded by bytes as well as rows, on
+/// the gateway that gathers the rows and on the control plane that holds
+/// them. A row count alone is no bound when one model call writes 300 KB.
+pub const SESSION_EVENTS_MAX_BYTES: usize = 4 << 20;
+
+/// The `events` session read asked with `paged=1`: its rows, and whether
+/// rows in the range remain (the read stopped at a bound). Without
+/// `paged=1` the read answers the bare rows, as gateways before it did.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SessionEventPage {
+    pub events: Vec<SessionEventRow>,
+    #[serde(default)]
+    pub more: bool,
+}
+
 // ------------------------------------------------------------ org tokens
 
 /// The claims of an org token: an EdDSA JWT the control plane signs and

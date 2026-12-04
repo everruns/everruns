@@ -125,8 +125,8 @@ pub fn engine(
         .hosting(hosting.clone())
         .definition_environment(hosting.files())
         .hydrator(move |definition: &everruns::hosting::AgentDefinition| {
-            let agent = host
-                .agent_with(&definition.runtime_agent.agent, orgs.as_ref())
+            let definition = &definition.runtime_agent.agent;
+            let agent = crate::host::hydrate(&*host, definition, orgs.as_ref())
                 .map_err(everruns_contracts::error::AgentLoopError::config)?;
             Ok(everruns::hosting::Hydrated {
                 agent,
@@ -269,6 +269,7 @@ impl Node {
             let services = crate::host::OrgServices {
                 providers: orgs.host_providers(),
                 mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+                controller: cfg.control_plane.as_ref().map(|cp| cp.url.clone()),
             };
             let engine = engine(hosting.clone(), host.clone(), Some(services));
             Self {

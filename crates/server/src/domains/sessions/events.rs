@@ -17,8 +17,13 @@
 //!   with a `limit` keeps the newest `limit` before `before_sequence` and
 //!   ignores the forward cursors; without one it reads forward from the
 //!   cursor, at most 10 000 rows, and ignores `before_sequence`.
-//! - The shard answers in pages of at most 1000 committed events in their
-//!   public form, without deltas, filtered by sequence range and type.
+//! - Every read is also bounded by bytes ([`MAX_BYTES`], at least one row;
+//!   user 2026-12-04, after one read of a long session ran a server pod
+//!   out of memory): only the kept rows and one shard page are held, and
+//!   the `_page` forms say when rows were left.
+//! - The shard answers in pages of at most 1000 committed events and
+//!   4 MiB in their public form, without deltas, filtered by sequence
+//!   range and type, and says when rows in range remain.
 //!   Every other filter (excluded types, context ids, tool name, time,
 //!   search) is applied here over the pages. An event id cursor is found by
 //!   reading the log from its start, so it costs a scan on a long session;
@@ -33,14 +38,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use everruns_contracts::dataplane::SessionEventRow;
+use everruns_contracts::dataplane::{SessionEventPage, SessionEventRow};
 use everruns_contracts::typed_id::{EventId, SessionId};
 
 use crate::domains::data_plane::session_plane::{MAX_LOG, SessionPlane};
 use crate::storage::{EventRow, ListEventsParams, StorageBackend};
 
-/// Events the shard returns in one `events` read.
-const PAGE: usize = 1_000;
+/// Bytes of rows one read keeps at most (one larger row is still
+/// returned alone): the bound the shard's pages and the platform table's
+/// pages use too (`SESSION_EVENTS_MAX_BYTES`, `EVENT_PAGE_MAX_BYTES`).
+const MAX_BYTES: usize = everruns_contracts::dataplane::SESSION_EVENTS_MAX_BYTES;
 /// Rows `list_events` returns at most without a `limit` (the table's
 /// forward safety limit).
 const FORWARD_LIMIT: usize = 10_000;
@@ -148,19 +155,46 @@ impl SessionEvents {
         before_sequence: Option<i32>,
         limit: Option<i32>,
     ) -> Result<Vec<EventRow>> {
+        Ok(self
+            .list_page(
+                since_sequence,
+                since_id,
+                filter_types,
+                exclude_types,
+                before_sequence,
+                limit,
+            )
+            .await?
+            .rows)
+    }
+
+    /// [`Self::list`], and whether it stopped at a bound with rows left
+    /// (a v2 read only; the platform table's read reports none).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn list_page(
+        &self,
+        since_sequence: Option<i32>,
+        since_id: Option<EventId>,
+        filter_types: &[String],
+        exclude_types: &[String],
+        before_sequence: Option<i32>,
+        limit: Option<i32>,
+    ) -> Result<Selected> {
         match self {
-            Self::Platform(db, session) => {
-                db.list_events(
-                    *session,
-                    since_sequence,
-                    since_id,
-                    filter_types,
-                    exclude_types,
-                    before_sequence,
-                    limit,
-                )
-                .await
-            }
+            Self::Platform(db, session) => Ok(Selected {
+                rows: db
+                    .list_events(
+                        *session,
+                        since_sequence,
+                        since_id,
+                        filter_types,
+                        exclude_types,
+                        before_sequence,
+                        limit,
+                    )
+                    .await?,
+                more: false,
+            }),
             Self::DataPlane(plane) => {
                 let session = plane.session;
                 let params = match limit {
@@ -188,10 +222,10 @@ impl SessionEvents {
                     Some(limit) => usize::try_from(limit).unwrap_or(0),
                     None => FORWARD_LIMIT,
                 };
-                let mut rows = select(&**plane, &params, cap).await?;
+                let mut page = select_page(&**plane, &params, cap).await?;
                 // `list_events` answers oldest first either way.
-                rows.sort_by_key(|r| r.sequence);
-                Ok(rows)
+                page.rows.sort_by_key(|r| r.sequence);
+                Ok(page)
             }
         }
     }
@@ -199,15 +233,24 @@ impl SessionEvents {
     /// The session's events, as `StorageBackend::list_events_advanced`
     /// takes and returns them.
     pub async fn advanced(&self, params: &ListEventsParams) -> Result<Vec<EventRow>> {
+        Ok(self.advanced_page(params).await?.rows)
+    }
+
+    /// [`Self::advanced`], and whether it stopped at a bound with rows
+    /// left (a v2 read only; the platform table's read reports none).
+    pub async fn advanced_page(&self, params: &ListEventsParams) -> Result<Selected> {
         match self {
-            Self::Platform(db, _) => db.list_events_advanced(params).await,
+            Self::Platform(db, _) => Ok(Selected {
+                rows: db.list_events_advanced(params).await?,
+                more: false,
+            }),
             Self::DataPlane(plane) => {
                 let cap = match params.around_id {
                     Some(_) => usize::MAX,
                     None => usize::try_from(params.limit.unwrap_or(1_000).clamp(1, 10_000))
                         .unwrap_or(1_000),
                 };
-                select(&**plane, params, cap).await
+                select_page(&**plane, params, cap).await
             }
         }
     }
@@ -301,15 +344,16 @@ pub async fn wait_for(
 /// read (a fake in tests).
 trait Pages {
     fn session(&self) -> SessionId;
-    /// Events in `from..=to` of `types` (all when empty), the oldest
-    /// [`PAGE`] of them, or the newest `last`.
+    /// Events in `from..=to` of `types` (all when empty), the oldest that
+    /// fit a page, or the newest `last` that do; `more` when rows in range
+    /// remain past the page.
     async fn page(
         &self,
         from: i32,
         to: i32,
         types: &[&str],
         last: Option<usize>,
-    ) -> Result<Vec<SessionEventRow>>;
+    ) -> Result<SessionEventPage>;
 }
 
 impl Pages for SessionPlane {
@@ -323,20 +367,48 @@ impl Pages for SessionPlane {
         to: i32,
         types: &[&str],
         last: Option<usize>,
-    ) -> Result<Vec<SessionEventRow>> {
-        self.events(from, to, types, last).await
+    ) -> Result<SessionEventPage> {
+        self.events_page(from, to, types, last).await
     }
 }
 
-/// The rows `params` selects, at most `cap`: the oldest, or the newest
-/// (newest first) under `order_desc`.
+/// Rows a read selected, and whether it stopped at a bound with matching
+/// rows left (its row cap or [`MAX_BYTES`]).
+pub struct Selected {
+    pub rows: Vec<EventRow>,
+    pub more: bool,
+}
+
+/// The JSON size of a row's payload and context: what a read counts
+/// against [`MAX_BYTES`].
+fn json_bytes(r: &EventRow) -> usize {
+    crate::domains::data_plane::session_plane::json_len(&r.data)
+        + crate::domains::data_plane::session_plane::json_len(&r.context)
+}
+
+/// [`select_page`]'s rows.
 async fn select(
     pages: &impl Pages,
     params: &ListEventsParams,
     cap: usize,
 ) -> Result<Vec<EventRow>> {
+    Ok(select_page(pages, params, cap).await?.rows)
+}
+
+/// The rows `params` selects, at most `cap` and about [`MAX_BYTES`] of
+/// them (at least one): the oldest, or the newest (newest first) under
+/// `order_desc`. Only the kept rows and one shard page are held.
+async fn select_page(
+    pages: &impl Pages,
+    params: &ListEventsParams,
+    cap: usize,
+) -> Result<Selected> {
+    let none = || Selected {
+        rows: Vec::new(),
+        more: false,
+    };
     if cap == 0 {
-        return Ok(Vec::new());
+        return Ok(none());
     }
     let session = pages.session();
     let mut from = params
@@ -351,13 +423,13 @@ async fn select(
     if let Some(id) = params.since_id {
         // `sequence > (the cursor's)`: no rows when the cursor is unknown.
         let Some(at) = anchor(pages, id).await? else {
-            return Ok(Vec::new());
+            return Ok(none());
         };
         from = from.max(at.saturating_add(1));
     }
     if let Some(id) = params.around_id {
         let Some(at) = anchor(pages, id).await? else {
-            return Ok(Vec::new());
+            return Ok(none());
         };
         let window = params.window.unwrap_or(50).clamp(1, 500);
         from = at.saturating_sub(window).max(1);
@@ -366,55 +438,79 @@ async fn select(
         newest = false;
     }
     if from > to {
-        return Ok(Vec::new());
+        return Ok(none());
     }
     let types: Vec<&str> = params.filter_types.iter().map(String::as_str).collect();
     if newest && !filters_here(params) {
-        let mut rows: Vec<EventRow> = pages
-            .page(from, to, &types, Some(cap))
-            .await?
-            .into_iter()
-            .map(|r| row(session, r))
-            .collect();
+        let page = pages.page(from, to, &types, Some(cap)).await?;
+        let mut more = page.more;
+        let mut rows: Vec<EventRow> = page.events.into_iter().map(|r| row(session, r)).collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.sequence));
-        return Ok(rows);
+        // A gateway from before byte-bounded pages sends up to `cap` rows
+        // whatever their size: keep the newest that fit.
+        let mut bytes = 0;
+        let fit = rows
+            .iter()
+            .take_while(|r| {
+                let size = json_bytes(r);
+                let fits = bytes == 0 || bytes + size <= MAX_BYTES;
+                bytes += size;
+                fits
+            })
+            .count();
+        if fit < rows.len() {
+            rows.truncate(fit);
+            more = true;
+        }
+        return Ok(Selected { rows, more });
     }
-    let mut kept: VecDeque<EventRow> = VecDeque::new();
+    let mut kept: VecDeque<(EventRow, usize)> = VecDeque::new();
+    let mut bytes = 0;
+    let mut more = false;
     let mut read = 0;
     let mut next = from;
     loop {
         let page = pages.page(next, to, &types, None).await?;
-        let short = page.len() < PAGE;
-        read += page.len();
-        if let Some(last) = page.last() {
+        read += page.events.len();
+        if let Some(last) = page.events.last() {
             next = last.sequence.saturating_add(1);
         }
-        for r in page {
+        let page_more = page.more;
+        for r in page.events {
             let r = row(session, r);
             if !matches(params, &r) {
                 continue;
             }
-            kept.push_back(r);
-            if kept.len() > cap {
-                // Oldest first: the cap is reached. Newest first: drop the
-                // oldest kept.
-                if newest {
-                    kept.pop_front();
-                } else {
-                    kept.pop_back();
-                    return Ok(kept.into());
+            let size = json_bytes(&r);
+            if !newest && !kept.is_empty() && (kept.len() >= cap || bytes + size > MAX_BYTES) {
+                // Oldest first: a bound is reached.
+                return Ok(Selected {
+                    rows: kept.into_iter().map(|(r, _)| r).collect(),
+                    more: true,
+                });
+            }
+            kept.push_back((r, size));
+            bytes += size;
+            // Newest first: drop the oldest kept past either bound.
+            while newest && (kept.len() > cap || (bytes > MAX_BYTES && kept.len() > 1)) {
+                if let Some((_, dropped)) = kept.pop_front() {
+                    bytes -= dropped;
+                    more = true;
                 }
             }
         }
-        if short || read >= MAX_LOG || next > to {
+        if !page_more || read >= MAX_LOG || next > to {
+            if page_more && !newest {
+                more = true;
+            }
             break;
         }
     }
-    let mut rows: Vec<EventRow> = kept.into();
+    let mut rows: Vec<EventRow> = kept.into_iter().map(|(r, _)| r).collect();
     if newest {
         rows.reverse();
     }
-    Ok(rows)
+    Ok(Selected { rows, more })
 }
 
 /// The sequence of event `id`, read from the log's start.
@@ -424,12 +520,12 @@ async fn anchor(pages: &impl Pages, id: EventId) -> Result<Option<i32>> {
     let mut read = 0;
     loop {
         let page = pages.page(next, i32::MAX, &[], None).await?;
-        if let Some(found) = page.iter().find(|r| r.id == wanted) {
+        if let Some(found) = page.events.iter().find(|r| r.id == wanted) {
             return Ok(Some(found.sequence));
         }
-        read += page.len();
-        match page.last() {
-            Some(last) if page.len() >= PAGE && read < MAX_LOG => {
+        read += page.events.len();
+        match page.events.last() {
+            Some(last) if page.more && read < MAX_LOG => {
                 next = last.sequence.saturating_add(1);
             }
             _ => return Ok(None),
@@ -499,6 +595,8 @@ mod tests {
 
     use super::*;
 
+    const PAGE: usize = everruns_contracts::dataplane::SESSION_EVENTS_MAX_ROWS;
+
     /// A session's log, served a page at a time as the shard does.
     struct Log {
         session: SessionId,
@@ -516,7 +614,7 @@ mod tests {
             to: i32,
             types: &[&str],
             last: Option<usize>,
-        ) -> Result<Vec<SessionEventRow>> {
+        ) -> Result<SessionEventPage> {
             let chosen: Vec<SessionEventRow> = self
                 .rows
                 .iter()
@@ -525,7 +623,11 @@ mod tests {
                 .cloned()
                 .collect();
             let skip = last.map_or(0, |l| chosen.len().saturating_sub(l));
-            Ok(chosen.into_iter().skip(skip).take(PAGE).collect())
+            let total = chosen.len() - skip;
+            // As a gateway from before byte-bounded pages: rows only.
+            let events: Vec<SessionEventRow> = chosen.into_iter().skip(skip).take(PAGE).collect();
+            let more = last.is_none() && events.len() < total;
+            Ok(SessionEventPage { events, more })
         }
     }
 
@@ -666,6 +768,77 @@ mod tests {
             sequences(&select(&log, &search, 10).await.unwrap()),
             vec![4]
         );
+    }
+
+    /// A log of `n` rows of about `kb` KB each, as one model call writes.
+    fn heavy(n: i32, kb: usize) -> Log {
+        let mut log = log(n, |s| if s % 2 == 0 { "llm.generation" } else { "x" });
+        for r in &mut log.rows {
+            r.data = json!({ "n": r.sequence, "blob": "x".repeat(kb * 1024) });
+        }
+        log
+    }
+
+    fn held(rows: &[EventRow]) -> usize {
+        rows.iter().map(json_bytes).sum()
+    }
+
+    // 2026-12-04: one events read without a limit on a long v2 session
+    // held thousands of large rows and ran a server pod out of memory.
+    #[tokio::test]
+    async fn a_read_of_large_rows_holds_about_max_bytes_and_says_more() {
+        let log = heavy(60, 300);
+        let forward = ListEventsParams {
+            session_id: log.session,
+            ..Default::default()
+        };
+        let page = select_page(&log, &forward, 10_000).await.unwrap();
+        assert!(page.more);
+        assert_eq!(page.rows[0].sequence, 1);
+        assert!(held(&page.rows) <= MAX_BYTES, "{}", held(&page.rows));
+        assert!(page.rows.len() >= 10, "{}", page.rows.len());
+        // The next page continues where this one stopped.
+        let after = page.rows.last().unwrap().sequence;
+        let next = ListEventsParams {
+            after_sequence: Some(after),
+            ..forward.clone()
+        };
+        let second = select_page(&log, &next, 10_000).await.unwrap();
+        assert_eq!(second.rows[0].sequence, after + 1);
+
+        // Newest first, with a filter the shard lacks and without one.
+        for exclude in [vec!["y".to_owned()], vec![]] {
+            let newest = ListEventsParams {
+                order_desc: true,
+                exclude_types: exclude,
+                ..forward.clone()
+            };
+            let page = select_page(&log, &newest, 10_000).await.unwrap();
+            assert!(page.more);
+            assert_eq!(page.rows[0].sequence, 60);
+            assert!(held(&page.rows) <= MAX_BYTES, "{}", held(&page.rows));
+        }
+
+        // A short read is whole.
+        let short = ListEventsParams {
+            after_sequence: Some(57),
+            ..forward
+        };
+        let page = select_page(&log, &short, 10_000).await.unwrap();
+        assert_eq!(sequences(&page.rows), vec![58, 59, 60]);
+        assert!(!page.more);
+    }
+
+    #[tokio::test]
+    async fn a_row_larger_than_the_bound_comes_back_alone() {
+        let log = heavy(3, 5 * 1024);
+        let params = ListEventsParams {
+            session_id: log.session,
+            ..Default::default()
+        };
+        let page = select_page(&log, &params, 10).await.unwrap();
+        assert_eq!(sequences(&page.rows), vec![1]);
+        assert!(page.more);
     }
 
     #[tokio::test]
