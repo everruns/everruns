@@ -216,6 +216,11 @@ Following the embeddings and decisions pattern (`EmbeddingsDriver`,
   done, interruption, usage, and provider limits (`GoAway`). It also covers
   provider-owned media: `accept_webrtc(sdp)`, `client_secret()`,
   `attach(call_id)`, and SIP `accept`, `reject`, `refer`, `hangup`.
+  OpenAI's WebSocket leg honors HTTP CONNECT proxy environment settings and
+  `NO_PROXY`, matching the HTTP leg on proxy-only Framework hosts. CONNECT
+  carries proxy credentials only; provider authorization is sent after the
+  tunnel's TLS handshake. The proxy response is bounded and only its status is
+  exposed on rejection.
 - Speech-to-text: streaming audio frames in, partial and final transcripts
   plus speech started and stopped out, reusing the realtime event set so the
   loop sees one vocabulary.

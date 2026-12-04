@@ -278,8 +278,10 @@ Cascaded OpenAI speech defaults to `gpt-realtime-2.1-mini` over an authenticated
 Realtime WebSocket. It still emits 24 kHz mono 16-bit PCM, with the configured
 voice and speaking style. Each utterance has no conversation history or tools.
 The model is instructed to read only the supplied text; generative speech is
-not guaranteed to reproduce it verbatim. Live latency and voice quality depend
-on the provider and have not been established by mocked transport tests.
+not guaranteed to reproduce it verbatim. A short live provider check verifies
+nonempty PCM output; latency and voice quality across workloads remain
+provider-dependent. The Realtime WebSocket honors `HTTPS_PROXY` / `HTTP_PROXY`
+HTTP CONNECT proxies and `NO_PROXY` on proxy-only hosts.
 
 Explicit `speech_model` overrides are preserved, including stored channel
 configuration and custom provider models. OpenAI Speech API overrides such as

@@ -1370,6 +1370,7 @@ See [voice.md](../operations/voice.md) for the feature contract.
 | TM-VOICE-005 | Sensitive spoken content leaks through transcripts/logs | High | Voice transcripts are treated as normal chat messages for retention/export/observability; logs must not include raw SDP, client secrets, or unsanitized sideband payloads | OPEN |
 | TM-VOICE-006 | Voice model performs write action after mishearing exact identifiers | High | Voice prompts require clarification for unclear audio and confirmation for high-precision identifiers and write/dangerous actions before tool calls | MITIGATED |
 | TM-VOICE-007 | Long-running voice session causes cost runaway | Medium | Voice Connections are leased session resources with expiry and explicit end/cleanup. Cascaded Realtime synthesis also bounds connection and utterance duration, limits individual deltas, and cancels generation on dropped playback. Per-call budget enforcement using usage metadata remains future work | OPEN |
+| TM-VOICE-008 | Realtime proxy receives provider authorization or leaks proxy response details | High | HTTP CONNECT carries only proxy authentication, provider authorization is sent inside the WebSocket TLS tunnel, and error mapping exposes a bounded response status rather than proxy headers/body. Hosts still control their trusted proxy and TLS roots | MITIGATED |
 
 ## 15. Bash Sandbox (TM-BASH)
 
