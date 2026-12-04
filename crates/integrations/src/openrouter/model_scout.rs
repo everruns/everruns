@@ -435,7 +435,11 @@ impl Tool for ListOpenRouterCatalogTool {
             Err(e) => return ToolExecutionResult::tool_error(e),
         };
 
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
         let response = match client
             .get("https://openrouter.ai/api/v1/models")
             .bearer_auth(&api_key)
@@ -452,7 +456,7 @@ impl Tool for ListOpenRouterCatalogTool {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             return ToolExecutionResult::tool_error(format!(
                 "OpenRouter /models returned HTTP {status}: {body}"
             ));
@@ -787,7 +791,7 @@ async fn run_probe(
 
     if !response.status().is_success() {
         let status = response.status();
-        let body = response.text().await.unwrap_or_default();
+        let body = everruns_contracts::http_body::error_text(response).await;
         return ProbeResult {
             model_id: model_id.to_string(),
             task_id: task.id.clone(),

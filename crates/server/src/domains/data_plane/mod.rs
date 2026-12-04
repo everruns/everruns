@@ -451,7 +451,7 @@ impl DataPlane for HttpDataPlane {
         ) {
             anyhow::bail!("the data plane predates session checks (HTTP {status}); roll it first");
         }
-        let reason = response.text().await.unwrap_or_default();
+        let reason = everruns_contracts::http_body::error_text(response).await;
         anyhow::bail!("the data plane would refuse the session (HTTP {status}): {reason}")
     }
 

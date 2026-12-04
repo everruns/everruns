@@ -55,7 +55,11 @@ impl Connector for E2BConnector {
     }
 
     async fn validate(&self, credential: &str) -> Result<ConnectorValidation, String> {
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
         let response = client
             .get(format!("{E2B_API_BASE}/sandboxes"))
             .header("X-API-KEY", credential)

@@ -1293,7 +1293,7 @@ impl ChatDriver for AnthropicChatDriver {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             // Classified at the boundary: a rejected key is not an outage.
             return Err(AgentLoopError::llm_http(
                 status.as_u16(),

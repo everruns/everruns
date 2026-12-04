@@ -68,7 +68,11 @@ impl OrgTokens {
         Self {
             jwks_url,
             data_plane,
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
             keys: Mutex::default(),
         }
     }

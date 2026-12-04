@@ -400,6 +400,14 @@ else
   printf '%s\n' "$SESSION_EVENTS_PORT_OUTPUT" | sed 's/^/   /'
   fail "session events port guard failed"
 fi
+if HTTP_TIMEOUTS_OUTPUT="$(
+  bash "$PROJECT_ROOT/scripts/lib/check-http-client-timeouts.sh" 2>&1
+)"; then
+  pass "$HTTP_TIMEOUTS_OUTPUT"
+else
+  printf '%s\n' "$HTTP_TIMEOUTS_OUTPUT" | sed 's/^/   /'
+  fail "HTTP client timeout guard failed"
+fi
 if AGENTD_CP_CALLS_OUTPUT="$(
   bash "$PROJECT_ROOT/scripts/lib/check-agentd-control-plane-calls.sh" 2>&1
 )"; then

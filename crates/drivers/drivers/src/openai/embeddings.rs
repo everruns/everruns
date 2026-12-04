@@ -110,7 +110,7 @@ impl EmbeddingsDriver for OpenAIEmbeddingsDriver {
                             response_id: api_resp.id,
                         });
                     }
-                    let text = response.text().await.unwrap_or_default();
+                    let text = everruns_contracts::http_body::error_text(response).await;
                     let err = EmbeddingsDriverError::Provider(format!("HTTP {status}: {text}"));
                     // Only transient HTTP statuses are worth retrying.
                     if !is_transient_error(status) {

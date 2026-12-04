@@ -69,7 +69,11 @@ impl RemoteClient {
         org_id: Option<&str>,
     ) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
             base_url: format!("{}/v1/platform", api_url.trim_end_matches('/')),
             session_id: session_id.to_string(),
             api_key: api_key.to_string(),

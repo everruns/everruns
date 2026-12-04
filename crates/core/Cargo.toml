@@ -141,7 +141,7 @@ voice = []
 channels = []
 ag-ui = []
 ag-ui-projection = ["ag-ui"]
-ag-ui-client = ["ag-ui", "dep:reqwest", "dep:futures-util"]
+ag-ui-client = ["ag-ui", "dep:reqwest", "dep:futures-util", "everruns-contracts/http-body"]
 a2a = ["dep:a2a-wire", "dep:a2a-client", "dep:reqwest"]
 # Credential verification for agent endpoints (OIDC/JWKS, OAuth 2.0
 # introspection, claim requirements), shared by the server's channels and
