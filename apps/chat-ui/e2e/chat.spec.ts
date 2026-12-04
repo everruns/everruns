@@ -618,11 +618,51 @@ test("renders an OpenUI report with a chart instead of source code", async ({ pa
   await page.screenshot({ path: "../../work/work-chat-report.png", fullPage: true });
 });
 
+test("waits for the initial conversation before accepting a draft", async ({ page }) => {
+  let releaseList!: () => void;
+  const heldList = new Promise<void>((resolve) => {
+    releaseList = resolve;
+  });
+  await page.route((url) => url.pathname === "/api/sessions", async (route) => {
+    if (route.request().method() === "GET") await heldList;
+    await route.fallback();
+  });
+  const recovery = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/chat/recovery",
+  );
+  try {
+    await page.goto(origin);
+    await recovery;
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toBeDisabled();
+    releaseList();
+    await expect(composer).toBeEnabled();
+    await composer.fill("Keep this draft in the selected chat");
+    await expect(composer).toHaveValue("Keep this draft in the selected chat");
+  } finally {
+    releaseList();
+  }
+});
+
 test("preserves attachments and draft on failure, then submits effort and all files", async ({
   page,
   request,
 }) => {
   await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  // Force the first-send promotion to finish before attachment encoding does.
+  await page.route((url) => url.pathname === "/api/sessions", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { data: [] } });
+    return route.fallback();
+  });
+  await page.addInitScript(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      setTimeout(() => read.call(this, file), 250);
+    };
+  });
   let attempts = 0;
   let sent:
     | { files: Array<{ name: string; data: string }>; controls: { reasoning: { effort: string } } }
@@ -636,6 +676,7 @@ test("preserves attachments and draft on failure, then submits effort and all fi
         : { status: 201, json: { id: "sent" } },
     );
   });
+  await request.get("http://127.0.0.1:9141/appearance/everruns/light");
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("Compare these reports");
   await page.locator('input[type="file"][aria-label="Attach files"]').setInputFiles([
@@ -649,12 +690,52 @@ test("preserves attachments and draft on failure, then submits effort and all fi
     "Compare these reports",
   );
   await expect(page.getByRole("button", { name: "Remove before.csv" })).toBeVisible();
+  await page.locator(".composer-area").screenshot({ path: "/tmp/work-chat-first-send@2x.png" });
+  await request.get("http://127.0.0.1:9141/appearance/current/system");
   await page.getByRole("button", { name: "Retry message", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
   expect(sent?.files.map((file) => file.name)).toEqual(["before.csv", "after.csv"]);
   expect(Buffer.from(sent!.files[0].data, "base64").toString()).toBe("count\n796");
   expect(sent?.controls.reasoning.effort).toBe("high");
   await expect(page.getByRole("button", { name: "Remove before.csv" })).toHaveCount(0);
+});
+
+test("first-send attachment preparation preserves newer text and the original retry", async ({ page }) => {
+  await page.route((url) => url.pathname === "/api/sessions", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { data: [] } });
+    return route.fallback();
+  });
+  await page.addInitScript(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      (window as Window & { resumeRead?: () => void }).resumeRead = () => read.call(this, file);
+    };
+  });
+  const requests: Array<{ body: unknown; key: string | undefined }> = [];
+  await page.route("**/api/sessions/*/messages", async (route) => {
+    requests.push({ body: route.request().postDataJSON(), key: route.request().headers()["idempotency-key"] });
+    await route.fulfill(requests.length === 1
+      ? { status: 503, json: { error: "Please retry" } }
+      : { status: 201, json: { id: "sent" } });
+  });
+  await page.goto(origin);
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Compare this report");
+  await page.locator('input[type="file"][aria-label="Attach files"]').setInputFiles([
+    { name: "report.csv", mimeType: "text/csv", buffer: Buffer.from("count\n796") },
+  ]);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  await expect(page).toHaveURL(/session=session_new/);
+  await composer.fill("A newer instruction");
+  await page.evaluate(() => (window as Window & { resumeRead?: () => void }).resumeRead?.());
+  await expect(page.getByRole("alert").filter({ hasText: "Please retry" })).toBeVisible();
+  await page.reload();
+  await expect(composer).toHaveValue("A newer instruction");
+  await page.getByRole("button", { name: "Retry message", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[0].key).toBeTruthy();
+  expect(requests[1]).toEqual(requests[0]);
+  await expect(composer).toHaveValue("A newer instruction");
 });
 
 test("publishes a usable read-only link when clipboard access is denied and can revoke it", async ({

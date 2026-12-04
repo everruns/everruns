@@ -43,6 +43,14 @@ so it can never disagree with the page. Source: [`components/home/`](../../apps/
   fixed. Snoozing stays on that page; a snoozed health issue leaves Overview too. A channel issue the
   Agents model already reported is not repeated from health issues. When nothing is wrong the
   list collapses to one line.
+- **Warnings can be acknowledged personally.** MCP sign-in issues are warnings;
+  they describe an unavailable integration rather than a failed agent. Individual
+  warnings have Dismiss and Restore controls shared with Agents and Health.
+  Organization-scoped personal preferences follow the person across browsers;
+  Overview, its sidebar count and Chat's page rows use the same filtered list.
+  A collapsed dismissed list keeps the original review links. Blocking errors
+  remain visible, and a new health episode surfaces again. See
+  [Health issues](../operations/health-issues.md) for the distinction from recovery.
 - **Charts are Monitoring's.** With Monitoring enabled, Activity is the compact form of Monitoring
   → Timeline: the same `TimeSeriesChart`, series, colors and 5-minute buckets from
   `GET /v1/platform/monitoring/timeline?range=24h`, whose current and previous summaries also feed the turn

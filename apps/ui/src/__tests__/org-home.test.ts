@@ -103,6 +103,14 @@ describe("homeAttentionItems", () => {
     expect(homeAttentionItems(base)).toEqual([]);
   });
 
+  it("keeps an MCP sign-in warning amber even outside the agents projection", () => {
+    const [item] = homeAttentionItems({
+      ...base,
+      healthIssues: [issue({ code: "mcp.sign_in_required" })],
+    });
+    expect(item.severity).toBe("warning");
+  });
+
   it("merges every source and puts blocking items first", () => {
     const items = homeAttentionItems({
       ...base,

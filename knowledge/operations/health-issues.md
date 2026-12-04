@@ -23,6 +23,17 @@ requiring attention. Canonical issue state owns identity and recovery; existing
 [notifications](notifications.md) own per-user viewed state, toasts and SSE delivery.
 Reading or snoozing an announcement cannot resolve the underlying condition.
 
+Warnings can also be dismissed personally from Overview, Agents or their Health
+details. These acknowledgments use the existing user-preference store, scoped to
+the current organization, and follow the person across devices. They hide that
+warning from personal attention lists and their counts; canonical Health state,
+detector checks and other members' views remain intact. Dismissed warnings stay
+available for review and restoration. A new health episode or changed sign-in
+condition appears again; polling timestamps do not revive the same warning.
+Errors are never hidden by warning preferences. Recent acknowledgments are
+bounded to the preference API's storage limits. Existing finding dismissal with
+a reason remains the separate organization-wide false-alarm workflow.
+
 The first detector covers Slack installation permissions and rejected bot credentials.
 Other integrations can extend this domain without creating another inbox.
 

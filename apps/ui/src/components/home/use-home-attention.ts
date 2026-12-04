@@ -19,10 +19,13 @@ import { getDisplayName } from "@/lib/entity-lifecycle";
 import { homeAttentionItems } from "@/lib/org-home";
 import { EMPTY_SESSION_FILTERS } from "@/lib/session-filters";
 import { useLocale } from "@/providers/locale-provider";
+import { useWarningDismissals } from "@/hooks/use-warning-dismissals";
+import { warningIsDismissed } from "@/lib/warning-dismissals";
 
 const PAUSED = { ...EMPTY_SESSION_FILTERS, status: ["paused"] };
 
 export function useHomeAttention() {
+  const warnings = useWarningDismissals();
   const { displayLocale } = useLocale();
   const durable = usePolicies("durable");
   const canSeeSystem = !durable.isLoading && !durable.error && durable.can("durable.view");
@@ -49,7 +52,7 @@ export function useHomeAttention() {
   const channels = useMemo(() => exposures.filter((exposure) => !exposure.isTrigger), [exposures]);
   const healthIssues = useMemo(() => health.data?.data ?? [], [health.data]);
 
-  const items = useMemo(
+  const allItems = useMemo(
     () =>
       homeAttentionItems({
         agentItems: attentionItems({
@@ -88,8 +91,20 @@ export function useHomeAttention() {
     ],
   );
 
+  const items = useMemo(
+    () =>
+      allItems.filter(
+        (item) =>
+          !warningIsDismissed(item, warnings.keys) &&
+          (!warnings.isLoading || item.severity !== "warning"),
+      ),
+    [allItems, warnings.keys, warnings.isLoading],
+  );
+
   return {
     items,
+    allItems,
+    warningPreferencesLoading: warnings.isLoading,
     agents,
     activity,
     health,

@@ -12,6 +12,8 @@ import { getAgentChannel } from "@/lib/api/agent-channels";
 import { HealthFixer } from "@/components/health/health-fixer";
 import { ContinueInChat } from "@/components/chat/continue-in-chat";
 import { DismissAlert } from "@/components/health/dismiss-alert";
+import { WarningDismissAction } from "@/components/health/warning-dismiss-action";
+import { healthIssueSeverity, healthWarningKey } from "@/lib/warning-dismissals";
 import { SpendAlertDetails } from "@/components/health/spend-alert-details";
 import { isFinding } from "@/components/evals/findings";
 import type { HealthIssue, SlackChannelConfig } from "@/lib/api/types";
@@ -96,6 +98,15 @@ export function HealthIssueDetails({
         </div>
       </div>
       {!resolved && spendAlert && <SpendAlertDetails issue={issue} />}
+      {!resolved && !canDismiss && healthIssueSeverity(issue) === "warning" && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <WarningDismissAction
+            warningKey={healthWarningKey(issue)}
+            title={issue.title}
+            showLabel
+          />
+        </div>
+      )}
       {issue.stale && (
         <p className="text-sm text-warning">
           {ui("Verification is unavailable or out of date.")}{" "}

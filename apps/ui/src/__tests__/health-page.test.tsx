@@ -7,12 +7,13 @@ let mockCanView = true;
 const mockList = jest.fn();
 const first = {
   id: "first",
+  code: "agent.unattended_spend_spike",
   title: "Spend increased",
   agent_name: "Housekeeping",
   status: "open",
   stale: false,
 };
-const second = { ...first, id: "second", title: "Sign in again" };
+const second = { ...first, id: "second", code: "mcp.sign_in_required", title: "Sign in again" };
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockSelected ? { issue: mockSelected } : {}),
 }));
@@ -112,4 +113,11 @@ test("closing the final item on a later page returns to a valid range", () => {
   view.rerender(<HealthPage />);
   expect(mockList).toHaveBeenLastCalledWith(undefined, 0, true);
   expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+});
+
+test("labels an MCP sign-in issue as a warning in the canonical health list", () => {
+  render(<HealthPage />);
+  const link = screen.getByRole("link", { name: /Sign in again/ });
+  expect(within(link).getByText("Warning")).toBeInTheDocument();
+  expect(within(link).queryByText("Action required")).not.toBeInTheDocument();
 });

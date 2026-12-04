@@ -42,6 +42,8 @@ export function OrgHome() {
   const monitoringAllowed = !!currentOrg && can("monitoring.view");
   const {
     items,
+    allItems,
+    warningPreferencesLoading,
     agents,
     activity,
     health,
@@ -73,7 +75,7 @@ export function OrgHome() {
       detail: ui(item.body, item.values),
       link: item.href,
     })),
-    { loading: agents.isLoading || health.isLoading },
+    { loading: agents.isLoading || health.isLoading || warningPreferencesLoading },
   );
 
   const userAgents = (agents.data ?? []).filter((agent) => !agent.is_built_in);
@@ -111,7 +113,7 @@ export function OrgHome() {
         }
       />
 
-      <HomeAttention items={items} loading={loading || health.isLoading} />
+      <HomeAttention items={allItems} loading={loading || health.isLoading} />
 
       {newOrg ? (
         <div className="grid gap-6 @5xl/home:grid-cols-[minmax(0,1fr)_340px]">

@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
 const DEFAULT_ORG_ID = "org_00000000000000000000000000000001";
+const WARNING_PREFERENCE_PATH = `/api/v1/platform/user/preferences/ui.warning-dismissals.${DEFAULT_ORG_ID}`;
 // next dev compiles a destination's RSC bundle on its first navigation.
 const NAVIGATION_TIMEOUT = 30_000;
 const SETTINGS_CHILD_ROUTES = [
@@ -56,6 +57,8 @@ async function mockAppApi(page: Page, layout: Layout) {
       json = { success: true, org_id: DEFAULT_ORG_ID };
     } else if (pathname === "/api/v1/platform/user/preferences/ui.layout") {
       json = { key: "ui.layout", value: layout, updated_at: "2026-11-11T00:00:00Z" };
+    } else if (pathname === WARNING_PREFERENCE_PATH) {
+      json = { key: `ui.warning-dismissals.${DEFAULT_ORG_ID}`, value: [], updated_at: "" };
     } else if (pathname.endsWith("/config")) {
       json = { policies: {} };
     } else if (pathname.endsWith("/quality-monitoring")) {
@@ -129,6 +132,8 @@ const STARTUP_API_ALLOWLIST = new Set([
   "/api/v1/platform/user/preferences/ui.layout",
   // How Chat opens in Classic (full screen, floating or docked) shapes it too.
   "/api/v1/platform/user/preferences/ui.classic_chat",
+  // The Overview badge shares the person's acknowledged warnings with Home.
+  WARNING_PREFERENCE_PATH,
   "/api/v1/platform/durable/config",
   // The sidebar's Overview entry counts the items waiting on Overview, so it
   // reads the same sources as that page on every route.
@@ -242,6 +247,11 @@ for (const layout of ["chat_first", "classic"] as const)
         return isRscRequest(request) && pathname !== "/chats";
       });
       expect(unrelatedRscRequests).toHaveLength(0);
+
+      // Shared hooks must deduplicate the preference instead of reading per row.
+      expect(
+        requests.filter((request) => new URL(request.url()).pathname === WARNING_PREFERENCE_PATH),
+      ).toHaveLength(1);
 
       const unrelatedApiRequests = requests.filter((request) => {
         const pathname = new URL(request.url()).pathname;

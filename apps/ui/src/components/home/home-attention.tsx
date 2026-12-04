@@ -15,6 +15,9 @@ import { formatRelativeTime } from "@/lib/formatting";
 import type { HomeAttentionItem, HomeSource } from "@/lib/org-home";
 import { cn } from "@/lib/utils";
 import { useLocale, useUiTranslations } from "@/providers/locale-provider";
+import { useWarningDismissals } from "@/hooks/use-warning-dismissals";
+import { warningDismissalKey, warningIsDismissed } from "@/lib/warning-dismissals";
+import { WarningDismissAction } from "@/components/health/warning-dismiss-action";
 
 const SOURCE_ICON: Record<HomeSource, typeof AgentIcon> = {
   agents: AgentIcon,
@@ -40,7 +43,7 @@ export const ATTENTION_PREVIEW = 7;
  * Unlike the Agents page summary it starts open: on Home it is the point.
  */
 export function HomeAttention({
-  items,
+  items: allItems,
   loading,
 }: {
   items: HomeAttentionItem[];
@@ -48,25 +51,47 @@ export function HomeAttention({
 }) {
   const ui = useUiTranslations();
   const [all, setAll] = useState(false);
+  const warnings = useWarningDismissals();
+  const items = allItems.filter(
+    (item) =>
+      !warningIsDismissed(item, warnings.keys) &&
+      (!warnings.isLoading || item.severity !== "warning"),
+  );
+  const dismissed = allItems.filter((item) => warningIsDismissed(item, warnings.keys));
+  const checking = loading || warnings.isLoading;
 
   if (items.length === 0) {
     return (
       <section
         aria-label={ui("Needs attention")}
-        className="flex items-center gap-3 border bg-card px-4 py-3 text-sm"
+        className="border bg-card text-sm"
         data-testid="home-attention-clear"
       >
-        <span className="inline-flex size-6 shrink-0 items-center justify-center bg-success/10 text-success">
-          <Check className="size-3.5" aria-hidden="true" />
-        </span>
-        <span className="font-semibold">
-          {loading ? ui("Checking what needs attention…") : ui("Nothing needs attention.")}
-        </span>
-        {!loading && (
-          <span className="text-muted-foreground">
-            {ui("Agents, channels, sessions, sandboxes and limits all look fine.")}
+        <div className="flex items-center gap-3 px-4 py-3">
+          <span
+            className={cn(
+              "inline-flex size-6 shrink-0 items-center justify-center",
+              dismissed.length ? "bg-muted text-muted-foreground" : "bg-success/10 text-success",
+            )}
+          >
+            <Check className="size-3.5" aria-hidden="true" />
           </span>
-        )}
+          <span className="font-semibold">
+            {checking
+              ? ui("Checking what needs attention…")
+              : dismissed.length
+                ? ui("No active alerts.")
+                : ui("Nothing needs attention.")}
+          </span>
+          {!checking && (
+            <span className="text-muted-foreground">
+              {dismissed.length
+                ? ui("Review or restore dismissed warnings below.")
+                : ui("Agents, channels, sessions, sandboxes and limits all look fine.")}
+            </span>
+          )}
+        </div>
+        <DismissedWarnings items={dismissed} />
       </section>
     );
   }
@@ -80,7 +105,14 @@ export function HomeAttention({
     >
       <header className="flex items-center gap-2.5 border-b px-4 py-3">
         <h2 className="text-sm font-semibold">{ui("Needs attention")}</h2>
-        <span className="inline-flex h-5 min-w-5 items-center justify-center bg-destructive px-1 text-[11px] font-semibold text-destructive-foreground">
+        <span
+          className={cn(
+            "inline-flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-semibold",
+            items.some((item) => item.severity === "error")
+              ? "bg-destructive text-destructive-foreground"
+              : "bg-warning/15 text-warning",
+          )}
+        >
           {items.length}
         </span>
         <span className="hidden text-xs text-muted-foreground @md/home:inline">
@@ -101,7 +133,27 @@ export function HomeAttention({
           <AttentionRow key={item.key} item={item} />
         ))}
       </ul>
+      <DismissedWarnings items={dismissed} />
     </section>
+  );
+}
+
+function DismissedWarnings({ items }: { items: HomeAttentionItem[] }) {
+  const ui = useUiTranslations();
+  if (items.length === 0) return null;
+  return (
+    <details className="border-t">
+      <summary className="cursor-pointer px-4 py-3 text-xs text-muted-foreground">
+        {items.length === 1
+          ? ui("1 dismissed warning")
+          : ui("{count} dismissed warnings", { count: items.length })}
+      </summary>
+      <ul className="divide-y divide-border/60">
+        {items.map((item) => (
+          <AttentionRow key={item.key} item={item} />
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -129,7 +181,7 @@ function AttentionRow({ item }: { item: HomeAttentionItem }) {
       >
         <Icon className="size-4" aria-hidden="true" />
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 break-words">
         <p className="text-sm leading-snug font-semibold">
           <span className="mr-2 text-[11px] font-medium text-muted-foreground">
             {ui(SOURCE_LABEL[item.source])}
@@ -152,6 +204,12 @@ function AttentionRow({ item }: { item: HomeAttentionItem }) {
       >
         {ui(item.action)}
       </Link>
+      {item.severity === "warning" && (
+        <WarningDismissAction
+          warningKey={warningDismissalKey(item)}
+          title={ui(item.title, item.values)}
+        />
+      )}
     </li>
   );
 }
