@@ -76,9 +76,10 @@ impl ControlPlane {
     pub fn new(url: impl Into<String>) -> Self {
         Self {
             url: url.into(),
+            // The plane's own id: the first one listed (`data_plane_ids`).
             data_plane: std::env::var("AGENTD_DATA_PLANE")
                 .ok()
-                .filter(|d| !d.is_empty())
+                .and_then(|d| crate::org_token::data_plane_ids(&d).into_iter().next())
                 .unwrap_or_else(|| "dp-local".into()),
             want_micros: 1_000_000,
             per_call_micros: 10_000,

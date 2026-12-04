@@ -399,6 +399,81 @@ async fn an_org_is_enabled_then_gets_its_config_once_and_in_order() {
     assert_eq!((last.epoch, last.base_version), (next as u64, 0));
 }
 
+/// Renaming a data plane moves its orgs and summaries to the new id at the
+/// same addresses and keeps the old row; a second run picks up what was
+/// written for the old id since, and an unknown plane is refused.
+#[tokio::test]
+async fn a_data_plane_is_renamed_in_place() {
+    let (cp, _seen, _) = control_plane().await;
+    let summary = |session: &'static str, plane: &'static str| crate::storage::DpSessionSummary {
+        session_id: session,
+        org_id: ORG,
+        data_plane_id: plane,
+        agent_id: "agent",
+        session_version: 1,
+        title: "",
+        status: "idle",
+        turns: 0,
+        cost_micros: 0,
+        created_at: chrono::Utc::now(),
+        last_activity_at: chrono::Utc::now(),
+    };
+    cp.db
+        .dp_upsert_session_summary(summary("session_a", "dp-1"))
+        .await
+        .unwrap();
+    let before = cp.db.dp_data_plane("dp-1").await.unwrap().unwrap();
+
+    assert_eq!(
+        cp.db
+            .dp_rename_data_plane("dp-1", "us-east-1")
+            .await
+            .unwrap(),
+        (1, 1)
+    );
+    let renamed = cp.db.dp_data_plane("us-east-1").await.unwrap().unwrap();
+    assert_eq!(
+        (renamed.url, renamed.admin_url),
+        (before.url, before.admin_url)
+    );
+    assert!(cp.db.dp_data_plane("dp-1").await.unwrap().is_some(), "kept");
+    assert_eq!(
+        cp.db.dp_org(ORG).await.unwrap().unwrap().data_plane_id,
+        "us-east-1"
+    );
+    let (token, _) = tokens::issue(&cp, ORG, "user-1").await.unwrap();
+    let jwks: jsonwebtoken::jwk::JwkSet =
+        serde_json::from_value(tokens::jwks(&cp).await.unwrap()).unwrap();
+    let kid = jsonwebtoken::decode_header(&token).unwrap().kid.unwrap();
+    let key = jsonwebtoken::DecodingKey::from_jwk(jwks.find(&kid).unwrap()).unwrap();
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::EdDSA);
+    validation.validate_aud = false;
+    let claims = jsonwebtoken::decode::<dp::OrgTokenClaims>(&token, &key, &validation)
+        .unwrap()
+        .claims;
+    assert_eq!(claims.dp, "us-east-1", "tokens name the new id");
+
+    // A fleet still reporting the old id wrote a summary meanwhile.
+    cp.db
+        .dp_upsert_session_summary(summary("session_b", "dp-1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        cp.db
+            .dp_rename_data_plane("dp-1", "us-east-1")
+            .await
+            .unwrap(),
+        (0, 1)
+    );
+    assert!(cp.db.dp_rename_data_plane("dp-9", "x").await.is_err());
+    assert!(
+        cp.db
+            .dp_rename_data_plane("us-east-1", "us-east-1")
+            .await
+            .is_err()
+    );
+}
+
 /// A data plane started over empty has none of its orgs' keys or config,
 /// and nothing would send them again: `rejoin` enables each org once more,
 /// with the same data key, then sends it a full snapshot.
