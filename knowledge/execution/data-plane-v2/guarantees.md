@@ -102,6 +102,13 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 
 ## The control plane boundary
 
+- A secret's source type is authenticated with its ciphertext. Stored values
+  are opaque bytes and never interpreted as executor environment or resolver
+  instructions. The hosted control plane refuses leading-NUL secret values.
+  Resolver sources are disabled unless the operator opts in, and use only the
+  configured resolver URL without following redirects or per-secret overrides.
+  Standalone env and resolver source records sealed with the former in-band
+  marker need to be pushed again after upgrading.
 - Feed records reach the control plane exactly once by id, in order,
   through delays, duplicates and leader changes (`Feed` model).
 - Spend never passes the org's balance; with the control plane down, turns

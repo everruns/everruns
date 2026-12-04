@@ -69,6 +69,7 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
         group_label: Some("org".into()),
         dev,
         env_secrets: false,
+        allow_secret_resolver: false,
         auth,
         slots: 8,
         memory_budget_mb: 256,

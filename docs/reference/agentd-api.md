@@ -33,8 +33,11 @@ A secret body has one source and, for a model key, a binding:
 ```
 
 - Source: `value` (stored, sealed), `env` (a variable the executor reads;
-  needs `--env-secrets`) or `resolve: {"ref", "url"}` (your resolver;
-  `url` defaults to `AGENTD_RESOLVER_URL`).
+  needs `--env-secrets`) or `resolve: {"ref"}` (your resolver, configured
+  by the operator with `AGENTD_RESOLVER_URL` and enabled with
+  `--allow-secret-resolver`). The sealed record authenticates
+  the source type. Existing source records made with the former in-band
+  marker must be pushed again; they are now treated as stored bytes.
 - `bind.model` is the provider name agents use in `model.provider`;
   `provider_type` its driver when the name is not one (`openai`,
   `anthropic`, `openrouter`, `gemini`, `mistral`, ...); `base_url` and `api`

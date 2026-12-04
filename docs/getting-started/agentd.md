@@ -201,7 +201,10 @@ A secret's value can come from three places:
   executor sends `POST <resolver>/resolve` with `{"name", "ref", "group"}`
   and uses the `value` in the answer for `expires_in` seconds. Set the
   resolver with `AGENTD_RESOLVER_URL` (and `AGENTD_RESOLVER_TOKEN`, sent as
-  a bearer token). Keys never rest in agentd at all.
+  a bearer token). Enable it with `--allow-secret-resolver` on `serve` (or
+  `AGENTD_ALLOW_SECRET_RESOLVER=true` on separate executors). The secret
+  cannot override the operator's resolver URL. Keys never rest in agentd
+  at all.
 
 Secret values never leave agentd: `GET /v1/secrets` lists names and
 revisions.

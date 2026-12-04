@@ -313,6 +313,7 @@ fn push_config(id: &str, filter: &[&str], secret: Option<&str>) -> PushConfig {
             ciphertext: format!("sealed:{secret}"),
             nonce: "n".into(),
             data_key_id: "dk".into(),
+            source: everruns_contracts::dataplane::SecretSource::Stored,
         }),
         event_filter: filter.iter().map(|f| (*f).to_owned()).collect(),
         created_at: at(T0),
