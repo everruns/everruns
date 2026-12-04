@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+- [Voice agents](framework/voice-agents.md) route OpenAI Realtime WebSockets
+  through configured HTTP CONNECT proxies, preserving provider credentials
+  inside TLS. An opt-in live speech check verifies audio output.
+
 - Refresh the UI's transitive DOMPurify override and lock resolution to 3.5.0
   after a production advisory gate rejected 3.4.17. Keep Mermaid rendering
   covered by UI tests; the advisory alone does not prove app reachability. See

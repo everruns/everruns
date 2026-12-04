@@ -161,6 +161,10 @@ name = "native_web_search_live"
 required-features = ["openai", "openrouter", "anthropic", "gemini"]
 
 [[test]]
+name = "openai_realtime_speech_live"
+required-features = ["openai"]
+
+[[test]]
 name = "mai_chat_wire"
 required-features = ["mai"]
 
