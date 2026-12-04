@@ -843,9 +843,7 @@ async fn sender(
 ) -> Result<Json<ShardReply>, ApiError> {
     let id = parse(&session)?;
     let found = crate::api::lookup(&node, id, |s| {
-        let message = body
-            .message
-            .or_else(|| s.authority.open.and(s.authority.open_input));
+        let message = body.message.or_else(|| s.turn_input());
         let user = message.and_then(|m| s.platform.senders.of(m).map(str::to_owned));
         (message, user)
     });

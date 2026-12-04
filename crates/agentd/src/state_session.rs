@@ -132,6 +132,36 @@ impl SessionState {
             .count()
     }
 
+    /// The input message the session's turn is for: the open turn's, else
+    /// the first admitted input no turn has consumed yet, the one the next
+    /// turn takes.
+    ///
+    /// Decision: an executor resolves a turn's MCP servers (and signs their
+    /// grant lookups) while it activates the session, before its
+    /// `turn.started` is in the log. Naming only the open turn left those
+    /// lookups with no turn, and the control plane refuses an MCP grant for
+    /// no invocation, so a service-acting server (the GitHub MCP on an
+    /// agent's GitHub App) failed discovery and was dropped from every turn
+    /// (prod, 2026-12-04).
+    pub fn turn_input(&self) -> Option<everruns_contracts::typed_id::MessageId> {
+        if let Some(input) = self.authority.open.and(self.authority.open_input) {
+            return Some(input);
+        }
+        let consumed = self.authority.consumed;
+        let next = *self
+            .authority
+            .pending_inputs
+            .iter()
+            .find(|seq| **seq > consumed)?;
+        let event = self.resident_after(i32::try_from(next - 1).ok()?).first()?;
+        match &event.data {
+            EventData::InputMessage(data) if event.sequence.map(i64::from) == Some(next) => {
+                Some(data.message.id)
+            }
+            _ => None,
+        }
+    }
+
     /// Turns with a Framework outcome.
     pub fn turns_completed(&self) -> u64 {
         self.authority.outcomes
@@ -159,5 +189,71 @@ impl SessionState {
             && !self.authority.runnable
             && self.authority.open.is_none()
             && self.placement == Placement::Live
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use everruns_contracts::runtime::RuntimeMessage;
+    use everruns_contracts::runtime::events::InputMessageData;
+    use everruns_core::events::EventContext;
+
+    fn input(
+        session: SessionId,
+        sequence: i32,
+    ) -> (Event, everruns_contracts::typed_id::MessageId) {
+        let message = RuntimeMessage::user("check the repo");
+        let id = message.id;
+        let mut event = Event::new(
+            session,
+            EventContext::empty(),
+            EventData::InputMessage(InputMessageData::new(message)),
+        );
+        event.sequence = Some(sequence);
+        (event, id)
+    }
+
+    #[test]
+    fn the_turn_input_is_named_before_the_turn_starts() {
+        let session = SessionId::new();
+        let (first, first_id) = input(session, 1);
+        let (second, second_id) = input(session, 2);
+        let mut s = SessionState {
+            events: vec![first, second],
+            ..Default::default()
+        };
+        // Nothing admitted: no turn to name.
+        assert_eq!(s.turn_input(), None);
+
+        // Admitted, no turn open yet (an executor activating the session).
+        s.authority.pending_inputs = [1, 2].into();
+        assert_eq!(s.turn_input(), Some(first_id));
+
+        // The first input consumed: the next turn's is named.
+        s.authority.consumed = 1;
+        assert_eq!(s.turn_input(), Some(second_id));
+
+        // An open turn names its own input.
+        s.authority.open = Some(everruns_contracts::typed_id::TurnId::new());
+        s.authority.open_input = Some(first_id);
+        assert_eq!(s.turn_input(), Some(first_id));
+    }
+
+    #[test]
+    fn an_offloaded_or_missing_input_names_no_turn() {
+        let session = SessionId::new();
+        let (event, _) = input(session, 3);
+        let s = SessionState {
+            offloaded: 2,
+            events: vec![event],
+            authority: crate::authority::Authority {
+                pending_inputs: [1].into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // Sequence 1 is in the object store, not resident.
+        assert_eq!(s.turn_input(), None);
     }
 }

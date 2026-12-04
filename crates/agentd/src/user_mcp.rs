@@ -200,7 +200,7 @@ impl PersonServers {
         let person = self.person;
         self.port
             .read(self.session, move |s| {
-                let message = s.authority.open.and(s.authority.open_input)?;
+                let message = s.turn_input()?;
                 Some(Ask {
                     message,
                     person: person && s.platform.senders.of(message).is_some(),
