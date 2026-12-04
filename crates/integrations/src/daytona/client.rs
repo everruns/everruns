@@ -1116,13 +1116,17 @@ fn format_exec_command(command: &str, cwd: Option<&str>) -> String {
     // `bash -lc '...; exit'`, pipes to `head`/`sed` (SIGPIPE), and
     // long `&&` chains that call `exit` would kill the entire session
     // and force expensive re-establishment. See EVE-251.
+    // Quote the entire program before eval so its newlines, comments, and
+    // parentheses cannot escape the wrapper. Eval runs in the same shell as
+    // before; only wrapper parsing is separated from command parsing.
+    let quoted_command = command.replace('\'', "'\"'\"'");
     match cwd {
         Some(c) => {
             // Cwd is a literal path, even when it contains shell metacharacters.
             let quoted = c.replace('\'', "'\"'\"'");
-            format!("{SHELL_PROFILE_PREAMBLE}( cd '{quoted}' && {command} )")
+            format!("{SHELL_PROFILE_PREAMBLE}( cd '{quoted}' && eval '{quoted_command}' )")
         }
-        None => format!("{SHELL_PROFILE_PREAMBLE}( {command} )"),
+        None => format!("{SHELL_PROFILE_PREAMBLE}( eval '{quoted_command}' )"),
     }
 }
 
