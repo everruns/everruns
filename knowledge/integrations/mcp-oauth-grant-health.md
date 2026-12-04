@@ -59,6 +59,10 @@ deleted the grant, and a server rejecting the token (401), which deleted it too.
    is usable again or the server leaves the catalog. The 15-minute sweep only
    reads grants: a v2 org's grant is refreshed on its data plane, and a refresh
    from the control plane would spend the refresh token the data plane holds.
+   The attention list presents both expiry and required sign-in as warnings.
+   A person can dismiss that occurrence in their own view; the grant remains
+   unusable and the issue stays open until recovery. A new episode or changed
+   sign-in condition resurfaces it. See [Health issues](../operations/health-issues.md).
 5. **The MCP sheet shows the real sign-in state.** Users read "Connected as
    stend" for 11 days while the tools were gone, so each attachment carries
    `sign_in` (`working`, `expires_soon` with `expires_at`, `needs_sign_in`

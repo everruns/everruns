@@ -117,6 +117,11 @@ exceeding the server's idempotency retention. Discard removes only the local cop
 Logout clears all local recovery. Legacy sessions without a recovery namespace
 keep memory-only behavior and show the storage warning.
 
+The composer waits for the initial conversation choice before accepting a draft.
+A first send keeps its current text and attachments when it acquires a conversation
+id, including edits made while files are being prepared. Moving to another
+conversation still restores only that conversation's own recovery state.
+
 SSE framing handles split UTF-8 and CRLF delimiters, bounds partial frames and
 retained events, and advances its durable sequence before a React state update.
 The host does not apply its short upstream deadline to that stream: aborting a

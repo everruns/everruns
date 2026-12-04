@@ -2,6 +2,14 @@
 
 ## 2026-12-03
 
+- Preserve first-send text and attachments while Work Chat selects its initial
+  conversation or prepares files; explicit Retry keeps the original request and
+  newer unsent edits. See [Work Chat recovery](integrations/work-chat.md#browser-recovery).
+
+- [Overview](ui/org-home.md) treats MCP sign-in as a warning and supports personal,
+  persistent warning dismissal, review and restoration without changing canonical
+  [Health state](operations/health-issues.md).
+
 - [Cost accounting](security/budgeting.md) withdraws unverified sandbox estimates and restores applicable policy debits. [Agent Stats](ui/agent-stats.md) reports recorded service costs, unknown components and coverage limits.
 
 - [Compaction](runtime-resources/compaction.md#active-worker-continuity): rebuild active worker identity from the session task registry during recovery; preserve fixed context and the latest correction at zero ordinary carryover. Scripted recovery evidence does not establish model judgment.

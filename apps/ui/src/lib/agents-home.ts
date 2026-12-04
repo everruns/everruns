@@ -24,6 +24,7 @@ import type {
 } from "@/lib/api/types";
 import { getDisplayName, isArchivedStatus } from "@/lib/entity-lifecycle";
 import { formatRelativeTime } from "@/lib/formatting";
+import { healthIssueSeverity, healthWarningKey } from "@/lib/warning-dismissals";
 
 /* ───────────────────────────── Channel words ───────────────────────────── */
 
@@ -196,6 +197,7 @@ export interface AttentionItem {
   /** Small trailing fact, such as when evidence was last checked. */
   detail?: string;
   healthIssueId?: string;
+  warningKey?: string;
   channelId?: string;
   /** Example whose guided setup is unfinished. */
   exampleName?: string;
@@ -336,11 +338,8 @@ export function attentionItems({
       body: issue.body,
       agentId: issue.agent_id,
       agentName: issue.agent_name ?? "",
-      // Higher unattended usage can be expected work, not broken setup.
-      severity:
-        kind === "permission" || issue.code === "agent.unattended_spend_spike"
-          ? "warning"
-          : "error",
+      severity: healthIssueSeverity(issue),
+      warningKey: healthWarningKey(issue),
       detail: `Checked ${formatRelativeTime(issue.last_checked_at)}`,
       healthIssueId: issue.id,
       channelId: issue.channel_id ?? undefined,

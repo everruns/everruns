@@ -148,6 +148,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   const [sessions, setSessions] = useState<Session[]>([]),
     [selected, setSelected] = useState<string | null>(null),
     [main, setMain] = useState<string | null>(null);
+  const [conversationsReady, setConversationsReady] = useState(false);
   const [session, setSession] = useState<Session | null>(null),
     [events, setEvents] = useState<Event[]>([]),
     [draft, setDraft] = useState("");
@@ -155,6 +156,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   const [pending, setPending] = useState<PendingMessage | undefined>();
   const [storageError, setStorageError] = useState(false);
   const recoveryRecords = useRef(new Map<string, { draft: string; pending?: PendingMessage }>());
+  const promotedSelection = useRef<string | undefined>(undefined);
   const busyRef = useRef(false);
   const accessDenied = useRef(false);
   const retired = useRef(false);
@@ -191,6 +193,9 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     }
   }, []);
   useEffect(() => {
+    const promoted = promotedSelection.current === selectionKey;
+    promotedSelection.current = undefined;
+    if (promoted) return; // A first send keeps its live draft and files as the chat gains an id.
     let value = recoveryRecords.current.get(selectionKey) ?? {
       draft: "",
       pending: undefined,
@@ -326,6 +331,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
       setMain(root.id);
       setSelected((current) => current ?? root.id);
     } else setSelected((current) => current ?? roots[0]?.id ?? null);
+    setConversationsReady(true);
   }, [config.interface_mode]);
   useEffect(() => {
     refresh().catch(fail);
@@ -467,6 +473,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     if (
       retired.current ||
       busyRef.current ||
+      !conversationsReady ||
       session?.archived ||
       recoveryScope === undefined ||
       (pending && !retry) ||
@@ -491,7 +498,12 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
         if (!currentIntent()) return;
         newConversationKey.current = undefined;
         id = chat.id;
-        setSelected(id);
+        const destination = scope ? recoveryKey(scope, id) : `memory:${id}`;
+        store(destination, { draft: submittedDraft });
+        if (currentRef.current.selected === null) {
+          promotedSelection.current = destination;
+          setSelected(id);
+        }
         setSessions((old) => [chat, ...old]);
       }
       if (!currentIntent()) return;
@@ -526,7 +538,10 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             },
           },
         };
-        store(key, { draft: submittedDraft, pending: submission });
+        store(key, {
+          draft: recoveryRecords.current.get(key)?.draft ?? submittedDraft,
+          pending: submission,
+        });
         if (!selected && scope) store(recoveryKey(scope, "new"), { draft: "" });
         if (
           currentRef.current.scope === scope &&
@@ -675,6 +690,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     url.searchParams.set("session", id);
     window.history.pushState(null, "", url);
     setSelected(id);
+    setConversationsReady(true);
     setDraft("");
     setUpload([]);
     setNotice("");
@@ -1238,7 +1254,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               value={draft}
               onValueChange={changeDraft}
               onSubmit={() => send()}
-              disabled={!!session?.archived || recoveryScope === undefined}
+              disabled={!conversationsReady || !!session?.archived || recoveryScope === undefined}
               canSubmit={
                 !busy &&
                 !pending &&
