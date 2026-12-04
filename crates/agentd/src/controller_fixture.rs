@@ -117,10 +117,11 @@ impl EgressService for Endpoint {
             .and_then(|(_, value)| value.strip_prefix("Bearer "))
             .unwrap_or_default()
             .to_string();
-        let Ok(claims) =
-            self.verifier
-                .verify(&bearer, &self.url, &injected_capability_id(&self.name))
-        else {
+        let Ok(claims) = self.verifier.verify(
+            &bearer,
+            everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE,
+            &injected_capability_id(&self.name),
+        ) else {
             return Ok(EgressResponse {
                 status: 401,
                 headers: BTreeMap::new(),

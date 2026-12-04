@@ -461,6 +461,40 @@ impl AgentDefinitions for RaftHosting {
     }
 }
 
+use everruns_contracts::runtime::capabilities::injected::{CONTROLLER_SERVERS, MEMORY_FILES};
+
+/// Where this data plane calls the control plane's server `name` for
+/// `session`: its linked control plane's well-known address
+/// ([`OrgMaterial::controller_url`](crate::providers::OrgMaterial::controller_url)).
+fn controller_url(
+    material: Option<&Weak<dyn crate::providers::OrgMaterial>>,
+    session: SessionId,
+    name: &str,
+) -> Option<String> {
+    material
+        .and_then(Weak::upgrade)?
+        .controller_url(session, name)
+}
+
+/// `servers`, the controller servers a session's create named, as this
+/// data plane calls them: each at its linked control plane's well-known
+/// address, so a session made before the control plane served one (the
+/// credentials server) or moved them (a public address to the cluster's
+/// own) reaches it where it is now. Without a linked control plane they
+/// stay as named.
+fn current_servers(
+    material: Option<&Weak<dyn crate::providers::OrgMaterial>>,
+    session: SessionId,
+    mut servers: crate::platform::Servers,
+) -> crate::platform::Servers {
+    for name in CONTROLLER_SERVERS {
+        if let Some(url) = controller_url(material, session, name) {
+            servers.insert((*name).to_owned(), url);
+        }
+    }
+    servers
+}
+
 #[async_trait]
 impl SessionHosting for RaftHosting {
     fn definitions(&self) -> Option<&dyn AgentDefinitions> {
@@ -500,6 +534,11 @@ impl SessionHosting for RaftHosting {
             .await?;
         let backends = crate::capability_files::attach(backends, &definition);
         let material = self.inner.material.get();
+        let servers = current_servers(material, session, servers);
+        let memory = SessionMemory {
+            server: servers.get(MEMORY_FILES).cloned(),
+            ..memory
+        };
         let backends = crate::memory::attach(backends, material, session, &memory);
         // The session's resources and leases (`session_records.rs`).
         let backends = crate::session_records::attach(
@@ -1407,6 +1446,10 @@ impl SessionEpoch for Ports {
                 .peek(self.session, |s| SessionMemory::of(&s.platform))
         {
             let material = self.inner.material.get();
+            let memory = SessionMemory {
+                server: controller_url(material, self.session, MEMORY_FILES).or(memory.server),
+                ..memory
+            };
             backends = crate::memory::attach(backends, material, self.session, &memory);
         }
         backends

@@ -159,6 +159,57 @@ async fn a_tools_lookup_reaches_the_control_plane_and_comes_back_for_its_org() {
     assert_eq!(cp.lookups().len(), 3);
 }
 
+/// A session made, or moved here, before the control plane served the
+/// credentials server (its create named only the others, as Housekeeping's
+/// did on prod, 2026-12-03), or with an address the control plane has since
+/// moved from (its public URL), reaches the server at the linked control
+/// plane's well-known address. Before, its lookups answered nothing for
+/// good: no GitHub token, no connection, no MCP sign-in, read as "not
+/// connected".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_with_missing_or_stale_server_addresses_reaches_the_linked_control_plane() {
+    use everruns_contracts::runtime::capabilities::injected::CREDENTIALS;
+    let (fleet, cp) = org_fleet(&[]).await;
+    cp.set_lookup(
+        "worker_get_connection_token",
+        Answer::Value(json!("gh-token-old")),
+    );
+    let mut missing = cp.servers();
+    missing.as_object_mut().unwrap().remove(CREDENTIALS);
+    let mut stale = cp.servers();
+    stale[CREDENTIALS] = json!("http://127.0.0.1:9/api/v1/injected/credentials/mcp");
+    let material: Arc<dyn OrgMaterial> = org_executor(&fleet);
+    for (case, servers) in [("missing", missing), ("stale", stale)] {
+        let id = SessionId::new();
+        let (status, created) = cp
+            .call(
+                &fleet.base(),
+                reqwest::Method::POST,
+                &format!("/dp/v1/orgs/{ORG}/sessions"),
+                &json!({ "id": id, "agent_ref": "helper", "servers": servers }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, reqwest::StatusCode::CREATED, "{created}");
+        fleet.say(&id.to_string(), "ping").await;
+        fleet.turns(&id.to_string(), 1).await;
+        let token = everruns_agentd::lookups::connections(
+            Arc::new(NoKeys),
+            Some(&Arc::downgrade(&material)),
+            id,
+        )
+        .get_connection_token(id, "github")
+        .await
+        .unwrap();
+        assert_eq!(token.as_deref(), Some("gh-token-old"), "{case}");
+        let asked = cp.lookups();
+        let last = asked.last().unwrap();
+        assert_eq!(last.1, "worker_get_connection_token", "{case}");
+        assert_eq!(last.2["session_id"], json!(id.to_string()), "{case}");
+    }
+    assert_eq!(cp.lookups().len(), 2);
+}
+
 /// Admit `text` as `id` on `session` with `sender`, as a trusted admission
 /// path does (the gateway from a verified org token, or the control plane),
 /// on whichever node holds the session.

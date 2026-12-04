@@ -1333,6 +1333,7 @@ mod memory;
 mod moves;
 mod org_settings;
 mod sandboxes;
+mod session_reads;
 mod shapes;
 mod spend_holds;
 mod sqldb;

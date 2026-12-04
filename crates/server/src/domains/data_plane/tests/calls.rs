@@ -75,6 +75,24 @@ async fn a_call_runs_the_workers_command_for_the_orgs_own_session() {
         matches!(answer, Answer::Error { kind: 3, .. }),
         "not found: {answer:?}"
     );
+    // Whatever the command: another org's session is not found, before
+    // any command runs (Memory files, a credential lookup).
+    for (command, params) in [
+        (
+            "memory_file",
+            json!({ "session_id": stranger.to_string(), "op": "list", "path": "/memory/agent" }),
+        ),
+        (
+            "worker_get_connection_token",
+            json!({ "session_id": stranger.to_string(), "provider": "github" }),
+        ),
+    ] {
+        let answer = ask(&cp, ORG, command, params).await;
+        assert!(
+            matches!(answer, Answer::Error { kind: 3, .. }),
+            "{command}: not found, not {answer:?}"
+        );
+    }
 }
 
 #[test]

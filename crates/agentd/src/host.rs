@@ -21,6 +21,59 @@ use serde_json::Value;
 pub struct OrgServices {
     pub providers: HostProviders,
     pub mcp: Arc<crate::mcp::OrgMcp>,
+    /// The linked control plane's API root, when there is one: a
+    /// definition's injected capabilities call it at their well-known
+    /// addresses ([`point_injected_at`]).
+    pub controller: Option<String>,
+}
+
+/// `definition` with each injected capability's server at its well-known
+/// address under `controller` (`injected_server_url`), or None when every
+/// one already is.
+///
+/// Decision: an `injected:` capability is the control plane's to attach,
+/// never an author's to name (`injected::attach` on the control plane
+/// replaces any such ref with its own definition), so only its address is
+/// rewritten, and only to the control plane this data plane is linked to:
+/// a definition made before the control plane moved its servers (a public
+/// address to the cluster's own) reaches them where they are now.
+pub fn point_injected_at(definition: &Value, controller: &str) -> Option<Value> {
+    use everruns_contracts::runtime::capabilities::injected::{
+        injected_server_url, parse_injected_capability_id,
+    };
+    let mut definition = definition.clone();
+    let mut changed = false;
+    for entry in definition
+        .get_mut("capabilities")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = entry
+            .get("ref")
+            .and_then(Value::as_str)
+            .and_then(parse_injected_capability_id)
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let url = injected_server_url(controller, &name);
+        for server in entry
+            .pointer_mut("/config/mcp_servers")
+            .and_then(Value::as_object_mut)
+            .into_iter()
+            .flat_map(|servers| servers.values_mut())
+        {
+            let Some(current) = server.get_mut("url") else {
+                continue;
+            };
+            if current.as_str() != Some(url.as_str()) {
+                *current = Value::String(url.clone());
+                changed = true;
+            }
+        }
+    }
+    changed.then_some(definition)
 }
 
 pub trait Host: Send + Sync + 'static {
@@ -351,6 +404,37 @@ fn hosted_capabilities(
 mod tests {
     use super::*;
 
+    /// A definition's injected capabilities call the linked control plane
+    /// at their well-known addresses, whatever address they were made with
+    /// (the control plane's public URL, before it moved its servers);
+    /// anything else keeps the address it names.
+    #[test]
+    fn injected_capabilities_call_the_linked_control_plane_where_it_is_now() {
+        let server = |url: &str| serde_json::json!({ "url": url, "auth_mode": "session_token" });
+        let definition = serde_json::json!({
+            "capabilities": [
+                { "ref": "injected:knowledge", "config": { "name": "knowledge",
+                    "mcp_servers": { "knowledge": server("https://app.example/api/v1/injected/knowledge/mcp") } } },
+                { "ref": "web_fetch" },
+                { "ref": "mcp_tools", "config": {
+                    "mcp_servers": { "theirs": server("https://app.example/api/v1/injected/knowledge/mcp") } } },
+            ],
+        });
+        let internal = "http://server.cluster:9000/api";
+        let pointed = point_injected_at(&definition, internal).unwrap();
+        assert_eq!(
+            pointed.pointer("/capabilities/0/config/mcp_servers/knowledge/url"),
+            Some(&serde_json::json!(
+                "http://server.cluster:9000/api/v1/injected/knowledge/mcp"
+            ))
+        );
+        assert_eq!(pointed["capabilities"][1], definition["capabilities"][1]);
+        // Not an injected capability: an author's own server stays put.
+        assert_eq!(pointed["capabilities"][2], definition["capabilities"][2]);
+        // Already at the well-known address: nothing to rewrite.
+        assert_eq!(point_injected_at(&pointed, internal), None);
+    }
+
     #[test]
     fn hosted_session_can_be_created_before_a_model_is_selected() {
         let host = StandardHost::new();
@@ -362,6 +446,7 @@ mod tests {
         let orgs = OrgServices {
             providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
         };
 
         assert!(host.agent_with(&definition, Some(&orgs)).is_ok());
@@ -382,6 +467,7 @@ mod tests {
         let orgs = OrgServices {
             providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
         };
         if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
             panic!("no agent built: {error}");

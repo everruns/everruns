@@ -133,6 +133,32 @@ impl ListEvents {
     }
 }
 
+impl ListEvents {
+    /// The advanced read's parameters.
+    fn params(&self, session_id: everruns_contracts::typed_id::SessionId) -> ListEventsParams {
+        ListEventsParams {
+            session_id,
+            after_sequence: self.after_sequence,
+            since_id: self.since_id,
+            before_sequence: self.before_sequence,
+            around_id: self.around,
+            window: self.window,
+            filter_types: self.types.clone(),
+            exclude_types: self.exclude.clone(),
+            from_ts: self.from_ts,
+            to_ts: self.to_ts,
+            turn_id: self.turn_id.clone(),
+            exec_id: self.exec_id.clone(),
+            trace_id: self.trace_id.clone(),
+            tags: self.tags.clone(),
+            tool_name: self.tool_name.clone(),
+            q: self.q.clone(),
+            order_desc: self.order_desc,
+            limit: self.limit,
+        }
+    }
+}
+
 #[command(
     name = "list_events",
     category = "events",
@@ -211,29 +237,44 @@ impl Command for ListEvents {
 
         let is_paginated = self.limit.is_some();
 
+        // A v2 session's events are in its shard: read them through the
+        // port, as every other control plane reader does. The event service
+        // reads the platform's table only, which has none of them, so this
+        // command (the CLI, MCP and Platform Chat) answered an empty session.
+        // A shard keeps no count, so `total` is left out there.
+        let port = crate::domains::sessions::events::SessionEvents::of(&ctx.db, session_id).await?;
+        if matches!(
+            port,
+            crate::domains::sessions::events::SessionEvents::DataPlane(_)
+        ) {
+            let rows = if self.uses_advanced() {
+                port.advanced(&self.params(session_id)).await?
+            } else {
+                port.list(
+                    None,
+                    self.since_id,
+                    &self.types,
+                    &self.exclude,
+                    self.before_sequence,
+                    self.limit,
+                )
+                .await?
+            };
+            let events = rows
+                .into_iter()
+                .map(crate::services::EventService::row_to_event)
+                .filter(|event| !event.is_unsupported())
+                .collect();
+            return Ok(ListEventsResult {
+                data: into_public(events),
+                total: None,
+            });
+        }
+
         // Route to the advanced path when any debug filter is set; otherwise
         // keep the legacy path (preserves turn-boundary snapping for UI paging).
         if self.uses_advanced() {
-            let params = ListEventsParams {
-                session_id,
-                after_sequence: self.after_sequence,
-                since_id: self.since_id,
-                before_sequence: self.before_sequence,
-                around_id: self.around,
-                window: self.window,
-                filter_types: self.types.clone(),
-                exclude_types: self.exclude.clone(),
-                from_ts: self.from_ts,
-                to_ts: self.to_ts,
-                turn_id: self.turn_id.clone(),
-                exec_id: self.exec_id.clone(),
-                trace_id: self.trace_id.clone(),
-                tags: self.tags.clone(),
-                tool_name: self.tool_name.clone(),
-                q: self.q.clone(),
-                order_desc: self.order_desc,
-                limit: self.limit,
-            };
+            let params = self.params(session_id);
             let events = q::event_service(ctx)?.list_advanced(&params).await?;
             let total = if is_paginated {
                 Some(

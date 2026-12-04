@@ -92,7 +92,17 @@ pub(crate) async fn attach(session: SessionId, backends: HostBackends, port: Por
         return backends;
     };
     let lookups = crate::lookups::org_lookups(port.material(), session);
-    // The control plane's commands server, when it sent one with the create.
+    // The control plane's commands server: its linked control plane's
+    // well-known address, else the one the create sent.
+    let linked = port
+        .material()
+        .and_then(std::sync::Weak::upgrade)
+        .and_then(|m| {
+            m.controller_url(
+                session,
+                everruns_contracts::runtime::capabilities::injected::PLATFORM_COMMANDS,
+            )
+        });
     let commands = port
         .read(session, |s| {
             s.platform
@@ -103,6 +113,7 @@ pub(crate) async fn attach(session: SessionId, backends: HostBackends, port: Por
         .await
         .ok()
         .flatten();
+    let commands = linked.or(commands);
     let calls = commands.as_ref().map(|url| {
         crate::platform_calls::PlatformCalls::new(crate::mcp::ControllerServer::for_session(
             port.material(),

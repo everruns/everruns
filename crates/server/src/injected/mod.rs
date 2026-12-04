@@ -63,6 +63,9 @@ pub const BASE_URL_ENV: &str = "INJECTED_CAPABILITIES_BASE_URL";
 /// The capabilities this server serves, and whom it trusts to call them.
 pub struct InjectedCapabilities {
     base_url: String,
+    /// Another root whose addresses this server answers to, for session
+    /// tokens naming one ([`Self::also_answering`]).
+    also_base_url: Option<String>,
     verifier: Option<SessionTokenVerifier>,
     services: BTreeMap<String, Arc<dyn InjectedCapabilityService>>,
     /// The handler hosted services run their tools' calls with
@@ -75,6 +78,7 @@ impl InjectedCapabilities {
     pub fn new(base_url: &str, verifier: Option<SessionTokenVerifier>) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
+            also_base_url: None,
             verifier: verifier.filter(|v| !v.is_empty()),
             services: BTreeMap::new(),
             calls: hosted::Calls::default(),
@@ -87,9 +91,22 @@ impl InjectedCapabilities {
         // Deployment/auth configuration names the API root (`.../api`),
         // while Channels mounts these endpoints under `/v1`. Accept an
         // explicitly versioned root too, without doubling the version.
+        everruns_contracts::runtime::capabilities::injected::injected_server_url(base_url, name)
+    }
+
+    /// Also take session tokens naming an address under `base_url`.
+    ///
+    /// Decision: a deployment that moves its injected servers to an
+    /// internal address (`INJECTED_CAPABILITIES_BASE_URL`) keeps answering
+    /// tokens for its public one: a data plane not yet on the well-known
+    /// schema (`injected_server_url`) still calls with them, and it is the
+    /// same server either way.
+    pub fn also_answering(mut self, base_url: &str) -> Self {
         let base_url = base_url.trim_end_matches('/');
-        let version = if base_url.ends_with("/v1") { "" } else { "/v1" };
-        format!("{base_url}{version}/injected/{name}/mcp")
+        if base_url != self.base_url {
+            self.also_base_url = Some(base_url.to_string());
+        }
+        self
     }
 
     pub fn base_url(&self) -> &str {
@@ -193,6 +210,7 @@ pub fn from_env(db: Arc<crate::storage::StorageBackend>, base_url: &str) -> Inje
     let configured = std::env::var(BASE_URL_ENV)
         .ok()
         .filter(|url| !url.trim().is_empty());
+    let auth_base_url = base_url;
     let base_url = resolve_base_url(configured.as_deref(), base_url);
     let base_url = base_url.as_str();
     let verifier = trusted_from_env();
@@ -206,7 +224,8 @@ pub fn from_env(db: Arc<crate::storage::StorageBackend>, base_url: &str) -> Inje
             db.clone(),
         )),
     );
-    let capabilities = InjectedCapabilities::new(base_url, verifier);
+    let capabilities = InjectedCapabilities::new(base_url, verifier)
+        .also_answering(&resolve_base_url(None, auth_base_url));
     let calls = capabilities.calls();
     capabilities
         .register(Arc::new(knowledge))
@@ -399,8 +418,32 @@ async fn serve(
     let Some(token) = bearer(&headers) else {
         return unauthorized();
     };
-    let audience = InjectedCapabilities::url_for(&state.base_url, &name);
-    let claims = match verifier.verify(token, &audience, &injected_capability_id(&name)) {
+    let capability = injected_capability_id(&name);
+    // A token names the control plane (`SESSION_TOKEN_AUDIENCE`). One naming
+    // this server's URL, under either root it answers to, comes from a data
+    // plane not yet rolled to that, and is answered the same.
+    let verified = verifier
+        .verify(
+            token,
+            everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE,
+            &capability,
+        )
+        .or_else(|_| {
+            verifier.verify(
+                token,
+                &InjectedCapabilities::url_for(&state.base_url, &name),
+                &capability,
+            )
+        })
+        .or_else(|error| match &state.also_base_url {
+            Some(other) => verifier.verify(
+                token,
+                &InjectedCapabilities::url_for(other, &name),
+                &capability,
+            ),
+            None => Err(error),
+        });
+    let claims = match verified {
         Ok(claims) => claims,
         Err(error) => {
             tracing::debug!(capability = %name, error = %error, "injected capability token refused");

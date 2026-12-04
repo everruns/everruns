@@ -173,10 +173,11 @@ mod files_server {
                 headers: BTreeMap::new(),
                 body: Vec::new(),
             };
-            let Ok(claims) =
-                self.verifier
-                    .verify(&bearer, URL, &injected_capability_id(MEMORY_FILES))
-            else {
+            let Ok(claims) = self.verifier.verify(
+                &bearer,
+                everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE,
+                &injected_capability_id(MEMORY_FILES),
+            ) else {
                 return Ok(refused);
             };
             let session = VerifiedSession::from_claims(claims).unwrap();

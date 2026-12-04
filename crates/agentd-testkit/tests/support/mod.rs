@@ -348,6 +348,10 @@ impl Fleet {
             pull_wait: Duration::from_secs(2),
             dream_sweep: Duration::from_millis(500),
             memory_limit: limit,
+            control_plane: self
+                .configs
+                .values()
+                .find_map(|cfg| cfg.control_plane.as_ref().map(|cp| cp.url.clone())),
         };
         let executor = {
             let _guard = rt.enter();

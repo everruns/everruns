@@ -131,6 +131,22 @@ pub async fn answer(
     call: &Call,
     params: serde_json::Value,
 ) -> anyhow::Result<Answer> {
+    // THREAT[TM-AGENT-017]: a call is for the session its token names
+    // (the hosted tools set `session_id` from the token, never from the
+    // data plane's request), and that session must be the token's org's
+    // own, whatever the command behind it checks. A token is scoped to what
+    // its session may do, decided here against this control plane's
+    // records (user, 2026-12-04).
+    if let Some(session) = params["session_id"]
+        .as_str()
+        .and_then(|id| SessionId::parse(id).ok())
+        && ctx.db.session_org_id(session).await? != Some(ctx.org_id())
+    {
+        return Ok(Answer::Error {
+            kind: everruns_internal_protocol::proto::command_error::Kind::NotFound as i32,
+            message: "Session not found.".to_owned(),
+        });
+    }
     if call.person
         && let Err(error) = record_turn(cp, ctx, &params).await
     {

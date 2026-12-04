@@ -147,7 +147,15 @@ fn credentials_server(
     let session = params["session_id"]
         .as_str()
         .and_then(|id| SessionId::parse(id).ok())?;
-    let url = material.controller_url(session, CREDENTIALS)?;
+    let Some(url) = material.controller_url(session, CREDENTIALS) else {
+        // A data plane a control plane wraps always has the server; one
+        // missing is a wiring gap, not a missing connection, and must not
+        // read as one.
+        if material.data_plane_key().is_some() {
+            tracing::warn!(%session, "no credentials server for the session; the lookup answers nothing");
+        }
+        return None;
+    };
     let bad = |message: &str| proto::CommandError {
         kind: proto::command_error::Kind::BadRequest as i32,
         message: message.to_owned(),
