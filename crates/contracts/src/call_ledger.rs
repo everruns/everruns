@@ -192,6 +192,29 @@ impl Drop for CallGuard {
 
 #[async_trait]
 impl ChatDriver for ObservedChatDriver {
+    fn tool_request_projection(
+        &self,
+        endpoint: &crate::runtime_provider::ProviderEndpoint,
+        messages: &[Message],
+        config: &LlmCallConfig,
+    ) -> ToolRequestProjection {
+        self.inner
+            .tool_request_projection(endpoint, messages, config)
+    }
+
+    fn supports_history_summarization(&self) -> bool {
+        self.inner.supports_history_summarization()
+    }
+
+    fn history_summary_config(
+        &self,
+        endpoint: &crate::runtime_provider::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        self.inner.history_summary_config(endpoint, source, model)
+    }
+
     fn batch_driver(&self) -> Option<&dyn crate::batch::BatchDriver> {
         self.inner.batch_driver()
     }
@@ -353,6 +376,30 @@ mod tests {
     struct Stub;
     #[async_trait]
     impl ChatDriver for Stub {
+        fn tool_request_projection(
+            &self,
+            _: &ProviderEndpoint,
+            _: &[Message],
+            _: &LlmCallConfig,
+        ) -> ToolRequestProjection {
+            ToolRequestProjection::Current
+        }
+
+        fn supports_history_summarization(&self) -> bool {
+            false
+        }
+
+        fn history_summary_config(
+            &self,
+            _: &ProviderEndpoint,
+            source: &LlmCallConfig,
+            model: &str,
+        ) -> Result<LlmCallConfig> {
+            let mut summary = source.for_history_summary(model);
+            summary.max_tokens = Some(7);
+            Ok(summary)
+        }
+
         async fn chat_completion_stream(
             &self,
             _: &ProviderEndpoint,
@@ -402,6 +449,23 @@ mod tests {
             .metadata
             .insert("eval_case_id".into(), "invalid\nvalue".into());
         (driver, observer, config)
+    }
+
+    #[test]
+    fn observing_calls_preserves_driver_request_and_summary_policy() {
+        let (driver, observer, config) = setup();
+        let endpoint = ProviderEndpoint::default();
+        assert_eq!(
+            driver.tool_request_projection(&endpoint, &[], &config),
+            ToolRequestProjection::Current
+        );
+        assert!(!driver.supports_history_summarization());
+        let summary = driver
+            .history_summary_config(&endpoint, &config, "summary-model")
+            .unwrap();
+        assert_eq!(summary.model, "summary-model");
+        assert_eq!(summary.max_tokens, Some(7));
+        assert!(observer.0.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

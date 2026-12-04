@@ -938,7 +938,19 @@ pub(super) async fn apply_reactive_compaction(
             )?;
             // Keep only attribution identifiers; the summary policy deliberately
             // starts a separate request without arbitrary caller metadata.
-            for key in ["session_id", "turn_id", "agent_id", "org_id", "exec_id"] {
+            for key in [
+                "session_id",
+                "turn_id",
+                "agent_id",
+                "org_id",
+                "exec_id",
+                "eval_run_id",
+                "eval_case_id",
+                "eval_trial",
+                "eval_binary",
+                "github_run_id",
+                "github_run_attempt",
+            ] {
                 if let Some(value) = config.metadata.get(key) {
                     summary_config
                         .metadata

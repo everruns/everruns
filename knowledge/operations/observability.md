@@ -498,3 +498,6 @@ users must explicitly wrap their driver. Native batch and compaction accounting
 and physical retry attempts remain outside this chat-call hook. Do not sum its
 terminal records with assistant-message or reason totals, which can describe the
 same work. Provider response identifiers and HTTP request identifiers are distinct.
+The observer preserves the wrapped driver's request projection and history-summary
+policy. Summary calls retain only known attribution identifiers and a separate
+purpose; arbitrary main-request metadata does not cross into summaries.

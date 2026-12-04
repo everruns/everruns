@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+- Preserve driver request and history-summary policy through the opt-in
+  [logical call observer](operations/observability.md#logical-provider-call-attribution),
+  and keep summary attribution separate from arbitrary request metadata.
+
 - Refresh the UI's transitive DOMPurify override and lock resolution to 3.5.0
   after a production advisory gate rejected 3.4.17. Keep Mermaid rendering
   covered by UI tests; the advisory alone does not prove app reachability. See
