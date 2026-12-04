@@ -127,7 +127,7 @@ impl InternalCommandTransport for OrgLookups {
             .upgrade()
             .ok_or_else(|| AgentLoopError::store("the executor is stopping"))?;
         match credentials_server(&self.material, &material, &params) {
-            Some(Ok(server)) => credential(&server, call, params).await,
+            Some(Ok(server)) => credential_once_recorded(&server, call, params).await,
             Some(Err(refused)) => Ok(Err(refused)),
             // No control plane (a standalone shard): no connections.
             None => Ok(Ok(Value::Null)),
@@ -178,6 +178,49 @@ fn credentials_server(
         ControllerServer::acting(Some(weak), session, acting, CREDENTIALS, &url)
             .ok_or_else(|| bad("this node holds no session tokens for the credential lookup")),
     )
+}
+
+/// Waits between asking again for a session the control plane has no
+/// record of yet ([`credential_once_recorded`]): about 7.5 s in all.
+const UNRECORDED_RETRIES_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
+
+/// [`credential`], asked again while the control plane answers that it has
+/// no such session.
+///
+/// Decision (2026-12-04): a shard starts a subagent itself and reports it on
+/// its feed, and the control plane makes the child's record from that about
+/// a second later (`crates/server/src/domains/data_plane/subagents.rs`). The
+/// child's first turn asks for its MCP grants at once, so its GitHub server
+/// got "Session not found", no token, a 401, and no GitHub tools for that
+/// turn (prod 2026-12-04 20:51Z). Waiting here covers the ship lag for every
+/// credential lookup a new child makes. Only the session's own not-found
+/// (`verify_session_ownership`: "Session not found") is retried; any other
+/// answer, and a session that never appears, comes back as before.
+async fn credential_once_recorded(
+    server: &ControllerServer,
+    call: &str,
+    params: Value,
+) -> Result<std::result::Result<Value, proto::CommandError>> {
+    let mut waits = UNRECORDED_RETRIES_MS.iter();
+    loop {
+        let answer = credential(server, call, params.clone()).await?;
+        match (&answer, waits.next()) {
+            (Err(error), Some(wait)) if session_not_recorded(error) => {
+                tracing::debug!(
+                    call,
+                    wait_ms = wait,
+                    "the session has no record yet; asking again"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(*wait)).await;
+            }
+            _ => return Ok(answer),
+        }
+    }
+}
+
+fn session_not_recorded(error: &proto::CommandError) -> bool {
+    error.kind == proto::command_error::Kind::NotFound as i32
+        && error.message == "Session not found"
 }
 
 /// Credential lookup `call` on the control plane's credentials server.
