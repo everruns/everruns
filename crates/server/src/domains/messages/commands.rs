@@ -338,24 +338,49 @@ pub(crate) async fn session_messages(
     session_id: SessionId,
     plane: Option<&crate::domains::data_plane::session_plane::SessionPlane>,
 ) -> Result<Vec<Message>, CommandError> {
-    Ok(match plane {
-        Some(plane) => plane
-            .log()
-            .await?
-            .into_iter()
-            .filter_map(|event| {
-                let data = serde_json::to_value(&event.data).ok()?;
-                crate::domains::messages::service::MessageService::event_to_message(
-                    session_id.uuid(),
-                    &data,
-                    &event.event_type,
-                    event.sequence.unwrap_or(0),
-                )
-                .ok()
-            })
-            .collect(),
-        None => q::message_service(ctx)?.list(session_id.uuid()).await?,
-    })
+    let Some(plane) = plane else {
+        return Ok(q::message_service(ctx)?.list(session_id.uuid()).await?);
+    };
+    // Only the events that carry messages, a byte-bounded page at a time,
+    // within the export's budget (not the whole log with its payloads).
+    let types = [
+        "input.message",
+        "output.message.completed",
+        "tool.completed",
+    ];
+    let mut messages = Vec::new();
+    let mut bytes = 0usize;
+    let mut from = 1;
+    loop {
+        let page = plane.events_page(from, i32::MAX, &types, None).await?;
+        let next = page.events.last().map(|r| r.sequence.saturating_add(1));
+        for row in page.events {
+            bytes += crate::domains::data_plane::session_plane::json_len(&row.data);
+            if bytes > EXPORT_MAX_BYTES {
+                return Err(export_too_large());
+            }
+            if let Ok(message) = crate::domains::messages::service::MessageService::event_to_message(
+                session_id.uuid(),
+                &row.data,
+                &row.event_type,
+                row.sequence,
+            ) {
+                messages.push(message);
+            }
+        }
+        match next {
+            Some(next) if page.more && next > from => from = next,
+            _ => return Ok(messages),
+        }
+    }
+}
+
+fn export_too_large() -> CommandError {
+    CommandError::unprocessable(format!(
+        "This session's history is larger than {} MiB, more than one export can hold.",
+        EXPORT_MAX_BYTES >> 20
+    ))
+    .with_code("session_too_large_to_export")
 }
 
 /// A session's whole event log for an export: from the control plane's
@@ -365,17 +390,45 @@ async fn session_log(
     session_id: SessionId,
     plane: Option<&crate::domains::data_plane::session_plane::SessionPlane>,
 ) -> Result<Vec<everruns_core::events::Event>, CommandError> {
+    use crate::domains::data_plane::session_plane::{LogTooLarge, json_len};
+    let too_large = export_too_large;
     if let Some(plane) = plane {
-        return Ok(plane.log().await?);
+        return plane.log(EXPORT_MAX_BYTES).await.map_err(|error| {
+            if error.is::<LogTooLarge>() {
+                too_large()
+            } else {
+                error.into()
+            }
+        });
     }
+    // Byte-bounded pages, so the budget is checked before the history is
+    // all in memory.
     let event_service = crate::services::EventService::new(
         ctx.db.clone(),
         crate::live_updates::event_delivery::EventDelivery::in_memory(),
     );
-    Ok(event_service
-        .list(session_id.uuid(), None, None, &[], &[], None, None)
-        .await?)
+    let mut events = Vec::new();
+    let mut bytes = 0usize;
+    let mut after = None;
+    loop {
+        let (page, next, more) = event_service
+            .forward_page(session_id.uuid(), after, None, &[], &[])
+            .await?;
+        bytes += page.iter().map(json_len).sum::<usize>();
+        if bytes > EXPORT_MAX_BYTES {
+            return Err(too_large());
+        }
+        events.extend(page);
+        match next {
+            Some(next) if more && Some(next) != after => after = Some(next),
+            _ => return Ok(events),
+        }
+    }
 }
+
+/// History one export holds at most (2026-12-04: exporting a long session
+/// loaded hundreds of MB of model-call payloads into one server).
+const EXPORT_MAX_BYTES: usize = 64 << 20;
 
 /// One byte-bounded segment of a segmented ATIF session export, ready for the
 /// HTTP route.

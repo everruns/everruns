@@ -130,7 +130,7 @@ pub struct EventPage {
 }
 
 /// The bytes a page reader counts for an event: its JSON size.
-fn json_size(event: &Event) -> usize {
+pub(crate) fn json_size(event: &Event) -> usize {
     serde_json::to_vec(event).map_or(0, |v| v.len())
 }
 

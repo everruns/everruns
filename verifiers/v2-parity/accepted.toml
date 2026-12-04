@@ -11,8 +11,8 @@
 # reason = "..."
 # approved = "2026-12-03 owner, project thread"
 
-# Proposed 2026-12-03 from the first W1 run; each passes only once the owner
-# fills `approved`.
+# Proposed 2026-12-03 from the first W1 run; the owner approved all eight
+# on 2026-12-04.
 
 [[accepted]]
 point = "W1"
@@ -20,7 +20,7 @@ capability = "(none)"
 item = "extension:SlackActionInvokerExt"
 side = "v1"
 reason = "Slack's tools run in the control plane on v2: the package carries injected:slack (server/src/injected/mod.rs attach), whose context has the v1 invoker; the shard keeps only slack_model_view."
-approved = ""
+approved = "2026-12-04 owner, project thread"
 
 [[accepted]]
 point = "W1"
@@ -28,7 +28,7 @@ capability = "(none)"
 item = "extension:PoppyInvokerExt"
 side = "v1"
 reason = "Poppy's client tools are served by the control plane (injected hosted::poppy) and run with the v1 invoker there."
-approved = ""
+approved = "2026-12-04 owner, project thread"
 
 [[accepted]]
 point = "W1"
@@ -36,7 +36,7 @@ capability = "(none)"
 item = "extension:PluginsInvokerExt"
 side = "v1"
 reason = "The plugins tools are served by the control plane (injected hosted::plugins) and run with the v1 invoker there."
-approved = ""
+approved = "2026-12-04 owner, project thread"
 
 [[accepted]]
 point = "W1"
@@ -44,7 +44,7 @@ capability = "platform"
 item = "extension:CliCommandSourceHandle"
 side = "v1"
 reason = "The shell's everruns builtin takes the forwarding route on v2: the platform_commands injected tool declares the CLI spelling (bashkit installation.rs, agentd platform_calls.rs), so the command tree stays in the control plane."
-approved = ""
+approved = "2026-12-04 owner, project thread"
 
 [[accepted]]
 point = "W1"
@@ -52,7 +52,7 @@ capability = "(none)"
 item = "extension:ConversationSenderExt"
 side = "v1"
 reason = "On v1 send_message posts to Slack itself; on v2 the shard records conversation.message and the channel's turn delivery posts it (core channel_runtime/delivery.rs: posted unless the sender already delivered it). Same message in the thread, delivered one hop later."
-approved = ""
+approved = "2026-12-04 owner, project thread"
 
 [[accepted]]
 point = "W1"
@@ -60,7 +60,7 @@ capability = "(none)"
 item = "service:ImageArtifactStore"
 side = "v1"
 reason = "Image artifacts are a control plane table; on v2 generated images are saved as session files in the shard (image_generation outputs.rs falls back to the file store) and still render inline from the tool result."
-approved = ""
+approved = "2026-12-04 owner, project thread"
 
 [[accepted]]
 point = "W1"
@@ -68,7 +68,7 @@ capability = "(none)"
 item = "extension:SandboxCheckpointStoreExt"
 side = "v1"
 reason = "agentd runs sandboxes in sync mode: the shard workspace is the source of truth and a lost sandbox restores from it (agentd sandbox.rs), so there are no provider checkpoints to reconcile."
-approved = ""
+approved = "2026-12-04 owner, project thread"
 
 [[accepted]]
 point = "W1"
@@ -76,4 +76,4 @@ capability = "(none)"
 item = "extension:SandboxStateStoreExt"
 side = "v1"
 reason = "A forked or spawned child's sandbox starts from its copied workspace in sync mode (agentd sandbox.rs) instead of a provider copy of the parent's box; the files are the same."
-approved = ""
+approved = "2026-12-04 owner, project thread"

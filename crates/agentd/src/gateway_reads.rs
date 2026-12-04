@@ -17,10 +17,11 @@
 //! - THREAT[TM-TENANT]: each read is of one of the path org's sessions
 //!   (`gateway_dp::owned_session`).
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use everruns_contracts::dataplane::{SessionEventRow, SessionTraceRows};
+use everruns_contracts::dataplane::{SessionEventPage, SessionEventRow, SessionTraceRows};
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::Event;
 use everruns_core::session_trace::{TraceWorkingSet, trace_event};
@@ -31,7 +32,9 @@ use crate::gateway::Gateway;
 type ApiError = (StatusCode, String);
 
 /// Events one `events` or `log` read returns at most.
-const MAX_EVENTS: usize = 1_000;
+const MAX_EVENTS: usize = everruns_contracts::dataplane::SESSION_EVENTS_MAX_ROWS;
+/// Bytes of rows one `events` read returns at most.
+const MAX_BYTES: usize = everruns_contracts::dataplane::SESSION_EVENTS_MAX_BYTES;
 
 /// A declared session read on `session`, its query as sent.
 pub async fn read(
@@ -53,26 +56,36 @@ pub async fn read(
                 )
                 .await
         }
+        // Whole-log folds read the log a byte-bounded page at a time and
+        // keep only their narrow rows (2026-12-04: loading a long session's
+        // whole log with its payloads can run a shard node out of memory).
         "cost" => {
-            let events = crate::gateway_v1::read_events(gateway, session, 0).await?;
-            json(serde_json::to_value(
-                everruns_contracts::runtime::session_cost::cost_inputs(&events),
-            ))
+            let mut fold = everruns_contracts::runtime::session_cost::CostFold::default();
+            fold_log(gateway, session, |event| fold.push(event)).await?;
+            json(serde_json::to_value(fold.finish()))
         }
         "trace" => {
-            let events = crate::gateway_v1::read_events(gateway, session, 0).await?;
-            json(serde_json::to_value(trace_rows(&events)))
+            let mut fold = TraceFold::default();
+            fold_log(gateway, session, |event| fold.push(event)).await?;
+            json(serde_json::to_value(fold.finish()))
         }
         // Spend inputs: model calls, failed turns, image results and the
         // children the session started; the control plane prices them.
         "spend" => {
-            let events = crate::gateway_v1::read_events(gateway, session, 0).await?;
-            let mut inputs = everruns_contracts::runtime::session_spend::spend_inputs(&events);
-            inputs.children = trace_rows(&events)
-                .children
-                .into_iter()
-                .map(|(_, child)| child)
-                .collect();
+            let mut inputs = everruns_contracts::runtime::session_spend::SpendInputs::default();
+            let mut trace = TraceFold::default();
+            crate::gateway_v1::each_event_page(gateway, session, 0, i32::MAX, |page| {
+                let part = everruns_contracts::runtime::session_spend::spend_inputs(&page);
+                inputs.calls.extend(part.calls);
+                inputs.turns.extend(part.turns);
+                inputs.image_results.extend(part.image_results);
+                for event in &page {
+                    trace.push_child(event);
+                }
+                true
+            })
+            .await?;
+            inputs.children = trace.children.into_iter().map(|(_, child)| child).collect();
             json(serde_json::to_value(inputs))
         }
         "events" => {
@@ -84,33 +97,74 @@ pub async fn read(
                 ));
             }
             // Paged (2026-12-01 prod OOM): only the matching rows and one
-            // shard page are held, however long the history.
+            // shard page are held, however long the history; the rows are
+            // bounded by bytes as well as count (2026-12-04, one read of a
+            // long session ran a server pod out of memory).
             let after = range.from.saturating_sub(1).max(0);
             let keep = range.last.map(|last| last.min(MAX_EVENTS));
-            let mut rows = std::collections::VecDeque::new();
+            let mut rows: VecDeque<(SessionEventRow, usize)> = VecDeque::new();
+            let mut bytes = 0usize;
+            let mut more = false;
             crate::gateway_v1::each_event_page(gateway, session, after, range.to, |page| {
-                for row in range.rows(&page) {
-                    rows.push_back(row);
-                    if keep.is_some_and(|keep| rows.len() > keep) {
-                        rows.pop_front();
+                for event in range.matching(&page) {
+                    let Some(r) = row(event) else { continue };
+                    let size = crate::event_pages::json_size(event);
+                    if keep.is_none()
+                        && !rows.is_empty()
+                        && (rows.len() >= MAX_EVENTS || bytes + size > MAX_BYTES)
+                    {
+                        more = true;
+                        return false;
+                    }
+                    rows.push_back((r, size));
+                    bytes += size;
+                    if let Some(keep) = keep {
+                        // Newest kept: drop the oldest past either bound.
+                        while rows.len() > keep || (bytes > MAX_BYTES && rows.len() > 1) {
+                            if let Some((_, dropped)) = rows.pop_front() {
+                                bytes -= dropped;
+                            }
+                        }
                     }
                 }
-                keep.is_some() || rows.len() < MAX_EVENTS
+                true
             })
             .await?;
-            rows.truncate(MAX_EVENTS);
-            json(serde_json::to_value(Vec::from(rows)))
+            let events: Vec<SessionEventRow> = rows.into_iter().map(|(r, _)| r).collect();
+            if range.paged {
+                json(serde_json::to_value(SessionEventPage { events, more }))
+            } else {
+                json(serde_json::to_value(events))
+            }
         }
         "log" => {
             let after = log_after(query)?;
+            let paged = flag(query, "paged");
+            // Bounded by bytes as well as count; `more` says where a page
+            // stopped (a gateway from before said so by a full page only).
             let mut events = Vec::new();
+            let mut bytes = 0usize;
+            let mut more = false;
             crate::gateway_v1::each_event_page(gateway, session, after, i32::MAX, |page| {
-                events.extend(log_page(page));
-                events.len() < MAX_EVENTS
+                for event in log_page(page) {
+                    let size = crate::event_pages::json_size(&event);
+                    if !events.is_empty()
+                        && (events.len() >= MAX_EVENTS || bytes + size > MAX_BYTES)
+                    {
+                        more = true;
+                        return false;
+                    }
+                    bytes += size;
+                    events.push(event);
+                }
+                true
             })
             .await?;
-            events.truncate(MAX_EVENTS);
-            json(serde_json::to_value(events))
+            if paged {
+                json(Ok(serde_json::json!({ "events": events, "more": more })))
+            } else {
+                json(serde_json::to_value(events))
+            }
         }
         // Parts of the session's model-call prompts (`prompt_parts.rs`),
         // read from the object store by the shard that holds the session.
@@ -155,6 +209,12 @@ pub async fn read(
     }
 }
 
+/// Whether `query` sets `key=1`.
+fn flag(query: Option<&str>, key: &str) -> bool {
+    url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .any(|(k, v)| k == key && v == "1")
+}
+
 /// `?after=`: the sequence a `log` page starts after.
 fn log_after(query: Option<&str>) -> Result<i32, ApiError> {
     url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
@@ -178,30 +238,64 @@ fn log_page(events: Vec<Event>) -> Vec<Event> {
         .collect()
 }
 
-/// The trace rows of a session whose committed events, in sequence order,
-/// are `events`.
-pub fn trace_rows(events: &[Event]) -> SessionTraceRows {
-    let mut set = TraceWorkingSet::default();
-    let mut children = Vec::new();
-    for event in events {
+/// Every event of `session`'s committed log, in order, a byte-bounded page
+/// at a time; only one page is held.
+async fn fold_log(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+    mut visit: impl FnMut(&Event),
+) -> Result<(), ApiError> {
+    crate::gateway_v1::each_event_page(gateway, session, 0, i32::MAX, |page| {
+        page.iter().for_each(&mut visit);
+        true
+    })
+    .await
+}
+
+/// The trace rows of a session, an event at a time in sequence order.
+#[derive(Default)]
+pub struct TraceFold {
+    set: TraceWorkingSet,
+    children: Vec<(String, String)>,
+}
+
+impl TraceFold {
+    pub fn push(&mut self, event: &Event) {
         if let Some(slice) = trace_event(event) {
-            set.apply(&slice);
+            self.set.apply(&slice);
         }
+        self.push_child(event);
+    }
+
+    fn push_child(&mut self, event: &Event) {
         if event.event_type == "tool.completed"
             && let Some(child) = child_session(event)
         {
-            children.push(child);
+            self.children.push(child);
         }
     }
-    let (turn_count, mut turns, mut steps) = set.into_changes();
-    turns.sort_by_key(|t| t.turn_no);
-    steps.sort_by_key(|s| (s.turn_no, s.step_no));
-    SessionTraceRows {
-        turn_count,
-        turns,
-        steps,
-        children,
+
+    pub fn finish(self) -> SessionTraceRows {
+        let (turn_count, mut turns, mut steps) = self.set.into_changes();
+        turns.sort_by_key(|t| t.turn_no);
+        steps.sort_by_key(|s| (s.turn_no, s.step_no));
+        SessionTraceRows {
+            turn_count,
+            turns,
+            steps,
+            children: self.children,
+        }
     }
+}
+
+/// The trace rows of a session whose committed events, in sequence order,
+/// are `events`.
+pub fn trace_rows(events: &[Event]) -> SessionTraceRows {
+    let mut fold = TraceFold::default();
+    for event in events {
+        fold.push(event);
+    }
+    fold.finish()
 }
 
 /// `(tool call id, child session id)` of a finished call that started a
@@ -253,6 +347,8 @@ struct Range {
     types: Vec<String>,
     messages: Vec<String>,
     last: Option<usize>,
+    /// `paged=1`: answer a [`SessionEventPage`] (rows and `more`).
+    paged: bool,
 }
 
 impl Range {
@@ -264,6 +360,7 @@ impl Range {
             types: Vec::new(),
             messages: Vec::new(),
             last: None,
+            paged: false,
         };
         for (key, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
             let bound = || {
@@ -280,6 +377,7 @@ impl Range {
                 "types" => range.types = value.split(',').map(str::to_owned).collect(),
                 "messages" => range.messages = value.split(',').map(str::to_owned).collect(),
                 "last" => range.last = Some(usize::try_from(bound()?).unwrap_or(0)),
+                "paged" => range.paged = value == "1",
                 _ => {}
             }
         }
@@ -295,12 +393,6 @@ impl Range {
             _ => return false,
         };
         self.messages.contains(&id)
-    }
-
-    /// Every event of `events` in range, without deltas, in its public
-    /// form; no count bound (the paged read applies `last` and the cap).
-    fn rows(&self, events: &[Event]) -> Vec<SessionEventRow> {
-        self.matching(events).filter_map(row).collect()
     }
 
     fn matching<'a>(&'a self, events: &'a [Event]) -> impl Iterator<Item = &'a Event> + 'a {
