@@ -154,10 +154,13 @@ impl Install {
         if self.enabled.lock().contains(org) {
             return Ok(());
         }
-        if full(gateway, org)
-            .await?
-            .is_some_and(|c| c.data_key.is_some())
-        {
+        // The full config read redacts its data key. Ask for the wrapped key
+        // directly so a restarted gateway never enables an existing group anew.
+        let directory = gateway.directory_shard()?;
+        let wrapped: Option<crate::control::WrappedKey> = gateway
+            .call(directory, &format!("/shard/orgs/{org}/data-key"), None)
+            .await?;
+        if wrapped.is_some() {
             self.enabled.lock().insert(org.to_owned());
             return Ok(());
         }
@@ -187,7 +190,6 @@ impl Install {
         // turn, not from each shard's next tenants poll (`tenants.rs`
         // POLL): hand every shard the directory's taps now. Repeating what
         // the poll would propose, it is harmless when the poll wins.
-        let directory = gateway.directory_shard()?;
         let tenants: crate::tenants::Tenants =
             gateway.call(directory, "/shard/tenants", None).await?;
         for shard in gateway.topology()?.shards.keys().copied() {
