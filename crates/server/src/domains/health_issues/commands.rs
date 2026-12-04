@@ -292,6 +292,16 @@ impl Command for CheckHealthIssue {
                 }
                 true
             }
+            None if row.code == super::github_access::GITHUB_ACCESS => {
+                super::github_access::sweep(
+                    &ctx.db,
+                    ctx.encryption.as_deref(),
+                    &crate::github_apps::GitHubAppContext::from_env().api,
+                )
+                .await
+                .map_err(CommandError::internal)?;
+                true
+            }
             None if row.code == active_turns::ACTIVE_TURN_LIMIT => {
                 active_turns::recheck(&ctx.db, ctx.org_id(), OrgCaps::from_env()).await?;
                 true

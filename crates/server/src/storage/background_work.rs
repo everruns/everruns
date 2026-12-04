@@ -42,6 +42,16 @@ pub struct WatchedServiceGrantRow {
     pub provider: String,
 }
 
+/// An agent identity that acts on GitHub through its own App's installation
+/// (see `domains::health_issues::github_access`), with the first active agent
+/// using it.
+#[derive(Debug, sqlx::FromRow)]
+pub struct AgentGitHubAppRow {
+    pub org_id: i64,
+    pub agent_id: Uuid,
+    pub virtual_user_id: Uuid,
+}
+
 /// An agent's unattended spend over the last day against its own recent days.
 #[derive(Debug, sqlx::FromRow)]
 pub struct UnattendedSpendRow {
@@ -574,6 +584,22 @@ impl StorageBackend {
              ORDER BY a.org_id, a.id, c.provider",
         )
         .bind(horizon)
+        .fetch_all(self.database().pool())
+        .await?)
+    }
+
+    /// Agent identities installed through their own GitHub App, one row each.
+    pub async fn agent_github_app_identities(&self) -> Result<Vec<AgentGitHubAppRow>> {
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT ON (c.virtual_user_id) a.org_id, a.id AS agent_id, c.virtual_user_id
+             FROM virtual_user_connections c
+             JOIN virtual_users v ON v.id = c.virtual_user_id
+             JOIN agents a ON a.virtual_user_id = v.id
+             WHERE c.provider = 'github' AND c.connection_type = 'github_app'
+               AND v.status = 'active' AND v.usage = 'service'
+               AND a.status = 'active' AND a.archived_at IS NULL AND a.deleted_at IS NULL
+             ORDER BY c.virtual_user_id, a.created_at, a.id",
+        )
         .fetch_all(self.database().pool())
         .await?)
     }

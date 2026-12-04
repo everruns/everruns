@@ -64,8 +64,39 @@ pub struct AppNeeds {
     pub pushes_code: bool,
     /// Its `github` capability lets it merge pull requests. An agent trusted to
     /// merge green work may also re-run that work's failed CI jobs, so its App
-    /// asks for Actions write instead of read.
+    /// asks for Actions write instead of read. Merging a pull request that
+    /// edits `.github/workflows/` also needs Workflows write: without it
+    /// GitHub refuses the merge with a 403, so a merging agent asks for it too.
     pub reruns_ci: bool,
+    /// A GitHub MCP server acting as the agent exposes Dependabot alert tools.
+    pub reads_dependabot_alerts: bool,
+    /// A GitHub MCP server acting as the agent exposes code scanning tools.
+    pub reads_code_scanning_alerts: bool,
+    /// A GitHub MCP server acting as the agent exposes secret scanning tools.
+    pub reads_secret_scanning_alerts: bool,
+}
+
+impl AppNeeds {
+    /// Fold in the tools of a GitHub MCP server that acts as the agent, so the
+    /// App asks for the read permissions those tools call with. Tool names are
+    /// the official GitHub MCP server's (`list_dependabot_alerts`, ...).
+    pub fn add_mcp_tools<'a>(&mut self, tools: impl IntoIterator<Item = &'a str>) {
+        for tool in tools {
+            let tool = tool.to_ascii_lowercase();
+            self.reads_dependabot_alerts |= tool.contains("dependabot");
+            self.reads_code_scanning_alerts |= tool.contains("code_scanning");
+            self.reads_secret_scanning_alerts |= tool.contains("secret_scanning");
+        }
+    }
+
+    /// Merge another agent's needs (agents sharing one identity share an App).
+    pub fn merge(&mut self, other: AppNeeds) {
+        self.pushes_code |= other.pushes_code;
+        self.reruns_ci |= other.reruns_ci;
+        self.reads_dependabot_alerts |= other.reads_dependabot_alerts;
+        self.reads_code_scanning_alerts |= other.reads_code_scanning_alerts;
+        self.reads_secret_scanning_alerts |= other.reads_secret_scanning_alerts;
+    }
 }
 
 /// Permissions an agent's App requests. Contents becomes writable only for an
@@ -79,6 +110,16 @@ pub fn agent_permissions(needs: AppNeeds) -> Value {
     }
     if needs.reruns_ci {
         permissions["actions"] = json!("write");
+        permissions["workflows"] = json!("write");
+    }
+    if needs.reads_dependabot_alerts {
+        permissions["vulnerability_alerts"] = json!("read");
+    }
+    if needs.reads_code_scanning_alerts {
+        permissions["security_events"] = json!("read");
+    }
+    if needs.reads_secret_scanning_alerts {
+        permissions["secret_scanning_alerts"] = json!("read");
     }
     permissions
 }
@@ -838,20 +879,21 @@ mod tests {
         // An agent that pushes code needs Contents write on top.
         let pushes = AppNeeds {
             pushes_code: true,
-            reruns_ci: false,
+            ..AppNeeds::default()
         };
         assert_eq!(
             missing_permissions(Some(all), pushes),
             vec!["contents:write"]
         );
-        // An agent that merges needs Actions write, so it can re-run failed jobs.
+        // An agent that merges needs Actions write, so it can re-run failed
+        // jobs, and Workflows write, so a workflow-editing PR merges.
         let merges = AppNeeds {
-            pushes_code: false,
             reruns_ci: true,
+            ..AppNeeds::default()
         };
         assert_eq!(
             missing_permissions(Some(all), merges),
-            vec!["actions:write"]
+            vec!["actions:write", "workflows:write"]
         );
         // An App created before CI triggers.
         assert_eq!(
@@ -872,6 +914,33 @@ mod tests {
             vec!["issues:write"]
         );
         assert_eq!(missing_permissions(None, AppNeeds::default()).len(), 6);
+    }
+
+    #[test]
+    fn github_mcp_alert_tools_ask_for_alert_reads() {
+        let mut needs = AppNeeds::default();
+        needs.add_mcp_tools(["get_pull_request", "list_issues"]);
+        assert_eq!(needs, AppNeeds::default());
+        needs.add_mcp_tools(["list_dependabot_alerts", "get_dependabot_alert"]);
+        let all =
+            "actions:read,checks:read,contents:read,issues:write,metadata:read,pull_requests:write";
+        // The Housekeeping case: alert tools attached, App never asked for them.
+        assert_eq!(
+            missing_permissions(Some(all), needs),
+            vec!["vulnerability_alerts:read"]
+        );
+        needs.add_mcp_tools(["list_code_scanning_alerts", "list_secret_scanning_alerts"]);
+        assert_eq!(
+            missing_permissions(Some(all), needs),
+            vec![
+                "secret_scanning_alerts:read",
+                "security_events:read",
+                "vulnerability_alerts:read"
+            ]
+        );
+        let mut merged = AppNeeds::default();
+        merged.merge(needs);
+        assert_eq!(merged, needs);
     }
 
     #[test]
@@ -1010,7 +1079,7 @@ mod tests {
             app_row_id: id,
             needs: AppNeeds {
                 pushes_code: true,
-                reruns_ci: false,
+                ..AppNeeds::default()
             },
         });
         assert_eq!(pushing["default_permissions"]["contents"], "write");
@@ -1022,11 +1091,13 @@ mod tests {
             frontend_url: "https://app.everruns.com",
             app_row_id: id,
             needs: AppNeeds {
-                pushes_code: false,
                 reruns_ci: true,
+                ..AppNeeds::default()
             },
         });
         assert_eq!(merging["default_permissions"]["actions"], "write");
+        assert_eq!(merging["default_permissions"]["workflows"], "write");
+        assert!(manifest["default_permissions"].get("workflows").is_none());
         assert_eq!(merging["default_permissions"]["contents"], "read");
         assert_eq!(manifest["public"], false);
         assert!(

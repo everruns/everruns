@@ -75,6 +75,7 @@ fn github(manifest: &Manifest) -> Option<RequiredGitHub> {
     let needs = crate::github_apps::AppNeeds {
         pushes_code: repositories.is_some_and(RepositoriesConfig::config_can_push),
         reruns_ci: github.is_some_and(GitHubConfig::config_allows_merge),
+        ..Default::default()
     };
     let permissions = crate::github_apps::agent_permissions(needs)
         .as_object()
