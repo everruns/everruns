@@ -20,6 +20,17 @@ pub const DEFAULT_EVENT_READ_LIMIT: usize = 256;
 pub const MAX_EVENT_PAGE_SIZE: usize = 1024;
 /// Maximum envelopes one [`EventHistory`] projection may examine in one call.
 pub const MAX_EVENT_HISTORY_REPLAY: usize = 100_000;
+/// Bytes of message JSON one [`EventHistory`] projection keeps in memory.
+///
+/// Decision (2026-12-04 hardening): the event cap above bounds how many
+/// envelopes a projection reads, not how big they are, so an uncompacted
+/// session full of large tool results could still load gigabytes into one
+/// turn. Past this budget the projection keeps the newest messages, the way
+/// v1's history read keeps the newest rows. It starts the kept window at a
+/// person's input when it can, so no tool result outlives the assistant
+/// message that asked for it. 32 MiB of JSON is far more than any model
+/// context holds; the window only matters for a session that never compacted.
+pub const MAX_EVENT_HISTORY_BYTES: usize = 32 << 20;
 /// Maximum projected messages returned by one bounded history page.
 pub const MAX_EVENT_HISTORY_PAGE_SIZE: usize = 256;
 /// Maximum bytes loaded while rebuilding a local JSONL event index.
@@ -935,6 +946,8 @@ pub(crate) use tail::read_tail_until;
 
 #[derive(Clone)]
 struct ProjectedMessage {
+    /// JSON bytes of the event's data, counted against the byte budget.
+    size: usize,
     event_id: EventId,
     event_type: String,
     sequence: i32,
@@ -946,12 +959,23 @@ struct ProjectedMessage {
 #[derive(Clone)]
 pub struct EventHistory {
     reader: Arc<dyn EventReader>,
+    max_bytes: usize,
 }
 
 impl EventHistory {
     /// Project messages from a bounded canonical event reader.
     pub fn new(reader: Arc<dyn EventReader>) -> Self {
-        Self { reader }
+        Self {
+            reader,
+            max_bytes: MAX_EVENT_HISTORY_BYTES,
+        }
+    }
+
+    /// The same history with another byte budget for one projection
+    /// ([`MAX_EVENT_HISTORY_BYTES`] by default).
+    pub fn with_max_bytes(mut self, max_bytes: usize) -> Self {
+        self.max_bytes = max_bytes.max(1);
+        self
     }
 
     /// Underlying canonical reader.
@@ -1122,7 +1146,9 @@ impl EventHistory {
             })?;
             request = request.with_cursor(EventCursor::after(session_id, after)?);
         }
-        let mut projected = Vec::new();
+        let mut projected = std::collections::VecDeque::new();
+        let mut bytes = 0usize;
+        let mut trimmed = false;
         let mut examined = 0usize;
         let mut first = after.is_some_and(|after| after > 0);
         loop {
@@ -1147,7 +1173,10 @@ impl EventHistory {
             }
             for event in page.events {
                 if let Some(message) = message_from_event(&event) {
-                    projected.push(ProjectedMessage {
+                    let size = serde_json::to_vec(&event.data).map_or(0, |json| json.len());
+                    bytes = bytes.saturating_add(size);
+                    projected.push_back(ProjectedMessage {
+                        size,
                         event_id: event.id,
                         event_type: event.event_type,
                         sequence: event.sequence.expect("reader returns durable events"),
@@ -1159,12 +1188,26 @@ impl EventHistory {
                     });
                 }
             }
+            while bytes > self.max_bytes && projected.len() > 1 {
+                let dropped = projected.pop_front().expect("more than one message");
+                bytes -= dropped.size;
+                trimmed = true;
+            }
             let Some(cursor) = page.next_cursor else {
                 break;
             };
             request = EventReadRequest::from_cursor(cursor, limit).with_types(MESSAGE_EVENT_TYPES);
         }
-        Ok(projected)
+        if trimmed {
+            start_at_a_turn_boundary(&mut projected);
+            tracing::warn!(
+                session_id = %session_id,
+                kept = projected.len(),
+                max_bytes = self.max_bytes,
+                "history projection kept only the newest messages within its byte budget"
+            );
+        }
+        Ok(projected.into())
     }
 
     async fn filtered(&self, query: &MessageQuery) -> Result<Vec<ProjectedMessage>, EventLogError> {
@@ -1172,6 +1215,18 @@ impl EventHistory {
             .project_after(query.session_id, query.after_sequence)
             .await?;
         Ok(apply_filters(projected, query))
+    }
+}
+
+/// After trimming the head, start the window at a person's input, else at an
+/// assistant message, so no tool result is kept without its tool call. When
+/// neither is left (one enormous tool result), keep what is there.
+fn start_at_a_turn_boundary(projected: &mut std::collections::VecDeque<ProjectedMessage>) {
+    let starts = |kind: &str| projected.iter().position(|item| item.event_type == kind);
+    if let Some(at) = starts(crate::events::INPUT_MESSAGE)
+        .or_else(|| starts(crate::events::OUTPUT_MESSAGE_COMPLETED))
+    {
+        projected.drain(..at);
     }
 }
 
