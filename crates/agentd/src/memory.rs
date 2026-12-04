@@ -53,6 +53,20 @@ pub struct SessionMemory {
 }
 
 impl SessionMemory {
+    /// This Memory on its linked control plane's files server, at the
+    /// well-known address, when there is one; else on the create's.
+    pub fn on_linked(
+        self,
+        material: Option<&std::sync::Weak<dyn crate::providers::OrgMaterial>>,
+        session: everruns_contracts::typed_id::SessionId,
+    ) -> Self {
+        let server = crate::platform::controller_url(material, session, MEMORY_FILES);
+        Self {
+            server: server.or(self.server),
+            ..self
+        }
+    }
+
     /// A session's Memory, from its platform record.
     pub fn of(platform: &crate::platform::Platform) -> Self {
         Self {

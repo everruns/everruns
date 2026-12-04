@@ -27,6 +27,19 @@ pub struct OrgServices {
     pub controller: Option<String>,
 }
 
+/// The agent `definition` describes, its injected capabilities pointed at
+/// the linked control plane when `orgs` has one ([`point_injected_at`]).
+pub fn hydrate(
+    host: &dyn Host,
+    definition: &Value,
+    orgs: Option<&OrgServices>,
+) -> Result<Agent, String> {
+    let pointed = orgs
+        .and_then(|orgs| orgs.controller.as_deref())
+        .and_then(|controller| point_injected_at(definition, controller));
+    host.agent_with(pointed.as_ref().unwrap_or(definition), orgs)
+}
+
 /// `definition` with each injected capability's server at its well-known
 /// address under `controller` (`injected_server_url`), or None when every
 /// one already is.

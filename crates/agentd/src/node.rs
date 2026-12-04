@@ -126,12 +126,7 @@ pub fn engine(
         .definition_environment(hosting.files())
         .hydrator(move |definition: &everruns::hosting::AgentDefinition| {
             let definition = &definition.runtime_agent.agent;
-            let pointed = orgs
-                .as_ref()
-                .and_then(|orgs| orgs.controller.as_deref())
-                .and_then(|controller| crate::host::point_injected_at(definition, controller));
-            let agent = host
-                .agent_with(pointed.as_ref().unwrap_or(definition), orgs.as_ref())
+            let agent = crate::host::hydrate(&*host, definition, orgs.as_ref())
                 .map_err(everruns_contracts::error::AgentLoopError::config)?;
             Ok(everruns::hosting::Hydrated {
                 agent,
