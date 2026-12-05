@@ -721,10 +721,12 @@ impl Feed {
                 EventData::TurnCompleted(_)
                     | EventData::TurnFailed(_)
                     | EventData::TurnCancelled(_)
+                    | EventData::TurnSealed(_)
             )
         });
         let (status, last_turn) = match last.map(|e| &e.data) {
             Some(EventData::TurnFailed(_)) => ("failed", "failed"),
+            Some(EventData::TurnSealed(_)) => ("failed", "failed"),
             Some(EventData::TurnCancelled(_)) => ("idle", "cancelled"),
             Some(_) => ("idle", "completed"),
             None => ("idle", ""),
@@ -752,6 +754,41 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_sealed_turn_reports_a_failed_session_to_the_control_plane() {
+        use everruns_contracts::typed_id::{SessionId, TurnId};
+        use everruns_core::events::{EventContext, TurnSealedData};
+
+        let session = SessionId::new();
+        let mut event = Event::new(
+            session,
+            EventContext::default(),
+            TurnSealedData {
+                turn_id: TurnId::new(),
+                reason: "budget".into(),
+                detail: None,
+                iterations: None,
+                usage: None,
+            },
+        );
+        event.sequence = Some(1);
+        let state = SessionState {
+            tenant: Some("org".into()),
+            events: vec![event],
+            ..Default::default()
+        };
+        let mut feed = Feed::default();
+        feed.turn_finished(5, &session.to_string(), &state);
+        let Record::Session {
+            status, last_turn, ..
+        } = &feed.records[0].record
+        else {
+            panic!("expected session feed record");
+        };
+        assert_eq!(status, "failed");
+        assert_eq!(last_turn, "failed");
+    }
 
     fn agent(id: &str, revision: u64) -> serde_json::Value {
         json!({ "kind": "Agent", "agent_id": id, "revision": revision,

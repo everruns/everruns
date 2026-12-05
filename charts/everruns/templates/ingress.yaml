@@ -28,7 +28,6 @@ spec:
                 name: {{ include "everruns.fullname" . }}
                 port: { name: http }
           {{- else }}
-          {{- if include "everruns.dataPlaneRuns" . }}
           {{- /* Prefix rules cannot match /workspaces/{id}/fs alone. The edge
                  routes file calls to the shard and passes workspace records on. */}}
           {{- range list "/api/v1/platform/sessions" "/api/v1/platform/commands" "/api/v1/platform/workspaces" "/api/v1/sessions" "/api/v1/commands" "/api/v1/workspaces" }}
@@ -38,7 +37,6 @@ spec:
               service:
                 name: {{ include "everruns.name" (list $ "edge") }}
                 port: { name: http }
-          {{- end }}
           {{- end }}
           {{- range list "/api" "/oauth" "/.well-known" "/api-doc" }}
           - path: {{ . }}

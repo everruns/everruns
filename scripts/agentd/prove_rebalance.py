@@ -18,7 +18,7 @@ times than it has durable `tool.started` events (the ledger).
 import argparse, json, os, random, subprocess, sys, threading, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "scripts", "shard"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
 
 DRIVE = os.path.join(ROOT, "target", "release", "agentd-drive")

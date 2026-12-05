@@ -21,7 +21,12 @@ Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [d
 | **Feed** | data → control | Usage, session summaries, refreshed tokens, org events, health | Batched, at least once, deduplicated by cursor |
 | **Keys** | data ← control | Public keys that verify org tokens | The data plane pulls JWKS and caches it |
 
-**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per link: `EVERRUNS_DP_TOKEN` on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
+**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per link: `EVERRUNS_DP_TOKEN` on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
+
+The control plane builds its link context once in API state, including the
+parsed link settings and pooled HTTP client. Its `/dp/v1` requests and injected
+calls share that context; an invalid link configuration remains unavailable
+until the server restarts with corrected settings.
 
 **Session traffic is not part of this protocol.** Messages, SSE and webhooks go from the edge router straight to the data plane. If the control plane is down, running sessions continue; edits and new orgs wait until it is back.
 
@@ -45,6 +50,10 @@ Served by the data plane, called by the control plane:
 | `POST /dp/v1/orgs/{org}/exports` | `{ command_id, export_id }` → `CommandAck` | Writes `orgs/{org}/exports/{export_id}.tar.zst` |
 | `DELETE /dp/v1/orgs/{org}` | `{ command_id }` → `CommandAck` | Tombstone now; bytes removed by the explicit deletion job |
 | `GET /dp/v1/orgs/{org}/commands/{command_id}` | → `CommandStatus` | Progress of long commands |
+
+For config push and session creation, a non-success response includes the
+data plane's bounded error body in the control plane error so operators can
+distinguish a rejected command from a transport failure.
 
 Served by the control plane, called by the data plane:
 
@@ -95,7 +104,14 @@ struct AgentDefinition {
 
 /// AES-256-GCM under the org data key. Shards store ciphertext only; executors
 /// unwrap the data key through KMS and decrypt in memory.
-struct SealedSecret { secret_id: String, revision: u64, ciphertext: Base64, nonce: Base64, data_key_id: String }
+struct SealedSecret { secret_id: String, revision: u64, ciphertext: Base64, nonce: Base64, data_key_id: String,
+                      source: "stored" | "env" | "resolve" /* optional, default stored */ }
+
+`stored` keeps the v1 secret AAD for existing ciphertext. `env` and `resolve`
+use source-specific v2 AAD, so changing or removing the source field fails
+authentication. Only a standalone install emits these external sources; it
+must upgrade its executors before pushing them. Former in-band marker records
+are read as stored values and must be pushed again.
 
 struct Connection {
     connection_id: String,

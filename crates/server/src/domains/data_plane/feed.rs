@@ -325,6 +325,7 @@ async fn store(
                 ciphertext: ciphertext.clone(),
                 nonce: nonce.clone(),
                 data_key_id: data_key_id.clone(),
+                source: everruns_contracts::dataplane::SecretSource::Stored,
             };
             super::mcp::refreshed(cp, org_id, &sealed).await?;
             let change = everruns_contracts::dataplane::ConfigChange::Secret(sealed).to_value();

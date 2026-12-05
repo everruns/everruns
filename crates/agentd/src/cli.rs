@@ -76,8 +76,6 @@ enum Mode {
         /// node is short of memory (memory design, step 3).
         #[arg(long, env = "AGENTD_UNLOAD_IDLE_SECS", default_value = "600")]
         unload_idle_secs: u64,
-        #[arg(long, default_value = "5000")]
-        claim_ttl_ms: u64,
         /// Turns one node runs at once; more wait in their session's inbox.
         #[arg(long, env = "AGENTD_MAX_TURNS_PER_NODE", default_value = "256")]
         max_turns_per_node: usize,
@@ -236,6 +234,14 @@ enum Mode {
         /// control plane (`install.rs`; the nodes' `AGENTD_CONTROL_PLANE`).
         #[arg(long, env = "AGENTD_INSTALL")]
         install: bool,
+        /// PEM certificate chain and key: serve TLS.
+        #[arg(long, env = "AGENTD_TLS_CERT", requires = "tls_key")]
+        tls_cert: Option<PathBuf>,
+        #[arg(long, env = "AGENTD_TLS_KEY", requires = "tls_cert")]
+        tls_key: Option<PathBuf>,
+        /// PEM CA: require client certificates it signed (mTLS).
+        #[arg(long, env = "AGENTD_CLIENT_CA", requires = "tls_cert")]
+        client_ca: Option<PathBuf>,
         #[command(flatten)]
         options: InstallOptions,
     },
@@ -297,6 +303,9 @@ struct InstallOptions {
     /// the provider keys found there.
     #[arg(long, env = "AGENTD_ENV_SECRETS")]
     env_secrets: bool,
+    /// Let pushed secrets use the operator-configured resolver.
+    #[arg(long, env = "AGENTD_ALLOW_SECRET_RESOLVER")]
+    allow_secret_resolver: bool,
     /// A file of API keys, `id:secret` per line (also `AGENTD_API_KEYS`).
     #[arg(long, env = "AGENTD_API_KEYS_FILE")]
     api_keys_file: Option<PathBuf>,
@@ -390,6 +399,9 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
     if truthy("AGENTD_ENV_SECRETS") {
         crate::secret_sources::allow_env(true);
     }
+    if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
+        crate::secret_sources::allow_resolver(true);
+    }
     match Cli::parse().command {
         Mode::Node {
             topology,
@@ -401,7 +413,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             memory_limit_mb,
             raft_port_offset,
             unload_idle_secs,
-            claim_ttl_ms,
             max_turns_per_node,
             pressure_turns,
             snapshot_every,
@@ -435,7 +446,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 memory_limit: memory_limit_mb << 20,
                 raft_port_offset,
                 unload_idle: (unload_idle_secs > 0).then(|| Duration::from_secs(unload_idle_secs)),
-                claim_ttl: Duration::from_millis(claim_ttl_ms),
                 max_turns_per_node,
                 pressure_turns,
                 snapshot_every,
@@ -575,16 +585,30 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             topology,
             listen,
             install,
+            tls_cert,
+            tls_key,
+            client_ca,
             options,
         } => {
+            let tls = match (tls_cert, tls_key) {
+                (Some(cert), Some(key)) => Some(crate::install_tls::TlsFiles {
+                    cert,
+                    key,
+                    client_ca,
+                }),
+                _ => None,
+            };
             let gateway = Gateway::new(TopologySource { path: topology });
             let mut app = crate::gateway::router(gateway.clone());
             if install {
-                app = install_gateway(&gateway, &options)?;
+                app = install_gateway(&gateway, &options, tls.as_ref())?;
             }
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            tracing::info!(%listen, install, "gateway listening");
-            axum::serve(listener, app.into_make_service()).await?;
+            tracing::info!(%listen, install, tls = tls.is_some(), "gateway listening");
+            match tls {
+                Some(files) => crate::install_tls::serve(listener, app, &files).await?,
+                None => axum::serve(listener, app.into_make_service()).await?,
+            }
             Ok(())
         }
         Mode::Serve {
@@ -607,6 +631,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 }),
                 _ => None,
             };
+            let scheme = if tls.is_some() { "https" } else { "http" };
             let cfg = crate::serve::ServeConfig {
                 data,
                 listen,
@@ -614,23 +639,26 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 group_label: options.group_label.clone(),
                 dev,
                 env_secrets: options.env_secrets,
+                allow_secret_resolver: options.allow_secret_resolver,
                 auth: options.auth(dev)?,
                 slots,
                 memory_budget_mb,
                 tls,
             };
-            let served = crate::serve::start(cfg, host).await?;
-            println!("agentd serving on http://{}", served.addr);
+            let mut served = crate::serve::start(cfg, host).await?;
+            println!("agentd serving on {scheme}://{}", served.addr);
             // SIGTERM too: in a container agentd is PID 1, which ignores a
             // signal it has no handler for, so `docker stop` would wait out
             // its grace period.
             let mut term =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
             tokio::select! {
-                result = served.wait() => result,
-                _ = tokio::signal::ctrl_c() => Ok(()),
-                _ = term.recv() => Ok(()),
-            }
+                result = served.wait() => return result,
+                _ = tokio::signal::ctrl_c() => {},
+                _ = term.recv() => {},
+            };
+            served.shutdown().await;
+            Ok(())
         }
         Mode::Push {
             dir,
@@ -655,14 +683,15 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
 fn install_gateway(
     gateway: &Arc<Gateway>,
     options: &InstallOptions,
+    tls: Option<&crate::install_tls::TlsFiles>,
 ) -> anyhow::Result<axum::Router> {
     let options = &options.clone().normalized();
     let dp_key = crate::executor::data_plane_key()?
         .ok_or_else(|| anyhow::anyhow!("an install's gateway needs AGENTD_DP_KEY"))?;
     let auth = options.auth(false)?;
     anyhow::ensure!(
-        auth.has_credentials(),
-        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file or AGENTD_JWKS_URL"
+        auth.has_credentials() || tls.is_some_and(|files| files.client_ca.is_some()),
+        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file, AGENTD_JWKS_URL or --client-ca"
     );
     let store = options
         .store
@@ -670,6 +699,7 @@ fn install_gateway(
         .map(crate::store::Store::open)
         .transpose()?;
     crate::secret_sources::allow_env(options.env_secrets);
+    crate::secret_sources::allow_resolver(options.allow_secret_resolver);
     let install = crate::install::Install::new(
         crate::install::INSTALL,
         options.group_label.clone(),
@@ -893,6 +923,9 @@ pub async fn serve_node_with(
     // that 7,000 streams reconnected to after a peer's kill (heap profile,
     // 2026-11-23). `into_make_service` builds it once.
     let server = tokio::spawn(async move { axum::serve(listener, app.into_make_service()).await });
+    // The parent is aborted when a standalone install stops. A detached
+    // server would keep its saved loopback address bound across a restart.
+    let _stop_server = AbortServerOnDrop(server.abort_handle());
     if !join && let Err(error) = node.bootstrap().await {
         // Decision: a node that can't form its shard stops serving too, so
         // it reads as down rather than as a member that never elects.
@@ -902,6 +935,14 @@ pub async fn serve_node_with(
     node.spawn_loops();
     server.await??;
     Ok(())
+}
+
+struct AbortServerOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortServerOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Raft's listener on `addr`, not yet tied to any runtime. Reusing the

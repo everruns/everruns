@@ -437,3 +437,37 @@ async fn the_commit_index_survives_a_restart_and_never_passes_the_log() {
     let mut reopened = open(dir.path(), 1 << 20);
     assert_eq!(reopened.read_committed().await.expect("read"), None);
 }
+
+#[tokio::test]
+async fn an_active_torn_tail_before_the_fsynced_commit_refuses_to_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, (1..=3).map(|index| entry(1, index)).collect()).await;
+    drop(wal);
+    let committed = entry(1, 3).log_id;
+    std::fs::write(
+        dir.path().join("meta.json"),
+        serde_json::to_vec(&Meta {
+            committed: Some(committed),
+            ..Meta::default()
+        })
+        .expect("meta"),
+    )
+    .expect("meta");
+    let active = segments(dir.path()).pop().expect("segment");
+    let truncated = std::fs::metadata(&active).expect("segment").len() - 3;
+    OpenOptions::new()
+        .write(true)
+        .open(&active)
+        .expect("segment")
+        .set_len(truncated)
+        .expect("tear");
+    let error = Wal::open(dir.path())
+        .err()
+        .expect("committed torn entry must stop recovery");
+    assert!(error.to_string().contains("committed"), "{error}");
+    assert_eq!(
+        std::fs::metadata(&active).expect("segment").len(),
+        truncated
+    );
+}

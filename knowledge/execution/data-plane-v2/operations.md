@@ -47,6 +47,9 @@ A node past its container's memory limit is killed, and catching up after the re
 memory still, so a shard takes on less work before that (`pressure.rs`). Each node measures its
 resident set against its limit (`--memory-limit-mb`, else the container's) and asks the shard's
 other members for theirs every second; the worst node decides for the shard:
+On cgroup v2, the limit is the tightest `memory.max` from the process's own
+cgroup up to the root. The pressure loop and node usage API use that same
+limit, including when the container is nested beneath another memory limit.
 
 | Level | At | The shard |
 |---|---|---|
@@ -172,3 +175,15 @@ An executor drains on SIGTERM: it stops pulling, hands every running epoch back 
 and exits once none runs, or after 60 s when a turn cannot hand off (its shard does not answer);
 that turn resumes elsewhere once its claim expires. Another executor resumes each turn from the journal. Deleting an
 executor pod therefore costs the turns it ran one step each, not the turns.
+
+For a standalone `agentd serve` install, SIGTERM and SIGINT start the same
+executor drain and wait up to 30 s before stopping the public and internal
+listeners. The internal listener's saved loopback address is released on
+shutdown, so the next process can use the existing data directory. The
+install's outer API authentication accepts its configured API keys, JWTs, or
+mTLS client certificates even when a separate org JWKS is configured for
+cluster traffic.
+The public listener starts only after the local shard elects and the install's
+group is enabled. TLS installations limit active connections to 512 and close
+handshakes that take more than 10 s; `gateway --install` supports the same
+certificate, key, and client CA options as `serve`.

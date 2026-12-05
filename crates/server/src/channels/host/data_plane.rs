@@ -35,8 +35,16 @@ use serde_json::{Value, json};
 use crate::domains::data_plane::{DataPlane, for_org, org_public, sessions};
 use crate::domains::messages::MessageService;
 
-/// How long a dropped stream waits before following the session again.
+/// A dropped stream retries with bounded backoff until it delivers an event.
 const RECONNECT_AFTER: Duration = Duration::from_millis(200);
+const MAX_RECONNECT_AFTER: Duration = Duration::from_secs(5);
+
+fn missing_session(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .and_then(reqwest::Error::status)
+        == Some(reqwest::StatusCode::NOT_FOUND)
+}
 
 /// One of the org's sessions that its data plane runs.
 pub(super) struct DpSession {
@@ -167,33 +175,45 @@ impl DpSession {
             .events(&self.org, self.session, after)
             .await
             .map_err(other)?;
-        let state = (Some(first), self, after);
-        let envelopes = futures::stream::unfold(state, |(mut current, me, mut last)| async move {
-            loop {
-                let stream = match current.as_mut() {
-                    Some(stream) => stream,
-                    None => {
-                        tokio::time::sleep(RECONNECT_AFTER).await;
-                        match me.plane.events(&me.org, me.session, last).await {
-                            Ok(stream) => current.insert(stream),
-                            Err(error) => {
-                                tracing::debug!(session = %me.session, %error, "channel: data plane stream not reached, retrying");
-                                continue;
+        let state = (Some(first), self, after, RECONNECT_AFTER);
+        let envelopes = futures::stream::unfold(
+            state,
+            |(mut current, me, mut last, mut delay)| async move {
+                loop {
+                    let stream = match current.as_mut() {
+                        Some(stream) => stream,
+                        None => {
+                            tokio::time::sleep(delay).await;
+                            match me.plane.events(&me.org, me.session, last).await {
+                                Ok(stream) => current.insert(stream),
+                                Err(error) => {
+                                    if missing_session(&error) {
+                                        tracing::debug!(session = %me.session, "channel: data plane session gone, stopping stream");
+                                        return None;
+                                    }
+                                    tracing::debug!(session = %me.session, %error, "channel: data plane stream not reached, retrying");
+                                    delay = delay.saturating_mul(2).min(MAX_RECONNECT_AFTER);
+                                    continue;
+                                }
                             }
                         }
-                    }
-                };
-                match stream.next().await {
-                    Some(envelope) => {
-                        if let Some(sequence) = envelope["sequence"].as_i64() {
-                            last = Some(last.map_or(sequence, |l| l.max(sequence)));
+                    };
+                    match stream.next().await {
+                        Some(envelope) => {
+                            delay = RECONNECT_AFTER;
+                            if let Some(sequence) = envelope["sequence"].as_i64() {
+                                last = Some(last.map_or(sequence, |l| l.max(sequence)));
+                            }
+                            return Some((envelope, (current, me, last, delay)));
                         }
-                        return Some((envelope, (current, me, last)));
+                        None => {
+                            current = None;
+                            delay = delay.saturating_mul(2).min(MAX_RECONNECT_AFTER);
+                        }
                     }
-                    None => current = None,
                 }
-            }
-        });
+            },
+        );
         Ok(envelopes
             .filter_map(|envelope| async move { DeliveryEvent::from_envelope(&envelope) })
             .boxed())

@@ -33,8 +33,11 @@ A secret body has one source and, for a model key, a binding:
 ```
 
 - Source: `value` (stored, sealed), `env` (a variable the executor reads;
-  needs `--env-secrets`) or `resolve: {"ref", "url"}` (your resolver;
-  `url` defaults to `AGENTD_RESOLVER_URL`).
+  needs `--env-secrets`) or `resolve: {"ref"}` (your resolver, configured
+  by the operator with `AGENTD_RESOLVER_URL` and enabled with
+  `--allow-secret-resolver`). The sealed record authenticates
+  the source type. Existing source records made with the former in-band
+  marker must be pushed again; they are now treated as stored bytes.
 - `bind.model` is the provider name agents use in `model.provider`;
   `provider_type` its driver when the name is not one (`openai`,
   `anthropic`, `openrouter`, `gemini`, `mistral`, ...); `base_url` and `api`
@@ -67,7 +70,7 @@ The install's group label (`--group-label`) names each session's group.
 | `POST /v1/sessions` | Create: `{"agent_id": "...", "labels": {...}}`, or `{"agent": <definition>, "labels": {...}}` for a one-off agent. The group label is required when the install has one. Answers the session, with its `id`. |
 | `GET /v1/sessions?label=k=v&limit=n` | Sessions whose labels hold every `label` given, newest first (`limit` up to 1000, default 100). |
 | `GET /v1/sessions/{session}` | The session. |
-| `POST /v1/sessions/{session}/messages` | Send `{"text": "..."}`. `?wait=true` answers when the turn ends, with its status and output. |
+| `POST /v1/sessions/{session}/messages` | Send `{"text": "..."}`. `?wait=true` answers when the turn ends, with its status and output. A sealed turn answers with `status: "failed"` and its reason. |
 | `GET /v1/sessions/{session}/messages` | Its messages. |
 | `GET /v1/sessions/{session}/events` | Its events (`?since_id=` to read on). |
 | `GET /v1/sessions/{session}/sse` | Its events as server-sent events. |

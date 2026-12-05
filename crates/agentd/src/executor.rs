@@ -245,7 +245,7 @@ impl Executor {
         )?;
         let plain = found.open(org, &dp_key)?;
         // A pushed secret may name where its value comes from instead.
-        let plain = crate::secret_sources::open(plain, org, secret_id).await?;
+        let plain = crate::secret_sources::open(plain, found.secret.source, org, secret_id).await?;
         Ok(Some(crate::mcp::OpenedSecret {
             revision: found.secret.revision,
             plain,

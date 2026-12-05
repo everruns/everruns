@@ -20,15 +20,13 @@
 //!   plane for a message a person sent through it. A channel message, an
 //!   agent trigger, a webhook have none, so their turns cannot act as a
 //!   person, as on v1.
-//! - A message the platform admits on the session's behalf (a schedule's
-//!   run, a task wake) acts as the last person who wrote, as v1 copies the
-//!   previous turn's record. One recorded before anyone wrote has none.
-//! - A message the session itself sends to a child it started (a thread's
-//!   assignment, a relay, a subagent's task) acts as the person behind the
-//!   sender's own turn, else the last person who wrote to it
+//! - A schedule's run or task wake has no person principal. It cannot borrow
+//!   authority from an earlier user message in the session.
+//! - A message the session sends to a child it started (a thread's
+//!   assignment, a relay) acts as the person behind the sender's open turn
 //!   ([`Senders::relayed`]), as a v1 worker's `create_message` runs as the
-//!   turn's person. Without it a thread's turns act as no one and its
-//!   platform tools refuse every call.
+//!   turn's person. Sent outside a person's turn (a schedule's run, a task
+//!   wake) it has none, and the child fails closed too.
 //! - The record keeps the latest [`KEPT`] messages: a person's turn is
 //!   recent when its tools run. An older one acts as no one (fail closed).
 
@@ -46,28 +44,16 @@ pub struct Senders {
     /// Message id and the person's user id, oldest first.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     sent: VecDeque<(MessageId, String)>,
-    /// The person who last wrote, which a platform message acts as.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    last: Option<String>,
 }
 
 impl Senders {
     pub fn is_empty(&self) -> bool {
-        self.sent.is_empty() && self.last.is_none()
+        self.sent.is_empty()
     }
 
     /// `user` sent `message`. A retry of the same message keeps one entry.
     pub fn record(&mut self, message: MessageId, user: String) {
-        self.last = Some(user.clone());
         self.keep(message, user);
-    }
-
-    /// The platform admitted `message` on the session's behalf: it acts as
-    /// the last person who wrote, when anyone has.
-    pub fn inherit(&mut self, message: MessageId) {
-        if let Some(user) = self.last.clone() {
-            self.keep(message, user);
-        }
     }
 
     /// Who sent `message`, when recorded.
@@ -80,10 +66,9 @@ impl Senders {
     }
 
     /// Who a message this session sends to its child acts as: the person
-    /// behind `turn` (the sender's open turn's input message), else the
-    /// last person who wrote here.
+    /// behind `turn`, the sender's open turn's input message.
     pub fn relayed(&self, turn: Option<MessageId>) -> Option<&str> {
-        turn.and_then(|turn| self.of(turn)).or(self.last.as_deref())
+        turn.and_then(|turn| self.of(turn))
     }
 
     fn keep(&mut self, message: MessageId, user: String) {
@@ -102,40 +87,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_message_acts_as_its_sender_and_a_platform_one_as_the_last() {
+    fn a_relay_acts_as_the_open_turns_person_only() {
         let mut senders = Senders::default();
-        let schedule_before_anyone = MessageId::new();
-        senders.inherit(schedule_before_anyone);
-        assert_eq!(senders.of(schedule_before_anyone), None);
+        let a = MessageId::new();
+        senders.record(a, "user-a".into());
+        senders.record(MessageId::new(), "user-b".into());
+        assert_eq!(senders.relayed(Some(a)), Some("user-a"), "the turn's own");
+        assert_eq!(senders.relayed(None), None, "outside a turn: no one");
+        assert_eq!(
+            senders.relayed(Some(MessageId::new())),
+            None,
+            "a background turn borrows no one"
+        );
+    }
 
+    #[test]
+    fn retries_keep_the_original_sender_without_authorizing_background_inputs() {
+        let mut senders = Senders::default();
         let mine = MessageId::new();
         senders.record(mine, "user-a".into());
         senders.record(mine, "user-b".into());
         assert_eq!(senders.of(mine), Some("user-a"), "a retry keeps the first");
-
-        let wake = MessageId::new();
-        senders.inherit(wake);
-        assert_eq!(senders.of(wake), Some("user-b"));
         assert_eq!(senders.of(MessageId::new()), None, "unknown: no one");
     }
 
     #[test]
-    fn a_relay_acts_as_the_turns_person_else_the_last() {
-        let mut senders = Senders::default();
-        assert_eq!(senders.relayed(None), None, "no one wrote: no one");
-        assert_eq!(senders.relayed(Some(MessageId::new())), None);
-
-        let a = MessageId::new();
-        senders.record(a, "user-a".into());
-        let b = MessageId::new();
-        senders.record(b, "user-b".into());
-        assert_eq!(senders.relayed(Some(a)), Some("user-a"), "the turn's own");
-        assert_eq!(senders.relayed(None), Some("user-b"), "outside a turn");
-        assert_eq!(
-            senders.relayed(Some(MessageId::new())),
-            Some("user-b"),
-            "a turn of no one's message"
-        );
+    fn old_snapshot_last_user_does_not_grant_background_authority() {
+        let senders: Senders = serde_json::from_value(serde_json::json!({
+            "last": "old-admin"
+        }))
+        .unwrap();
+        assert!(senders.is_empty());
+        assert_eq!(senders.of(MessageId::new()), None);
     }
 
     #[test]

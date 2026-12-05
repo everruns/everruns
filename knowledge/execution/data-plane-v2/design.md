@@ -275,6 +275,9 @@ session's shard and everything else (and v1 sessions) to the control plane. The
 UI, CLI and SDKs keep one URL, a session move between shards is invisible to
 them, and the control plane stays off the message path. Streaming is
 described under "Live streaming" below. No NATS. Org-wide session lists come from the control plane (feed summaries).
+The edge caches a missing session for 30 seconds only after every directory
+member explicitly answers that the session is absent. A timeout, malformed
+reply or unavailable directory returns 503 and is never cached as absence.
 
 ### Executors
 
@@ -1841,8 +1844,12 @@ and a full listing compared against the workspace when the executor does
 not know the sandbox (another executor's, or a replacement for a lost
 one), which also removes what the workspace never had. After a mutating
 call one shell scan lists what changed since the last sync, by ctime, and
-a digest of every path catches removals; changed files come back as one
-commit. Tool caches (`.git`, `node_modules`, `target`, `.venv`,
+a digest of every path catches removals; changed files are read 16 at a
+time and come back as commits of at most 256 changes or 1 MiB each, in
+path order. One commit of a whole fresh checkout passed the shard's 2 MiB
+request limit and came back 413 after every call (prod, 2026-12-05), so a
+turn retried the same call for hours while its sandbox kept running; the
+propose route now takes what the gateway takes (`COMMAND_MAX`). Tool caches (`.git`, `node_modules`, `target`, `.venv`,
 `__pycache__`) and files over 16 MiB stay in the sandbox. A sync record
 (workspace version and sandbox time) lives in the sandbox's state, so any
 executor can tell whether it is current. Before a create the executor
@@ -1915,6 +1922,9 @@ the host whether a reply is owed; `seed` records history only while the
 session has no conversation; `cancel-turn`; and `sse` follows the
 session's stream, which the host resumes from the last sequence seen when
 the connection cycles (`crates/server/src/channels/host/data_plane.rs`).
+Reconnects back off from 200 ms to 5 s while the shard is unavailable or
+closes streams without events; a 404 for a disappeared session ends the
+stream instead of retrying indefinitely.
 Attachments and reactions wait for the 11.6 sweep. Observers and trace
 exports need session events the control plane no longer has,
 so the org's policy names the types it uses (`TenantPolicy::events`,
@@ -2407,10 +2417,9 @@ sets the person, and the control plane re-derives the `platform`
 capability and the person's membership and current role, as for a v1
 worker's call. The session's shard records a sender only from a trusted
 admission path (the gateway, from a verified org token's subject; the
-control plane, for a message a person sent through it); a schedule's run
-or a task wake acts as the last person who wrote, as v1 copies the
-previous turn's record; a channel, trigger or webhook message acts as no
-one, so its platform calls are refused. The shell's `everruns` builtin
+control plane, for a message a person sent through it); schedules, task
+wakes, channel messages, triggers and webhooks have no person principal, so
+their platform calls are refused. The shell's `everruns` builtin
 forwards to the same tool (Phase B). The `slack` tools' actions (react, update,
 upload, look up a user) go over too, run by the control plane as the bot
 of the endpoint the session came through, so the bot token stays there.

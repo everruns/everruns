@@ -333,10 +333,16 @@ impl Store {
 
     /// The blob named `sha256`.
     pub async fn get_blob(&self, sha256: &str) -> anyhow::Result<bytes::Bytes> {
+        use sha2::Digest;
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             anyhow::bail!("not a blob name: {sha256}");
         }
-        self.get_immutable(self.blob_key(sha256)).await
+        let bytes = self.get_immutable(self.blob_key(sha256)).await?;
+        anyhow::ensure!(
+            hex::encode(sha2::Sha256::digest(&bytes)) == sha256,
+            "blob {sha256} failed SHA-256 verification"
+        );
+        Ok(bytes)
     }
 
     /// `get` for content that never changes under its key, through the cache.
@@ -798,6 +804,18 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_blob_with_bytes_other_than_its_name_is_rejected() {
+        let store = Store::open("memory://").unwrap();
+        let name = store.put_blob(b"original".to_vec()).await.unwrap();
+        store
+            .inner
+            .put(&store.blob_key(&name), PutPayload::from("corrupt"))
+            .await
+            .unwrap();
+        assert!(store.get_blob(&name).await.is_err());
+    }
 
     #[test]
     fn a_missing_object_is_not_an_outage_but_calls_failing_together_are() {
