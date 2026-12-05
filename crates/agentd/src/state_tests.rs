@@ -3,6 +3,43 @@
 use super::*;
 
 #[test]
+fn definition_snapshot_preserves_distinct_values_and_reads_legacy_keys() {
+    let first = SessionId::new();
+    let second = SessionId::new();
+    let mut state = ShardState::default();
+    for (session, name) in [(first, "a"), (second, "b")] {
+        let record = SessionState {
+            definition: definitions::intern(serde_json::json!({"name": name})),
+            ..Default::default()
+        };
+        state.sessions.insert(session, record);
+    }
+    state.share_definitions();
+    assert_eq!(state.definitions.len(), 2);
+    let previous_key = state.sessions[&first].definition_ref.clone().unwrap();
+    let value = state.definitions.remove(&previous_key).unwrap();
+    let json = serde_json::to_vec(&value).unwrap();
+    let hash = json.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let legacy_key = format!("{hash:016x}-{}", json.len());
+    state.definitions.insert(legacy_key.clone(), value);
+    state.sessions.get_mut(&first).unwrap().definition_ref = Some(legacy_key);
+
+    let mut restored: ShardState =
+        serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+    restored.resolve_definitions();
+    assert_eq!(
+        *restored.sessions[&first].definition,
+        serde_json::json!({"name": "a"})
+    );
+    assert_eq!(
+        *restored.sessions[&second].definition,
+        serde_json::json!({"name": "b"})
+    );
+}
+
+#[test]
 fn forgiving_a_lost_epoch_wakes_the_session() {
     let session = SessionId::new();
     let mut state = ShardState::default();
