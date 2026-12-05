@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use axum::extract::{Path, RawQuery, State};
@@ -43,7 +43,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Digest;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::api::Lookup;
@@ -61,6 +61,9 @@ const WATCHER_DELTAS: usize = 1024;
 /// drops that owner's live deltas: a follower learns of a new epoch a
 /// replication round after the executor starts publishing under it.
 const EPOCH_LAG: Duration = Duration::from_millis(500);
+/// Bound the number of watcher tasks and their buffered SSE frames per process.
+const MAX_STREAMS: usize = 1024;
+static STREAMS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(MAX_STREAMS)));
 
 /// A shard's committed membership, as the stream hash reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -457,14 +460,43 @@ async fn cursor_of(
 ) -> Result<i32, (StatusCode, String)> {
     let deadline = tokio::time::Instant::now() + CURSOR_WAIT;
     let mut changes = node.shared.watch(session);
+    let mut cursor = 0;
     loop {
-        if let Some(Ok(events)) = node.shared.read_events(session, 0).await
-            && let Some(seq) = events
+        loop {
+            let page = tokio::time::timeout_at(
+                deadline,
+                node.shared.read_events_page(
+                    session,
+                    cursor,
+                    i32::MAX,
+                    crate::event_pages::EVENT_PAGE_BYTES,
+                ),
+            )
+            .await
+            .map_err(|_| (StatusCode::NOT_FOUND, format!("unknown since_id {since}")))?;
+            let Some(page) = page else {
+                break;
+            };
+            let page =
+                page.map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+            if let Some(seq) = page
+                .events
                 .iter()
-                .find(|e| e.id.to_string() == since)
-                .and_then(|e| e.sequence)
-        {
-            return Ok(seq);
+                .find(|event| event.id.to_string() == since)
+                .and_then(|event| event.sequence)
+            {
+                return Ok(seq);
+            }
+            let next = page
+                .events
+                .last()
+                .and_then(|event| event.sequence)
+                .unwrap_or(cursor);
+            if next <= cursor || !page.more {
+                cursor = next;
+                break;
+            }
+            cursor = next;
         }
         if let Lookup::Moved { shard } = lookup_placement(node, session) {
             return Err((StatusCode::GONE, format!("moved to shard {shard}")));
@@ -529,6 +561,10 @@ pub async fn serve(
     if matches!(lookup_placement(&node, session), Lookup::Missing) {
         return Err((StatusCode::NOT_FOUND, format!("no session {session}")));
     }
+    let permit = STREAMS
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "too many streams".into()))?;
     let after = match (&query.since_id, query.after_sequence) {
         (Some(since), _) => cursor_of(&node, session, since).await?,
         (None, Some(after)) => after.max(0),
@@ -549,7 +585,11 @@ pub async fn serve(
     // committed or published for the session can miss its stream.
     let changes = node.shared.watch(session);
     let live = node.live.subscribe(session);
-    let feeds = Feeds { changes, live };
+    let feeds = Feeds {
+        changes,
+        live,
+        _permit: permit,
+    };
     tokio::spawn(follow(node, session, query, after, replay, feeds, tx));
     // `sequence` is where the stream starts: a relay resumes from it when
     // it reconnects before any event went out.
@@ -570,6 +610,79 @@ pub async fn serve(
 struct Feeds {
     changes: broadcast::Receiver<Change>,
     live: broadcast::Receiver<Live>,
+    _permit: OwnedSemaphorePermit,
+}
+
+/// Send committed events from one page, bounding each send by the stream's
+/// five-minute lifetime so a stalled watcher cannot keep the task alive.
+async fn send_committed(
+    node: &Node,
+    session: SessionId,
+    query: &StreamQuery,
+    sent: &mut Sent,
+    tx: &mpsc::Sender<SseEvent>,
+    deadline: tokio::time::Instant,
+    mut events: Vec<Event>,
+) -> bool {
+    if !matches!(
+        tokio::time::timeout_at(deadline, node.shared.resolved(session, &mut events)).await,
+        Ok(Ok(()))
+    ) {
+        return false;
+    }
+    for event in events {
+        if event.sequence.is_none_or(|seq| seq <= sent.last) {
+            continue;
+        }
+        sent.committed(&event);
+        if query.passes(&event.event_type)
+            && !matches!(
+                tokio::time::timeout_at(deadline, tx.send(frame(&event))).await,
+                Ok(Ok(()))
+            )
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Replay one byte-bounded page at a time, including a gap after a lagged
+/// broadcast, without holding a session's entire event tail in memory.
+async fn read_after(
+    node: &Node,
+    session: SessionId,
+    query: &StreamQuery,
+    sent: &mut Sent,
+    tx: &mpsc::Sender<SseEvent>,
+    deadline: tokio::time::Instant,
+) -> bool {
+    loop {
+        let before = sent.last;
+        let page = match tokio::time::timeout_at(
+            deadline,
+            node.shared.read_events_page(
+                session,
+                before,
+                i32::MAX,
+                crate::event_pages::EVENT_PAGE_BYTES,
+            ),
+        )
+        .await
+        {
+            Ok(Some(Ok(page))) => page,
+            _ => return false,
+        };
+        if !send_committed(node, session, query, sent, tx, deadline, page.events).await {
+            return false;
+        }
+        if !page.more {
+            return true;
+        }
+        if sent.last <= before || tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+    }
 }
 
 async fn follow(
@@ -585,40 +698,16 @@ async fn follow(
     let Feeds {
         mut changes,
         mut live,
+        _permit,
     } = feeds;
     let mut sent = Sent {
         last: after,
         ..Default::default()
     };
     let started = tokio::time::Instant::now();
-    let send_committed = async |sent: &mut Sent, mut events: Vec<Event>| -> bool {
-        // A payload that cannot be read ends the stream; the client
-        // reconnects from its cursor.
-        if node.shared.resolved(session, &mut events).await.is_err() {
-            return false;
-        }
-        for event in events {
-            if event.sequence.is_none_or(|seq| seq <= sent.last) {
-                continue;
-            }
-            sent.committed(&event);
-            if query.passes(&event.event_type) && tx.send(frame(&event)).await.is_err() {
-                return false;
-            }
-        }
-        true
-    };
-    let read_after = async |last: i32| -> Vec<Event> {
-        match node.shared.read_events(session, last).await {
-            Some(Ok(events)) => events,
-            _ => Vec::new(),
-        }
-    };
-    if replay_first {
-        let events = read_after(sent.last).await;
-        if !send_committed(&mut sent, events).await {
-            return;
-        }
+    let deadline = started + CYCLE;
+    if replay_first && !read_after(&node, session, &query, &mut sent, &tx, deadline).await {
+        return;
     }
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     loop {
@@ -628,18 +717,18 @@ async fn follow(
                 Ok(Change::Event(_, event)) => {
                     let seq = event.sequence.unwrap_or(0);
                     if seq == sent.last + 1 {
-                        if !send_committed(&mut sent, vec![(*event).clone()]).await { return; }
-                    } else if seq > sent.last + 1 {
-                        let events = read_after(sent.last).await;
-                        if !send_committed(&mut sent, events).await { return; }
+                        if !send_committed(&node, session, &query, &mut sent, &tx, deadline, vec![(*event).clone()]).await { return; }
+                    } else if seq > sent.last + 1
+                        && !read_after(&node, session, &query, &mut sent, &tx, deadline).await
+                    {
+                        return;
                     }
                 }
                 Ok(Change::Session(_)) => {
-                    if moved(&node, session, &tx).await { return; }
+                    if moved(&node, session, &tx, deadline).await { return; }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let events = read_after(sent.last).await;
-                    if !send_committed(&mut sent, events).await { return; }
+                    if !read_after(&node, session, &query, &mut sent, &tx, deadline).await { return; }
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
             },
@@ -648,23 +737,21 @@ async fn follow(
                     if sent.closed.contains(&delta.stream) || !query.passes(&delta.event.event_type) {
                         continue;
                     }
-                    if tx.send(frame(&delta.event)).await.is_err() { return; }
+                    if !matches!(tokio::time::timeout_at(deadline, tx.send(frame(&delta.event))).await, Ok(Ok(()))) { return; }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return,
             },
             _ = tick.tick() => {
-                if moved(&node, session, &tx).await { return; }
+                if moved(&node, session, &tx, deadline).await { return; }
             }
             _ = tokio::time::sleep(cycle) => {
-                let _ = tx
-                    .send(
-                        SseEvent::default()
-                            .event("disconnecting")
-                            .data(r#"{"reason":"connection_cycle","retry_ms":100}"#)
-                            .retry(Duration::from_millis(100)),
-                    )
-                    .await;
+                let _ = tx.try_send(
+                    SseEvent::default()
+                        .event("disconnecting")
+                        .data(r#"{"reason":"connection_cycle","retry_ms":100}"#)
+                        .retry(Duration::from_millis(100)),
+                );
                 return;
             }
             _ = tx.closed() => return,
@@ -673,10 +760,15 @@ async fn follow(
 }
 
 /// End the stream with `moved` if the session left this shard.
-async fn moved(node: &Node, session: SessionId, tx: &mpsc::Sender<SseEvent>) -> bool {
+async fn moved(
+    node: &Node,
+    session: SessionId,
+    tx: &mpsc::Sender<SseEvent>,
+    deadline: tokio::time::Instant,
+) -> bool {
     match lookup_placement(node, session) {
         Lookup::Moved { shard } => {
-            let _ = tx.send(moved_event(shard)).await;
+            let _ = tokio::time::timeout_at(deadline, tx.send(moved_event(shard))).await;
             true
         }
         Lookup::Missing => true,

@@ -423,7 +423,10 @@ to Engine hosting; v2 adds them back with a small Engine hook (plan step 1).
 - **Resume:** a reconnecting client resumes from its last committed event
   id (`since_id`); deltas missed while disconnected are not replayed, as
   today. If the node it lands on hasn't yet applied up to `since_id`, it
-  waits until it has (or redirects); a cursor never moves backwards.
+  waits until it has (or redirects); a cursor never moves backwards. The
+  stream node finds the cursor and replays committed history one byte-bounded
+  event page at a time. Each node caps concurrent watchers at 1,024; a slow
+  watcher cannot hold a stream task past its five-minute connection cycle.
 - **Engine hook (step 1):** `SessionEpoch::live_deltas` hands an epoch's
   deltas to the host as `LiveDelta { fence, attempt: (turn, stream), seq,
   event }`. Until durable model-call attempts land, the stream is the
