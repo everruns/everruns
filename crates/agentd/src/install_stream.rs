@@ -325,6 +325,7 @@ pub async fn trim(store: &Store, source: &str, retention: Duration) -> anyhow::R
         chrono::Utc::now() - chrono::Duration::from_std(retention).unwrap_or(chrono::Duration::MAX);
     let mut deleted = 0;
     for incarnation in incarnations(store, source).await? {
+        let mut deleted_here = 0;
         let dir = store.key(&format!("feed/{source}/{incarnation}"));
         let listed: Vec<_> = store.inner.list(Some(&dir)).try_collect().await?;
         let mut through = trimmed(store, source, incarnation).await.unwrap_or(0);
@@ -338,8 +339,9 @@ pub async fn trim(store: &Store, source: &str, retention: Duration) -> anyhow::R
             through = through.max(last + 1);
             store.inner.delete(&meta.location).await?;
             deleted += 1;
+            deleted_here += 1;
         }
-        if deleted > 0 {
+        if deleted_here > 0 {
             store
                 .put_object(
                     &trim_mark(source, incarnation),
@@ -573,5 +575,27 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.0, StatusCode::GONE);
+    }
+
+    #[tokio::test]
+    async fn trimming_one_incarnation_does_not_mark_a_newer_one() {
+        let store = Store::open("memory://").unwrap();
+        store
+            .put_feed("shard-0", 1, &[record(1, 10, &[])])
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        store
+            .put_feed("shard-0", 2, &[record(2, 20, &[])])
+            .await
+            .unwrap();
+        assert_eq!(
+            trim(&store, "shard-0", Duration::from_millis(200))
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(trimmed(&store, "shard-0", 1).await, Some(2));
+        assert_eq!(trimmed(&store, "shard-0", 2).await, None);
     }
 }

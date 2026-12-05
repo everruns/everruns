@@ -76,6 +76,32 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_releases_the_saved_internal_listener() {
+    let data = tempfile::tempdir().unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let mut first = start(config(data.path(), true, Auth::open()), host.clone())
+        .await
+        .unwrap();
+    let internal = std::fs::read_to_string(data.path().join("internal.addr")).unwrap();
+    first.shutdown().await;
+    drop(first);
+    let mut bound = None;
+    for _ in 0..50 {
+        if let Ok(listener) = tokio::net::TcpListener::bind(internal.trim()).await {
+            bound = Some(listener);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let bound = bound.expect("the old internal listener releases its port");
+    drop(bound);
+    let mut second = start(config(data.path(), true, Auth::open()), host)
+        .await
+        .unwrap();
+    second.shutdown().await;
+}
+
 struct Client {
     base: String,
     key: Option<String>,

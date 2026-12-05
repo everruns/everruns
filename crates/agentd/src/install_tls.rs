@@ -74,17 +74,31 @@ pub async fn serve(
     use hyper_util::rt::{TokioExecutor, TokioIo};
     use tower::ServiceExt;
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config(files)?));
+    // Limit both handshakes and established connections. A peer that never
+    // completes TLS must not retain a task and socket indefinitely.
+    let connections = Arc::new(tokio::sync::Semaphore::new(512));
     // Turn every route into its service once, not per request.
     let app: axum::Router = app.with_state(());
     loop {
+        let permit = connections.clone().acquire_owned().await?;
         let (tcp, peer) = listener.accept().await?;
         let acceptor = acceptor.clone();
         let app = app.clone();
         tokio::spawn(async move {
-            let tls = match acceptor.accept(tcp).await {
-                Ok(tls) => tls,
-                Err(error) => {
+            let _permit = permit;
+            let tls = match tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                acceptor.accept(tcp),
+            )
+            .await
+            {
+                Ok(Ok(tls)) => tls,
+                Ok(Err(error)) => {
                     tracing::debug!(%peer, %error, "TLS handshake failed");
+                    return;
+                }
+                Err(_) => {
+                    tracing::debug!(%peer, "TLS handshake timed out");
                     return;
                 }
             };

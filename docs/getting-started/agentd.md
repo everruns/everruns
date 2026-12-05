@@ -251,6 +251,12 @@ roles apart: a three-node Raft shard that keeps the sessions, executors that
 run turns, and gateways (`agentd gateway --install`) that serve this same
 API, all over one object store. On Kubernetes, `agentd k8s up --ha` does it:
 
+For a direct TLS listener, both `serve` and `gateway --install` accept
+`--tls-cert` and `--tls-key`. Add `--client-ca` to require client certificates;
+without it, keep API keys or JWKS configured. The public `serve` listener
+starts after its local shard is ready, and SIGTERM or SIGINT drains running
+turns for up to 30 seconds before stopping its listeners.
+
 ```bash
 kubectl create namespace agentd
 kubectl -n agentd create secret generic s3 \

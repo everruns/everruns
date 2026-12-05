@@ -236,6 +236,14 @@ enum Mode {
         /// control plane (`install.rs`; the nodes' `AGENTD_CONTROL_PLANE`).
         #[arg(long, env = "AGENTD_INSTALL")]
         install: bool,
+        /// PEM certificate chain and key: serve TLS.
+        #[arg(long, env = "AGENTD_TLS_CERT", requires = "tls_key")]
+        tls_cert: Option<PathBuf>,
+        #[arg(long, env = "AGENTD_TLS_KEY", requires = "tls_cert")]
+        tls_key: Option<PathBuf>,
+        /// PEM CA: require client certificates it signed (mTLS).
+        #[arg(long, env = "AGENTD_CLIENT_CA", requires = "tls_cert")]
+        client_ca: Option<PathBuf>,
         #[command(flatten)]
         options: InstallOptions,
     },
@@ -575,16 +583,30 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             topology,
             listen,
             install,
+            tls_cert,
+            tls_key,
+            client_ca,
             options,
         } => {
+            let tls = match (tls_cert, tls_key) {
+                (Some(cert), Some(key)) => Some(crate::install_tls::TlsFiles {
+                    cert,
+                    key,
+                    client_ca,
+                }),
+                _ => None,
+            };
             let gateway = Gateway::new(TopologySource { path: topology });
             let mut app = crate::gateway::router(gateway.clone());
             if install {
-                app = install_gateway(&gateway, &options)?;
+                app = install_gateway(&gateway, &options, tls.as_ref())?;
             }
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            tracing::info!(%listen, install, "gateway listening");
-            axum::serve(listener, app.into_make_service()).await?;
+            tracing::info!(%listen, install, tls = tls.is_some(), "gateway listening");
+            match tls {
+                Some(files) => crate::install_tls::serve(listener, app, &files).await?,
+                None => axum::serve(listener, app.into_make_service()).await?,
+            }
             Ok(())
         }
         Mode::Serve {
@@ -607,6 +629,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 }),
                 _ => None,
             };
+            let scheme = if tls.is_some() { "https" } else { "http" };
             let cfg = crate::serve::ServeConfig {
                 data,
                 listen,
@@ -619,18 +642,20 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 memory_budget_mb,
                 tls,
             };
-            let served = crate::serve::start(cfg, host).await?;
-            println!("agentd serving on http://{}", served.addr);
+            let mut served = crate::serve::start(cfg, host).await?;
+            println!("agentd serving on {scheme}://{}", served.addr);
             // SIGTERM too: in a container agentd is PID 1, which ignores a
             // signal it has no handler for, so `docker stop` would wait out
             // its grace period.
             let mut term =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
             tokio::select! {
-                result = served.wait() => result,
-                _ = tokio::signal::ctrl_c() => Ok(()),
-                _ = term.recv() => Ok(()),
-            }
+                result = served.wait() => return result,
+                _ = tokio::signal::ctrl_c() => {},
+                _ = term.recv() => {},
+            };
+            served.shutdown().await;
+            Ok(())
         }
         Mode::Push {
             dir,
@@ -655,14 +680,15 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
 fn install_gateway(
     gateway: &Arc<Gateway>,
     options: &InstallOptions,
+    tls: Option<&crate::install_tls::TlsFiles>,
 ) -> anyhow::Result<axum::Router> {
     let options = &options.clone().normalized();
     let dp_key = crate::executor::data_plane_key()?
         .ok_or_else(|| anyhow::anyhow!("an install's gateway needs AGENTD_DP_KEY"))?;
     let auth = options.auth(false)?;
     anyhow::ensure!(
-        auth.has_credentials(),
-        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file or AGENTD_JWKS_URL"
+        auth.has_credentials() || tls.is_some_and(|files| files.client_ca.is_some()),
+        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file, AGENTD_JWKS_URL or --client-ca"
     );
     let store = options
         .store
@@ -893,6 +919,9 @@ pub async fn serve_node_with(
     // that 7,000 streams reconnected to after a peer's kill (heap profile,
     // 2026-11-23). `into_make_service` builds it once.
     let server = tokio::spawn(async move { axum::serve(listener, app.into_make_service()).await });
+    // The parent is aborted when a standalone install stops. A detached
+    // server would keep its saved loopback address bound across a restart.
+    let _stop_server = AbortServerOnDrop(server.abort_handle());
     if !join && let Err(error) = node.bootstrap().await {
         // Decision: a node that can't form its shard stops serving too, so
         // it reads as down rather than as a member that never elects.
@@ -902,6 +931,14 @@ pub async fn serve_node_with(
     node.spawn_loops();
     server.await??;
     Ok(())
+}
+
+struct AbortServerOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortServerOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Raft's listener on `addr`, not yet tied to any runtime. Reusing the
