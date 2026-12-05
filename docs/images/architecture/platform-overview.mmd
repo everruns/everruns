@@ -4,20 +4,23 @@ graph LR
         App[Your App]
     end
 
-    subgraph Platform["Everruns Platform"]
-        CP[Control Plane]
-        Workers[Workers]
+    subgraph CP["Control Plane"]
+        API[API server + PostgreSQL]
+    end
+
+    subgraph DP["Data Plane (agentd)"]
+        Edge[Edge]
+        Shards[Shards]
+        Executors[Executors]
     end
 
     subgraph LLM["LLM Providers"]
         Providers[OpenAI / Anthropic / ...]
     end
 
-    subgraph Admin["Optional"]
-        UI[Management UI]
-    end
-
-    App -->|REST API / SSE| CP
-    CP <--> Workers
-    Workers --> Providers
-    UI -.->|Admin| CP
+    App -->|Manage| API
+    App -->|Sessions / SSE| Edge
+    Edge --> Shards
+    Executors <--> Shards
+    Executors --> Providers
+    API -.->|config push / usage feed| Shards
