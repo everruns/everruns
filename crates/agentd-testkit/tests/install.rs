@@ -450,3 +450,80 @@ async fn an_install_takes_only_its_keys_and_refuses_to_start_without_any() {
     let pushed = app.ready(Method::PUT, "/v1/agents/a", agent).await;
     assert_eq!(pushed["revision"], 1, "{pushed}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_gateway_keeps_group_secrets_after_admin_history_eviction() {
+    use reqwest::Method;
+
+    let (model_url, seen) = model_api().await;
+    let data = tempfile::tempdir().unwrap();
+    let served = start(
+        config(data.path(), true, Auth::open()),
+        Arc::new(everruns_agentd::StandardHost::new()),
+    )
+    .await
+    .unwrap();
+    let client = Client::new(&served, None);
+    client
+        .ready(
+            Method::PUT,
+            "/v1/agents/helper",
+            json!({
+                "name": "helper",
+                "instructions": "Answer.",
+                "model": { "provider": "Acme", "model": "acme-large" }
+            }),
+        )
+        .await;
+    client
+        .ready(
+            Method::PUT,
+            "/v1/groups/o1/secrets/acme-key",
+            json!({
+                "value": "key-of-the-group",
+                "bind": { "model": "Acme", "provider_type": "openai", "base_url": model_url, "api": "chat_completions" }
+            }),
+        )
+        .await;
+    for _ in 0..=everruns_agentd::control::COMMANDS_KEPT {
+        let (status, reply) = client
+            .call(Method::PUT, "/v1/groups/o1", Some(json!({ "limit": 8 })))
+            .await;
+        assert_eq!(status, 200, "{reply}");
+    }
+    // A new gateway has an empty enabled cache, as it does after a restart.
+    // The shard and its command history remain the same.
+    let gateway =
+        everruns_agentd::gateway::Gateway::new(everruns_agentd::cluster::TopologySource {
+            path: data.path().join("topology.json"),
+        });
+    let fresh = everruns_agentd::install::Install::new(
+        everruns_agentd::install::INSTALL,
+        Some("org".into()),
+        everruns_agentd::serve::dp_key(data.path()).unwrap(),
+        None,
+        Auth::open(),
+    );
+    fresh.ensure_group(&gateway, "o1").await.unwrap();
+    let created = client
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({ "agent_id": "helper", "labels": { "org": "o1" } }),
+        )
+        .await;
+    let session = created["id"].as_str().unwrap();
+    let (status, waited) = client
+        .call(
+            Method::POST,
+            &format!("/v1/sessions/{session}/messages?wait=true"),
+            Some(json!({ "text": "ping" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{waited}");
+    assert_eq!(waited["status"], "completed", "{waited}");
+    assert_eq!(
+        seen.lock().last().map(String::as_str),
+        Some("Bearer key-of-the-group")
+    );
+}

@@ -108,6 +108,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   run on their allowance and then wait (`Grants` model).
 - Config changes apply in order; a running turn keeps the agent revision it
   started on.
+- A group's data key remains the one that sealed its secrets across gateway
+  restarts and admin command history eviction. Re-enabling a group does not
+  replace that key.
 - A rebuilt shard is a new incarnation: nothing from the lost one (a late
   feed batch, a stale executor, an old move message) is accepted after it.
 
