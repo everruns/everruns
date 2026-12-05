@@ -23,6 +23,12 @@
 //! - A message the platform admits on the session's behalf (a schedule's
 //!   run, a task wake) acts as the last person who wrote, as v1 copies the
 //!   previous turn's record. One recorded before anyone wrote has none.
+//! - A message the session itself sends to a child it started (a thread's
+//!   assignment, a relay, a subagent's task) acts as the person behind the
+//!   sender's own turn, else the last person who wrote to it
+//!   ([`Senders::relayed`]), as a v1 worker's `create_message` runs as the
+//!   turn's person. Without it a thread's turns act as no one and its
+//!   platform tools refuse every call.
 //! - The record keeps the latest [`KEPT`] messages: a person's turn is
 //!   recent when its tools run. An older one acts as no one (fail closed).
 
@@ -73,6 +79,13 @@ impl Senders {
             .map(|(_, user)| user.as_str())
     }
 
+    /// Who a message this session sends to its child acts as: the person
+    /// behind `turn` (the sender's open turn's input message), else the
+    /// last person who wrote here.
+    pub fn relayed(&self, turn: Option<MessageId>) -> Option<&str> {
+        turn.and_then(|turn| self.of(turn)).or(self.last.as_deref())
+    }
+
     fn keep(&mut self, message: MessageId, user: String) {
         if self.of(message).is_some() {
             return;
@@ -104,6 +117,25 @@ mod tests {
         senders.inherit(wake);
         assert_eq!(senders.of(wake), Some("user-b"));
         assert_eq!(senders.of(MessageId::new()), None, "unknown: no one");
+    }
+
+    #[test]
+    fn a_relay_acts_as_the_turns_person_else_the_last() {
+        let mut senders = Senders::default();
+        assert_eq!(senders.relayed(None), None, "no one wrote: no one");
+        assert_eq!(senders.relayed(Some(MessageId::new())), None);
+
+        let a = MessageId::new();
+        senders.record(a, "user-a".into());
+        let b = MessageId::new();
+        senders.record(b, "user-b".into());
+        assert_eq!(senders.relayed(Some(a)), Some("user-a"), "the turn's own");
+        assert_eq!(senders.relayed(None), Some("user-b"), "outside a turn");
+        assert_eq!(
+            senders.relayed(Some(MessageId::new())),
+            Some("user-b"),
+            "a turn of no one's message"
+        );
     }
 
     #[test]

@@ -788,8 +788,28 @@ impl PlatformStore for ShardPlatformStore {
 
     async fn send_message(&self, session_id: SessionId, content: &str) -> Result<()> {
         self.own(session_id).await?;
+        // The child's turn acts as the person behind this session's turn
+        // (`senders.rs`), as v1's `create_message` does: a thread's
+        // platform tools otherwise refuse every call.
+        let sender = self
+            .port
+            .read(self.parent, |s| {
+                s.platform
+                    .senders
+                    .relayed(s.turn_input())
+                    .map(str::to_owned)
+            })
+            .await
+            .ok()
+            .flatten();
         self.gateway
-            .admit(session_id, content.to_owned(), Some(MessageId::new()))
+            .admit_from(
+                session_id,
+                content.to_owned(),
+                Vec::new(),
+                Some(MessageId::new()),
+                sender,
+            )
             .await
             .map(|_| ())
             .map_err(api)
