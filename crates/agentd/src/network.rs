@@ -129,6 +129,8 @@ impl Peer {
                 }
             })?;
         let result: Result<Resp, RaftError<NodeId, E>> = response
+            .error_for_status()
+            .map_err(|error| RPCError::Network(NetworkError::new(&error)))?
             .json()
             .await
             .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
@@ -207,6 +209,8 @@ impl RaftNetwork<TypeConfig> for Peer {
             InstallSnapshotResponse<NodeId>,
             RaftError<NodeId, InstallSnapshotError>,
         > = response
+            .error_for_status()
+            .map_err(|error| RPCError::Network(NetworkError::new(&error)))?
             .json()
             .await
             .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
@@ -373,7 +377,45 @@ async fn snapshot(
 
 #[cfg(test)]
 mod tests {
-    use super::raft_addr;
+    use super::*;
+
+    #[derive(Debug, serde::Deserialize)]
+    struct TestError;
+
+    impl std::fmt::Display for TestError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("remote error")
+        }
+    }
+
+    impl std::error::Error for TestError {}
+
+    #[tokio::test]
+    async fn raft_http_failure_is_a_network_error_with_its_status() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new().route(
+            "/raft/test",
+            axum::routing::post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let peer = Peer {
+            http: reqwest::Client::new(),
+            target: 1,
+            addr: addr.to_string(),
+        };
+        let error = peer
+            .call::<_, serde_json::Value, TestError>(
+                "test",
+                &serde_json::json!({}),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, RPCError::Network(_)), "{error}");
+        assert!(error.to_string().contains("503"), "{error}");
+        server.abort();
+    }
 
     #[test]
     fn raft_listens_at_an_offset_from_the_node_port() {

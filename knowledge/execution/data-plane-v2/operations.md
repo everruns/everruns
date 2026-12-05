@@ -87,6 +87,8 @@ append one heartbeat interval (300 ms) and a vote 1.5 s. Nodes serve Raft on the
 and threads (`--raft-port-offset`, deployed as port 7001 beside 7000; every member of a shard must
 use the same offset), so client load does not delay it. A stall that lasts means the host is
 oversubscribed: give the shards more CPU or move shards to another host.
+Non-success Raft HTTP responses surface as network errors with their status;
+they do not appear as JSON decode failures.
 
 ## A node that rejoins far behind
 
