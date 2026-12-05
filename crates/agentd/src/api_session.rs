@@ -216,6 +216,11 @@ async fn cancel_turn(
     Json(body): Json<CancelTurn>,
 ) -> Result<Json<ShardReply>, ApiError> {
     let id = parse(&session)?;
+    // The gateway can send this to any replica. A follower must see the
+    // admitted turn before deciding there is nothing to cancel.
+    crate::api_files::read_barrier(&node)
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
     let input =
         match crate::api::lookup(&node, id, |s| s.authority.open.and(s.authority.open_input)) {
             Lookup::Here(input) => input,

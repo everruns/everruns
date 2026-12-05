@@ -90,7 +90,7 @@ async fn a_cancel_reaches_a_turn_on_an_executor() {
 async fn current_turn_cancel_uses_the_shards_open_input() {
     let mut fleet = Fleet::start().await;
     fleet.executor(1);
-    let session = fleet.create("slow").await;
+    let session = fleet.create("cancel-slow").await;
     fleet.say(&session, "go").await;
     let holder = fleet.held(&session).await;
     assert!(holder >= EXECUTOR_IDS, "held by an executor, not a node");
