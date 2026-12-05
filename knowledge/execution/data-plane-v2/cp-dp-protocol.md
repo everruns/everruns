@@ -51,6 +51,10 @@ Served by the data plane, called by the control plane:
 | `DELETE /dp/v1/orgs/{org}` | `{ command_id }` → `CommandAck` | Tombstone now; bytes removed by the explicit deletion job |
 | `GET /dp/v1/orgs/{org}/commands/{command_id}` | → `CommandStatus` | Progress of long commands |
 
+For config push and session creation, a non-success response includes the
+data plane's bounded error body in the control plane error so operators can
+distinguish a rejected command from a transport failure.
+
 Served by the control plane, called by the data plane:
 
 | Method and path | Body → reply | Notes |
