@@ -67,6 +67,7 @@ mod request_config;
 mod request_controls;
 mod request_messages;
 mod restore_history;
+pub(super) mod send_reminder;
 mod stream_state;
 mod summary_outcome;
 mod tool_changes;
@@ -178,18 +179,8 @@ impl ReasonAtom {
         prior: partial_recovery::PriorStream,
     ) -> Result<ReasonResult> {
         let prior_usage = assembled.cumulative_usage();
-        // Transport demand is resolved from host/session defaults and the
-        // triggering input, never inferred from whether an SSE socket is open.
-        let output_streaming = assembled
-            .messages
-            .iter()
-            .find(|message| message.id == context.input_message_id)
-            .and_then(|message| message.controls.as_ref())
-            .and_then(|controls| controls.hints.as_ref())
-            .and_then(|hints| hints.get("output_streaming"))
-            .and_then(serde_json::Value::as_bool)
-            .or(assembled.snapshot.output_streaming)
-            .unwrap_or(!assembled.turn_agent.communication.is_explicit());
+        let output_streaming =
+            request_controls::output_streaming(&assembled, context.input_message_id);
         let mut messages = transcript::order_native_results(assembled.messages);
         let mut message_source_sequence = assembled.message_source_sequence;
         let assembled_message_floor = assembled.message_floor;
@@ -206,6 +197,7 @@ impl ReasonAtom {
         let compaction_policy = assembled.compaction_policy;
         let resolved_capability_configs = assembled.resolved_capability_configs;
         let truncation_gate = truncation_gate::Gate::new(&resolved_capability_configs, &messages);
+        let reminder = send_reminder::Gate::new(&messages);
         let mut reduction_telemetry = assembled.reduction_telemetry;
         let mut turn_agent = assembled.turn_agent;
         if let Some(registry) = self.session_task_registry.as_deref() {
@@ -477,7 +469,8 @@ impl ReasonAtom {
                         )
                     }),
             );
-        context_messages = truncation_gate::insert_notes(context_messages);
+        context_messages =
+            send_reminder::insert_notes(truncation_gate::insert_notes(context_messages));
 
         // 9c. Dynamic facts after each answered input, then the turn-limit notice (see `facts`).
         let render_facts = |at| {
@@ -1912,6 +1905,8 @@ impl ReasonAtom {
             response_id.as_deref(),
         );
         truncation.stamp(&mut metadata);
+        let send_reminder =
+            reminder.due(explicit_communication, &finalized_tool_calls, &mut metadata);
         if had_tool_baseline && llm_config.tool_baseline.is_none() {
             tool_changes.restart_epoch(&llm_config.tools, &turn_agent.system_prompt);
         }
@@ -2030,10 +2025,11 @@ impl ReasonAtom {
             usage,
             output_message_id: Some(output_message_id),
             time_to_first_token_ms,
-            // A retry must not chain onto a response that ended mid-call.
-            response_id: response_id.filter(|_| !truncation.retries()),
+            // A retry must not chain onto a cut-off response or skip the reminder note.
+            response_id: response_id.filter(|_| !truncation.retries() && !send_reminder),
             finish_reason,
             truncation_retry: truncation.retries(),
+            send_reminder,
             locale: resolved_locale,
             network_access: turn_agent.network_access.clone(),
             parallel_tool_calls: turn_agent.parallel_tool_calls,

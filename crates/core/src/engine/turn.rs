@@ -464,7 +464,12 @@ pub fn plan_after_reason(
     // response id is already cleared, so the retry does not chain onto the
     // cut-off response.
     let retry_truncation = reason_result.success && reason_result.truncation_retry;
-    if (retry_truncation || (reason_result.success && pending_user_message_count > 0))
+    // An explicit agent answered a person only in notes: one more generation,
+    // with a reminder to send it (`reason::send_reminder`).
+    let remind_to_send = reason_result.success && reason_result.send_reminder;
+    if (retry_truncation
+        || remind_to_send
+        || (reason_result.success && pending_user_message_count > 0))
         && !max_turn_requests_reached
     {
         if pending_user_message_count > 1 {

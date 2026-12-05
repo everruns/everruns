@@ -73,6 +73,9 @@ pub(crate) enum CommitClass {
     ///   read, a steered input and the lease release commit it first. An
     ///   answer that calls tools stays a barrier, so no tool runs on a
     ///   decision the log may still lose.
+    ///   An answer the turn reasons on from (a truncation retry or an
+    ///   explicit agent's send reminder, `engine::answer_continues_turn`)
+    ///   is a barrier too: the next step reads it back.
     ///
     /// `turn.started`, inputs, tool events and terminal events stay
     /// barriers. A terminal event is never held: an epoch that ends without
@@ -109,7 +112,11 @@ impl CommitClass {
             return Self::Barrier;
         }
         if let EventData::OutputMessageCompleted(data) = &request.data {
-            return if data.message.has_tool_calls() {
+            // An answer the turn reasons on from (truncation retry, send
+            // reminder) is read back by the next step, so it cannot wait.
+            return if data.message.has_tool_calls()
+                || crate::engine::answer_continues_turn(&data.message)
+            {
                 Self::Barrier
             } else {
                 Self::Held
