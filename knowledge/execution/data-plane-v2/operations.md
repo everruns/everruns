@@ -47,6 +47,9 @@ A node past its container's memory limit is killed, and catching up after the re
 memory still, so a shard takes on less work before that (`pressure.rs`). Each node measures its
 resident set against its limit (`--memory-limit-mb`, else the container's) and asks the shard's
 other members for theirs every second; the worst node decides for the shard:
+On cgroup v2, the limit is the tightest `memory.max` from the process's own
+cgroup up to the root. The pressure loop and node usage API use that same
+limit, including when the container is nested beneath another memory limit.
 
 | Level | At | The shard |
 |---|---|---|
