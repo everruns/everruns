@@ -189,6 +189,29 @@ fn a_call_appends_only_after_its_turn_parked() {
 }
 
 #[test]
+fn an_expired_call_cannot_append_an_event() {
+    let (mut state, session) = held();
+    detach(&mut state, session, "call-1");
+    park(&mut state, session);
+    let before = state.sessions[&session].last_sequence();
+    let event = CallOp::Event {
+        call: "call-1".into(),
+        holder: "runner".into(),
+        event_id: EventId::new(),
+        request: Box::new(EventRequest::new(
+            session,
+            EventContext::default(),
+            everruns_core::events::TurnCompletedData::default(),
+        )),
+    };
+    assert!(matches!(
+        call(&mut state, session, event, NOW + 30_000),
+        Response::Rejected { .. }
+    ));
+    assert_eq!(state.sessions[&session].last_sequence(), before);
+}
+
+#[test]
 fn a_call_detaches_only_while_its_turn_runs() {
     let (mut state, session) = held();
     park(&mut state, session);

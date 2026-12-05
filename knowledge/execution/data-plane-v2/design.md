@@ -1886,8 +1886,9 @@ there (`POST /dp/v1/orgs/{org}/sessions/{id}/messages`, under the
 trigger's origin, idempotent per dispatch). A long tool call detaches
 (`crates/agentd/src/detach.rs`, after 5 minutes by default): its record
 moves into the session's authority, the turn parks and frees its executor,
-the call's events append once the turn parked, and its result resumes the
-turn; an executor that dies stops renewing the record, and once it
+the call's events append once the turn parked and only while its record is
+unexpired, and its result resumes the turn; an executor that dies stops
+renewing the record, and once it
 expires (30 s) another executor resumes the turn. Input that arrives
 meanwhile waits and joins the resumed turn, as on v1. Subagents
 (`crates/agentd/src/subagents.rs`) are sessions of the parent's own agent,
