@@ -146,6 +146,11 @@ pub struct ControlLink {
     /// Tenants with a request in flight, and when refused ones last asked.
     asking: Mutex<BTreeSet<String>>,
     refused_at: Mutex<BTreeMap<String, Instant>>,
+    /// The `used_micros` each grant last reported to the control plane, by
+    /// (tenant, grant id): an idle tenant whose usage moved past it settles
+    /// again, so the group's spend shows recorded usage after its turns
+    /// instead of the whole reservation until the grant closes.
+    reported: Mutex<BTreeMap<(String, String), i64>>,
     /// A feed delivery is in flight.
     delivering: std::sync::atomic::AtomicBool,
 }
@@ -386,6 +391,7 @@ impl Node {
             .collect();
         let mut asking = self.control.asking.lock();
         let mut refused_at = self.control.refused_at.lock();
+        let reported = self.control.reported.lock();
         let mut out = Vec::new();
         let tenants: BTreeSet<&str> = busy
             .iter()
@@ -400,6 +406,13 @@ impl Node {
             let closable = allowance.is_some_and(|a| a.settlements(now).iter().any(|s| s.closed));
             let low = busy.contains(tenant)
                 && allowance.is_none_or(|a| a.spendable(now) < cp.want_micros / 4);
+            let unsettled = !busy.contains(tenant)
+                && allowance.is_some_and(|a| {
+                    a.settlements(now).iter().any(|s| {
+                        let key = (tenant.to_owned(), s.grant_id.clone());
+                        reported.get(&key).copied().unwrap_or(0) != s.used_micros
+                    })
+                });
             let refused = allowance.is_some_and(|a| a.refused.is_some());
             if refused
                 && !closable
@@ -409,7 +422,7 @@ impl Node {
             {
                 continue;
             }
-            if low || closable {
+            if low || closable || unsettled {
                 if refused {
                     refused_at.insert(tenant.to_owned(), Instant::now());
                 }
@@ -468,6 +481,17 @@ impl Node {
                 },
             )
         });
+        {
+            let mut reported = self.control.reported.lock();
+            for s in &settlements {
+                let key = (tenant.to_owned(), s.grant_id.clone());
+                if s.closed {
+                    reported.remove(&key);
+                } else {
+                    reported.insert(key, s.used_micros);
+                }
+            }
+        }
         let refused = match (&granted, body.want_micros) {
             (None, want) if want > 0 => Some(grant.reason.unwrap_or_else(|| "exhausted".into())),
             _ => None,

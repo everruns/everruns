@@ -257,15 +257,32 @@ pub async fn read(
             }
         }
     }
-    // Per shard in order; across shards by time.
+    // Per shard in its own order (index, ordinal), whatever the records'
+    // times: one apply's records carry the times of different events, so an
+    // `Events` pointer can be older than the `Usage` record before it.
+    // Across shards, by time: merge the shards' runs by each run's next
+    // record. Sorting by time alone and skipping what fell behind its
+    // shard's position dropped such records.
     found.sort_by(|a, b| {
-        a.2.at_unix_ms
-            .cmp(&b.2.at_unix_ms)
-            .then_with(|| a.0.cmp(&b.0))
-            .then_with(|| (a.1, a.2.index, a.2.ordinal).cmp(&(b.1, b.2.index, b.2.ordinal)))
+        (&a.0, a.1, a.2.index, a.2.ordinal).cmp(&(&b.0, b.1, b.2.index, b.2.ordinal))
     });
-    // A shard's records must come in its own order whatever their times: a
-    // shard's clock only moves forward, but keep the order exact.
+    let mut runs: Vec<std::collections::VecDeque<(String, u64, FeedRecord)>> = Vec::new();
+    for item in found {
+        match runs.last_mut() {
+            Some(run) if run.back().is_some_and(|last| last.0 == item.0) => run.push_back(item),
+            _ => runs.push(std::collections::VecDeque::from([item])),
+        }
+    }
+    let mut found = Vec::new();
+    while let Some(next) = runs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, run)| run.front().map(|r| (i, r.2.at_unix_ms, r.0.clone())))
+        .min_by(|a, b| (a.1, &a.2).cmp(&(b.1, &b.2)))
+        .map(|(i, _, _)| i)
+    {
+        found.extend(runs[next].pop_front());
+    }
     let mut out = Vec::new();
     for (source, incarnation, record) in found {
         if out.len() >= limit {
