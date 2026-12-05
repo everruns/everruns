@@ -203,7 +203,30 @@ pub struct Swept {
     pub skipped: Option<String>,
 }
 
+enum ListedRefs {
+    Named(Vec<PackId>),
+    Thinned,
+    Missing,
+}
+
 impl Store {
+    // THREAT[TM-DOS-058]: concurrent thinning must not stop pack collection.
+    /// A sidecar listed earlier can disappear while `put_snapshot` thins its
+    /// snapshot. Only ignore that absence once the snapshot is gone too.
+    async fn listed_pack_refs(&self, snapshot: &Path, sidecar: Path) -> anyhow::Result<ListedRefs> {
+        match self.get(sidecar).await {
+            Ok(bytes) => Ok(ListedRefs::Named(serde_json::from_slice(&bytes)?)),
+            Err(error) if crate::store::is_not_found(&error) => {
+                match self.inner.head(snapshot).await {
+                    Err(object_store::Error::NotFound { .. }) => Ok(ListedRefs::Thinned),
+                    Ok(_) => Ok(ListedRefs::Missing),
+                    Err(error) => Err(error.into()),
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub(crate) fn pack_key(&self, id: PackId) -> Path {
         self.key(&format!(
             "packs/{}/i{}/{}-{}.pack",
@@ -308,8 +331,16 @@ impl Store {
                         ..Default::default()
                     });
                 }
-                let named: Vec<PackId> = serde_json::from_slice(&self.get(sidecar).await?)?;
-                live.extend(named);
+                match self.listed_pack_refs(&copy.key, sidecar).await? {
+                    ListedRefs::Named(named) => live.extend(named),
+                    ListedRefs::Thinned => continue,
+                    ListedRefs::Missing => {
+                        return Ok(Swept {
+                            skipped: Some(format!("{} has no pack refs", copy.key)),
+                            ..Default::default()
+                        });
+                    }
+                }
             }
         }
         let pins: Vec<_> = self

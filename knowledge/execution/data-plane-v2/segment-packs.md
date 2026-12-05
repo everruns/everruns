@@ -30,7 +30,10 @@ What was built differs from the proposal below in three places:
   needs no internal API: a pack an old state still names is in every kept
   snapshot since, and a restore pins what it brought back
   (`packs-pinned/`) for a window plus the grace. A snapshot without a
-  sidecar that is newer than the oldest pack stops the sweep.
+  sidecar that is newer than the oldest pack stops the sweep. If a sidecar
+  disappears after the sweep listed it, the sweep skips that copy only after
+  confirming its snapshot was thinned too; a live snapshot without its
+  sidecar still stops deletion.
 - **No repack yet.** Dead space costs storage, not requests; it comes after
   the request count is measured at goal pace.
 - **Pack IDs are restart-safe.** The per-process stamp starts from a random
