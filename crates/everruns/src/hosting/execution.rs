@@ -47,7 +47,9 @@ pub(crate) async fn run(
     let state = HookRunState::durable(agent.lifecycle_hooks(), epoch.clone());
     let handle = engine.resume_hosted(session).await?;
     let environment = if activation.binding.environment.is_some() {
-        engine.hosted_environment(session).await?
+        engine
+            .hosted_environment_for_epoch(session, Some(activation.actor.fence))
+            .await?
     } else {
         agent
             .default_session_environment(session)
@@ -61,7 +63,13 @@ pub(crate) async fn run(
     }
     let backends = engine
         .profile()?
-        .prepare_activation(engine, session, &environment, backends)
+        .prepare_activation_for_epoch(
+            engine,
+            session,
+            activation.actor.fence,
+            &environment,
+            backends,
+        )
         .await?;
     let live = engine.hosted_live_controls(session).await?;
     let event_sink: Arc<dyn everruns_core::host::events::EventSink> = match epoch.live_deltas() {

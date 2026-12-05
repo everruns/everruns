@@ -1289,6 +1289,8 @@ found:
   file store (`hosting_files.rs`), because Engine keys files by workspace
   id: one shared workspace made every session's files look foreign. The
   host grants the workspace read and write; the default policy is read only.
+  Tool writes capture their activation's epoch fence and fail closed when
+  no fence was claimed; API writes remain unfenced gateway operations.
 - **Fleet and chaos with executors** (`scripts/agentd/fleet.py up
   --executors N`, `chaos.py --executors 2 --executor-kills 10`): 2 shards,
   200 sessions of 3 tool turns, 8 node kills (one of a leader), 10
@@ -2261,7 +2263,8 @@ as workspace blobs do. The executor runs SQLite on a local working copy,
 brought to the index before each call, with the executor, authorizer and
 limits every host shares (`everruns::database`); the index also holds the
 database count and the session's total size. Executors commit under their
-epoch, the Databases API (`/v1/sessions/{id}/databases`, now served by the
+activation's captured epoch and fail closed without one; the Databases API
+(`/v1/sessions/{id}/databases`, now served by the
 shard) unfenced as the gateway (`crates/agentd/src/sqldb.rs`,
 `crates/agentd/src/hosting_sqldb.rs`). Not carried yet: a fork's copy of the
 parent's databases.
