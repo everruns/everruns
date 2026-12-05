@@ -906,7 +906,7 @@ impl ShardState {
                 if state.placement != Placement::Live {
                     return Response::Frozen;
                 }
-                let same = definitions::key(&definition) == definitions::key(&state.definition);
+                let same = definition == *state.definition;
                 state.next_definition = (!same).then_some(definition);
                 Response::Value {
                     value: serde_json::json!({ "next_turn": !same }),

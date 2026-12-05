@@ -10,18 +10,19 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
+use sha2::Digest;
 
 static TABLE: parking_lot::Mutex<Option<HashMap<String, Weak<Value>>>> =
     parking_lot::Mutex::new(None);
 
-/// A stable key for `definition`: FNV-1a of its JSON (maps serialize
-/// in key order, so equal definitions have equal JSON).
+/// A stable content key for `definition`. Maps serialize in key order, so
+/// equal definitions have equal JSON. Older snapshot keys remain readable:
+/// snapshot references are resolved against the keys stored in that snapshot.
+// THREAT[TM-TENANT-027]: a digest collision must not substitute an agent.
 pub fn key(definition: &Value) -> String {
     let json = serde_json::to_vec(definition).unwrap_or_default();
-    let hash = json.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{hash:016x}-{}", json.len())
+    let digest = sha2::Sha256::digest(&json);
+    format!("{}-{}", hex::encode(digest), json.len())
 }
 
 /// The definition interned under `key`, while any session holds it.
@@ -37,7 +38,9 @@ pub fn intern(definition: Value) -> Arc<Value> {
     let key = key(&definition);
     let mut guard = TABLE.lock();
     let table = guard.get_or_insert_with(HashMap::new);
-    if let Some(shared) = table.get(&key).and_then(Weak::upgrade) {
+    if let Some(shared) = table.get(&key).and_then(Weak::upgrade)
+        && *shared == definition
+    {
         return shared;
     }
     if table.len() > 1024 {
@@ -54,4 +57,22 @@ pub fn serialize<S: Serializer>(value: &Arc<Value>, s: S) -> Result<S::Ok, S::Er
 
 pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Value>, D::Error> {
     Ok(intern(Value::deserialize(d)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn definition_key_uses_full_digest_and_interning_keeps_distinct_values() {
+        let first = serde_json::json!({"name": "a"});
+        let second = serde_json::json!({"name": "b"});
+        assert_eq!(key(&first).split('-').next().unwrap().len(), 64);
+        assert_ne!(key(&first), key(&second));
+        let first = intern(first);
+        let same = intern(serde_json::json!({"name": "a"}));
+        let second = intern(second);
+        assert!(Arc::ptr_eq(&first, &same));
+        assert!(!Arc::ptr_eq(&first, &second));
+    }
 }

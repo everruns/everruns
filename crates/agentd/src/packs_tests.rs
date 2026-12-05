@@ -277,3 +277,38 @@ async fn a_snapshot_without_its_pack_refs_stops_the_sweep() {
     assert_eq!(swept.deleted, 0);
     assert!(store.load(session, &[orphan], 1, 5).await.is_ok());
 }
+
+#[tokio::test]
+async fn a_listed_sidecar_missing_during_thinning_is_safe_only_after_snapshot_deletion() {
+    let store = Store::open("memory://").unwrap();
+    let snapshot = store.key("shards/0/snapshots/i0-n10-t1-old.snap");
+    let sidecar = store.pack_refs_key(0, &snapshot);
+    store
+        .inner
+        .put(&snapshot, bytes::Bytes::from_static(b"{}").into())
+        .await
+        .unwrap();
+    store
+        .inner
+        .put(&sidecar, bytes::Bytes::from_static(b"[]").into())
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.listed_pack_refs(&snapshot, sidecar.clone()).await.unwrap(),
+        ListedRefs::Named(ref refs) if refs.is_empty()
+    ));
+
+    store.inner.delete(&sidecar).await.unwrap();
+    assert!(matches!(
+        store
+            .listed_pack_refs(&snapshot, sidecar.clone())
+            .await
+            .unwrap(),
+        ListedRefs::Missing
+    ));
+    store.inner.delete(&snapshot).await.unwrap();
+    assert!(matches!(
+        store.listed_pack_refs(&snapshot, sidecar).await.unwrap(),
+        ListedRefs::Thinned
+    ));
+}
