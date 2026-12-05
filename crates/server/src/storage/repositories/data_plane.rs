@@ -632,6 +632,19 @@ impl Database {
         Ok(())
     }
 
+    /// A session marked as being created on its data plane that the data
+    /// plane refused: the mark stays (records are never purged), saying so.
+    pub async fn dp_mark_session_not_created(&self, session_id: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE dp_session_summaries SET status = 'not_created', updated_at = now()
+              WHERE session_id = $1 AND session_version < 0",
+        )
+        .bind(session_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Store a summary unless a newer one is stored.
     pub async fn dp_upsert_session_summary(&self, s: DpSessionSummary<'_>) -> Result<()> {
         sqlx::query(
@@ -784,8 +797,12 @@ impl Database {
             return Ok(ReturnToV1::NotOnDataPlane);
         };
         let sessions: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM dp_session_summaries WHERE org_id = $1")
-                .bind(org_id)
+            // A session the data plane refused to create never ran there.
+            sqlx::query_scalar(
+                "SELECT count(*) FROM dp_session_summaries
+                  WHERE org_id = $1 AND status <> 'not_created'",
+            )
+            .bind(org_id)
                 .fetch_one(&mut *tx)
                 .await?;
         if sessions > 0 {
