@@ -2,6 +2,12 @@
 
 ## 2026-12-05
 
+- Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
+  to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and
+  GHSA-qm7q-q8h9-jg8q. Same shape as the earlier apps/ui fix; the advisory alone
+  does not prove app reachability. See
+  [maintenance](project/maintenance.md).
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) measures
   memory pressure and reports node limits from the process's own cgroup v2
   hierarchy; RSS converts pages using the host page size.
