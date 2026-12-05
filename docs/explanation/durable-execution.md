@@ -1,6 +1,6 @@
 ---
 title: Durable execution
-description: "Why Everruns commits every step of agent execution to a replicated session log before acting on it, and runs each session as an actor: the guarantees that gives, and the trade-offs."
+description: "Why Everruns commits every step of a turn to a replicated session log before acting on it: the guarantees that gives, and the trade-offs."
 sidebar:
   order: 4
 ---

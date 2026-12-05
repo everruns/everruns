@@ -1,6 +1,6 @@
 ---
 title: Physical Architecture
-description: The physical components that make up an Everruns deployment, the API server, agentd, PostgreSQL, the object store, NATS, Valkey and the reverse proxy, and how they fit together.
+description: The components of an Everruns deployment, the API server, agentd, PostgreSQL, the object store, NATS, Valkey and the reverse proxy, and how they fit together.
 sidebar:
   order: 25
 ---

@@ -1,6 +1,6 @@
 ---
 title: Architecture
-description: How Everruns is structured, a control plane for configuration and an agentd data plane that runs sessions, and the design choices behind the API-first, headless approach.
+description: How Everruns is structured, a control plane for configuration and an agentd data plane that runs sessions, and why it is API-first and headless.
 sidebar:
   order: 3
 ---
