@@ -187,6 +187,8 @@ cluster traffic.
 logs provider names as it pushes them as install secrets; an explicit
 `--env-secrets=false` or `AGENTD_ENV_SECRETS=false` disables this. Authenticated
 installs continue to require `--env-secrets` to enable environment keys.
+The public `/metrics` route forwards the node's Prometheus metrics from its
+private listener under the same install authentication; `/health` stays open.
 The public listener starts only after the local shard elects and the install's
 group is enabled. TLS installations limit active connections to 512 and close
 handshakes that take more than 10 s; `gateway --install` supports the same

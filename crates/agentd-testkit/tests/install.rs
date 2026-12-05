@@ -466,12 +466,20 @@ async fn an_install_takes_only_its_keys_and_refuses_to_start_without_any() {
     let anonymous = Client::new(&served, None);
     let (status, _) = anonymous.call(Method::GET, "/v1/agents", None).await;
     assert_eq!(status, 401);
+    let (status, _) = anonymous.call(Method::GET, "/metrics", None).await;
+    assert_eq!(status, 401, "metrics require install auth");
     let (status, _) = anonymous.call(Method::GET, "/health", None).await;
     assert_eq!(status, 200, "health stays open");
     let wrong = Client::new(&served, Some("not-the-key-at-all-not-at-all"));
     let (status, _) = wrong.call(Method::GET, "/v1/agents", None).await;
     assert_eq!(status, 401);
     let app = Client::new(&served, Some("0123456789abcdef0123456789"));
+    let (status, metrics) = app.call(Method::GET, "/metrics", None).await;
+    assert_eq!(status, 200, "{metrics}");
+    assert!(
+        metrics.as_str().unwrap().contains("agentd_shard_"),
+        "{metrics}"
+    );
     let agent =
         json!({ "name": "a", "instructions": "x", "model": { "provider": "p", "model": "m" } });
     let pushed = app.ready(Method::PUT, "/v1/agents/a", agent).await;

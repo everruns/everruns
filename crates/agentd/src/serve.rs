@@ -155,6 +155,40 @@ async fn internal_listener(data: &Path) -> anyhow::Result<tokio::net::TcpListene
     Ok(listener)
 }
 
+/// The public metrics route is behind the install's normal API auth. Only
+/// metrics are forwarded from the node's private loopback listener.
+async fn public_metrics(
+    http: reqwest::Client,
+    internal_addr: SocketAddr,
+) -> axum::response::Response {
+    use axum::body::Body;
+    use axum::http::{StatusCode, header};
+    use axum::response::{IntoResponse, Response};
+
+    let reply = match http
+        .get(format!("http://{internal_addr}/metrics"))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+    {
+        Ok(reply) => reply,
+        Err(error) => {
+            tracing::warn!(%error, "standalone internal metrics unavailable");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let status = reply.status();
+    let content_type = reply.headers().get(header::CONTENT_TYPE).cloned();
+    let mut response = Response::new(Body::from_stream(reply.bytes_stream()));
+    *response.status_mut() = status;
+    if let Some(content_type) = content_type {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, content_type);
+    }
+    response
+}
+
 /// Start an install; it runs until [`Served`] is dropped or stopped.
 pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Served> {
     if cfg.dev {
@@ -292,8 +326,16 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             anyhow::bail!("standalone shard stopped during startup");
         }
     }
+    let metrics_http = gateway.http.clone();
     let app = crate::gateway::router(gateway.clone())
         .route("/health", axum::routing::get(|| async { "ok" }))
+        .route(
+            "/metrics",
+            axum::routing::get(move || {
+                let http = metrics_http.clone();
+                async move { public_metrics(http, internal_addr).await }
+            }),
+        )
         .layer(axum::middleware::from_fn_with_state(
             auth,
             crate::install_auth::check,
