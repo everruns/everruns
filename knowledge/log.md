@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+- Preserve driver request and history-summary policy through the opt-in
+  [logical call observer](operations/observability.md#logical-provider-call-attribution),
+  and keep summary attribution separate from arbitrary request metadata.
+
 - [Daytona execution](runtime-resources/session-sandbox.md) now gates the
   entire command on a valid working directory and keeps shell syntax within the
   per-call wrapper. See [threat model](security/threat-model.md).

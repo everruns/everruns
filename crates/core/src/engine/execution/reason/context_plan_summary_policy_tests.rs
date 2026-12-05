@@ -42,6 +42,15 @@ async fn request_local_overflow_summary_supports_models_without_temperature() {
     );
     source.temperature = Some(0.8);
     source.max_tokens = Some(9999);
+    source
+        .metadata
+        .insert("session_id".into(), "session_example".into());
+    source
+        .metadata
+        .insert("eval_case_id".into(), "case_example".into());
+    source
+        .metadata
+        .insert("secret_context".into(), "must-not-copy".into());
     let mut wire: Vec<_> = journal
         .0
         .iter()
@@ -84,6 +93,13 @@ async fn request_local_overflow_summary_supports_models_without_temperature() {
     assert!(summary.driver_options.is_empty());
     assert!(summary.tools.is_empty());
     assert!(summary.temperature.is_none());
+    assert_eq!(summary.metadata.get("session_id").map(String::as_str), Some("session_example"));
+    assert_eq!(summary.metadata.get("eval_case_id").map(String::as_str), Some("case_example"));
+    assert_eq!(
+        summary.metadata.get("purpose").map(String::as_str),
+        Some("compaction_summary")
+    );
+    assert!(!summary.metadata.contains_key("secret_context"));
     assert_eq!(
         summary.max_tokens,
         Some(2000),
