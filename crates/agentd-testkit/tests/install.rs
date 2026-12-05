@@ -78,7 +78,7 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn shutdown_releases_the_saved_internal_listener() {
+async fn shutdown_releases_and_reselects_an_occupied_internal_listener() {
     let data = tempfile::tempdir().unwrap();
     let host = Arc::new(everruns_agentd::StandardHost::new());
     let mut first = start(config(data.path(), true, Auth::open()), host.clone())
@@ -96,11 +96,17 @@ async fn shutdown_releases_the_saved_internal_listener() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let bound = bound.expect("the old internal listener releases its port");
-    drop(bound);
-    let mut second = start(config(data.path(), true, Auth::open()), host)
-        .await
-        .unwrap();
+    let mut second = tokio::time::timeout(
+        Duration::from_secs(30),
+        start(config(data.path(), true, Auth::open()), host),
+    )
+    .await
+    .expect("the install restarted after another process took its old port")
+    .unwrap();
+    let replacement = std::fs::read_to_string(data.path().join("internal.addr")).unwrap();
+    assert_ne!(replacement, internal);
     second.shutdown().await;
+    drop(bound);
 }
 
 struct Client {

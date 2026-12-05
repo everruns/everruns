@@ -179,7 +179,9 @@ executor pod therefore costs the turns it ran one step each, not the turns.
 For a standalone `agentd serve` install, SIGTERM and SIGINT start the same
 executor drain and wait up to 30 s before stopping the public and internal
 listeners. The internal listener's saved loopback address is released on
-shutdown, so the next process can use the existing data directory. The
+shutdown. If another process takes that port before restart, standalone
+chooses a new loopback port and updates the saved address and topology, so it
+can reuse the existing data directory. The
 install's outer API authentication accepts its configured API keys, JWTs, or
 mTLS client certificates even when a separate org JWKS is configured for
 cluster traffic.
