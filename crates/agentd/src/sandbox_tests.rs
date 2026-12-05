@@ -232,3 +232,52 @@ async fn a_lease_finds_the_key_its_account_was_sealed_under() {
         assert_eq!(stranger, None);
     }
 }
+
+/// A fresh checkout is thousands of files: its pull goes in commits a shard
+/// takes, in path order, none past the change or byte bounds, and a change
+/// larger than the byte bound goes alone (prod, 2026-12-05: one commit of a
+/// whole checkout came back 413 after every call).
+#[test]
+fn a_large_pull_commits_in_bounded_batches() {
+    let put = |path: String, len: usize| Change::Put {
+        path,
+        encoding: "text".into(),
+        content: Content::Inline {
+            data: "x".repeat(len),
+        },
+        size: len as u64,
+        readonly: false,
+        if_absent: false,
+        expected: None,
+    };
+    // 8,692 small files, as in the everruns checkout.
+    let changes: Vec<Change> = (0..8_692)
+        .map(|i| put(format!("/repo/src/f{i:05}.rs"), 4_000))
+        .collect();
+    let batches = commit_batches(changes);
+    assert!(batches.len() > 1);
+    let mut seen = Vec::new();
+    for batch in &batches {
+        assert!(batch.len() <= COMMIT_CHANGES);
+        assert!(batch.iter().map(change_bytes).sum::<usize>() <= COMMIT_BYTES);
+        seen.extend(batch.iter().map(|c| change_path(c).to_owned()));
+    }
+    assert_eq!(seen.len(), 8_692, "nothing dropped");
+    assert!(seen.windows(2).all(|w| w[0] < w[1]), "order kept");
+
+    let big = vec![
+        put("/a".into(), 10),
+        put("/b".into(), COMMIT_BYTES + 1),
+        put("/c".into(), 10),
+    ];
+    let batches = commit_batches(big);
+    assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1]);
+    assert!(commit_batches(Vec::new()).is_empty());
+}
+
+/// The executor's shard path takes what the gateway takes, so a workspace
+/// commit is not refused by a default body limit.
+#[test]
+fn the_shard_takes_a_commit_far_larger_than_one_batch() {
+    const { assert!(crate::exec_api::PROPOSE_MAX >= 32 * COMMIT_BYTES) };
+}

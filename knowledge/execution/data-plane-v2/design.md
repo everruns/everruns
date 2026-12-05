@@ -1841,8 +1841,12 @@ and a full listing compared against the workspace when the executor does
 not know the sandbox (another executor's, or a replacement for a lost
 one), which also removes what the workspace never had. After a mutating
 call one shell scan lists what changed since the last sync, by ctime, and
-a digest of every path catches removals; changed files come back as one
-commit. Tool caches (`.git`, `node_modules`, `target`, `.venv`,
+a digest of every path catches removals; changed files are read 16 at a
+time and come back as commits of at most 256 changes or 1 MiB each, in
+path order. One commit of a whole fresh checkout passed the shard's 2 MiB
+request limit and came back 413 after every call (prod, 2026-12-05), so a
+turn retried the same call for hours while its sandbox kept running; the
+propose route now takes what the gateway takes (`COMMAND_MAX`). Tool caches (`.git`, `node_modules`, `target`, `.venv`,
 `__pycache__`) and files over 16 MiB stay in the sandbox. A sync record
 (workspace version and sandbox time) lives in the sandbox's state, so any
 executor can tell whether it is current. Before a create the executor
