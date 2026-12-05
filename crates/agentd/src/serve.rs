@@ -220,7 +220,6 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         memory_limit: 0,
         raft_port_offset: 0,
         unload_idle: Some(Duration::from_secs(600)),
-        claim_ttl: Duration::from_secs(5),
         max_turns_per_node: cfg.slots,
         pressure_turns: cfg.slots,
         snapshot_every: 20_000,
