@@ -275,6 +275,9 @@ session's shard and everything else (and v1 sessions) to the control plane. The
 UI, CLI and SDKs keep one URL, a session move between shards is invisible to
 them, and the control plane stays off the message path. Streaming is
 described under "Live streaming" below. No NATS. Org-wide session lists come from the control plane (feed summaries).
+The edge caches a missing session for 30 seconds only after every directory
+member explicitly answers that the session is absent. A timeout, malformed
+reply or unavailable directory returns 503 and is never cached as absence.
 
 ### Executors
 
