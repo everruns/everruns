@@ -36,6 +36,16 @@ use serde_json::Value;
 
 use crate::storage::{DataPlaneRow, DpOrgRow, EncryptionService, StorageBackend};
 
+/// Waits between asking a data plane again for a session it answers it
+/// does not have (about 7.5 s in all): a session is marked as the data
+/// plane's before the data plane creates it (`sessions::created`), so a
+/// command can arrive while the create is still running.
+pub(crate) const SESSION_CREATING_RETRIES_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
+
+/// What a data plane's gateway answers for a session it does not have
+/// (agentd `gateway_dp::owned_session`).
+const SESSION_NOT_FOUND: &str = "session not found";
+
 pub mod agent_scripts;
 pub mod allowances;
 pub mod attachments;
@@ -469,14 +479,26 @@ impl DataPlane for HttpDataPlane {
             dp::PREFIX,
             command.name
         );
-        Ok(self
-            .request(reqwest::Method::POST, url)
-            .json(body)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?)
+        let mut waits = SESSION_CREATING_RETRIES_MS.iter();
+        loop {
+            let response = self
+                .request(reqwest::Method::POST, url.clone())
+                .json(body)
+                .send()
+                .await?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                let reason = everruns_contracts::http_body::error_text(response).await;
+                if reason.contains(SESSION_NOT_FOUND)
+                    && let Some(wait) = waits.next()
+                {
+                    tracing::debug!(%session, command = command.name, wait_ms = wait, "the data plane has no such session yet; asking again");
+                    tokio::time::sleep(std::time::Duration::from_millis(*wait)).await;
+                    continue;
+                }
+                anyhow::bail!("the data plane answered HTTP 404 Not Found: {reason}");
+            }
+            return Ok(response.error_for_status()?.json().await?);
+        }
     }
 
     async fn session_read(
