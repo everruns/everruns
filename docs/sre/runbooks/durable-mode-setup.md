@@ -1,14 +1,15 @@
 ---
 title: Durable Execution Engine Setup
-description: "Run Everruns with the PostgreSQL-backed durable execution engine: database setup, migrations, and worker configuration."
+description: "Run the control plane's PostgreSQL-backed durable task engine and its background worker: database setup, migrations, and worker configuration."
 ---
 
-This guide explains how to run Everruns with the custom PostgreSQL-backed durable execution engine.
+This guide explains how to run the control plane's PostgreSQL-backed durable task engine and the worker that runs its background jobs (agent triggers, scheduled channels, leased-resource cleanup).
+
+Agent turns do not run here: sessions live and run in [agentd](/sre/agentd/), the data plane. The worker also still runs turns for organizations on the deprecated data plane v1; [move them](/sre/agentd/#move-organizations-from-v1) before v1 is removed.
 
 ## Overview
 
-Durable execution is PostgreSQL-backed and provides:
-- Turns that survive worker crashes: each session is leased by one worker, and the turn resumes from the session's event log on another
+The durable task engine is PostgreSQL-backed and provides:
 - Background tasks with automatic retries
 - Distributed task queue with backpressure support
 - Circuit breakers and dead letter queues

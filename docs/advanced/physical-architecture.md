@@ -1,11 +1,11 @@
 ---
 title: Physical Architecture
-description: The physical components that make up an Everruns deployment, control plane, workers, PostgreSQL, NATS, Valkey, and the reverse proxy, and how they fit together.
+description: The physical components that make up an Everruns deployment, the API server, agentd, PostgreSQL, the object store, NATS, Valkey and the reverse proxy, and how they fit together.
 sidebar:
   order: 25
 ---
 
-The [getting-started architecture](/explanation/architecture/) page describes the *logical* shape of Everruns: a control plane, a worker tier, and a shared database. This page goes one level deeper and describes the *physical* components an operator actually deploys, what each one is for, when it is optional, and how data flows between them.
+The [architecture](/explanation/architecture/) page describes the *logical* shape of Everruns: a control plane that holds configuration and a data plane, agentd, that holds and runs sessions. This page goes one level deeper and describes the *physical* components an operator actually deploys, what each one is for, when it is optional, and how data flows between them.
 
 ![Physical Architecture](./physical-architecture.svg)
 
@@ -13,27 +13,36 @@ The [getting-started architecture](/explanation/architecture/) page describes th
 
 | Component | Role | Required | Default port |
 |-----------|------|----------|--------------|
-| Reverse proxy | TLS termination and route fan-out for `/api`, `/mcp`, `/.well-known/*`, UI | Yes (or equivalent ingress) | 443 |
-| Control plane (server) | REST API, SSE event streams, gRPC server for workers, owns all state | Yes | 9301 (HTTP), 9001 (gRPC) |
-| Worker pool | Stateless executors of the agentic loop: each leases a session and runs its whole turn | Yes | – (outbound only) |
-| PostgreSQL 17 | Durable storage for agents, sessions, events, durable task queue | Yes | 5432 |
-| NATS | Live session events across control-plane instances, task notifications | Optional for one control-plane instance, required for more | 4222 |
-| Valkey | Distributed sliding-window rate limiting across control-plane instances | Optional | 6379 |
+| Reverse proxy | TLS termination; sends session calls to the agentd edge and everything else (`/api`, `/mcp`, `/.well-known/*`) to the API server, the rest to the UI | Yes (or equivalent ingress) | 443 |
+| API server | REST API, MCP, auth, configuration; pushes each organization's configuration to agentd and takes its usage feed | Yes | 9000 (HTTP), 9001 (gRPC) |
+| agentd shard nodes | Hold sessions: messages, events, workspace files, SQL databases. A shard is one node, or three that keep copies of each other | Yes | 7000 |
+| agentd executors | Run turns: model calls and tools, each step written back to the session's shard | Yes | 7001 |
+| agentd edge | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
+| Object store | S3 (or a compatible store, or a directory): the shards' log copies and restore points | Yes | – |
+| Worker | The control plane's background jobs: agent triggers, scheduled channels, leased-resource cleanup | Yes | – (outbound only) |
+| PostgreSQL 17 | Organizations, agents, secrets, connections, budgets, the background task queue, session summaries | Yes | 5432 |
+| NATS | Live updates across API server instances, task notifications | Optional for one API server instance, required for more | 4222 |
+| Valkey | Distributed sliding-window rate limiting across API server instances | Optional | 6379 |
 | Management UI | Operator interface for agent and provider configuration | Optional | – (served by proxy) |
 | Tenant egress proxy | Gives tenant outbound traffic its own address, per-org limits and usage counts | Optional | 4750 (proxy), 4751 (health) |
 
-Workers never talk to PostgreSQL, NATS, or Valkey directly. Every read and write goes through the control plane's gRPC service on port 9001. This is what lets workers run with no database credentials, no encryption keys, and no awareness of the data tier.
+agentd never talks to PostgreSQL, NATS or Valkey. It gets each organization's agents, sealed secrets, connections and limits from the API server's pushes, and reports usage, cost and session summaries back in batches. A turn reads and writes only its session's shard, so the API server and PostgreSQL are off the turn path.
+
+:::note[Data plane v1 is deprecated]
+Earlier releases ran turns on a pool of workers that leased sessions from the API server, with every session in PostgreSQL ("data plane v1"). New organizations run on agentd. v1 is deprecated and will be removed; move existing organizations with [`dataplane move-orgs`](/sre/agentd/#move-organizations-from-v1).
+:::
 
 ## PostgreSQL, the only required stateful component
 
-PostgreSQL holds the Platform's authoritative metadata and session history. With the default `STORAGE_BLOB_BACKEND=db`, file and image bytes also live there. With `STORAGE_BLOB_BACKEND=s3`, bytes live in the configured object store, so recovery needs both the database and that store. Preserve the deployment's encryption keys separately; a database backup alone cannot recover encrypted secrets. See [Object storage](/sre/environment-variables/#object-storage-s3-compatible-blob-backend).
+PostgreSQL holds the control plane's authoritative state: everything about *what* runs. Session history lives in agentd and its object store, not here; PostgreSQL keeps a summary of each session for lists, search and billing. With the default `STORAGE_BLOB_BACKEND=db`, file and image bytes also live there. With `STORAGE_BLOB_BACKEND=s3`, bytes live in the configured object store, so recovery needs both the database and that store. Preserve the deployment's encryption keys separately; a database backup alone cannot recover encrypted secrets. See [Object storage](/sre/environment-variables/#object-storage-s3-compatible-blob-backend).
 
 What lives in PostgreSQL:
 
-- Agents, sessions, messages, and durable events
-- The session leases workers run turns under, and the durable task queue for background work (both claimed via `SKIP LOCKED`)
-- Encrypted LLM provider credentials, MCP server registrations, capability config
-- Per-session virtual filesystems, knowledge bases, and the event log used for SSE replay
+- Organizations, people, agents and their revisions, harnesses, capability config
+- Encrypted LLM provider credentials, connections, MCP server registrations
+- The durable task queue for background work (claimed via `SKIP LOCKED`) and its schedules
+- Session summaries the data plane reports, budgets and usage roll-ups
+- The history of sessions that ran on data plane v1, kept after they move
 
 Operational requirements:
 
@@ -68,7 +77,7 @@ Live session delivery uses Core NATS pub/sub, not a retained JetStream event str
 Durable events are replayed from PostgreSQL and carry a persisted sequence/cursor. Events delivered ephemerally through NATS do not carry a durable sequence and must not advance the reconnect cursor. Token deltas remain best-effort,
 including during reconnects; completed messages remain in durable session history.
 
-NATS also carries task notifications: `task.available.{activity_type}` subjects replace PG `NOTIFY` for worker wakeup, dropping notification latency from about 30 ms to about 1 ms. Only the control plane connects to NATS; workers talk to the server via gRPC.
+NATS also carries task notifications: `task.available.{activity_type}` subjects replace PG `NOTIFY` for waking the background worker, dropping notification latency from about 30 ms to about 1 ms. Only the API server connects to NATS; the worker talks to the server over gRPC, and agentd streams session events from its own shards.
 
 ## Valkey, optional distributed rate limiting
 
@@ -81,20 +90,23 @@ Connection details:
 - Accepts `redis://`, `rediss://` (TLS), `valkey://`, `valkeys://` (TLS) schemes
 - Uses atomic Lua scripts for sliding-window counters
 - **Fail-open:** if Valkey is unreachable, the rate limiter allows the request rather than rejecting traffic on a side-channel outage
-- Only the control plane connects to Valkey; workers do not need access
+- Only the API server connects to Valkey; the worker and agentd do not need access
 
-## Worker pool, no shared state
+## agentd, the data plane
 
-Workers are the most operationally boring component in the deployment. They have:
+One image, `ghcr.io/everruns/agentd`, runs the three data plane roles:
 
-- No database connection
-- No encryption key
-- No NATS or Valkey access
-- No durable local state
+- **Shard nodes** hold sessions in memory and in a replicated log on their data directory. A write is committed on one node, or on two of a shard's three, before agentd answers it. Every 10 seconds the shard copies its log to the object store, which is what a shard is rebuilt from and what point-in-time restores read.
+- **Executors** run turns. They keep no state: an executor writes each step to the session's shard under an epoch, and if it stops, another executor continues the turn from the session's log. Add executors for more concurrent turns.
+- **The edge** is the one address the proxy sends session calls to. It finds the shard that holds each session and forwards the call; calls it does not own go to the API server.
 
-For agent turns, workers lease a session from the control plane over gRPC and drive its whole reason–act loop, appending events through the control plane. If a worker dies, its session lease expires (10 seconds by default) and another worker reconstructs the unfinished turn from the event log. Fenced writes reject a displaced holder; external requests already in flight still require the tool's recovery policy and idempotency. Background activities use a separate durable task queue and stale-task reaper. Add workers for throughput; remove them to save cost.
+Add shards for more sessions; nothing on a turn's path crosses shards. What agentd promises about committed writes, how much a failure can cost with one or three nodes per shard, and how to watch, check and restore it are on [Data plane (agentd)](/sre/agentd/).
 
-See [Worker authentication](/sre/runbooks/durable-mode-setup/) for the `WORKER_GRPC_AUTH_TOKEN` and optional mTLS setup that secures this internal channel.
+The API server and agentd share two values, `EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY`: the token authenticates the link (`/dp/v1`) and the key wraps the secrets the API server pushes. Without the token the API server refuses every data plane call. See [Environment Variables](/sre/environment-variables/#data-plane-v2).
+
+## Worker, the control plane's background jobs
+
+The worker runs the control plane's own durable tasks: agent triggers, scheduled channel posts, leased-resource cleanup and the stale-task reaper. It has no database connection, no encryption key and no durable local state; it claims tasks from the API server over gRPC. See [Worker authentication](/sre/runbooks/durable-mode-setup/) for the `WORKER_GRPC_AUTH_TOKEN` and optional mTLS setup that secures this internal channel.
 
 ## Reverse proxy contract
 
@@ -102,17 +114,18 @@ A reverse proxy (or platform ingress that enforces the same routes) is mandatory
 
 | Route | Destination | Notes |
 |-------|-------------|-------|
-| `/api/*` | Control plane | Disable proxy buffering for SSE |
-| `/mcp` | Control plane | Do **not** rewrite under `/api` |
-| `/.well-known/*` | Control plane | OAuth discovery; do **not** rewrite |
-| `/health` | Control plane | Health check target |
+| `/api/v1/platform/sessions*`, `/api/v1/platform/commands*`, `/api/v1/platform/workspaces/{id}/fs*` (and the same paths without `platform/`) | agentd edge, then the API server | Disable proxy buffering for SSE. The edge forwards calls it does not own to the API server |
+| `/api/*` | API server | |
+| `/mcp` | API server | Do **not** rewrite under `/api` |
+| `/.well-known/*` | API server | OAuth discovery; do **not** rewrite |
+| `/health` | API server | Health check target |
 | Everything else | UI | If UI is deployed; otherwise 404 |
 
-TLS terminates at the proxy. Worker gRPC traffic stays on the private network, never expose port 9001 publicly. See [`local/Caddyfile`](https://github.com/everruns/everruns/blob/main/local/Caddyfile) and [`infra/docker-compose/docker-compose.yaml`](https://github.com/everruns/everruns/blob/main/infra/docker-compose/docker-compose.yaml) for working configurations.
+TLS terminates at the proxy. The worker's gRPC port, the shard and executor ports and the `/dp/v1` link stay on the private network: never expose them publicly. See [`local/Caddyfile`](https://github.com/everruns/everruns/blob/main/local/Caddyfile) and [`infra/docker-compose/docker-compose.yaml`](https://github.com/everruns/everruns/blob/main/infra/docker-compose/docker-compose.yaml) for working configurations.
 
 ## Outbound traffic
 
-The control plane and workers both make outbound calls, and Everruns splits them in two:
+The API server, the worker and agentd's executors all make outbound calls, and Everruns splits them in two:
 
 - **Platform traffic** is what the deployment itself owns: LLM providers, the utility model, system email, sandbox provider APIs. It always leaves directly, from the deployment's own address.
 - **Tenant traffic** is what an agent, a capability, an MCP server or an integration chooses: web fetches, tool calls to third-party APIs, remote MCP servers. Every such request goes through one boundary, the egress service, which applies the policy below and writes an audit line with its org, session and decision (`everruns::egress::audit` log target).
@@ -131,7 +144,7 @@ In both curated modes a built-in deny list is checked first, URLs are capped at 
 
 ### Tenant egress proxy
 
-Set `EVERRUNS_EGRESS_PROXY_URL` and `EVERRUNS_EGRESS_PROXY_SECRET` on the control plane and workers, and tenant traffic leaves through `everruns-egress-proxy` instead of directly. Platform traffic never uses it. You get two things:
+Set `EVERRUNS_EGRESS_PROXY_URL` and `EVERRUNS_EGRESS_PROXY_SECRET` on the API server, the worker and the executors, and tenant traffic leaves through `everruns-egress-proxy` instead of directly. Platform traffic never uses it. You get two things:
 
 - **Its own outbound address.** Give the proxy host a separate public IP. If a tenant's traffic gets that address blocked somewhere, model calls, email and billing keep working, and the address can be replaced without touching the rest of the deployment.
 - **Per-org limits and usage.** Each request carries a five-minute token, signed with the shared secret, that names its org and session. The proxy verifies the token, resolves the destination again and refuses non-public addresses and SMTP ports, applies per-org caps, and counts bytes and requests per org and session each minute.
@@ -145,7 +158,7 @@ EGRESS_PROXY_ORG_RPM=600              # optional caps
 EGRESS_PROXY_ORG_BYTES_PER_DAY=5000000000
 everruns-egress-proxy
 
-# Control plane and workers
+# API server, worker and executors
 EVERRUNS_EGRESS_PROXY_URL=http://egress-proxy:4750
 EVERRUNS_EGRESS_PROXY_SECRET=<same value>
 ```
@@ -154,27 +167,28 @@ EVERRUNS_EGRESS_PROXY_SECRET=<same value>
 
 The same binaries collapse into smaller deployments for local work:
 
-- **`DEV_MODE=true` (single process).** Nothing to install or run beside the binary: the server starts a temporary PostgreSQL of its own and deletes it on exit. Execution runs in-process inside the server binary; the gRPC server is disabled. Data is lost on restart. Useful for UI iteration and API development.
-- **`just start-all` (full local).** Brings up PostgreSQL, Valkey, and NATS as local processes (no Docker required) and starts the server + worker against them. Mirrors production wiring on a single machine.
+- **`DEV_MODE=true` (single process).** Nothing to install or run beside the binary: the server starts a temporary PostgreSQL of its own and deletes it on exit. Data is lost on restart. Useful for UI iteration and API development.
+- **`just start-all` (full local).** Brings up PostgreSQL, Valkey and NATS as local processes (no Docker required) and starts the API server, the worker, a three-node agentd shard, an executor and the edge against them. Mirrors production wiring on a single machine.
 - **Docker Compose.** The production-shaped topology in one machine; see [Docker Compose](/getting-started/docker-compose/).
+- **agentd alone.** `agentd serve --dev` runs a shard, an executor and the edge in one process with no API server or database, as the backend for your own app's agents; see [Run agents with agentd](/getting-started/agentd/).
 
 ## Multi-instance deployment
 
-Multiple control-plane instances can run behind a load balancer with no session affinity:
+Multiple API server instances can run behind a load balancer with no session affinity:
 
 | Concern | How it stays correct |
 |---------|---------------------|
 | Database connections | Pools derived from `max_connections`; `EXPECTED_INSTANCES=N` splits it across instances |
-| SSE delivery | NATS subjects fan out to every instance (required for more than one instance; without it, instances poll PostgreSQL and report `degraded`); reconnects are idempotent |
-| Turn and task claiming | `SKIP LOCKED` on session leases and the durable task queue partitions work naturally; a session's fenced lease keeps one worker on it |
+| Live updates | NATS subjects fan out to every instance (required for more than one instance; without it, instances poll PostgreSQL and report `degraded`); reconnects are idempotent |
+| Background tasks | `SKIP LOCKED` on the durable task queue partitions work across workers |
 | Migrations | PostgreSQL advisory lock prevents concurrent runs |
 | Rate limits | Valkey-backed sliding-window counters are shared; in-memory falls back to per-instance |
-
-Workers do not require coordination, add as many as you need, in as many regions as you need, as long as they can reach the control-plane gRPC port.
+| Session traffic | Goes to agentd, which scales on its own: executors for turns, shards for sessions |
 
 ## Further reading
 
-- [Architecture (Getting Started)](/explanation/architecture/), the logical model
+- [Architecture](/explanation/architecture/), the logical model
+- [Data plane (agentd)](/sre/agentd/), what agentd promises and how to run it
 - [Environment Variables](/sre/environment-variables/), every knob and its default
 - [Network Access Control](/advanced/network-access/), per-agent and per-org outbound rules
 - [Docker Compose](/getting-started/docker-compose/), a production-shaped local setup
