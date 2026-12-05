@@ -46,6 +46,7 @@ pub struct CatchUp {
     leader_commit: AtomicU64,
     heard: Mutex<Option<Instant>>,
     behind: AtomicBool,
+    checked: AtomicBool,
 }
 
 impl Default for CatchUp {
@@ -54,6 +55,7 @@ impl Default for CatchUp {
             leader_commit: AtomicU64::new(0),
             heard: Mutex::new(None),
             behind: AtomicBool::new(false),
+            checked: AtomicBool::new(false),
         }
     }
 }
@@ -71,7 +73,9 @@ impl CatchUp {
 
     /// Whether this node is behind and stepping aside.
     pub fn behind(&self) -> bool {
-        self.behind.load(Ordering::Relaxed)
+        // A returning follower may be far behind before its first 500 ms
+        // check. Keep its health and session routes closed until then.
+        !self.checked.load(Ordering::Acquire) || self.behind.load(Ordering::Relaxed)
     }
 
     /// The commit index the leader last sent.
@@ -86,11 +90,11 @@ impl CatchUp {
     }
 
     fn update_at(&self, leader: bool, applied: u64, now: Instant) -> Option<bool> {
-        let was = self.behind();
-        let quiet = self
-            .heard
-            .lock()
-            .is_none_or(|heard| now.duration_since(heard) >= QUIET);
+        // Startup's unchecked state is a routing guard, not hysteresis:
+        // the first measurement still uses BEHIND_AT.
+        let was = self.behind.load(Ordering::Relaxed);
+        let heard = *self.heard.lock();
+        let quiet = heard.is_none_or(|heard| now.duration_since(heard) >= QUIET);
         let gap = self.leader_commit().saturating_sub(applied);
         let behind = !leader
             && !quiet
@@ -99,6 +103,11 @@ impl CatchUp {
                 false => gap >= BEHIND_AT,
             };
         self.behind.store(behind, Ordering::Relaxed);
+        // A timer tick before the first leader append cannot determine lag.
+        // Leave routing closed until this node leads or has heard a leader.
+        if leader || heard.is_some() {
+            self.checked.store(true, Ordering::Release);
+        }
         (behind != was).then_some(behind)
     }
 }
@@ -189,14 +198,35 @@ mod tests {
     fn a_follower_far_behind_steps_aside_until_it_catches_up() {
         let c = CatchUp::default();
         let t = Instant::now();
-        assert_eq!(c.update_at(false, 0, t), None, "nothing heard yet");
+        assert!(c.behind(), "an unchecked node must not serve stale reads");
+        assert_eq!(c.update_at(false, 0, t), None, "first check");
+        assert!(c.behind(), "a tick without leader evidence proves nothing");
         c.heard_at(60_000, t);
         assert_eq!(c.update_at(false, 59_000, t), None, "a normal lag");
+        assert!(!c.behind(), "leader evidence opens a current replica");
         assert_eq!(c.update_at(false, 40_000, t), Some(true));
         assert!(c.behind());
         c.heard_at(90_000, t);
         assert_eq!(c.update_at(false, 89_000, t), None, "still short");
         assert_eq!(c.update_at(false, 89_800, t), Some(false));
+        assert!(!c.behind());
+    }
+
+    #[test]
+    fn first_check_uses_the_entry_threshold() {
+        let c = CatchUp::default();
+        let t = Instant::now();
+        c.heard_at(1_000, t);
+        assert!(c.behind(), "no reads before checking the leader's index");
+        assert_eq!(c.update_at(false, 0, t), None);
+        assert!(!c.behind(), "ordinary replication lag is not catch-up mode");
+    }
+
+    #[test]
+    fn a_leader_is_ready_without_hearing_another_member() {
+        let c = CatchUp::default();
+        assert!(c.behind());
+        assert_eq!(c.update_at(true, 0, Instant::now()), None);
         assert!(!c.behind());
     }
 
