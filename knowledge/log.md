@@ -10,6 +10,11 @@
   entire command on a valid working directory and keeps shell syntax within the
   per-call wrapper. See [threat model](security/threat-model.md).
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) keep an
+  installed snapshot invisible until its local file is durable; session
+  change waiters use each change's applied log index. The state-machine
+  regression tests cover failed persistence and batched entries.
+
 - [Voice agents](framework/voice-agents.md) route OpenAI Realtime WebSockets
   through configured HTTP CONNECT proxies, preserving provider credentials
   inside TLS. An opt-in live speech check verifies audio output.
