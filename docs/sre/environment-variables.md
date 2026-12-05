@@ -679,6 +679,12 @@ set these; the Compose guide's `.env` needs the first two.
 | `EVERRUNS_DEFAULT_DATA_PLANE_SINCE` | Optional RFC 3339 time: place only organizations created at or after it, so ones that signed up earlier and never ran an agent stay on v1. A value that does not parse turns the default data plane off. |
 | `EVERRUNS_DATA_PLANE` | `v1` turns placement off: new organizations run on the workers. |
 
+When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
+also needs nonempty `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and
+`AGENTD_DATA_PLANE`; the edge needs `AGENTD_DATA_PLANE`. An install gateway
+needs `AGENTD_DP_TOKEN` or TLS client-certificate authentication. Missing
+settings now stop startup rather than leaving the link or org-token scope open.
+
 **Example (`.env`):**
 
 ```bash
