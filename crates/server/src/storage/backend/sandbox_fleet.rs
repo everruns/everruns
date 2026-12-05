@@ -156,8 +156,11 @@ fn fleet_cte() -> String {
                        CASE WHEN i.last_init_error IS NOT NULL
                              AND observation.state NOT IN ('deleted', 'deleting')
                             THEN 'init_failed' END,
+                       -- A data plane session's activity is its shard's
+                       -- summary; the record only mirrors it once paused.
                        CASE WHEN observation.state = 'ready'
-                             AND COALESCE(s.last_activity_at, s.updated_at)
+                             AND COALESCE(GREATEST(s.last_activity_at, dp.last_activity_at),
+                                          s.updated_at)
                                  < now() - make_interval(secs => {IDLE_RUNNING_ATTENTION_SECONDS})
                             THEN 'idle_running' END,
                        CASE WHEN i.external_id IS NOT NULL AND EXISTS (
@@ -167,7 +170,9 @@ fn fleet_cte() -> String {
                                    AND lr.status = 'cleanup_failed')
                             THEN 'cleanup_failed' END
                    ]::text[], NULL) AS attention,
-                   s.created_at, s.updated_at, s.last_activity_at, s.deleted_at
+                   s.created_at, s.updated_at,
+                   GREATEST(s.last_activity_at, dp.last_activity_at) AS last_activity_at,
+                   s.deleted_at
             FROM sandboxes s
             -- A deleted session keeps its sandboxes as history, without a link.
             LEFT JOIN sessions sess ON sess.id = s.session_id AND sess.deleted_at IS NULL
