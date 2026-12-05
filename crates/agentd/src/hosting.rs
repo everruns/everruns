@@ -88,9 +88,6 @@ struct Inner {
     hints: parking_lot::Mutex<HashMap<SessionId, Weak<tokio::sync::Notify>>>,
     /// Per session, the hand-off flag of the epoch running here.
     hand_offs: parking_lot::Mutex<HashMap<SessionId, Weak<AtomicBool>>>,
-    /// Per session, the fence of the epoch running here, for workspace
-    /// commits.
-    epochs: parking_lot::Mutex<HashMap<SessionId, u64>>,
     /// Per session, the renew poke of the epoch running here.
     pokes: parking_lot::Mutex<HashMap<SessionId, Weak<actors::Poke>>>,
     /// Managed sandboxes of the sessions that run here (`sandbox.rs`).
@@ -169,7 +166,6 @@ impl RaftHosting {
                 fences: Default::default(),
                 hints: Default::default(),
                 hand_offs: Default::default(),
-                epochs: Default::default(),
                 pokes: Default::default(),
                 sandboxes: Default::default(),
                 detached: Default::default(),
@@ -214,7 +210,6 @@ impl RaftHosting {
     /// it from its mirror).
     pub fn forget(&self, session: SessionId) {
         self.inner.fences.lock().remove(&session);
-        self.inner.epochs.lock().remove(&session);
     }
 
     /// Forget hints and flags nobody holds any more.
@@ -471,10 +466,11 @@ impl SessionHosting for RaftHosting {
         crate::store::outage()
     }
 
-    async fn prepare_activation(
+    async fn prepare_activation_for_epoch(
         &self,
         _engine: &everruns::Engine,
         session: SessionId,
+        fence: u64,
         _environment: &everruns::Environment,
         backends: HostBackends,
     ) -> Result<HostBackends> {
@@ -519,9 +515,14 @@ impl SessionHosting for RaftHosting {
             session,
             &definition,
         );
-        let backends = attach_databases(backends, self.databases());
+        let backends = attach_databases(backends, self.databases().for_epoch(session, fence));
         Ok(match self.inner.sandboxes.get() {
-            Some(sandboxes) => sandboxes.attach(session, backends, self.files(), &definition),
+            Some(sandboxes) => sandboxes.attach(
+                session,
+                backends,
+                self.files().for_epoch(session, fence),
+                &definition,
+            ),
             None => backends,
         })
     }
@@ -687,7 +688,6 @@ impl SessionHosting for RaftHosting {
             .hand_offs
             .lock()
             .insert(session, Arc::downgrade(&hand_off));
-        self.inner.epochs.lock().insert(session, fence);
         let poke = Arc::new(actors::Poke::new(seen));
         self.inner
             .pokes
