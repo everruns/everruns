@@ -57,6 +57,8 @@ pub const CYCLE: Duration = Duration::from_secs(300);
 const CURSOR_WAIT: Duration = Duration::from_secs(10);
 /// Deltas a watcher may fall behind before it skips them.
 const WATCHER_DELTAS: usize = 1024;
+/// Sweep abandoned watcher slots periodically, amortizing the map walk.
+const WATCHER_SWEEP_EVERY: usize = 1024;
 /// How long a stream node waits to apply a newer owner's claim before it
 /// drops that owner's live deltas: a follower learns of a new epoch a
 /// replication round after the executor starts publishing under it.
@@ -140,6 +142,7 @@ pub struct Live {
 #[derive(Default)]
 pub struct LiveHub {
     sessions: Mutex<HashMap<SessionId, Slot>>,
+    subscriptions: std::sync::atomic::AtomicUsize,
 }
 
 struct Slot {
@@ -152,8 +155,15 @@ struct Slot {
 
 impl LiveHub {
     pub fn subscribe(&self, session: SessionId) -> broadcast::Receiver<Live> {
+        let sweep = self
+            .subscriptions
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .wrapping_add(1)
+            .is_multiple_of(WATCHER_SWEEP_EVERY);
         let mut sessions = self.sessions.lock();
-        sessions.retain(|_, slot| slot.tx.receiver_count() > 0);
+        if sweep {
+            sessions.retain(|_, slot| slot.tx.receiver_count() > 0);
+        }
         sessions
             .entry(session)
             .or_insert_with(|| Slot {

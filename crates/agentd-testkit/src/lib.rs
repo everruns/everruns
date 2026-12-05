@@ -762,7 +762,7 @@ pub fn host() -> StandardHost {
                 "work-1" => worker_model(1, None),
                 "work-3" => worker_model(3, None),
                 "slow" => worker_model(1, Some(env_ms("AGENTD_MODEL_DELAY_MS", 3000))),
-                "cancel-slow" => worker_model(1, Some(Duration::from_secs(12))),
+                "cancel-slow" => worker_model(1, Some(Duration::from_secs(30))),
                 "lead" => lead_model(),
                 "chat" => chat_model(),
                 "blob" => blob_model(),
