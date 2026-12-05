@@ -749,7 +749,6 @@ fn fire(
     fired.fire_origin().write(&mut input.metadata);
     let mut message = everruns_core::host::AcceptedTurnInput::new(input).into_message();
     message.id = occurrence;
-    state.platform.senders.inherit(occurrence);
     // Every replica builds the same message: no clock but the command's.
     message.created_at = now;
     let admit = SessionCommand::Admit {
