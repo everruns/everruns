@@ -73,6 +73,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   already read, inside the shipping window. This is the price of not
   waiting for the store on every write; ship-first writes are the
   exceptions that do wait.
+- A replica installs a snapshot on local disk before publishing its state to
+  readers. Session-change waiters track the exact applied log index, including
+  when several entries apply in one batch or a snapshot replaces the state.
 - Workspace file and SQL database reads are linearizable: any node answers,
   after catching up to the leader's read index (`api_files.rs`).
 - A session's event stream resumes from its cursor (`since_id`) with no gap

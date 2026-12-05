@@ -13,7 +13,7 @@
 //! pages histories in on demand, and each snapshot is also copied to the
 //! object store.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Cursor, Write};
 use std::path::PathBuf;
@@ -550,9 +550,13 @@ impl Shared {
 
     /// Announce an applied change.
     pub fn publish(&self, change: Change) {
+        self.publish_at(change, *self.applied.borrow() + 1);
+    }
+
+    /// Announce a state-machine change at the Raft entry that produced it.
+    pub(crate) fn publish_at(&self, change: Change, at: u64) {
         let session = change.session();
         self.touched.lock().insert(session, Instant::now());
-        let at = *self.applied.borrow() + 1;
         self.changed.lock().insert(session, at);
         let mut watchers = self.watchers.lock();
         if let Some(tx) = watchers.get(&session)
@@ -1068,6 +1072,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
     {
         let mut responses = Vec::new();
         let mut changes = Vec::new();
+        let mut indexed_changes = Vec::new();
         let mut last = None;
         let t = std::time::Instant::now();
         {
@@ -1075,8 +1080,9 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
             let mut state = self.shared.state.write();
             crate::prof::add("apply_lock", lock, 1);
             for entry in entries {
+                let index = entry.log_id.index;
                 state.last_applied = Some(entry.log_id);
-                last = Some(entry.log_id.index);
+                last = Some(index);
                 match entry.payload {
                     EntryPayload::Blank => responses.push(Response::Ok),
                     EntryPayload::Normal(command) => {
@@ -1087,6 +1093,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
                         responses.push(Response::Ok);
                     }
                 }
+                indexed_changes.extend(changes.drain(..).map(|change| (index, change)));
             }
             for ms in std::mem::take(&mut state.turns_finished) {
                 self.shared.turn_window.observe(Duration::from_millis(ms));
@@ -1094,8 +1101,8 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         }
         crate::prof::add("apply", t, 1);
         let t = std::time::Instant::now();
-        for change in changes {
-            self.shared.publish(change);
+        for (index, change) in indexed_changes {
+            self.shared.publish_at(change, index);
         }
         crate::prof::add("publish", t, 1);
         if let Some(last) = last {
@@ -1138,17 +1145,28 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
             freed,
             "installing a snapshot"
         );
-        let old = std::mem::replace(&mut *self.shared.state.write(), state);
-        drop(old);
-        self.shared.applied.send_replace(applied);
-        for session in sessions {
-            self.shared.publish(Change::Session(session));
-        }
+        // A failed write must not make an unpersisted snapshot visible to
+        // readers, watchers or the applied-index waiters.
         let (dir, meta) = (self.clone(), meta.clone());
         tokio::task::spawn_blocking(move || dir.write_current(&meta, &data))
             .await
             .map_err(sm_err)?
             .map_err(sm_err)?;
+        let old = std::mem::replace(&mut *self.shared.state.write(), state);
+        let current_ids: HashSet<_> = sessions.iter().copied().collect();
+        let removed: Vec<_> = old
+            .sessions
+            .keys()
+            .copied()
+            .filter(|session| !current_ids.contains(session))
+            .collect();
+        drop(old);
+        self.shared.changed.lock().clear();
+        self.shared.touched.lock().clear();
+        self.shared.applied.send_replace(applied);
+        for session in sessions.into_iter().chain(removed) {
+            self.shared.publish_at(Change::Session(session), applied);
+        }
         Ok(())
     }
 
@@ -1189,6 +1207,10 @@ pub(crate) fn log_wants_snapshot(
     let wait = (last_took * 10).max(std::time::Duration::from_secs(5));
     held > staggered(budget / 16, node) && since_last > wait
 }
+
+#[cfg(test)]
+#[path = "sm_snapshot_tests.rs"]
+mod sm_snapshot_tests;
 
 #[cfg(test)]
 mod tests {
