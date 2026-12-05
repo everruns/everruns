@@ -143,11 +143,18 @@ fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The loopback address the node keeps across restarts.
+/// Reuse the node's saved loopback address when available. If another
+/// process took its ephemeral port, choose and persist a new one.
 async fn internal_listener(data: &Path) -> anyhow::Result<tokio::net::TcpListener> {
     let path = data.join("internal.addr");
     if let Ok(addr) = std::fs::read_to_string(&path) {
-        return Ok(tokio::net::TcpListener::bind(addr.trim()).await?);
+        match tokio::net::TcpListener::bind(addr.trim()).await {
+            Ok(listener) => return Ok(listener),
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                tracing::warn!(address = %addr.trim(), "saved internal listener port is occupied; selecting another");
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     std::fs::write(&path, listener.local_addr()?.to_string())?;
