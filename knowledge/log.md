@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-05
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) measures
+  memory pressure and reports node limits from the process's own cgroup v2
+  hierarchy; RSS converts pages using the host page size.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in
