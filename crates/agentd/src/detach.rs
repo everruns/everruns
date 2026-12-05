@@ -163,7 +163,10 @@ pub(crate) fn apply(
                 };
             }
             let a = &state.authority;
-            if a.detached.get(&call).is_none_or(|c| c.holder != holder) {
+            if a.detached
+                .get(&call)
+                .is_none_or(|c| c.holder != holder || c.expires_ms <= now_ms)
+            {
                 return Response::Rejected {
                     reason: "the detached call's record is gone".into(),
                 };
