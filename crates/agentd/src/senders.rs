@@ -22,6 +22,11 @@
 //!   person, as on v1.
 //! - A schedule's run or task wake has no person principal. It cannot borrow
 //!   authority from an earlier user message in the session.
+//! - A message the session sends to a child it started (a thread's
+//!   assignment, a relay) acts as the person behind the sender's open turn
+//!   ([`Senders::relayed`]), as a v1 worker's `create_message` runs as the
+//!   turn's person. Sent outside a person's turn (a schedule's run, a task
+//!   wake) it has none, and the child fails closed too.
 //! - The record keeps the latest [`KEPT`] messages: a person's turn is
 //!   recent when its tools run. An older one acts as no one (fail closed).
 
@@ -60,6 +65,12 @@ impl Senders {
             .map(|(_, user)| user.as_str())
     }
 
+    /// Who a message this session sends to its child acts as: the person
+    /// behind `turn`, the sender's open turn's input message.
+    pub fn relayed(&self, turn: Option<MessageId>) -> Option<&str> {
+        turn.and_then(|turn| self.of(turn))
+    }
+
     fn keep(&mut self, message: MessageId, user: String) {
         if self.of(message).is_some() {
             return;
@@ -74,6 +85,21 @@ impl Senders {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relay_acts_as_the_open_turns_person_only() {
+        let mut senders = Senders::default();
+        let a = MessageId::new();
+        senders.record(a, "user-a".into());
+        senders.record(MessageId::new(), "user-b".into());
+        assert_eq!(senders.relayed(Some(a)), Some("user-a"), "the turn's own");
+        assert_eq!(senders.relayed(None), None, "outside a turn: no one");
+        assert_eq!(
+            senders.relayed(Some(MessageId::new())),
+            None,
+            "a background turn borrows no one"
+        );
+    }
 
     #[test]
     fn retries_keep_the_original_sender_without_authorizing_background_inputs() {
