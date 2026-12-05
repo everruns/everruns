@@ -366,8 +366,7 @@ pub enum Command {
 }
 
 impl Command {
-    /// When the command was proposed, if it says: the newest time among
-    /// the commands it holds.
+    /// Proposal time, or the newest time in a batch or chain.
     pub fn time(&self) -> Option<i64> {
         match self {
             Command::Batch { commands } | Command::Chain { commands } => {
@@ -389,7 +388,8 @@ impl Command {
             | Command::SqlDb { now_ms, .. }
             | Command::Platform { now_ms, .. }
             | Command::Revoke { now_ms, .. }
-            | Command::Revert { now_ms, .. } => Some(*now_ms),
+            | Command::Revert { now_ms, .. }
+            | Command::Part { at_ms: now_ms, .. } => Some(*now_ms),
             _ => None,
         }
     }
