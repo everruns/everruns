@@ -1,0 +1,30 @@
+{
+  "name": "orders",
+  "instructions": "You help customers of a small bike shop with their orders. Look orders up with lookup_order and never guess an order's state. To change a delivery address, call change_address; tell the customer what the shop system answered.",
+  "model": { "provider": "openai", "model": "gpt-6-luna" },
+  "tools": [
+    {
+      "type": "client_side",
+      "name": "lookup_order",
+      "description": "Look up an order by its id in the shop system.",
+      "parameters": {
+        "type": "object",
+        "properties": { "order_id": { "type": "string", "description": "Such as A-1042" } },
+        "required": ["order_id"]
+      }
+    },
+    {
+      "type": "client_side",
+      "name": "change_address",
+      "description": "Change where an order is delivered. Fails for orders that have shipped.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": { "type": "string" },
+          "address": { "type": "string" }
+        },
+        "required": ["order_id", "address"]
+      }
+    }
+  ]
+}
