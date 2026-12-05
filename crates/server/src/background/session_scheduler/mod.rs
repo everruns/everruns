@@ -337,6 +337,40 @@ async fn poll_and_trigger(
             fired.fire_origin().to_value(),
         );
 
+        // A session its org's data plane runs takes the fire there, never
+        // on the platform's workers (`data_plane::sessions::scheduled_fire`).
+        let plane = crate::domains::data_plane::ControlPlane::from_env(db.clone());
+        match crate::domains::data_plane::sessions::scheduled_fire(
+            &plane,
+            org_id,
+            session_id,
+            message_id_typed,
+            &description,
+            &fired.fire_origin(),
+            serde_json::to_value(&metadata)?,
+        )
+        .await
+        {
+            Ok(false) => {}
+            Ok(true) => {
+                tracing::info!(
+                    schedule_id = %schedule_id,
+                    session_id = %session_id,
+                    "Schedule fire sent to the session's data plane"
+                );
+                continue;
+            }
+            Err(error) => {
+                tracing::error!(
+                    schedule_id = %schedule_id,
+                    session_id = %session_id,
+                    error = %format!("{error:#}"),
+                    "The data plane did not take the scheduled message"
+                );
+                continue;
+            }
+        }
+
         let core_message = RuntimeMessage {
             id: message_id_typed,
             role: RuntimeMessageRole::User,
