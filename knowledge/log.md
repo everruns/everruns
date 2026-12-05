@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+- [Daytona execution](runtime-resources/session-sandbox.md) now gates the
+  entire command on a valid working directory and keeps shell syntax within the
+  per-call wrapper. See [threat model](security/threat-model.md).
+
 - [Voice agents](framework/voice-agents.md) route OpenAI Realtime WebSockets
   through configured HTTP CONNECT proxies, preserving provider credentials
   inside TLS. An opt-in live speech check verifies audio output.
