@@ -91,10 +91,11 @@ Change an answer by passing its flag again, for example
 restart. Moving away from `none` revokes the tokens made without sign-in, and
 `up` signs the CLI in again.
 
-`--data-plane v1` runs every organization's agents on the workers instead of
-the shard; `--data-plane v2` (the default) goes back. Organizations that
-already have sessions stay where they are, so an instance that ran v2 keeps
-its shard running on v1.
+Agents run on data plane v2. Data plane v1 (the workers) is deprecated and
+`up` no longer offers it; an instance an older CLI set to v1 starts the shard
+on its next `up`, and its organizations that already have sessions keep
+running on the workers until you
+[move them](/sre/agentd/#move-organizations-from-v1).
 
 ## What it keeps
 

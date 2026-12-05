@@ -24,8 +24,8 @@ use crate::ui;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 
-pub use data_plane::DataPlaneChoice;
-use data_plane::data_plane_settings;
+pub(crate) use data_plane::check_data_plane_flag;
+use data_plane::saved_v1;
 use settings::{Instance, Settings};
 
 const DEFAULT_PORT: u16 = 9300;
@@ -153,10 +153,9 @@ pub struct UpArgs {
     #[arg(long, value_enum)]
     pub tunnel: Option<public::TunnelChoice>,
 
-    /// Where new organizations run agents: v2 (shards, the default) or v1
-    /// (workers). Organizations that already have sessions stay where they are
-    #[arg(long, value_enum)]
-    pub data_plane: Option<DataPlaneChoice>,
+    /// Installs run data plane v2 only; v1 is refused (deprecated)
+    #[arg(long, hide = true)]
+    pub data_plane: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
@@ -318,6 +317,7 @@ impl Asker {
 }
 
 async fn up(args: UpArgs) -> Result<()> {
+    check_data_plane_flag(args.data_plane.as_deref())?;
     let inst = Instance::new(&args.instance.name)?;
     ui::banner("docker up", &[("instance", &inst.name)]);
     let docker = checks::program();
@@ -365,21 +365,17 @@ async fn up(args: UpArgs) -> Result<()> {
     s.set_missing(settings::ADMIN_PASSWORD, settings::password);
     s.fill_secrets();
 
-    // Data plane: v2 unless this instance chose v1.
-    let (plane, replicas) = data_plane_settings(
-        args.data_plane,
-        s.value(settings::DATA_PLANE),
-        s.value(settings::DATA_PLANE_REPLICAS),
-    );
-    if plane == DataPlaneChoice::V1 && replicas != "0" {
+    // Data plane v2 always runs. An instance an older CLI set to v1 keeps its
+    // organizations on the workers; new ones now go to the shard.
+    if saved_v1(s.value(settings::DATA_PLANE)) {
         ui::detail(
-            "New organizations run on v1. Ones already on v2 keep running on the shard, so it stays up.",
+            "Data plane v1 is deprecated: new organizations now run on data plane v2. \
+             Organizations already on v1 keep running on the workers.",
         );
     }
-    s.set(settings::DATA_PLANE, plane.as_str());
-    s.set(settings::DATA_PLANE_REPLICAS, replicas);
-    let pull = if replicas == "0" { "never" } else { "missing" };
-    s.set(settings::DATA_PLANE_PULL_POLICY, pull);
+    s.remove(settings::DATA_PLANE);
+    s.remove(settings::DATA_PLANE_REPLICAS);
+    s.remove(settings::DATA_PLANE_PULL_POLICY);
 
     // LLM provider. The server only turns a default key into the default
     // organization's provider when nobody can sign themselves up; with
@@ -973,7 +969,7 @@ async fn status(args: &InstanceArgs) -> Result<()> {
     }
     ui::field("Health", health);
     ui::field("Version", s.value(settings::IMAGE_TAG).unwrap_or("unknown"));
-    ui::field("Data plane", s.value(settings::DATA_PLANE).unwrap_or("v2"));
+    ui::field("Data plane", "v2");
     ui::field("Sign-in", auth);
     ui::field("Profile", profile_line);
     ui::field("Settings", inst.dir.display());

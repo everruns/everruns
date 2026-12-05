@@ -21,7 +21,7 @@ app's agents: see [Run agents with agentd](/getting-started/agentd/).
 
 This page is about what agentd promises and how to keep those promises in
 your install. Setting it up is in the [Docker Compose](/getting-started/docker-compose/#data-plane)
-and [Kubernetes](/getting-started/kubernetes/#choose-the-data-plane) guides,
+and [Kubernetes](/getting-started/kubernetes/#the-data-plane) guides,
 and its variables in [Environment Variables](/sre/environment-variables/#data-plane-v2).
 
 ## What agentd promises
@@ -161,8 +161,9 @@ Start with a test organization, then a few small ones, then the rest. The
 `everruns_default` network is the Compose guide's (a project in a folder named
 `everruns`); use your project's name if it differs.
 
-To keep new organizations on v1 for now, set `EVERRUNS_DATA_PLANE=v1`.
-Organizations agentd already took before that and that never ran a session
+Installs no longer offer v1 for new organizations (data plane v1 is
+deprecated); a server you run yourself still reads `EVERRUNS_DATA_PLANE=v1`
+until v1 is removed. Organizations agentd already took before that and that never ran a session
 there go back with `dataplane to-v1 local` (every such organization) or
 `dataplane to-v1 local <org id> ...`. One that ran sessions on agentd stays:
 the command lists it with its session count, because sessions do not move
