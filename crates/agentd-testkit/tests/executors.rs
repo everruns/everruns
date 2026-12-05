@@ -94,6 +94,13 @@ async fn current_turn_cancel_uses_the_shards_open_input() {
     fleet.say(&session, "go").await;
     let holder = fleet.held(&session).await;
     assert!(holder >= EXECUTOR_IDS, "held by an executor, not a node");
+    // A claimed epoch can precede TurnStarted. Cancel the active turn only
+    // after the shard has recorded which input it is running.
+    fleet
+        .until("the turn starts", || async {
+            types(&fleet.events(&session).await).contains(&"turn.started")
+        })
+        .await;
     let reply = fleet
         .post(
             &format!("/v1/sessions/{session}/cancel"),
