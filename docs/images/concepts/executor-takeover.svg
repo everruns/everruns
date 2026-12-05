@@ -13,40 +13,40 @@
 
   <!-- Participants -->
   <rect x="40" y="20" width="180" height="48" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="130" y="40" text-anchor="middle" class="label">Worker A</text>
+  <text x="130" y="40" text-anchor="middle" class="label">Executor A</text>
   <text x="130" y="57" text-anchor="middle" class="sublabel">runs the session's turn</text>
 
   <rect x="290" y="20" width="220" height="48" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="400" y="40" text-anchor="middle" class="label">Control plane</text>
-  <text x="400" y="57" text-anchor="middle" class="mono">session leases + event log</text>
+  <text x="400" y="40" text-anchor="middle" class="label">Shard</text>
+  <text x="400" y="57" text-anchor="middle" class="mono">session log, replicated</text>
 
   <rect x="580" y="20" width="180" height="48" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="670" y="40" text-anchor="middle" class="label">Worker B</text>
+  <text x="670" y="40" text-anchor="middle" class="label">Executor B</text>
   <text x="670" y="57" text-anchor="middle" class="sublabel">takes over</text>
 
-  <!-- Lifelines (Worker A ends at the crash) -->
+  <!-- Lifelines (Executor A ends at the crash) -->
   <line x1="130" y1="68" x2="130" y2="270" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
   <line x1="400" y1="68" x2="400" y2="556" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
   <line x1="670" y1="68" x2="670" y2="556" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
 
-  <!-- 1. Lease -->
+  <!-- 1. Activation -->
   <rect x="104" y="82" width="18" height="18" fill="#0A1636"/>
   <text x="113" y="95" text-anchor="middle" class="step-num">1</text>
-  <text x="265" y="92" text-anchor="middle" class="mono">LeaseActors</text>
+  <text x="265" y="92" text-anchor="middle" class="mono">credit offered</text>
   <line x1="130" y1="100" x2="392" y2="100" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="392,96 400,100 392,104" fill="#0A1636"/>
 
   <rect x="290" y="110" width="220" height="24" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="400" y="126" text-anchor="middle" class="mono">session leased by A, fence 1</text>
+  <text x="400" y="126" text-anchor="middle" class="mono">turn activated on A, epoch 1</text>
 
-  <!-- 2. Renew and write events -->
+  <!-- 2. Write steps -->
   <rect x="104" y="148" width="18" height="18" fill="#0A1636"/>
   <text x="113" y="161" text-anchor="middle" class="step-num">2</text>
-  <text x="265" y="158" text-anchor="middle" class="mono">RenewActorLease  (every ~3s)</text>
+  <text x="265" y="158" text-anchor="middle" class="mono">turn running, connection held</text>
   <line x1="130" y1="166" x2="392" y2="166" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="392,162 400,166 392,170" fill="#0A1636"/>
 
-  <text x="265" y="190" text-anchor="middle" class="mono">reason, act: events appended</text>
+  <text x="265" y="190" text-anchor="middle" class="mono">reason, act: steps committed</text>
   <line x1="130" y1="198" x2="392" y2="198" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="392,194 400,198 392,202" fill="#0A1636"/>
 
@@ -59,24 +59,24 @@
   <line x1="120" y1="262" x2="140" y2="282" stroke="#0A1636" stroke-width="2"/>
   <line x1="140" y1="262" x2="120" y2="282" stroke="#0A1636" stroke-width="2"/>
   <text x="110" y="277" text-anchor="end" class="label">crash</text>
-  <text x="265" y="290" text-anchor="middle" class="sublabel">renewals stop</text>
+  <text x="265" y="290" text-anchor="middle" class="sublabel">connection drops</text>
 
-  <!-- 3. Expiry -->
+  <!-- 3. Reassign -->
   <rect x="270" y="306" width="260" height="58" fill="#F5F5F5" stroke="#0A1636" stroke-width="2"/>
   <rect x="278" y="314" width="18" height="18" fill="#0A1636"/>
   <text x="287" y="327" text-anchor="middle" class="step-num">3</text>
-  <text x="408" y="327" text-anchor="middle" class="label">Lease expires</text>
-  <text x="400" y="352" text-anchor="middle" class="sublabel">no renewal for 10s; session still runnable</text>
+  <text x="408" y="327" text-anchor="middle" class="label">Turn reassigned</text>
+  <text x="400" y="352" text-anchor="middle" class="sublabel">A is gone; the turn is still owed</text>
 
-  <!-- 4. Lease by Worker B -->
+  <!-- 4. Activation on Executor B -->
   <rect x="678" y="380" width="18" height="18" fill="#0A1636"/>
   <text x="687" y="393" text-anchor="middle" class="step-num">4</text>
-  <text x="535" y="390" text-anchor="middle" class="mono">LeaseActors</text>
+  <text x="535" y="390" text-anchor="middle" class="mono">credit offered</text>
   <line x1="670" y1="398" x2="408" y2="398" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="408,394 400,398 408,402" fill="#0A1636"/>
 
   <rect x="290" y="408" width="220" height="24" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="400" y="424" text-anchor="middle" class="mono">session leased by B, fence 2</text>
+  <text x="400" y="424" text-anchor="middle" class="mono">turn activated on B, epoch 2</text>
 
   <text x="535" y="452" text-anchor="middle" class="arrow-label">the turn's log tail</text>
   <line x1="400" y1="460" x2="662" y2="460" stroke="#0A1636" stroke-width="1.5"/>
@@ -89,10 +89,10 @@
 
   <rect x="678" y="522" width="18" height="18" fill="#0A1636"/>
   <text x="687" y="535" text-anchor="middle" class="step-num">5</text>
-  <text x="535" y="532" text-anchor="middle" class="mono">ReleaseActor</text>
+  <text x="535" y="532" text-anchor="middle" class="mono">turn completed</text>
   <line x1="670" y1="540" x2="408" y2="540" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="408,536 400,540 408,544" fill="#0A1636"/>
 
   <!-- Footnote -->
-  <text x="400" y="584" text-anchor="middle" class="sublabel">A turn whose workers keep dying is sealed after a few leases instead of running again.</text>
+  <text x="400" y="584" text-anchor="middle" class="sublabel">Writes from epoch 1 are refused. A turn whose executors keep dying without progress is sealed after a few epochs.</text>
 </svg>

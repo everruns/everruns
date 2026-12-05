@@ -45,7 +45,7 @@ These session and agent budgets are limits you set. They are separate from the p
 A **soft limit** pauses the session before hitting the hard stop. This is useful in interactive sessions where a human can decide to top up or stop.
 
 1. Spending exceeds `soft_limit` → budget status becomes `paused`
-2. The worker detects the pause between atoms → stops scheduling the next LLM call
+2. The executor running the turn detects the pause between atoms → stops scheduling the next LLM call
 3. Session transitions to `paused` state
 4. User can resume by increasing the limit, topping up, or calling the resume endpoint
 

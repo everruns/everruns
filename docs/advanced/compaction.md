@@ -65,7 +65,7 @@ reserves output capacity and applies the provider's hard limit.
 On local `auto` or `summarization` paths with checkpoint storage, proactive
 compaction folds contiguous journal pages into an encrypted, durable portable
 summary and keeps a recent tail of complete tool exchanges. A successful summary
-replaces an exact prefix. Later turns and restarted workers restore that summary
+replaces an exact prefix. Later turns, and a turn resumed on another executor, restore that summary
 plus messages after its boundary. Compaction never treats an omitted loading
 window as summarized history.
 
