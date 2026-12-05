@@ -53,6 +53,7 @@ pub struct ServeConfig {
     pub group_label: Option<String>,
     pub dev: bool,
     pub env_secrets: bool,
+    pub allow_secret_resolver: bool,
     pub auth: Auth,
     /// Turns run at once.
     pub slots: usize,
@@ -166,6 +167,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
     };
     let store = crate::store::Store::open(&store_url)?;
     crate::secret_sources::allow_env(cfg.env_secrets);
+    crate::secret_sources::allow_resolver(cfg.allow_secret_resolver);
 
     let internal = internal_listener(&cfg.data).await?;
     let internal_addr = internal.local_addr()?;

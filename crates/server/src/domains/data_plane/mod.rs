@@ -728,6 +728,10 @@ pub async fn put_secret(
     secret_id: &str,
     plain: &[u8],
 ) -> anyhow::Result<u64> {
+    anyhow::ensure!(
+        !plain.starts_with(b"\0"),
+        "a hosted secret value must not start with a NUL byte"
+    );
     let org = cp
         .db
         .dp_org(org_id)

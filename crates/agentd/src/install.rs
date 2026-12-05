@@ -556,7 +556,7 @@ impl Install {
         let shown = name;
         let stored = scope.map(|scope| scoped(name, scope));
         let name = stored.as_deref().unwrap_or(name);
-        let plain =
+        let (plain, source) =
             crate::secret_sources::record(&body).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
         let (data_key, data_key_id) = self.data_key(gateway, org).await?;
         let revision = full(gateway, org)
@@ -564,13 +564,16 @@ impl Install {
             .and_then(|c| c.secrets.get(name).map(|s| s.revision))
             .unwrap_or(0)
             + 1;
-        let sealed = seal::seal(
+        let sealed = seal::seal_with_source(
             &data_key,
             &data_key_id,
             org,
             name,
             revision,
-            &plain,
+            seal::SecretPlaintext {
+                bytes: &plain,
+                source,
+            },
             seal::random_nonce(),
         )
         .map_err(internal)?;

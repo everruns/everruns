@@ -297,6 +297,9 @@ struct InstallOptions {
     /// the provider keys found there.
     #[arg(long, env = "AGENTD_ENV_SECRETS")]
     env_secrets: bool,
+    /// Let pushed secrets use the operator-configured resolver.
+    #[arg(long, env = "AGENTD_ALLOW_SECRET_RESOLVER")]
+    allow_secret_resolver: bool,
     /// A file of API keys, `id:secret` per line (also `AGENTD_API_KEYS`).
     #[arg(long, env = "AGENTD_API_KEYS_FILE")]
     api_keys_file: Option<PathBuf>,
@@ -389,6 +392,9 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
     }
     if truthy("AGENTD_ENV_SECRETS") {
         crate::secret_sources::allow_env(true);
+    }
+    if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
+        crate::secret_sources::allow_resolver(true);
     }
     match Cli::parse().command {
         Mode::Node {
@@ -614,6 +620,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 group_label: options.group_label.clone(),
                 dev,
                 env_secrets: options.env_secrets,
+                allow_secret_resolver: options.allow_secret_resolver,
                 auth: options.auth(dev)?,
                 slots,
                 memory_budget_mb,
@@ -670,6 +677,7 @@ fn install_gateway(
         .map(crate::store::Store::open)
         .transpose()?;
     crate::secret_sources::allow_env(options.env_secrets);
+    crate::secret_sources::allow_resolver(options.allow_secret_resolver);
     let install = crate::install::Install::new(
         crate::install::INSTALL,
         options.group_label.clone(),
