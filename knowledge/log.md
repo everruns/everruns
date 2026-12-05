@@ -1,5 +1,13 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-05
+
+- Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
+  to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and
+  GHSA-qm7q-q8h9-jg8q. Same shape as the earlier apps/ui fix; the advisory alone
+  does not prove app reachability. See
+  [maintenance](project/maintenance.md).
+
 ## 2026-12-04
 
 - [Voice agents](framework/voice-agents.md) route OpenAI Realtime WebSockets
