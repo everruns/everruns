@@ -222,6 +222,14 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
         )
         .await;
     let session = created["id"].as_str().unwrap().to_owned();
+    let (status, refused) = client
+        .call(
+            Method::POST,
+            &format!("/v1/sessions/{session}/tasks/task/push-configs"),
+            Some(json!({ "url": "https://example.com/webhook" })),
+        )
+        .await;
+    assert_eq!(status, 501, "{refused}");
     let (status, waited) = client
         .call(
             Method::POST,

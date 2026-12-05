@@ -191,6 +191,9 @@ logs provider names as it pushes them as install secrets; an explicit
 installs continue to require `--env-secrets` to enable environment keys.
 The public `/metrics` route forwards the node's Prometheus metrics from its
 private listener under the same install authentication; `/health` stays open.
+Standalone installs refuse task push configs with 501 because webhook delivery
+requires a linked control plane; they do not store a config that will never
+send its transitions.
 The public listener starts only after the local shard elects and the install's
 group is enabled. TLS installations limit active connections to 512 and close
 handshakes that take more than 10 s; `gateway --install` supports the same

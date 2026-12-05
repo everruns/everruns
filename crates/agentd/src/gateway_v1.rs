@@ -1250,6 +1250,12 @@ async fn create_push_config(
     Path((session, task)): Path<(String, String)>,
     Json(body): Json<PushConfigBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if gateway.install().is_some() {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "task push configs need a linked control plane for webhook delivery".into(),
+        ));
+    }
     let session = parse(&session)?;
     everruns_contracts::url_validation::validate_safe_url(&body.url).map_err(|error| {
         (
