@@ -1031,17 +1031,7 @@ impl ShardState {
                 fence,
                 now_ms,
                 forgive,
-            } => {
-                let Some(state) = self.session_mut(session) else {
-                    return self.missing(session);
-                };
-                let done = if forgive {
-                    state.forgive(&holder, fence)
-                } else {
-                    state.progress(&holder, fence, now_ms)
-                };
-                if done { Response::Ok } else { Response::Fenced }
-            }
+            } => self.apply_progress(session, &holder, fence, now_ms, forgive, changes),
             Command::Release {
                 session,
                 holder,
@@ -1486,6 +1476,9 @@ mod spend;
 
 #[path = "tap.rs"]
 mod tap;
+
+#[path = "state_progress.rs"]
+mod progress;
 
 #[cfg(test)]
 #[path = "state_tests.rs"]

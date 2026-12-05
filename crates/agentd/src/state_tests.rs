@@ -3,6 +3,47 @@
 use super::*;
 
 #[test]
+fn forgiving_a_lost_epoch_wakes_the_session() {
+    let session = SessionId::new();
+    let mut state = ShardState::default();
+    let mut entry = SessionState::default();
+    entry.authority.fence = 1;
+    entry.authority.attempts = 1;
+    entry.authority.holder = Some(crate::authority::Holder {
+        name: "exec".into(),
+        node: 1,
+        fence: 1,
+        expires_ms: 10,
+    });
+    state.sessions.insert(session, entry);
+    let command = Command::Progress {
+        session,
+        holder: "exec".into(),
+        fence: 1,
+        now_ms: 11,
+        forgive: true,
+    };
+    let mut changes = Vec::new();
+    assert!(matches!(
+        state.apply(command.clone(), &mut changes),
+        Response::Ok
+    ));
+    assert!(matches!(changes.as_slice(), [Change::Session(id)] if *id == session));
+    assert!(state.sessions[&session].authority.runnable);
+    assert!(state.sessions[&session].authority.holder.is_none());
+
+    changes.clear();
+    assert!(matches!(
+        state.apply(command, &mut changes),
+        Response::Fenced
+    ));
+    assert!(
+        changes.is_empty(),
+        "a duplicate forgiveness does not wake again"
+    );
+}
+
+#[test]
 fn a_part_carries_its_proposal_time() {
     let part = Command::Part {
         id: uuid::Uuid::new_v4(),
