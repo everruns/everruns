@@ -1,32 +1,41 @@
 ---
 title: Architecture
-description: How Everruns is structured, control plane, workers, REST API, and the design choices behind the API-first, horizontally-scalable, headless approach.
+description: How Everruns is structured, a control plane for configuration and an agentd data plane that runs sessions, and why it is API-first and headless.
 sidebar:
   order: 3
 ---
 
-Everruns is **API-first** and **headless**. The web UI is optional, the SDKs are optional, and the entire platform is reachable through a documented REST API. This page explains why.
+Everruns is **API-first** and **headless**. The web UI is optional, the SDKs are optional, and the entire platform is reachable through a documented REST API. This page explains how it is split and why.
 
-## Two processes, one database
+## A control plane and a data plane
 
-A running Everruns deployment is two kinds of process plus PostgreSQL:
+A running Everruns deployment has two halves:
 
-- The **control plane** exposes the REST API, owns auth, serves SSE event streams, and persists all state in PostgreSQL.
-- **Workers** execute the agentic loop. They lease runnable sessions, call LLMs, run tools, and report results through the control plane. Session state is durable rather than worker-local: another worker can recover a turn after lease expiry, subject to the tool recovery rules.
+- The **control plane** is the API server and PostgreSQL. It owns everything about *what* runs: organizations, people, auth, agents, harnesses, capability settings, secrets, connections, providers and budgets. It serves the management API, the UI and MCP, and pushes each organization's configuration to the data plane whenever it changes.
+- The **data plane** is [agentd](/sre/agentd/). It owns the *running*: every session's messages, events, workspace files and SQL databases live in an agentd **shard**, agentd **executors** run the turns (model calls and tools), and the agentd **edge** is the one address the proxy sends session calls to.
 
-![Platform Overview](../images/architecture/platform-overview.svg)
+![Platform overview: your application calls the API through the proxy; session calls go to the agentd edge, which sends each one to its session's shard; executors run the turns against the model providers; the API server and PostgreSQL hold configuration and push it to the data plane.](../images/architecture/platform-overview.svg)
 
-The control plane can run as several instances behind a load balancer (set `EXPECTED_INSTANCES` so per-instance SSE connection limits are divided across them). Workers scale horizontally: add more for throughput, remove some to save cost. PostgreSQL is the only required piece of stateful infrastructure for a single control-plane instance. Running several needs NATS, which carries live chat events between them; without it they fall back to polling PostgreSQL and report themselves degraded. Valkey is optional. [Physical Architecture](/advanced/physical-architecture/) describes each deployable component, which ones are required, and how they connect.
+A turn never touches the API server or PostgreSQL. The executor reads the agent's definition and sealed secrets from what the control plane pushed, checks spend against an allowance the shard holds, writes each step to the shard's replicated log and streams events to the client from the shard. The data plane reports usage, cost and session summaries back to the control plane in batches, which drive budgets, billing and session lists.
 
-## Why a separate worker tier?
+Hosted capabilities that need the control plane's data (the person's connections, platform commands, knowledge, memory) reach the executor as MCP servers the control plane serves, so a capability runs the same way whichever executor picked up the turn.
 
-You could run the agentic loop in the API server process and avoid the extra hop. Everruns doesn't, for three reasons:
+The API server runs as several instances behind a load balancer; NATS carries live updates between them. A **background worker** process runs the control plane's own jobs: agent triggers, scheduled channel posts, cleanup of leased resources. The data plane grows by adding executors for more turns and shards for more sessions. [Physical Architecture](/advanced/physical-architecture/) describes each deployable component, which ones are required, and how they connect.
 
-1. **LLM calls are long.** A single turn easily spends 10–60 seconds in network I/O. Tying that to the request thread caps API throughput and makes deploys painful.
-2. **Failure isolation.** A misbehaving tool that hangs the worker process should not take down the API. They're separate concerns and they get separate processes.
-3. **Durability.** Workers can crash and the session lease can be reclaimed by another worker. Tying execution to a request would lose the work the moment the connection drops.
+:::note[Data plane v1 is deprecated]
+Earlier releases ran turns on the API server's worker pool, with every session in PostgreSQL ("data plane v1"). New organizations run on agentd. v1 is deprecated and will be removed; move existing organizations with [`dataplane move-orgs`](/sre/agentd/#move-organizations-from-v1).
+:::
 
-The control plane and workers talk over gRPC inside your VPC. End users only ever see the REST API.
+## Why split the two?
+
+You could run the agentic loop in the API server process and keep sessions in the same database as everything else. Everruns used to, and moved away from it for four reasons:
+
+1. **LLM calls are long.** A single turn easily spends 10 to 60 seconds in network I/O. Tying that to the API process caps API throughput and makes deploys painful.
+2. **Nothing central on the turn path.** When every turn reads and writes the central database, that database caps how many agents run at once. A shard holds its sessions in memory, replicated across its nodes, and keeps history in an object store, so capacity grows by adding shards.
+3. **Failure isolation.** A misbehaving tool that hangs an executor does not take down the API, and a shard that is down affects only the sessions on it.
+4. **Durability.** An executor can stop mid-turn and another continues the turn from the session's log. See [Durable execution](/explanation/durable-execution/).
+
+End users only ever see the REST API: the proxy decides which half answers.
 
 ## Why headless
 
@@ -61,9 +70,9 @@ Everruns is organization-scoped end-to-end:
 
 ## Where the boundaries are
 
-Things the control plane owns: auth, session actor leases and runnable index, background task queue, event log, virtual filesystem, key-value storage, capability registry, MCP catalog.
+Things the control plane owns: auth, organizations, agent definitions and their revisions, secrets and connections, providers, budgets and billing, the background task queue, the capability registry, the MCP catalog, and the summaries it keeps for session lists and search.
 
-Things workers own: nothing persistent. They access session state through control-plane gRPC, drive leased turns, and report back; they do not connect to PostgreSQL directly.
+Things the data plane owns: sessions and everything inside them (messages, events, workspace files, SQL databases), the turns running on them, and the restore points in the object store. Executors keep no state of their own: they read and write the session through its shard.
 
 Things your application owns: the agent definitions, the prompt design, and the channel-specific glue (Slack apps, webhooks, schedules). The platform is intentionally neutral about *what* you build with it.
 
@@ -71,7 +80,8 @@ The platform is also neutral about the model vendor: agents can use OpenAI, Anth
 
 ## Further reading
 
-- [Physical Architecture](/advanced/physical-architecture/): PostgreSQL, NATS, Valkey, workers, and how they connect.
+- [Physical Architecture](/advanced/physical-architecture/): the API server, agentd, PostgreSQL, the object store, NATS and Valkey, and how they connect.
+- [Data plane (agentd)](/sre/agentd/): what agentd promises about your sessions and how to run it.
 - [Concepts](/getting-started/concepts/): the entities the API exposes.
-- [Durable execution](/explanation/durable-execution/): how workers recover a crashed turn.
+- [Durable execution](/explanation/durable-execution/): how a turn survives a crashed executor.
 - [API Reference](/api/): every endpoint.

@@ -90,7 +90,7 @@ The agent's response to one input message: one or more iterations of the loop, e
 - Lifecycle: `turn.started` → reason → act → `turn.completed` (or `turn.failed`).
 - A turn runs at most **500 iterations** by default; set `max_iterations` on the agent or session to change it.
 
-On the Platform a worker leases a session and runs its turn from the durable event log. After a worker crash, another worker acquires the expired lease and reconstructs the turn; unfinished tool calls are retried only when their side-effect declarations permit it. See [The agentic loop](/explanation/agentic-loop/) and [Durable execution](/explanation/durable-execution/).
+On the Platform an agentd executor runs a session's turn and writes each step to the session's shard. If the executor stops, another one continues the turn from the session's log; unfinished tool calls are retried only when their side-effect declarations permit it. See [The agentic loop](/explanation/agentic-loop/) and [Durable execution](/explanation/durable-execution/).
 
 ### Tool
 
@@ -146,7 +146,7 @@ A remote server that exposes tools over the Model Context Protocol. Each server 
 
 ## Further reading
 
-- [Architecture](/explanation/architecture/): control plane, workers, and the API-first design.
+- [Architecture](/explanation/architecture/): the control plane, the agentd data plane, and the API-first design.
 - [The agentic loop](/explanation/agentic-loop/): the reason-act cycle and why turns are bounded.
 - [Durable execution](/explanation/durable-execution/): why agents survive crashes.
 - [Events as the primary store](/explanation/events/): why the event log is the source of truth.

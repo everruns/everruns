@@ -167,6 +167,11 @@ integration is experimental. See [Modal Sandboxes](../integrations/modal.md).
 
 ### Daytona recovery
 
+Daytona exec gates an entire shell program on a successful requested working
+directory change. Newlines and trailing comments remain inside a per-call
+subshell, so they cannot make a failed `cd` appear successful or consume the
+persistent session shell.
+
 The coding harness keeps the live worktree on Daytona's writable local filesystem at
 `/home/daytona/workspace`. A Daytona Volume is mounted separately at
 `/mnt/everruns-recovery`; it is a recovery journal, not the live worktree.
