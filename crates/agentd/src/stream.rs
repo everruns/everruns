@@ -233,7 +233,10 @@ fn ends_turn(event: &Event) -> bool {
     use everruns_core::events::EventData;
     matches!(
         event.data,
-        EventData::TurnCompleted(_) | EventData::TurnFailed(_) | EventData::TurnCancelled(_)
+        EventData::TurnCompleted(_)
+            | EventData::TurnFailed(_)
+            | EventData::TurnCancelled(_)
+            | EventData::TurnSealed(_)
     )
 }
 
@@ -802,6 +805,28 @@ impl Deliver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sealed_turn_closes_its_live_deltas() {
+        use everruns_core::events::{EventContext, TurnSealedData};
+
+        let session = SessionId::new();
+        let event = Event::new(
+            session,
+            EventContext::default(),
+            TurnSealedData {
+                turn_id: everruns_contracts::typed_id::TurnId::new(),
+                reason: "no_progress".into(),
+                detail: None,
+                iterations: None,
+                usage: None,
+            },
+        );
+        let mut sent = Sent::default();
+        sent.closed.insert("delta".into());
+        sent.committed(&event);
+        assert!(sent.closed.is_empty());
+    }
 
     fn view(nodes: &[u64]) -> View {
         View {
