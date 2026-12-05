@@ -439,6 +439,9 @@ to Engine hosting; v2 adds them back with a small Engine hook (plan step 1).
 - **Tests:** a stale publisher after its epoch is lost, edge and executor
   on different membership views, reconnect to a lagging follower, and a
   move during the replay-to-live handoff.
+- **Watcher slots:** the stream node prunes abandoned slots periodically,
+  amortizing the map scan across subscriptions rather than scanning on every
+  new watcher.
 - **Load:** deltas are the heaviest live traffic (tens of thousands of
   small messages per second per shard at full load); they are batched per
   session every ~50 ms and the stress bench has a budget for them.
