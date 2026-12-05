@@ -76,8 +76,6 @@ enum Mode {
         /// node is short of memory (memory design, step 3).
         #[arg(long, env = "AGENTD_UNLOAD_IDLE_SECS", default_value = "600")]
         unload_idle_secs: u64,
-        #[arg(long, default_value = "5000")]
-        claim_ttl_ms: u64,
         /// Turns one node runs at once; more wait in their session's inbox.
         #[arg(long, env = "AGENTD_MAX_TURNS_PER_NODE", default_value = "256")]
         max_turns_per_node: usize,
@@ -415,7 +413,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             memory_limit_mb,
             raft_port_offset,
             unload_idle_secs,
-            claim_ttl_ms,
             max_turns_per_node,
             pressure_turns,
             snapshot_every,
@@ -449,7 +446,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 memory_limit: memory_limit_mb << 20,
                 raft_port_offset,
                 unload_idle: (unload_idle_secs > 0).then(|| Duration::from_secs(unload_idle_secs)),
-                claim_ttl: Duration::from_millis(claim_ttl_ms),
                 max_turns_per_node,
                 pressure_turns,
                 snapshot_every,

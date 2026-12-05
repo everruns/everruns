@@ -47,8 +47,6 @@ pub struct NodeConfig {
     pub raft_port_offset: u16,
     /// Also unload sessions idle this long (`None`: only under pressure).
     pub unload_idle: Option<Duration>,
-    /// How long a claim lives without renewal.
-    pub claim_ttl: Duration,
     /// Turns one node runs at once. A session whose turn would exceed it
     /// waits, queued, until a slot frees.
     pub max_turns_per_node: usize,
