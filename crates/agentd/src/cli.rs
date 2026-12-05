@@ -302,9 +302,15 @@ struct InstallOptions {
     #[arg(long, env = "AGENTD_GROUP_LABEL")]
     group_label: Option<String>,
     /// Let pushed secrets come from the executor's environment, and push
-    /// the provider keys found there.
-    #[arg(long, env = "AGENTD_ENV_SECRETS")]
-    env_secrets: bool,
+    /// provider keys found there. On `serve --dev`, enabled by default;
+    /// `--env-secrets=false` disables it.
+    #[arg(
+        long,
+        env = "AGENTD_ENV_SECRETS",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
+    env_secrets: Option<bool>,
     /// Let pushed secrets use the operator-configured resolver.
     #[arg(long, env = "AGENTD_ALLOW_SECRET_RESOLVER")]
     allow_secret_resolver: bool,
@@ -314,6 +320,10 @@ struct InstallOptions {
 }
 
 impl InstallOptions {
+    fn env_secrets(&self, dev: bool) -> bool {
+        self.env_secrets.unwrap_or(dev)
+    }
+
     /// An empty variable (Compose's `${X:-}`) means unset.
     fn normalized(mut self) -> Self {
         self.store = self.store.filter(|s| !s.is_empty());
@@ -642,7 +652,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 store: options.store.clone(),
                 group_label: options.group_label.clone(),
                 dev,
-                env_secrets: options.env_secrets,
+                env_secrets: options.env_secrets(dev),
                 allow_secret_resolver: options.allow_secret_resolver,
                 auth: options.auth(dev)?,
                 slots,
@@ -702,7 +712,7 @@ fn install_gateway(
         .as_deref()
         .map(crate::store::Store::open)
         .transpose()?;
-    crate::secret_sources::allow_env(options.env_secrets);
+    crate::secret_sources::allow_env(options.env_secrets(false));
     crate::secret_sources::allow_resolver(options.allow_secret_resolver);
     let install = crate::install::Install::new(
         crate::install::INSTALL,
@@ -721,7 +731,7 @@ fn install_gateway(
     tokio::spawn(crate::serve::bootstrap(
         gateway.clone(),
         install,
-        options.env_secrets,
+        options.env_secrets(false),
     ));
     let token = crate::node_control::link_token().map(Arc::from);
     Ok(crate::gateway::router(gateway.clone())
@@ -1091,6 +1101,35 @@ async fn inspect(topology: Topology, json: bool, what: Inspect) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
+    use super::{Cli, InstallOptions, Mode};
+
+    #[test]
+    fn dev_environment_providers_default_on_but_can_be_disabled() {
+        let options = InstallOptions {
+            store: None,
+            group_label: None,
+            env_secrets: None,
+            allow_secret_resolver: false,
+            api_keys_file: None,
+        };
+        assert!(options.env_secrets(true));
+        assert!(!options.env_secrets(false));
+
+        let cli = Cli::try_parse_from(["agentd", "serve", "--dev", "--env-secrets=false"]).unwrap();
+        let Mode::Serve { dev, options, .. } = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(!options.env_secrets(dev));
+
+        let cli = Cli::try_parse_from(["agentd", "serve", "--env-secrets"]).unwrap();
+        let Mode::Serve { dev, options, .. } = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(options.env_secrets(dev));
+    }
+
     #[test]
     fn a_statefulset_pod_names_its_ordinal() {
         assert_eq!(super::ordinal("shard0-2"), Some(2));

@@ -183,6 +183,10 @@ shutdown, so the next process can use the existing data directory. The
 install's outer API authentication accepts its configured API keys, JWTs, or
 mTLS client certificates even when a separate org JWKS is configured for
 cluster traffic.
+`agentd serve --dev` detects environment model provider keys by default and
+logs provider names as it pushes them as install secrets; an explicit
+`--env-secrets=false` or `AGENTD_ENV_SECRETS=false` disables this. Authenticated
+installs continue to require `--env-secrets` to enable environment keys.
 The public listener starts only after the local shard elects and the install's
 group is enabled. TLS installations limit active connections to 512 and close
 handshakes that take more than 10 s; `gateway --install` supports the same
