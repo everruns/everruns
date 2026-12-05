@@ -187,8 +187,14 @@ fn fleet_cte() -> String {
                     -- A missing disposable instance is normal between uses when
                     -- a checkpoint can restore it. Active/unknown sessions stay
                     -- actionable even if their workspace can be recovered.
-                    COALESCE(freshness.current AND s.provider_status_recoverable
-                        AND COALESCE(dp.status, sess.status, 'active') <> 'active', false)
+                    -- A data-plane session's workspace is its shard's, so its
+                    -- next sandbox call always rebuilds a missing box from it,
+                    -- and the data plane deletes an idle session's box itself
+                    -- (`agentd::lease_sweep`): not lost (2026-12-05).
+                    COALESCE(freshness.current
+                        AND COALESCE(dp.status, sess.status, 'active') <> 'active'
+                        AND (dp.session_id IS NOT NULL OR s.provider_status_recoverable),
+                        false)
                         AS recoverable
             ) observation
             LEFT JOIN agents a ON a.id = COALESCE(sess.agent_id, s.agent_id)

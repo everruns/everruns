@@ -32,6 +32,11 @@ use crate::daytona::{EXEC_POLL_INTERVAL, SANDBOX_READY_MAX_WAIT, SANDBOX_READY_P
 /// One session per sandbox, created on first exec, reused thereafter.
 const EXEC_SESSION_ID: &str = "everruns-exec";
 
+/// How long a connection to Daytona may take to open.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long one management API call may take, start to end.
+const MANAGEMENT_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Separate session used exclusively for heartbeat probes.
 /// Using a dedicated session avoids false positives: the exec session's shell
 /// is blocked while a foreground command runs and cannot respond to a heartbeat,
@@ -95,11 +100,23 @@ impl DaytonaClient {
             value.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, value);
         }
+        // Every management call (create, start, stop, delete, status) is
+        // bounded: an unanswered one hung its caller forever, and one hung
+        // idle sweep run stopped pausing and deleting every sandbox after it.
+        // Toolbox calls only bound the connect: a file download streams for
+        // as long as the file takes.
         let http = reqwest::Client::builder()
-            .default_headers(headers)
+            .default_headers(headers.clone())
+            .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .unwrap_or_default();
-        let management = management::Client::new_with_client(&api_base, http.clone());
+        let management_http = reqwest::Client::builder()
+            .default_headers(headers)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(MANAGEMENT_TIMEOUT)
+            .build()
+            .unwrap_or_default();
+        let management = management::Client::new_with_client(&api_base, management_http);
         Self {
             http,
             api_key,
@@ -137,6 +154,7 @@ impl DaytonaClient {
         let mut req = self
             .http
             .request(method, &url)
+            .timeout(MANAGEMENT_TIMEOUT)
             .bearer_auth(&self.api_key)
             .header("Content-Type", "application/json");
 
@@ -178,6 +196,7 @@ impl DaytonaClient {
         let mut req = self
             .http
             .request(method, &url)
+            .timeout(MANAGEMENT_TIMEOUT)
             .bearer_auth(&self.api_key)
             .header("Content-Type", "application/json");
 

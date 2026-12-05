@@ -40,7 +40,7 @@ use crate::node::{Node, now_ms};
 
 /// The largest session command body: a whole file or database, base64
 /// encoded (a third larger), with room for the JSON around it.
-const COMMAND_MAX: usize = {
+pub(crate) const COMMAND_MAX: usize = {
     let file = crate::api_files::FILE_MAX * 2;
     let database =
         (everruns::database::runtime::limits::MAX_DB_SIZE_BYTES as usize) / 3 * 4 + (1 << 20);

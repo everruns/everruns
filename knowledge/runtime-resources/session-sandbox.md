@@ -244,7 +244,9 @@ The idle timer is in-process, so a restart or a failed pause can lose it. A
 cluster-once sweep (`crates/server/src/background/sandbox_idle_sweep.rs`, every
 minute) is the backstop: it pauses any managed Sandbox still running one sweep
 period past its idle limit while its session is not running a turn, and skips
-`keep_running` lifecycles.
+`keep_running` lifecycles. Daytona management calls (create, start, stop,
+delete, status) time out after two minutes, so a call Daytona never answers
+fails instead of holding its caller.
 
 ## State and cleanup
 
@@ -333,7 +335,9 @@ a provider stopping a Sandbox before the Everruns idle limit.
 Data plane v2 sessions keep managed Sandbox state in their shard. The control
 plane's idle sweep uses the activity timestamp from the shard's session summary
 and records the outcome for that activity and Sandbox generation. It retries
-a failed pause after five minutes. Diagnosis uses the current shard's provider
+a failed pause after five minutes. A box gone after its v2 session went idle
+shows as recoverable, not lost: the shard holds the workspace and the next call
+rebuilds the box. Diagnosis uses the current shard's provider
 resource ID for the primary Sandbox and reads work through the shard gateway
 (`sandbox` read).
 
