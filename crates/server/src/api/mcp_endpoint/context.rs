@@ -212,6 +212,7 @@ mod tests {
             &api.event_listeners()[0],
             &state.event_service.listeners()[0]
         ));
+        assert!(api.data_plane().unwrap().egress.is_some());
     }
 
     /// Provider commands dispatched over MCP (and the generic command adapter,
