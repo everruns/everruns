@@ -408,14 +408,17 @@ impl DataPlane for HttpDataPlane {
             update.epoch,
             update.version
         );
-        Ok(self
+        let response = self
             .request(reqwest::Method::PUT, url)
             .json(update)
             .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?)
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = everruns_contracts::http_body::error_text(response).await;
+            anyhow::bail!("the data plane refused config (HTTP {status}): {reason}");
+        }
+        Ok(response.json().await?)
     }
 
     async fn admin(
@@ -434,11 +437,16 @@ impl DataPlane for HttpDataPlane {
 
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
         let url = format!("{}{}/orgs/{org}/sessions", self.row.url, dp::PREFIX);
-        self.request(reqwest::Method::POST, url)
+        let response = self
+            .request(reqwest::Method::POST, url)
             .json(&session_body(session)?)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = everruns_contracts::http_body::error_text(response).await;
+            anyhow::bail!("the data plane refused session creation (HTTP {status}): {reason}");
+        }
         Ok(())
     }
 
