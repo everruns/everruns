@@ -87,6 +87,28 @@ async fn a_cancel_reaches_a_turn_on_an_executor() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn current_turn_cancel_uses_the_shards_open_input() {
+    let mut fleet = Fleet::start().await;
+    fleet.executor(1);
+    let session = fleet.create("slow").await;
+    fleet.say(&session, "go").await;
+    let holder = fleet.held(&session).await;
+    assert!(holder >= EXECUTOR_IDS, "held by an executor, not a node");
+    let reply = fleet
+        .post(
+            &format!("/v1/sessions/{session}/cancel"),
+            json!({ "command": uuid::Uuid::new_v4() }),
+        )
+        .await;
+    assert_eq!(reply["status"], "cancelled", "{reply}");
+    fleet.turns(&session, 1).await;
+    let events = fleet.events(&session).await;
+    let kinds = types(&events);
+    assert!(kinds.contains(&"turn.cancelled"), "{kinds:?}");
+    assert!(!kinds.contains(&"turn.completed"), "{kinds:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_killed_executors_turn_finishes_on_another() {
     let mut fleet = Fleet::start().await;
     fleet.executor(1);

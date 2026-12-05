@@ -350,11 +350,10 @@ impl crate::state::SessionState {
         let event = request.into_event(id, sequence);
         let a = &mut self.authority;
         a.human_waits.observe(&event);
-        let turn = event.context.turn_id;
         match &event.data {
-            EventData::TurnStarted(_) => {
-                a.open = turn;
-                a.open_input = event.context.input_message_id;
+            EventData::TurnStarted(data) => {
+                a.open = Some(data.turn_id);
+                a.open_input = Some(data.input_message_id);
                 self.turn_start = sequence;
             }
             EventData::InputMessage(_) | EventData::OutputMessageCompleted(_) => {
@@ -366,11 +365,19 @@ impl crate::state::SessionState {
             }
             _ => {}
         }
-        if is_terminal(&event.data)
-            && let Some(turn) = turn
-        {
-            a.open = None;
-            a.pending.clear();
+        let ended = match &event.data {
+            EventData::TurnCompleted(data) => Some(data.turn_id),
+            EventData::TurnFailed(data) => Some(data.turn_id),
+            EventData::TurnCancelled(data) => Some(data.turn_id),
+            EventData::TurnSealed(data) => Some(data.turn_id),
+            _ => None,
+        };
+        if let Some(turn) = ended {
+            if a.open == Some(turn) {
+                a.open = None;
+                a.open_input = None;
+                a.pending.clear();
+            }
             a.finalizing.insert(turn);
             a.terminal.insert(turn, event.clone());
         }
