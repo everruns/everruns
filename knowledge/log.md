@@ -16,6 +16,10 @@
   memory pressure and reports node limits from the process's own cgroup v2
   hierarchy; RSS converts pages using the host page size.
 
+- [Control/data plane protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  refuses hosted node, edge, and install-gateway startup when their required
+  link or org-token configuration is absent.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in

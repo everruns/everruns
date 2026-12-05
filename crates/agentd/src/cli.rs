@@ -350,6 +350,41 @@ impl InstallOptions {
     }
 }
 
+/// A hosted shard must not expose `/dp/v1` or org routes with missing
+/// credentials. Standalone `serve` supplies its own link token and auth.
+// THREAT[TM-AUTH-042]: refuse hosted startup with missing link/org-token config.
+fn require_hosted_security(
+    token: Option<&str>,
+    jwks_url: Option<&str>,
+    data_plane: Option<&str>,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        token.is_some_and(|value| !value.trim().is_empty()),
+        "a hosted node needs AGENTD_DP_TOKEN"
+    );
+    anyhow::ensure!(
+        jwks_url.is_some_and(|value| !value.trim().is_empty()),
+        "a hosted node needs AGENTD_JWKS_URL"
+    );
+    require_data_plane(data_plane)
+}
+
+fn require_data_plane(data_plane: Option<&str>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        data_plane.is_some_and(|value| !crate::org_token::data_plane_ids(value).is_empty()),
+        "a hosted data plane needs AGENTD_DATA_PLANE"
+    );
+    Ok(())
+}
+
+fn require_install_link(token: Option<&str>, client_ca: bool) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        client_ca || token.is_some_and(|value| !value.trim().is_empty()),
+        "an install gateway needs AGENTD_DP_TOKEN or mTLS client authentication"
+    );
+    Ok(())
+}
+
 #[derive(Subcommand)]
 enum Inspect {
     /// Every shard: leader, shipping, snapshot age, load, and each node's lag.
@@ -432,6 +467,17 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             executor_cap,
             control_plane,
         } => {
+            if let Some(url) = control_plane.as_deref() {
+                anyhow::ensure!(
+                    !url.trim().is_empty(),
+                    "AGENTD_CONTROL_PLANE must not be empty"
+                );
+                require_hosted_security(
+                    crate::node_control::link_token().as_deref(),
+                    std::env::var("AGENTD_JWKS_URL").ok().as_deref(),
+                    std::env::var("AGENTD_DATA_PLANE").ok().as_deref(),
+                )?;
+            }
             let node = match node {
                 Some(node) => node,
                 None => hostname_ordinal()? + 1,
@@ -518,6 +564,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             data_plane,
             api_prefix,
         } => {
+            require_data_plane(data_plane.as_deref())?;
             let jwks = jwks_url.unwrap_or_else(|| {
                 format!(
                     "{}{}/.well-known/jwks.json",
@@ -608,6 +655,12 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 }),
                 _ => None,
             };
+            if install {
+                require_install_link(
+                    crate::node_control::link_token().as_deref(),
+                    tls.as_ref().is_some_and(|files| files.client_ca.is_some()),
+                )?;
+            }
             let gateway = Gateway::new(TopologySource { path: topology });
             let mut app = crate::gateway::router(gateway.clone());
             if install {
@@ -1099,7 +1152,26 @@ async fn inspect(topology: Topology, json: bool, what: Inspect) -> anyhow::Resul
 mod tests {
     use clap::Parser;
 
-    use super::{Cli, InstallOptions, Mode};
+    use super::{
+        Cli, InstallOptions, Mode, require_data_plane, require_hosted_security,
+        require_install_link,
+    };
+
+    #[test]
+    fn hosted_modes_refuse_missing_link_and_org_token_configuration() {
+        assert!(require_hosted_security(None, Some("https://keys"), Some("dp-a")).is_err());
+        assert!(require_hosted_security(Some("token"), None, Some("dp-a")).is_err());
+        assert!(require_hosted_security(Some("token"), Some("https://keys"), None).is_err());
+        assert!(require_hosted_security(Some("token"), Some("https://keys"), Some(", ")).is_err());
+        assert!(
+            require_hosted_security(Some("token"), Some("https://keys"), Some("dp-a,old")).is_ok()
+        );
+        assert!(require_data_plane(None).is_err());
+        assert!(require_data_plane(Some("dp-a")).is_ok());
+        assert!(require_install_link(None, false).is_err());
+        assert!(require_install_link(Some("token"), false).is_ok());
+        assert!(require_install_link(None, true).is_ok());
+    }
 
     #[test]
     fn dev_environment_providers_default_on_but_can_be_disabled() {

@@ -23,6 +23,15 @@ Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [d
 
 **Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per link: `EVERRUNS_DP_TOKEN` on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
 
+A node started with `AGENTD_CONTROL_PLANE` refuses to start without
+`AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL`, and at least one nonempty
+`AGENTD_DATA_PLANE` id. An edge also requires a data-plane id; an install
+gateway requires its link token unless TLS requires client certificates.
+Standalone `serve` supplies its own internal token. This startup check does
+not authenticate the separate `/shard/*` peer routes, which still require
+private network placement until their listener and client authentication are
+separated.
+
 The control plane builds its link context once in API state, including the
 parsed link settings and pooled HTTP client. Its `/dp/v1` requests and injected
 calls share that context; an invalid link configuration remains unavailable
