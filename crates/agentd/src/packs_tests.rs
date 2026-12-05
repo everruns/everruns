@@ -80,6 +80,17 @@ fn a_pack_id_names_its_object_and_a_legacy_segment_serializes_as_before() {
     assert_eq!(serde_json::from_str::<SegRef>(&json).unwrap(), packed);
 }
 
+#[test]
+fn pack_ids_are_unique_within_a_process_and_keep_the_existing_format() {
+    let mut ids = std::collections::HashSet::new();
+    for _ in 0..256 {
+        let id = PackId::new(3, 2, 7);
+        assert!(ids.insert(id));
+        assert_eq!(id.to_string().split('.').count(), 4);
+        assert_eq!(id.to_string().parse::<PackId>().unwrap(), id);
+    }
+}
+
 /// Every read path returns the same events from a pack as from legacy
 /// objects, for a session whose history mixes both.
 #[tokio::test]

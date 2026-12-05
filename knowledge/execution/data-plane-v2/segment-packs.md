@@ -33,6 +33,11 @@ What was built differs from the proposal below in three places:
   sidecar that is newer than the oldest pack stops the sweep.
 - **No repack yet.** Dead space costs storage, not requests; it comes after
   the request count is measured at goal pace.
+- **Pack IDs are restart-safe.** The per-process stamp starts from a random
+  value rather than the clock, which can move backward across a restart.
+  The serialized ID and object path keep their original shape so older
+  replicas can still read new references. Restore pins share the stamp.
+  See `crates/agentd/src/packs.rs`.
 
 ## Why
 
