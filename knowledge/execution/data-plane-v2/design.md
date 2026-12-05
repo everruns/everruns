@@ -1355,6 +1355,8 @@ found:
   reservation round trip. A metered session still reserves before each
   provider call, one more round trip per model step; reserving for several
   calls at once belongs with the per-model maximum in step 7.
+  Forgiving an expired epoch publishes a session change when it makes the
+  session runnable again, so the scheduler sees the hand-back promptly.
 
   Still open: an executor's long-poll for changes also returns on its own
   writes, about 9 reads per chat turn; waiting for other writers' changes
