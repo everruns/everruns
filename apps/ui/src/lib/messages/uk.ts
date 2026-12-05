@@ -47,6 +47,7 @@ import { messages as sharedControls } from "./uk/shared-controls";
 import { messages as slackSocketMode } from "./uk/slack-socket-mode";
 import { messages as toolApproval } from "./uk/tool-approval";
 import { messages as tracing } from "./uk/tracing";
+import { messages as chatCrash } from "./uk/chat-crash";
 
 /** Product catalogs use null-prototype maps so hostile lookup keys fall back safely. */
 export const messages: Readonly<Record<string, string>> = Object.assign(
@@ -79,6 +80,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   catalog18,
   catalog19,
   tracing,
+  chatCrash,
   healthFixers,
   sharedControls,
   agentCost,

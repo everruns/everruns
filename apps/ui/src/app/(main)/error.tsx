@@ -2,6 +2,7 @@
 
 import { useUiTranslations } from "@/providers/locale-provider";
 import { useEffect } from "react";
+import { reportClientError } from "@/lib/api/client-errors";
 import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ export default function MainError({
 
   useEffect(() => {
     console.error("Unhandled error:", error);
+    reportClientError(error, { boundary: "page" });
   }, [error]);
 
   return (

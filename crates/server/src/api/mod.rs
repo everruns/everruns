@@ -31,6 +31,7 @@ pub mod channel_ingress;
 pub mod channel_rate_limit;
 pub mod channel_webhooks;
 pub mod chatgpt;
+pub mod client_errors;
 pub mod command_dispatch;
 pub mod command_http;
 pub mod commands;

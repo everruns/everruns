@@ -17,6 +17,7 @@ import { messages as sandboxBuilds } from "./de/sandbox-builds";
 import { messages as agentCost } from "./de/agent-cost";
 import { messages as sharedControls } from "./de/shared-controls";
 import { messages as tracing } from "./de/tracing";
+import { messages as chatCrash } from "./de/chat-crash";
 import { messages as healthFixers } from "./de/health-fixers";
 import { messages as backgroundLimits } from "./de/background-limits";
 import { messages as monitoringTimeline } from "./de/monitoring-timeline";
@@ -81,6 +82,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   catalog19,
   catalog20,
   tracing,
+  chatCrash,
   healthFixers,
   sharedControls,
   agentCost,
