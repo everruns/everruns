@@ -20,7 +20,7 @@ SECRET="$REL-everruns-generated"
 step() { printf '\n==> %s\n' "$*"; }
 # shellcheck source=lib/smoke-turn.sh
 . "$ROOT/scripts/lib/smoke-turn.sh"
-DATA_PLANE="$(smoke_data_plane "$TAG")"
+smoke_has_data_plane "$TAG" || exit 0
 fail() {
   echo "::error title=helm chart smoke::$*" >&2
   kubectl -n "$NS" get pods -o wide >&2 || true
@@ -40,8 +40,7 @@ trap cleanup EXIT
 
 install() {
   helm upgrade --install "$REL" "$CHART" -n "$NS" --create-namespace \
-    --set image.tag="$TAG" --set postgresql.enabled=true --set auth.adminEmail="$EMAIL" \
-    --set dataPlane.version="$DATA_PLANE" "$@"
+    --set image.tag="$TAG" --set postgresql.enabled=true --set auth.adminEmail="$EMAIL" "$@"
 }
 secrets() {
   { kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data}'
@@ -52,11 +51,9 @@ wait_ready() {
     kubectl -n "$NS" rollout status "deploy/$REL-everruns-$deploy" --timeout 600s \
       || fail "$deploy did not become ready"
   done
-  if [ "$DATA_PLANE" = v2 ]; then
-    for workload in statefulset/$REL-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge; do
-      kubectl -n "$NS" rollout status "$workload" --timeout 600s || fail "$workload did not become ready"
-    done
-  fi
+  for workload in statefulset/$REL-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge; do
+    kubectl -n "$NS" rollout status "$workload" --timeout 600s || fail "$workload did not become ready"
+  done
 }
 
 step "Install"
@@ -81,14 +78,14 @@ sign_in() {
 step "Reach it through the proxy and sign in"
 sign_in
 
-step "A turn runs on data plane $DATA_PLANE"
+step "A turn runs on data plane v2"
 kubectl -n "$NS" port-forward "svc/$REL-everruns" 19300:9300 >/dev/null 2>&1 &
 pf_pid=$!
 for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:19300/health >/dev/null 2>&1 && break; sleep 1; done
 password="$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.AUTH_ADMIN_PASSWORD}' | base64 -d)"
 token="$(smoke_token http://127.0.0.1:19300 "$EMAIL" "$password")"
 smoke_turn http://127.0.0.1:19300 "$token" helm-smoke >/dev/null
-smoke_check_plane "$DATA_PLANE" kubectl -n "$NS" exec "statefulset/$REL-everruns-postgresql" -- \
+smoke_check_plane v2 kubectl -n "$NS" exec "statefulset/$REL-everruns-postgresql" -- \
   psql -U everruns -d everruns -tAc
 kill "$pf_pid"; pf_pid=""
 

@@ -42,12 +42,10 @@ pub const COMPOSE_PROFILES: &str = "COMPOSE_PROFILES";
 pub const TS_AUTHKEY: &str = "TS_AUTHKEY";
 pub const CLOUDFLARE_TUNNEL_TOKEN: &str = "CLOUDFLARE_TUNNEL_TOKEN";
 pub const NGROK_AUTHTOKEN: &str = "NGROK_AUTHTOKEN";
-/// `v2` (shards, the default) or `v1` (workers): where new organizations run.
+/// Data plane choice and container switches older CLIs wrote to `.env`.
+/// Installs now always run data plane v2, so `up` removes them.
 pub const DATA_PLANE: &str = "EVERRUNS_DATA_PLANE";
-/// How many shard, executor and edge containers run: `1`, or `0` for an
-/// install that never ran v2.
 pub const DATA_PLANE_REPLICAS: &str = "DATA_PLANE_REPLICAS";
-/// `never` while no data plane container runs, so no shard image is pulled.
 pub const DATA_PLANE_PULL_POLICY: &str = "DATA_PLANE_PULL_POLICY";
 /// The link between the server and the data plane: a bearer token and the
 /// key that wraps each organization's data key.
@@ -79,9 +77,6 @@ pub const MANAGED_KEYS: &[&str] = &[
     CLOUDFLARE_TUNNEL_TOKEN,
     NGROK_AUTHTOKEN,
     "VICTORIAMETRICS_PORT",
-    DATA_PLANE,
-    DATA_PLANE_REPLICAS,
-    DATA_PLANE_PULL_POLICY,
     DP_TOKEN,
     DP_KEY,
 ];
@@ -274,6 +269,14 @@ impl Settings {
         true
     }
 
+    /// Remove a key. Returns whether it was there.
+    pub fn remove(&mut self, key: &str) -> bool {
+        let before = self.lines.len();
+        self.lines
+            .retain(|l| !matches!(l, Line::Pair(k, _) if k == key));
+        self.lines.len() != before
+    }
+
     /// Set a value only when none is saved. Returns whether it was set.
     pub fn set_missing(&mut self, key: &str, make: impl FnOnce() -> String) -> bool {
         if self.value(key).is_some() {
@@ -384,9 +387,6 @@ mod tests {
             TS_AUTHKEY,
             CLOUDFLARE_TUNNEL_TOKEN,
             NGROK_AUTHTOKEN,
-            DATA_PLANE,
-            DATA_PLANE_REPLICAS,
-            DATA_PLANE_PULL_POLICY,
             DP_TOKEN,
             DP_KEY,
         ] {
@@ -428,6 +428,15 @@ mod tests {
         assert!(s.value(ENCRYPTION_KEY).is_none());
         s.fill_secrets();
         assert!(s.value(ENCRYPTION_KEY).is_some());
+    }
+
+    #[test]
+    fn remove_drops_every_line_of_a_key_and_keeps_the_rest() {
+        let mut s =
+            Settings::parse("A=1\n# note\nDATA_PLANE_REPLICAS=0\nB=2\nDATA_PLANE_REPLICAS=1\n");
+        assert!(s.remove(DATA_PLANE_REPLICAS));
+        assert!(!s.remove(DATA_PLANE_REPLICAS));
+        assert_eq!(s.render(), "A=1\n# note\nB=2\n");
     }
 
     #[test]

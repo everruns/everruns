@@ -9,7 +9,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::docker::{AuthChoice, DataPlaneChoice};
+use crate::commands::docker::AuthChoice;
 
 /// Where the database comes from.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,8 +36,6 @@ pub struct Answers {
     /// Chart key under `providerKeys` (openai, anthropic, gemini, openrouter) and the key.
     pub provider_key: Option<(&'static str, String)>,
     pub image_tag: Option<String>,
-    /// Where new organizations run agents (`--data-plane`).
-    pub data_plane: Option<DataPlaneChoice>,
 }
 
 /// What the release already answers.
@@ -81,10 +79,10 @@ impl Known<'_> {
         self.str(&["publicUrl"])
     }
 
-    /// The chart's `dataPlane.version`, when the release set one.
-    pub fn data_plane(&self) -> Option<DataPlaneChoice> {
+    /// Whether an older CLI put this release's new organizations on v1.
+    pub fn ran_v1(&self) -> bool {
         self.str(&["dataPlane", "version"])
-            .and_then(DataPlaneChoice::parse)
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("v1"))
     }
 
     pub fn autoscaling(&self) -> bool {
@@ -165,17 +163,11 @@ pub fn build(current: &Value, answers: &Answers) -> Value {
     if let Some(tag) = &answers.image_tag {
         set(&mut v, &["image", "tag"], json!(tag));
     }
-    if let Some(plane) = answers.data_plane {
-        // Decision: a release that ran v2 keeps its shard when it goes back
-        // to v1, since its organizations' sessions live there. A release with
-        // no recorded choice ran the chart's default, v2.
-        let installed = !current.is_null();
-        let ran_v2 = installed && Known(current).data_plane() != Some(DataPlaneChoice::V1);
-        set(&mut v, &["dataPlane", "version"], json!(plane.as_str()));
-        if plane == DataPlaneChoice::V1 && ran_v2 {
-            set(&mut v, &["dataPlane", "keepRunning"], json!(true));
-        }
-    }
+    // Decision: installs run data plane v2 only. The chart refuses an old
+    // release's `dataPlane.version: v1`, so drop the choice (and the shard
+    // switch that went with it); organizations already on v1 stay there.
+    remove(&mut v, &["dataPlane", "version"]);
+    remove(&mut v, &["dataPlane", "keepRunning"]);
     v
 }
 
@@ -224,32 +216,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn data_plane_choice_is_recorded_and_v1_keeps_a_shard_that_ran() {
-        use DataPlaneChoice::{V1, V2};
-        let with = |plane| Answers {
-            data_plane: Some(plane),
-            ..Default::default()
-        };
-        // A new release records the choice; v1 from the start runs no shard.
-        let v = build(&Value::Null, &with(V1));
-        assert_eq!(v["dataPlane"]["version"], "v1");
-        assert!(v["dataPlane"].get("keepRunning").is_none());
-        // A release that ran the default (v2) keeps its shard on v1.
-        let v = build(&json!({"auth": {"mode": "admin"}}), &with(V1));
-        assert_eq!(v["dataPlane"]["keepRunning"], true);
-        let v = build(&json!({"dataPlane": {"version": "v2"}}), &with(V1));
-        assert_eq!(v["dataPlane"]["keepRunning"], true);
-        // One that was already on v1 does not start one.
-        let v = build(&json!({"dataPlane": {"version": "v1"}}), &with(V1));
-        assert!(v["dataPlane"].get("keepRunning").is_none());
-        let v = build(&Value::Null, &with(V2));
-        assert_eq!(v["dataPlane"]["version"], "v2");
-        // No flag leaves the release as it is.
+    fn an_old_data_plane_choice_is_dropped() {
+        for old in [
+            json!({"dataPlane": {"version": "v1", "keepRunning": true, "executor": {"slots": 8}}}),
+            json!({"dataPlane": {"version": "v2"}}),
+        ] {
+            assert!(Known(&old).ran_v1() == (old["dataPlane"]["version"] == "v1"));
+            let v = build(&old, &Answers::default());
+            assert!(v["dataPlane"].get("version").is_none(), "{v}");
+            assert!(v["dataPlane"].get("keepRunning").is_none(), "{v}");
+        }
         let v = build(
-            &json!({"dataPlane": {"version": "v1"}}),
+            &json!({"dataPlane": {"version": "v1", "executor": {"slots": 8}}}),
             &Answers::default(),
         );
-        assert_eq!(v["dataPlane"]["version"], "v1");
+        assert_eq!(v["dataPlane"]["executor"]["slots"], 8);
     }
 
     #[test]
@@ -262,7 +243,6 @@ mod tests {
             ingress_class: Some("nginx".into()),
             provider_key: Some(("openai", "sk-test".into())),
             image_tag: None,
-            data_plane: None,
             ..Default::default()
         };
         let v = build(&Value::Null, &answers);

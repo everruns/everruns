@@ -252,8 +252,9 @@ reviewer on the data plane. */}}
 {{- if and .Values.storage.s3.enabled (not .Values.storage.s3.bucket) -}}
 {{- fail "storage.s3.enabled needs storage.s3.bucket" -}}
 {{- end -}}
-{{- if not (has .Values.dataPlane.version (list "v1" "v2")) -}}
-{{- fail (printf "dataPlane.version must be v1 or v2, got %q" .Values.dataPlane.version) -}}
+{{- /* dataPlane.version is gone; an old release's "v2" is harmless. */ -}}
+{{- if and (hasKey .Values.dataPlane "version") (ne (toString .Values.dataPlane.version) "v2") -}}
+{{- fail (printf "dataPlane.version %q is no longer supported: installs run data plane v2 only. Remove dataPlane.version from your values" (toString .Values.dataPlane.version)) -}}
 {{- end -}}
 {{- if not (has (int .Values.dataPlane.shard.nodes) (list 1 3 5)) -}}
 {{- fail "dataPlane.shard.nodes must be 1, 3 or 5: a shard needs a majority of its nodes" -}}
@@ -261,11 +262,6 @@ reviewer on the data plane. */}}
 {{- if and .Values.metrics.serviceMonitor.enabled (not .Values.metrics.enabled) -}}
 {{- fail "metrics.serviceMonitor.enabled needs metrics.enabled" -}}
 {{- end -}}
-{{- end -}}
-
-{{/* Whether the data plane v2 components run (see values: dataPlane). */}}
-{{- define "everruns.dataPlaneRuns" -}}
-{{- if or (eq .Values.dataPlane.version "v2") .Values.dataPlane.keepRunning }}true{{ end -}}
 {{- end -}}
 
 {{- define "everruns.shardImage" -}}
@@ -347,19 +343,15 @@ capabilities and Memory there (INJECTED_CAPABILITIES_BASE_URL). */}}
 {{- with .Values.dataPlane.extraEnv }}{{ toYaml . | nindent 0 }}{{ end }}
 {{- end -}}
 
-{{/* The server's side of the data plane: its default for new organizations and the link. */}}
+{{/* The server's side of the data plane: new organizations go to the bundled shard. */}}
 {{- define "everruns.serverDataPlaneEnv" -}}
-- { name: EVERRUNS_DATA_PLANE, value: {{ .Values.dataPlane.version | quote }} }
-{{- if include "everruns.dataPlaneRuns" . }}
-{{- if eq .Values.dataPlane.version "v2" }}
+- { name: EVERRUNS_DATA_PLANE, value: v2 }
 - { name: EVERRUNS_DEFAULT_DATA_PLANE, value: local }
 - { name: EVERRUNS_DEFAULT_DATA_PLANE_URL, value: {{ printf "http://%s-gateway:7000" (include "everruns.name" (list . "agentd")) | quote }} }
 - { name: INJECTED_CAPABILITIES_BASE_URL, value: {{ printf "http://%s:9000/api/v1" (include "everruns.name" (list . "server")) | quote }} }
-{{- end }}
 {{- $internal := include "everruns.internalSecretName" . }}
 - name: EVERRUNS_DP_TOKEN
   valueFrom: { secretKeyRef: { name: {{ $internal }}, key: EVERRUNS_DP_TOKEN } }
 - name: EVERRUNS_DP_KEY
   valueFrom: { secretKeyRef: { name: {{ $internal }}, key: EVERRUNS_DP_KEY } }
-{{- end }}
 {{- end -}}
