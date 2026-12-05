@@ -28,6 +28,9 @@ acknowledge (`wal.rs`, group commit). Agentd answers a caller only after the
 write is committed. The object store (S3, or a `file://` directory) is the
 disaster copy, written after the commit: it is never the commit point, and
 its own durability figures do not carry over to agentd's.
+On restart, an active WAL segment may lose an uncommitted torn suffix, but
+recovery refuses to open it if the fsynced committed log ID is missing or
+corrupt. It does not truncate an acknowledged record into apparent success.
 
 Three kinds of write must survive more than a quorum commit, because losing
 them would break a promise below rather than just lose recent history: a
@@ -80,6 +83,8 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   Listings from a follower may trail the leader by the replication delay.
 - A session's events are dense and in commit order; replicas agree byte for
   byte.
+- A content-addressed blob is verified against its SHA-256 name on read;
+  corrupt bytes fail the read instead of reaching a caller.
 
 ## Execution
 

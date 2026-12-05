@@ -37,6 +37,12 @@ a compatible store, or a directory) every 10 seconds. The object store is
 the disaster copy: what a shard is rebuilt from when its disks are gone,
 and what point-in-time restores read.
 
+A node that finds a corrupt committed record in its local log refuses to
+start from that log rather than dropping an acknowledged write. Recover it
+from a healthy replica or a restore point; do not remove its log files to
+force startup. File blobs are checked against their SHA-256 names on read,
+and a mismatch fails the read.
+
 What a failure costs depends on how many nodes the shard has and where the
 object store is:
 
