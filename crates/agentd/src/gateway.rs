@@ -517,6 +517,7 @@ impl Gateway {
             }
             self.forget(session);
         }
+        let mut uncertain = false;
         for attempt in 0..2 {
             if attempt > 0 {
                 // The slot may have moved since the last registry refresh.
@@ -524,25 +525,43 @@ impl Gateway {
             }
             let directory = self.directory_of(session)?;
             // A replica may not have applied a fresh placement yet; ask each.
-            for addr in self.nodes(directory)? {
+            // Only an explicit null from every member can prove absence.
+            for addr in self
+                .nodes(directory)
+                .map_err(|(_, message)| unavailable(message))?
+            {
                 let url = format!("http://{addr}/shard/directory/{session}");
-                if let Ok(response) = self
+                let response = self
                     .http
                     .get(url)
                     .timeout(Duration::from_secs(5))
                     .send()
-                    .await
-                    && let Ok(Some(Placed { shard, .. })) = response.json::<Option<Placed>>().await
-                {
-                    self.cache.lock().insert(session, shard);
-                    return Ok(shard);
+                    .await;
+                match response {
+                    Ok(response) if response.status() == StatusCode::OK => {
+                        match response.json::<Option<Placed>>().await {
+                            Ok(Some(Placed { shard, .. })) => {
+                                self.cache.lock().insert(session, shard);
+                                return Ok(shard);
+                            }
+                            Ok(None) => {}
+                            Err(_) => uncertain = true,
+                        }
+                    }
+                    _ => uncertain = true,
                 }
             }
         }
-        Err((
-            StatusCode::NOT_FOUND,
-            format!("session {session} not found"),
-        ))
+        if !uncertain {
+            Err((
+                StatusCode::NOT_FOUND,
+                format!("session {session} not found"),
+            ))
+        } else {
+            Err(unavailable(format!(
+                "could not confirm placement for session {session}"
+            )))
+        }
     }
 
     pub(crate) fn forget(&self, session: SessionId) {
@@ -915,6 +934,16 @@ async fn check_org_token(
 ) -> axum::response::Response {
     use crate::org_token::{ADMIN, OrgTokenClaimsExt, SESSIONS, bearer};
     use axum::response::IntoResponse;
+    // A standalone install's outer auth layer has already admitted this
+    // caller (API key, mTLS client certificate, or its own JWT). Requiring
+    // a second org JWT would reject otherwise valid install credentials.
+    if request
+        .extensions()
+        .get::<crate::install::Caller>()
+        .is_some()
+    {
+        return next.run(request).await;
+    }
     let Some(tokens) = gateway.org_tokens.get().cloned() else {
         return next.run(request).await;
     };

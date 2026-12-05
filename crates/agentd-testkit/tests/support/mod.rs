@@ -204,7 +204,6 @@ impl Fleet {
                     memory_limit: 1 << 40,
                     raft_port_offset,
                     unload_idle: None,
-                    claim_ttl: Duration::from_secs(2),
                     max_turns_per_node: 64,
                     pressure_turns: 1024,
                     snapshot_every: 100_000,

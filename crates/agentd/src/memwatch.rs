@@ -113,10 +113,16 @@ fn limit_on_path(own: &str, read: impl Fn(&str) -> String) -> u64 {
 
 /// This process's resident set size, from `/proc` (0 elsewhere).
 pub(crate) fn rss_mb() -> u64 {
+    // `statm` reports pages, whose size is set by the host kernel.
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    let page_size = u64::try_from(page_size)
+        .ok()
+        .filter(|size| *size > 0)
+        .unwrap_or(4096);
     std::fs::read_to_string("/proc/self/statm")
         .ok()
         .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
-        .map(|pages| pages * 4096 / (1024 * 1024))
+        .map(|pages| pages.saturating_mul(page_size) / (1024 * 1024))
         .unwrap_or(0)
 }
 

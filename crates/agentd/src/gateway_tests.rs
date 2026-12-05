@@ -3,6 +3,57 @@
 use super::*;
 use crate::org_token::{OrgTokenClaims, OrgTokenClaimsExt};
 use crate::state::{Left, SessionState, ShardState};
+use tower::ServiceExt;
+
+#[tokio::test]
+async fn install_key_passes_even_when_org_jwks_is_configured() {
+    let (gateway, _dir) = gateway(Arc::new(Mutex::new(ShardState::default()))).await;
+    gateway.require_org_tokens(Arc::new(crate::org_token::OrgTokens::new(
+        Some("http://127.0.0.1:9/jwks".into()),
+        Some("agentd".into()),
+    )));
+    let auth = crate::install_auth::Auth::default()
+        .with_keys("app:0123456789abcdef0123456789")
+        .unwrap();
+    let app = Router::new()
+        .route("/v1/ping", get(|| async { "ok" }))
+        .layer(axum::middleware::from_fn_with_state(
+            gateway,
+            check_org_token,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            auth,
+            crate::install_auth::check,
+        ));
+    let request = axum::http::Request::builder()
+        .uri("/v1/ping")
+        .header("authorization", "Bearer 0123456789abcdef0123456789")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let mut request = axum::http::Request::builder()
+        .uri("/v1/ping")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    request
+        .extensions_mut()
+        .insert(crate::install_auth::ClientCert("trusted".into()));
+    assert_eq!(
+        app.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let request = axum::http::Request::builder()
+        .uri("/v1/ping")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.oneshot(request).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
 
 async fn gateway(state: Arc<Mutex<ShardState>>) -> (Arc<Gateway>, tempfile::TempDir) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -801,13 +801,12 @@ async fn test_exec_session_with_cwd_prepended() {
         .mount(&mock_server)
         .await;
 
-    // Verify the command is prepended with shell-profile preamble + cd.
-    // The preamble sources common profile files before running the user command.
+    // Verify the shell profile and cwd wrapper gates the quoted user command.
     let expected_cmd = concat!(
         "for __f in \"$HOME/.profile\" \"$HOME/.cargo/env\" \"$HOME/.nvm/nvm.sh\"; do ",
         "[ -f \"$__f\" ] && . \"$__f\" >/dev/null 2>&1; ",
         "done; unset __f; ",
-        "( cd '/workspace files' && ls -la )",
+        "( cd '/workspace files' && eval 'ls -la' )",
     );
     Mock::given(method("POST"))
         .and(path("/sb_cwd/process/session/everruns-exec/exec"))

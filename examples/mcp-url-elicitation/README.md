@@ -21,7 +21,7 @@ the API contract, see
 
 ## Run it
 
-The stub must be reachable **from the Everruns worker**, at an address that
+The stub must be reachable **from the agentd executor that runs the turn**, at an address that
 passes its SSRF checks: a public origin, not `localhost` and not a private
 range. Everruns blocks those deliberately, so a stub on your laptop needs a
 tunnel in front of it.

@@ -823,13 +823,14 @@ pub(crate) fn feed_cap(budget: u64) -> u64 {
 /// The memory limit of the container this process runs in, if it has one
 /// (cgroup v2, then v1).
 pub fn container_limit() -> Option<u64> {
-    [
-        "/sys/fs/cgroup/memory.max",
-        "/sys/fs/cgroup/memory/memory.limit_in_bytes",
-    ]
-    .iter()
-    .filter_map(|path| std::fs::read_to_string(path).ok())
-    .find_map(|text| parse_limit(&text))
+    let v2_limit = crate::memwatch::working().1;
+    if v2_limit > 0 {
+        return Some(v2_limit);
+    }
+
+    std::fs::read_to_string("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+        .ok()
+        .and_then(|text| parse_limit(&text))
 }
 
 fn parse_limit(text: &str) -> Option<u64> {

@@ -28,6 +28,9 @@ acknowledge (`wal.rs`, group commit). Agentd answers a caller only after the
 write is committed. The object store (S3, or a `file://` directory) is the
 disaster copy, written after the commit: it is never the commit point, and
 its own durability figures do not carry over to agentd's.
+On restart, an active WAL segment may lose an uncommitted torn suffix, but
+recovery refuses to open it if the fsynced committed log ID is missing or
+corrupt. It does not truncate an acknowledged record into apparent success.
 
 Three kinds of write must survive more than a quorum commit, because losing
 them would break a promise below rather than just lose recent history: a
@@ -73,6 +76,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   already read, inside the shipping window. This is the price of not
   waiting for the store on every write; ship-first writes are the
   exceptions that do wait.
+- A replica installs a snapshot on local disk before publishing its state to
+  readers. Session-change waiters track the exact applied log index, including
+  when several entries apply in one batch or a snapshot replaces the state.
 - Workspace file and SQL database reads are linearizable: any node answers,
   after catching up to the leader's read index (`api_files.rs`).
 - A session's event stream resumes from its cursor (`since_id`) with no gap
@@ -80,6 +86,8 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   Listings from a follower may trail the leader by the replication delay.
 - A session's events are dense and in commit order; replicas agree byte for
   byte.
+- A content-addressed blob is verified against its SHA-256 name on read;
+  corrupt bytes fail the read instead of reaching a caller.
 
 ## Execution
 
@@ -90,7 +98,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 - **Turns outlive processes.** A turn continues after its executor dies or
   its shard's leader changes, from the session's log (`turn_resume.rs`).
   A turn whose holders keep dying without progress is sealed after a few
-  epochs, never earlier.
+  epochs, never earlier. A seal ends message waits, closes live stream deltas,
+  and reports a failed outcome to the control plane; cancellation sees no
+  running turn afterward.
 - **A started call is never run twice.** A call that is not safe to repeat
   runs only after its `tool.started` is in the object store (a ship-first
   write), so it is known after any failure, including the loss of every
@@ -102,6 +112,13 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 
 ## The control plane boundary
 
+- A secret's source type is authenticated with its ciphertext. Stored values
+  are opaque bytes and never interpreted as executor environment or resolver
+  instructions. The hosted control plane refuses leading-NUL secret values.
+  Resolver sources are disabled unless the operator opts in, and use only the
+  configured resolver URL without following redirects or per-secret overrides.
+  Standalone env and resolver source records sealed with the former in-band
+  marker need to be pushed again after upgrading.
 - Feed records reach the control plane exactly once by id, in order,
   through delays, duplicates and leader changes (`Feed` model).
 - Spend never passes the org's balance; with the control plane down, turns

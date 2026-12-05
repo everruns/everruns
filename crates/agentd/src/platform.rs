@@ -123,9 +123,12 @@ impl Platform {
         self.schedules.is_empty()
             && self.tasks.is_empty()
             && self.task_messages.is_empty()
+            && self.task_push_configs.is_empty()
+            && self.charging.is_empty()
             && self.senders.is_empty()
             && self.agent_ref.is_none()
             && self.memory.is_empty()
+            && self.servers.is_empty()
             && self.records.is_empty()
             && self.origin.is_none()
             && self.owner.is_none()
@@ -746,7 +749,6 @@ fn fire(
     fired.fire_origin().write(&mut input.metadata);
     let mut message = everruns_core::host::AcceptedTurnInput::new(input).into_message();
     message.id = occurrence;
-    state.platform.senders.inherit(occurrence);
     // Every replica builds the same message: no clock but the command's.
     message.created_at = now;
     let admit = SessionCommand::Admit {

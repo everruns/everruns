@@ -119,7 +119,11 @@ pub async fn require_link_token(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     if let Some(token) = token {
-        let sent = crate::org_token::bearer(request.headers());
+        let sent = request
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "));
         if !sent.is_some_and(|sent| same_secret(sent.as_bytes(), token.as_bytes())) {
             return (
                 axum::http::StatusCode::UNAUTHORIZED,
@@ -129,6 +133,57 @@ pub async fn require_link_token(
         }
     }
     next.run(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, http::StatusCode, routing::get};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn link_token_only_accepts_authorization_bearer() {
+        let app = Router::new()
+            .route("/dp/v1/test", get(|| async { StatusCode::OK }))
+            .layer(axum::middleware::from_fn_with_state(
+                Some(Arc::<str>::from("link-secret")),
+                require_link_token,
+            ));
+
+        for (authorization, org_header, cookie, expected) in [
+            (Some("Bearer link-secret"), None, None, StatusCode::OK),
+            (None, Some("link-secret"), None, StatusCode::UNAUTHORIZED),
+            (
+                None,
+                None,
+                Some("everruns_org_token=link-secret"),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                Some("Bearer wrong"),
+                Some("link-secret"),
+                Some("everruns_org_token=link-secret"),
+                StatusCode::UNAUTHORIZED,
+            ),
+        ] {
+            let mut request = axum::http::Request::builder().uri("/dp/v1/test");
+            if let Some(value) = authorization {
+                request = request.header(axum::http::header::AUTHORIZATION, value);
+            }
+            if let Some(value) = org_header {
+                request = request.header("X-Everruns-Org-Token", value);
+            }
+            if let Some(value) = cookie {
+                request = request.header(axum::http::header::COOKIE, value);
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+    }
 }
 
 /// Compare two secrets in time that doesn't depend on where they differ.
@@ -146,6 +201,11 @@ pub struct ControlLink {
     /// Tenants with a request in flight, and when refused ones last asked.
     asking: Mutex<BTreeSet<String>>,
     refused_at: Mutex<BTreeMap<String, Instant>>,
+    /// The `used_micros` each grant last reported to the control plane, by
+    /// (tenant, grant id): an idle tenant whose usage moved past it settles
+    /// again, so the group's spend shows recorded usage after its turns
+    /// instead of the whole reservation until the grant closes.
+    reported: Mutex<BTreeMap<(String, String), i64>>,
     /// A feed delivery is in flight.
     delivering: std::sync::atomic::AtomicBool,
 }
@@ -386,6 +446,7 @@ impl Node {
             .collect();
         let mut asking = self.control.asking.lock();
         let mut refused_at = self.control.refused_at.lock();
+        let reported = self.control.reported.lock();
         let mut out = Vec::new();
         let tenants: BTreeSet<&str> = busy
             .iter()
@@ -400,6 +461,13 @@ impl Node {
             let closable = allowance.is_some_and(|a| a.settlements(now).iter().any(|s| s.closed));
             let low = busy.contains(tenant)
                 && allowance.is_none_or(|a| a.spendable(now) < cp.want_micros / 4);
+            let unsettled = !busy.contains(tenant)
+                && allowance.is_some_and(|a| {
+                    a.settlements(now).iter().any(|s| {
+                        let key = (tenant.to_owned(), s.grant_id.clone());
+                        reported.get(&key).copied().unwrap_or(0) != s.used_micros
+                    })
+                });
             let refused = allowance.is_some_and(|a| a.refused.is_some());
             if refused
                 && !closable
@@ -409,7 +477,7 @@ impl Node {
             {
                 continue;
             }
-            if low || closable {
+            if low || closable || unsettled {
                 if refused {
                     refused_at.insert(tenant.to_owned(), Instant::now());
                 }
@@ -468,6 +536,17 @@ impl Node {
                 },
             )
         });
+        {
+            let mut reported = self.control.reported.lock();
+            for s in &settlements {
+                let key = (tenant.to_owned(), s.grant_id.clone());
+                if s.closed {
+                    reported.remove(&key);
+                } else {
+                    reported.insert(key, s.used_micros);
+                }
+            }
+        }
         let refused = match (&granted, body.want_micros) {
             (None, want) if want > 0 => Some(grant.reason.unwrap_or_else(|| "exhausted".into())),
             _ => None,

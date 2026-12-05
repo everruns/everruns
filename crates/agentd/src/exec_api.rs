@@ -21,9 +21,18 @@ const MAX_WAIT: Duration = Duration::from_secs(30);
 /// How long a pull that got some sessions waits for more before replying.
 const LINGER: Duration = Duration::from_millis(2);
 
+/// The largest command an executor proposes: what the gateway takes for a
+/// session command (a whole file or database). Without it axum's 2 MiB
+/// default applied, below what a gateway write may carry, and a large
+/// workspace commit from an executor came back 413 (prod, 2026-12-05).
+pub const PROPOSE_MAX: usize = crate::gateway_dp::COMMAND_MAX;
+
 pub fn router(node: Arc<Node>) -> Router {
     Router::new()
-        .route("/shard/exec/propose", post(propose))
+        .route(
+            "/shard/exec/propose",
+            post(propose).layer(axum::extract::DefaultBodyLimit::max(PROPOSE_MAX)),
+        )
         .route("/shard/exec/view", post(view))
         .route("/shard/exec/pull", post(pull))
         .with_state(node)

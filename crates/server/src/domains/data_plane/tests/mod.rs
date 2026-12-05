@@ -48,6 +48,13 @@ struct Seen {
     checks: Vec<Value>,
     /// Refuse every session check with this reason (HTTP 400).
     check_refused: Option<String>,
+    /// Refuse every session create (HTTP 503).
+    create_refused: bool,
+    /// Hold each session create this long before answering.
+    create_delay: Option<std::time::Duration>,
+    /// Answer this many messages "session not found" (HTTP 404), as a
+    /// gateway does for a session its shard has not created yet.
+    unknown_session_answers: u32,
 }
 
 type Stub = Arc<Mutex<Seen>>;
@@ -89,7 +96,17 @@ async fn stub() -> (String, Stub) {
         Path(org): Path<String>,
         Json(body): Json<Value>,
     ) -> (axum::http::StatusCode, Json<Value>) {
+        let delay = seen.lock().create_delay;
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
+        }
         let mut seen = seen.lock();
+        if seen.create_refused {
+            return (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": "shard unavailable" })),
+            );
+        }
         let applied = seen.applied;
         seen.sessions.push((org, body.clone(), applied));
         (
@@ -113,9 +130,20 @@ async fn stub() -> (String, Stub) {
         State(seen): State<Stub>,
         Path((org, session)): Path<(String, String)>,
         Json(body): Json<Value>,
-    ) -> Json<Value> {
-        seen.lock().messages.push((org, session, body.clone()));
-        Json(json!({ "id": body["id"], "status": "accepted" }))
+    ) -> (axum::http::StatusCode, Json<Value>) {
+        let mut seen = seen.lock();
+        if seen.unknown_session_answers > 0 {
+            seen.unknown_session_answers -= 1;
+            return (
+                axum::http::StatusCode::NOT_FOUND,
+                Json(json!({ "error": "session not found" })),
+            );
+        }
+        seen.messages.push((org, session, body.clone()));
+        (
+            axum::http::StatusCode::OK,
+            Json(json!({ "id": body["id"], "status": "accepted" })),
+        )
     }
     /// A session command, answered as a shard answers it.
     async fn command(
@@ -1138,63 +1166,6 @@ async fn an_edited_agent_reaches_the_v2_sessions_running_it() {
     );
 }
 
-/// An agent trigger's run on a v2 session goes to the data plane under the
-/// trigger's origin, with an id a retried dispatch repeats; a v1 session is
-/// left to the ordinary path, and a saved script's run carries its script.
-#[tokio::test]
-async fn a_trigger_run_on_a_v2_session_goes_to_the_data_plane() {
-    let (cp, seen, _) = control_plane().await;
-    let harness = harness(&cp.db, ORG).await;
-    let mut row = crate::storage::test_database::test_session_row(ORG);
-    row.harness_id = Some(harness);
-    let id = cp.db.create_session(row).await.unwrap().id;
-    let origin = everruns_core::message::MessageOrigin::new(
-        everruns_core::message::MessageOriginKind::AgentTrigger,
-    )
-    .with_source_id("trigger_1".to_string())
-    .with_name("Schedule");
-    let script: everruns_contracts::runtime::saved_scripts::ScriptRun =
-        serde_json::from_value(json!({ "script": "triage" })).unwrap();
-    let run = |script| sessions::TriggerRun {
-        org_id: ORG,
-        session: id,
-        key: Some("trigger_1:request_1".into()),
-        text: "check the queue",
-        origin: &origin,
-        script,
-    };
-    // Not on the data plane yet: the ordinary path takes it.
-    assert!(!run(None).admit(&cp).await.unwrap());
-    assert!(seen.lock().messages.is_empty());
-
-    sessions::created(&cp, ORG, id, harness, None, &[], None)
-        .await
-        .unwrap();
-    assert!(run(None).admit(&cp).await.unwrap());
-    assert!(run(None).admit(&cp).await.unwrap());
-    {
-        let seen = seen.lock();
-        assert_eq!(seen.messages.len(), 2);
-        let (org, session, body) = &seen.messages[0];
-        assert_eq!(org, &org_public(ORG));
-        assert_eq!(session, &id.to_string());
-        assert_eq!(body["text"], "check the queue");
-        assert_eq!(body["origin"]["kind"], "agent_trigger", "{body}");
-        assert_eq!(
-            body["id"], seen.messages[1].2["id"],
-            "a retry repeats the id"
-        );
-    }
-    assert!(run(Some(&script)).admit(&cp).await.unwrap());
-    let seen = seen.lock();
-    let body = &seen.messages[2].2;
-    assert_eq!(
-        body["metadata"][everruns_contracts::runtime::saved_scripts::SCRIPT_RUN_METADATA_KEY]["script"],
-        "triage",
-        "{body}"
-    );
-}
-
 /// An org's model provider reaches the data plane as a connection and a
 /// sealed key, sealed again only when the key changes, and leaves when the
 /// provider does.
@@ -1407,7 +1378,9 @@ mod mcp;
 mod memory;
 mod moves;
 mod org_settings;
+mod routing;
 mod sandboxes;
+mod secrets;
 mod session_reads;
 mod shapes;
 mod spend_holds;

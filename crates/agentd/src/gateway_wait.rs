@@ -100,6 +100,7 @@ impl Follow {
                 everruns_core::TURN_CANCELLED => {
                     Some(Ended::Failed(error(event, "turn cancelled")))
                 }
+                everruns_core::TURN_SEALED => Some(Ended::Failed(error(event, "turn sealed"))),
                 _ => None,
             };
         }
@@ -110,7 +111,12 @@ impl Follow {
 fn error(event: &Event, otherwise: &str) -> String {
     serde_json::to_value(&event.data)
         .ok()
-        .and_then(|data| data["error"].as_str().map(str::to_owned))
+        .and_then(|data| {
+            data["error"]
+                .as_str()
+                .or_else(|| data["reason"].as_str())
+                .map(str::to_owned)
+        })
         .unwrap_or_else(|| otherwise.to_owned())
 }
 
@@ -159,6 +165,31 @@ pub(crate) async fn answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use everruns_core::events::{EventContext, TurnSealedData};
+
+    #[test]
+    fn a_sealed_turn_ends_the_message_wait_as_failed() {
+        let session = SessionId::new();
+        let message = MessageId::new();
+        let mut event = Event::new(
+            session,
+            EventContext::default(),
+            TurnSealedData {
+                turn_id: everruns_contracts::typed_id::TurnId::new(),
+                reason: "budget".into(),
+                detail: None,
+                iterations: None,
+                usage: None,
+            },
+        );
+        event.sequence = Some(2);
+        let mut follow = Follow {
+            sent_sequence: Some(1),
+            ..Default::default()
+        };
+        follow.read(message, &[event]);
+        assert_eq!(follow.ended, Some(Ended::Failed("budget".into())));
+    }
 
     #[test]
     fn wait_is_asked_with_a_bounded_budget() {

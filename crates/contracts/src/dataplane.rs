@@ -130,6 +130,25 @@ pub struct SealedSecret {
     /// Base64, 12 bytes.
     pub nonce: String,
     pub data_key_id: String,
+    /// How the executor obtains the value after opening the ciphertext.
+    /// Older sealed secrets are stored values, regardless of their bytes.
+    #[serde(default, skip_serializing_if = "SecretSource::is_stored")]
+    pub source: SecretSource,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretSource {
+    #[default]
+    Stored,
+    Env,
+    Resolve,
+}
+
+impl SecretSource {
+    pub fn is_stored(&self) -> bool {
+        *self == Self::Stored
+    }
 }
 
 /// Who refreshes a connection's token.

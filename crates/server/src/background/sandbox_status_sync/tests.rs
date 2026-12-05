@@ -572,3 +572,51 @@ async fn missing_unreadable_or_invalid_recovery_remains_actionable() {
         assert!(row.attention.contains(&"lost".into()));
     }
 }
+
+/// A box its data plane deleted after the v2 session went idle is
+/// recoverable, not lost: the shard holds the workspace and the next call
+/// rebuilds the box (prod, 2026-12-05: finished Developer sessions listed as
+/// "Lost"). The provider says nothing about a checkpoint for such a box.
+#[tokio::test]
+async fn a_gone_data_plane_box_of_an_idle_session_is_recoverable() {
+    let (db, _, session, _) = fixture().await;
+    let candidate = candidates(db.pool(), 20).await.unwrap().remove(0);
+    let summary = |status| crate::storage::DpSessionSummary {
+        session_id: Box::leak(session.to_string().into_boxed_str()),
+        org_id: everruns_core::DEFAULT_ORG_ID,
+        data_plane_id: "test-shard",
+        agent_id: "test-agent",
+        session_version: if status == "idle" { 1 } else { 2 },
+        title: "",
+        status,
+        turns: 1,
+        cost_micros: 0,
+        created_at: Utc::now() - chrono::Duration::hours(1),
+        last_activity_at: Utc::now() - chrono::Duration::hours(1),
+    };
+    db.dp_upsert_session_summary(summary("idle")).await.unwrap();
+    record_observation(
+        db.pool(),
+        &candidate,
+        Some(observation(SessionSandboxStatus::Lost)),
+    )
+    .await
+    .unwrap();
+    let row = || async {
+        db.get_sandbox_fleet_row(everruns_core::DEFAULT_ORG_ID, candidate.id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let idle = row().await;
+    assert_eq!(idle.fleet_state, "recoverable");
+    assert!(idle.attention.is_empty());
+
+    // Losing it mid-turn still needs a look.
+    db.dp_upsert_session_summary(summary("active"))
+        .await
+        .unwrap();
+    let active = row().await;
+    assert_eq!(active.fleet_state, "lost");
+    assert!(active.attention.contains(&"lost".into()));
+}
