@@ -9,12 +9,12 @@ Everruns is a durable agentic harness engine built on Rust. You can use it in
 three ways. They run the same agent model (agents, sessions, capabilities,
 events) and differ in what you operate.
 
-![One agent, three places to run it: the Framework embeds the everruns crate in your Rust process, the self-hosted Platform runs the control plane, workers and PostgreSQL on your infrastructure, and Everruns Demo is the same Platform hosted at app.everruns.com. The self-hosted Platform and Demo share one API: REST, SDKs, CLI, UI and MCP.](../images/concepts/run-modes.svg)
+![One agent, three places to run it: the Framework embeds the everruns crate in your Rust process, the self-hosted Platform runs the control plane, the agentd data plane and PostgreSQL on your infrastructure, and Everruns Demo is the same Platform hosted at app.everruns.com. The self-hosted Platform and Demo share one API: REST, SDKs, CLI, UI and MCP.](../images/concepts/run-modes.svg)
 
 | | Framework | Self-hosted | Everruns Demo |
 |---|---|---|---|
 | **For** | Rust developers who want agents inside their own application | Teams that need the full Platform on their own infrastructure | Anyone who wants the Platform without operating it |
-| **You operate** | Your application process. No server, database, or worker | The Platform: API server, workers, PostgreSQL, UI | Nothing. Everruns runs the Platform at [app.everruns.com](https://app.everruns.com) |
+| **You operate** | Your application process. No server, database, or worker | The Platform: API server, agentd, PostgreSQL, UI | Nothing. Everruns runs the Platform at [app.everruns.com](https://app.everruns.com) |
 | **You talk to it through** | The `everruns` Rust crate, in process | The REST API, SDKs, CLI, UI, and MCP | The REST API, SDKs, CLI, UI, and MCP |
 | **Cost** | Free and open source (MIT). You pay your model provider | Free and open source (MIT). You pay for your infrastructure and model providers | Available promotional credit for built-in models, or your own provider keys. No credit purchases or top-ups |
 | **First page** | [Framework quickstart](/framework/quickstart/) | [On your machine](/getting-started/run-locally/), [Docker Compose](/getting-started/docker-compose/) or [Kubernetes](/getting-started/kubernetes/) | [Everruns Demo quickstart](/getting-started/cloud/) |
@@ -51,10 +51,10 @@ and runs this program end to end.
 
 ## Self-hosted
 
-Run the full Platform on infrastructure you control: the API server, durable
-workers, PostgreSQL, and the management UI. Use it when you need remote
-clients, multi-tenant organizations, or durable execution that survives a worker
-restart, and want to keep the deployment and data in your own environment.
+Run the full Platform on infrastructure you control: the API server,
+[agentd](/sre/agentd/) (the data plane that holds and runs sessions), PostgreSQL,
+and the management UI. Use it when you need remote clients, multi-tenant
+organizations, or durable execution that survives a process restart, and want to keep the deployment and data in your own environment.
 
 ```bash
 brew install everruns/tap/everruns

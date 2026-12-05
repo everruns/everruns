@@ -263,6 +263,7 @@ impl Wal {
         let mut entries = BTreeMap::new();
         let mut segments = Vec::new();
         let mut tail_len = 0;
+        let mut active_tail = None;
         for (i, first) in firsts.iter().enumerate() {
             let path = segment_path(&dir, *first);
             let (records, intact) = read_segment(&path)?;
@@ -277,16 +278,33 @@ impl Wal {
                 )));
             }
             if is_last {
-                // Drop a torn tail so new records follow intact ones.
-                let file = OpenOptions::new().write(true).open(&path)?;
-                file.set_len(intact)?;
-                file.sync_all()?;
+                // Validate the fsynced commit boundary before discarding a
+                // torn tail. A corrupt committed record cannot be recovered
+                // by treating it as an uncommitted append.
+                active_tail = Some((path.clone(), intact));
                 tail_len = intact;
             }
             segments.push(Segment {
                 first: *first,
                 path,
             });
+        }
+        if let Some(committed) = meta.committed
+            && meta
+                .purged
+                .is_none_or(|purged| purged.index < committed.index)
+            && entries.get(&committed.index).map(|entry| entry.log_id) != Some(committed)
+        {
+            return Err(io::Error::other(format!(
+                "committed log entry {} is missing or corrupt",
+                committed.index
+            )));
+        }
+        if let Some((path, intact)) = active_tail {
+            // Only the active segment may have an uncommitted torn suffix.
+            let file = OpenOptions::new().write(true).open(&path)?;
+            file.set_len(intact)?;
+            file.sync_all()?;
         }
         if let Some(purged) = meta.purged {
             entries.retain(|index, _| *index > purged.index);

@@ -16,7 +16,7 @@
   <text x="455" y="32" text-anchor="middle" class="header-text">SERVER</text>
   <text x="680" y="32" text-anchor="middle" class="header-text">COMMAND PATH</text>
   <rect x="8" y="222" width="334" height="194" fill="#FFFFFF" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
-  <text x="14" y="408" class="mono">worker process</text>
+  <text x="14" y="408" class="mono">executor (agentd)</text>
   <rect x="16" y="50" width="124" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
   <text x="78.0" y="68.0" text-anchor="middle" class="label">UI · SDKs</text>
   <text x="78.0" y="84.0" text-anchor="middle" class="sublabel">Platform REST</text>
@@ -33,7 +33,7 @@
   <text x="78.0" y="308.0" text-anchor="middle" class="label">Agent, shell</text>
   <text x="78.0" y="324.0" text-anchor="middle" class="sublabel">bash in its session</text>
   <rect x="16" y="350" width="124" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="78.0" y="368.0" text-anchor="middle" class="label">Worker itself</text>
+  <text x="78.0" y="368.0" text-anchor="middle" class="label">Executor itself</text>
   <text x="78.0" y="384.0" text-anchor="middle" class="sublabel">session db, files</text>
   <rect x="164" y="50" width="170" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
   <text x="249.0" y="68.0" text-anchor="middle" class="label">REST handlers</text>
@@ -48,15 +48,15 @@
   <text x="249.0" y="204.0" text-anchor="middle" class="sublabel">execute · query · discover</text>
   <rect x="164" y="230" width="170" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
   <text x="249.0" y="248.0" text-anchor="middle" class="label">platform tools</text>
-  <text x="249.0" y="264.0" text-anchor="middle" class="sublabel">gRPC · Execute</text>
+  <text x="249.0" y="264.0" text-anchor="middle" class="sublabel">token · Execute</text>
   <rect x="164" y="290" width="170" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
   <text x="249.0" y="308.0" text-anchor="middle" class="label">everruns builtin</text>
-  <text x="249.0" y="324.0" text-anchor="middle" class="sublabel">gRPC · Run(name, params)</text>
+  <text x="249.0" y="324.0" text-anchor="middle" class="sublabel">token · Run(name, params)</text>
   <rect x="290" y="279" width="44" height="11" fill="#0A1636"/>
   <text x="312" y="287" text-anchor="middle" class="tag">MAPPER</text>
   <rect x="164" y="350" width="170" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
   <text x="249.0" y="368.0" text-anchor="middle" class="label">command transport</text>
-  <text x="249.0" y="384.0" text-anchor="middle" class="sublabel">gRPC · ExecuteCommand</text>
+  <text x="249.0" y="384.0" text-anchor="middle" class="sublabel">token · ExecuteCommand</text>
   <rect x="360" y="50" width="190" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
   <text x="455.0" y="68.0" text-anchor="middle" class="label">Dispatcher</text>
   <text x="455.0" y="84.0" text-anchor="middle" class="sublabel">builds the typed command</text>
@@ -71,7 +71,7 @@
   <rect x="506" y="159" width="44" height="11" fill="#0A1636"/>
   <text x="528" y="167" text-anchor="middle" class="tag">MAPPER</text>
   <rect x="360" y="290" width="190" height="104" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="455.0" y="322.0" text-anchor="middle" class="label">Worker gRPC handlers</text>
+  <text x="455.0" y="322.0" text-anchor="middle" class="label">Data plane call handlers</text>
   <text x="455.0" y="338.0" text-anchor="middle" class="sublabel">session and org re-checked</text>
   <text x="455.0" y="354.0" text-anchor="middle" class="sublabel">Run: same toolset gate</text>
   <text x="455.0" y="370.0" text-anchor="middle" class="sublabel">ExecuteCommand: internal</text>

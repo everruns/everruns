@@ -69,11 +69,38 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
         group_label: Some("org".into()),
         dev,
         env_secrets: false,
+        allow_secret_resolver: false,
         auth,
         slots: 8,
         memory_budget_mb: 256,
         tls: None,
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_releases_the_saved_internal_listener() {
+    let data = tempfile::tempdir().unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let mut first = start(config(data.path(), true, Auth::open()), host.clone())
+        .await
+        .unwrap();
+    let internal = std::fs::read_to_string(data.path().join("internal.addr")).unwrap();
+    first.shutdown().await;
+    drop(first);
+    let mut bound = None;
+    for _ in 0..50 {
+        if let Ok(listener) = tokio::net::TcpListener::bind(internal.trim()).await {
+            bound = Some(listener);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let bound = bound.expect("the old internal listener releases its port");
+    drop(bound);
+    let mut second = start(config(data.path(), true, Auth::open()), host)
+        .await
+        .unwrap();
+    second.shutdown().await;
 }
 
 struct Client {
@@ -526,4 +553,188 @@ async fn a_new_gateway_keeps_group_secrets_after_admin_history_eviction() {
         seen.lock().last().map(String::as_str),
         Some("Bearer key-of-the-group")
     );
+}
+
+/// An OpenAI-compatible chat API that asks for the client-side tool
+/// `lookup` until the conversation carries its result, then answers
+/// "done". It reports usage, so turns cost something.
+async fn tool_model_api() -> String {
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(|body: axum::Json<Value>| async move {
+            let answered = body["messages"]
+                .as_array()
+                .is_some_and(|m| m.iter().any(|m| m["role"] == "tool"));
+            let delta = if answered {
+                json!({ "content": "done" })
+            } else {
+                json!({ "tool_calls": [{ "index": 0, "id": "call_1", "type": "function",
+                    "function": { "name": "lookup", "arguments": "{\"id\":\"A-1\"}" } }] })
+            };
+            let finish = if answered { "stop" } else { "tool_calls" };
+            let chunks = [
+                json!({ "id": "1", "object": "chat.completion.chunk",
+                    "choices": [{ "index": 0, "delta": delta, "finish_reason": null }] }),
+                json!({ "id": "1", "object": "chat.completion.chunk",
+                    "choices": [{ "index": 0, "delta": {}, "finish_reason": finish }],
+                    "usage": { "prompt_tokens": 100000, "completion_tokens": 10000, "total_tokens": 110000 } }),
+            ];
+            let sse: String = chunks
+                .iter()
+                .map(|c| format!("data: {c}\n\n"))
+                .chain(["data: [DONE]\n\n".to_owned()])
+                .collect();
+            (
+                [
+                    ("content-type", "text/event-stream"),
+                    ("connection", "close"),
+                ],
+                sse,
+            )
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    url
+}
+
+/// Read `/v1/stream` (filtered by `query`) until a session event of type
+/// `want` comes, or `within` passes. Returns the event.
+async fn stream_event(client: &Client, query: &str, want: &str, within: Duration) -> Option<Value> {
+    let deadline = tokio::time::Instant::now() + within;
+    let mut cursor = String::new();
+    while tokio::time::Instant::now() < deadline {
+        let (status, page) = client
+            .call(
+                reqwest::Method::GET,
+                &format!("/v1/stream?{query}&wait=1&after={cursor}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, 200, "{page}");
+        for record in page["data"].as_array().unwrap() {
+            for event in record["events"].as_array().into_iter().flatten() {
+                if event["type"] == want {
+                    return Some(event.clone());
+                }
+            }
+        }
+        cursor = page["cursor"].as_str().unwrap_or_default().to_owned();
+    }
+    None
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_install_groups_stream_and_meter_turns_after_a_push() {
+    use reqwest::Method;
+
+    // No group label: every session is the install's group, the same group
+    // the pushes below configure.
+    let model_url = tool_model_api().await;
+    let data = tempfile::tempdir().unwrap();
+    let mut cfg = config(data.path(), true, Auth::open());
+    cfg.group_label = None;
+    let served = start(cfg, Arc::new(everruns_agentd::StandardHost::new()))
+        .await
+        .unwrap();
+    let client = Client::new(&served, None);
+    client
+        .ready(
+            Method::PUT,
+            "/v1/secrets/key",
+            json!({ "value": "k", "bind": { "model": "Acme", "provider_type": "openai",
+                "base_url": model_url, "api": "chat_completions" } }),
+        )
+        .await;
+    client
+        .ready(
+            Method::PUT,
+            "/v1/agents/orders",
+            json!({ "name": "orders", "instructions": "Look orders up.",
+                "model": { "provider": "Acme", "model": "gpt-6-luna" },
+                "tools": [{ "type": "client_side", "name": "lookup", "description": "Look an order up.",
+                    "parameters": { "type": "object", "properties": { "id": { "type": "string" } } } }] }),
+        )
+        .await;
+    let created = client
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({ "agent_id": "orders", "labels": { "app": "shop" } }),
+        )
+        .await;
+    let session = created["id"].as_str().unwrap().to_owned();
+    client
+        .ready(
+            Method::POST,
+            &format!("/v1/sessions/{session}/messages"),
+            json!({ "text": "Where is A-1?" }),
+        )
+        .await;
+
+    // The waiting turn's tool call reaches the stream while it waits.
+    let requested = stream_event(
+        &client,
+        "label=app=shop&type=tool.call_requested",
+        "tool.call_requested",
+        Duration::from_secs(10),
+    )
+    .await
+    .expect("tool.call_requested on the stream while the turn waits");
+    let call = requested["data"]["tool_calls"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    client
+        .ready(
+            Method::POST,
+            &format!("/v1/sessions/{session}/tool-results"),
+            json!({ "tool_results": [{ "tool_call_id": call, "result": { "status": "shipped" } }] }),
+        )
+        .await;
+    stream_event(
+        &client,
+        "label=app=shop&type=turn.completed",
+        "turn.completed",
+        Duration::from_secs(20),
+    )
+    .await
+    .expect("turn.completed on the stream");
+
+    // The group's spend shows what the turn's calls cost, not only a
+    // reservation, soon after the turn: two calls, each 100000 input and
+    // 10000 output tokens.
+    let mut group = Value::Null;
+    let mut cost = 0;
+    for _ in 0..40 {
+        let (_, usage) = client
+            .call(Method::GET, "/v1/stream?type=Usage", None)
+            .await;
+        let records = usage["data"].as_array().unwrap();
+        cost = records
+            .iter()
+            .map(|r| r["cost_micros"].as_i64().unwrap_or(0))
+            .sum::<i64>();
+        group = client.call(Method::GET, "/v1/groups/install", None).await.1;
+        let spent = group["spent_usd"].as_f64().unwrap_or(0.0);
+        if records.len() == 2 && cost > 0 && (spent - cost as f64 / 1e6).abs() < 1e-6 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let spent = group["spent_usd"].as_f64().unwrap_or(0.0);
+    assert!(cost > 0, "the turn's calls cost something");
+    assert!(
+        (spent - cost as f64 / 1e6).abs() < 1e-6,
+        "spent_usd is what the turn's calls cost ({cost} micros): {group}"
+    );
+    // What was spent is no longer reserved: the open grant holds only its
+    // unspent rest (`ControlPlane::want_micros`, $1).
+    let reserved = group["reserved_usd"].as_f64().unwrap_or(0.0);
+    assert!(
+        (reserved + spent - 1.0).abs() < 1e-6,
+        "only the grant's unspent rest stays reserved: {group}"
+    );
+    drop(served);
 }

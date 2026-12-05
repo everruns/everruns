@@ -1,9 +1,8 @@
-{{- if include "everruns.dataPlaneRuns" . }}
 {{- /*
 Data plane v2: one shard (its nodes in a StatefulSet, each with its own
 disk), executors that pull turns from it, and the edge router the proxy
 sends session calls to. The server registers the shard as data plane
-`local` and puts new organizations on it (dataPlane.version v2).
+`local` and puts new organizations on it.
 
 Decisions:
 - One shard. A self-hosted install fits in one; a fleet of shards is the
@@ -324,4 +323,3 @@ spec:
       volumes:
         - { name: topology, configMap: { name: {{ $topology }} } }
         - { name: tmp, emptyDir: {} }
-{{- end }}

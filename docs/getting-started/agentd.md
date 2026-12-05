@@ -201,7 +201,10 @@ A secret's value can come from three places:
   executor sends `POST <resolver>/resolve` with `{"name", "ref", "group"}`
   and uses the `value` in the answer for `expires_in` seconds. Set the
   resolver with `AGENTD_RESOLVER_URL` (and `AGENTD_RESOLVER_TOKEN`, sent as
-  a bearer token). Keys never rest in agentd at all.
+  a bearer token). Enable it with `--allow-secret-resolver` on `serve` (or
+  `AGENTD_ALLOW_SECRET_RESOLVER=true` on separate executors). The secret
+  cannot override the operator's resolver URL. Keys never rest in agentd
+  at all.
 
 Secret values never leave agentd: `GET /v1/secrets` lists names and
 revisions.
@@ -250,6 +253,12 @@ keep the container's limit about 1.5 times it).
 roles apart: a three-node Raft shard that keeps the sessions, executors that
 run turns, and gateways (`agentd gateway --install`) that serve this same
 API, all over one object store. On Kubernetes, `agentd k8s up --ha` does it:
+
+For a direct TLS listener, both `serve` and `gateway --install` accept
+`--tls-cert` and `--tls-key`. Add `--client-ca` to require client certificates;
+without it, keep API keys or JWKS configured. The public `serve` listener
+starts after its local shard is ready, and SIGTERM or SIGINT drains running
+turns for up to 30 seconds before stopping its listeners.
 
 ```bash
 kubectl create namespace agentd

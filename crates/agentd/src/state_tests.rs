@@ -3,6 +3,54 @@
 use super::*;
 
 #[test]
+fn a_part_carries_its_proposal_time() {
+    let part = Command::Part {
+        id: uuid::Uuid::new_v4(),
+        seq: 0,
+        total: 1,
+        at_ms: 42,
+        data: String::new(),
+    };
+    assert_eq!(part.time(), Some(42));
+}
+
+#[test]
+fn platform_state_with_only_push_charging_or_servers_survives_json() {
+    let roundtrip = |session: SessionState| {
+        let json = serde_json::to_value(&session).unwrap();
+        assert!(json.get("platform").is_some(), "{json}");
+        serde_json::from_value::<SessionState>(json).unwrap()
+    };
+    let mut push = SessionState::default();
+    push.platform
+        .task_push_configs
+        .insert("task".into(), Vec::new());
+    assert!(
+        roundtrip(push)
+            .platform
+            .task_push_configs
+            .contains_key("task")
+    );
+
+    let mut charging = SessionState::default();
+    charging
+        .platform
+        .charging
+        .insert("message".into(), "schedule".into());
+    assert_eq!(roundtrip(charging).platform.charging["message"], "schedule");
+
+    let mut servers = SessionState::default();
+    servers
+        .platform
+        .servers
+        .insert("files".into(), "https://control.example".into());
+    assert_eq!(
+        roundtrip(servers).platform.servers["files"],
+        "https://control.example"
+    );
+}
+
+#[test]
 fn a_command_in_pieces_applies_once_whole() {
     let create = Command::RegisterShard {
         shard: 9,

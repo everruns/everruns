@@ -175,10 +175,7 @@ async fn usage(State(node): State<Arc<Node>>) -> Json<NodeUsage> {
 
 /// The cgroup v2 memory limit (`memory.max`); 0 for `max` or outside one.
 fn memory_limit_bytes() -> u64 {
-    std::fs::read_to_string("/sys/fs/cgroup/memory.max")
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0)
+    crate::memwatch::working().1
 }
 
 /// CPU used since the reading before, and the cgroup v2 limit

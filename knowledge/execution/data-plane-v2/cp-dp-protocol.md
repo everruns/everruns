@@ -95,7 +95,14 @@ struct AgentDefinition {
 
 /// AES-256-GCM under the org data key. Shards store ciphertext only; executors
 /// unwrap the data key through KMS and decrypt in memory.
-struct SealedSecret { secret_id: String, revision: u64, ciphertext: Base64, nonce: Base64, data_key_id: String }
+struct SealedSecret { secret_id: String, revision: u64, ciphertext: Base64, nonce: Base64, data_key_id: String,
+                      source: "stored" | "env" | "resolve" /* optional, default stored */ }
+
+`stored` keeps the v1 secret AAD for existing ciphertext. `env` and `resolve`
+use source-specific v2 AAD, so changing or removing the source field fails
+authentication. Only a standalone install emits these external sources; it
+must upgrade its executors before pushing them. Former in-band marker records
+are read as stored values and must be pushed again.
 
 struct Connection {
     connection_id: String,

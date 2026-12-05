@@ -915,6 +915,16 @@ async fn check_org_token(
 ) -> axum::response::Response {
     use crate::org_token::{ADMIN, OrgTokenClaimsExt, SESSIONS, bearer};
     use axum::response::IntoResponse;
+    // A standalone install's outer auth layer has already admitted this
+    // caller (API key, mTLS client certificate, or its own JWT). Requiring
+    // a second org JWT would reject otherwise valid install credentials.
+    if request
+        .extensions()
+        .get::<crate::install::Caller>()
+        .is_some()
+    {
+        return next.run(request).await;
+    }
     let Some(tokens) = gateway.org_tokens.get().cloned() else {
         return next.run(request).await;
     };

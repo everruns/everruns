@@ -303,7 +303,7 @@ impl SessionSandboxService {
         result.map_err(|err| anyhow::anyhow!("{err:?}"))
     }
 
-    async fn record(&self, session_id: SessionId, event: NewSandboxEvent) {
+    pub(crate) async fn record(&self, session_id: SessionId, event: NewSandboxEvent) {
         crate::domains::sandboxes::events::record(&self.db, session_id, event).await;
     }
 

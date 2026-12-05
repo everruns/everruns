@@ -156,8 +156,11 @@ fn fleet_cte() -> String {
                        CASE WHEN i.last_init_error IS NOT NULL
                              AND observation.state NOT IN ('deleted', 'deleting')
                             THEN 'init_failed' END,
+                       -- A data plane session's activity is its shard's
+                       -- summary; the record only mirrors it once paused.
                        CASE WHEN observation.state = 'ready'
-                             AND COALESCE(s.last_activity_at, s.updated_at)
+                             AND COALESCE(GREATEST(s.last_activity_at, dp.last_activity_at),
+                                          s.updated_at)
                                  < now() - make_interval(secs => {IDLE_RUNNING_ATTENTION_SECONDS})
                             THEN 'idle_running' END,
                        CASE WHEN i.external_id IS NOT NULL AND EXISTS (
@@ -167,7 +170,9 @@ fn fleet_cte() -> String {
                                    AND lr.status = 'cleanup_failed')
                             THEN 'cleanup_failed' END
                    ]::text[], NULL) AS attention,
-                   s.created_at, s.updated_at, s.last_activity_at, s.deleted_at
+                   s.created_at, s.updated_at,
+                   GREATEST(s.last_activity_at, dp.last_activity_at) AS last_activity_at,
+                   s.deleted_at
             FROM sandboxes s
             -- A deleted session keeps its sandboxes as history, without a link.
             LEFT JOIN sessions sess ON sess.id = s.session_id AND sess.deleted_at IS NULL
@@ -187,8 +192,14 @@ fn fleet_cte() -> String {
                     -- A missing disposable instance is normal between uses when
                     -- a checkpoint can restore it. Active/unknown sessions stay
                     -- actionable even if their workspace can be recovered.
-                    COALESCE(freshness.current AND s.provider_status_recoverable
-                        AND COALESCE(dp.status, sess.status, 'active') <> 'active', false)
+                    -- A data-plane session's workspace is its shard's, so its
+                    -- next sandbox call always rebuilds a missing box from it,
+                    -- and the data plane deletes an idle session's box itself
+                    -- (`agentd::lease_sweep`): not lost (2026-12-05).
+                    COALESCE(freshness.current
+                        AND COALESCE(dp.status, sess.status, 'active') <> 'active'
+                        AND (dp.session_id IS NOT NULL OR s.provider_status_recoverable),
+                        false)
                         AS recoverable
             ) observation
             LEFT JOIN agents a ON a.id = COALESCE(sess.agent_id, s.agent_id)

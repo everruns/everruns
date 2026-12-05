@@ -1380,6 +1380,7 @@ mod moves;
 mod org_settings;
 mod routing;
 mod sandboxes;
+mod secrets;
 mod session_reads;
 mod shapes;
 mod spend_holds;

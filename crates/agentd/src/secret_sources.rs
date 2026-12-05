@@ -4,11 +4,9 @@
 //! value, or only where to find it.
 //!
 //! Decisions:
-//! - One record shape for all three: a stored value is sealed as is (what
-//!   the hosted control plane pushes today), and the other two seal a
-//!   marker no real value starts with (a NUL byte), so nothing that reads
-//!   secrets needs to know which it got. Only the executor that runs the
-//!   turn turns a marker into a value, in memory.
+//! - The sealed record carries an authenticated source type. A stored value
+//!   is always opaque, including old records that begin with the former
+//!   in-band marker. External source details are sealed as JSON.
 //! - Environment values are off unless the install allows them
 //!   (`--env-secrets`): one model key in the environment would otherwise
 //!   serve every session that names its provider.
@@ -23,18 +21,22 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use everruns_contracts::dataplane::SecretSource;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-/// What starts a source marker: no stored secret starts with a NUL.
-const MARKER: &[u8] = b"\0agentd-source\0";
-
 /// Whether this process lets secrets come from its environment.
 static ENV_ALLOWED: AtomicBool = AtomicBool::new(false);
+static RESOLVER_ALLOWED: AtomicBool = AtomicBool::new(false);
 
 /// Let secrets come from this process's environment (`--env-secrets`).
 pub fn allow_env(allowed: bool) {
     ENV_ALLOWED.store(allowed, Ordering::SeqCst);
+}
+
+/// Let this process fetch values from the operator-configured resolver.
+pub fn allow_resolver(allowed: bool) {
+    RESOLVER_ALLOWED.store(allowed, Ordering::SeqCst);
 }
 
 /// A resolved value's key: resolver URL, reference, group.
@@ -42,14 +44,11 @@ type CacheKey = (String, String, String);
 
 /// A secret whose value a resolver gives.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Resolve {
     /// What the resolver knows the secret by.
     #[serde(rename = "ref")]
     pub reference: String,
-    /// The resolver's base URL; the install's (`AGENTD_RESOLVER_URL`) when
-    /// unset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -59,14 +58,11 @@ enum Source {
     Resolve(Resolve),
 }
 
-/// What to seal for a pushed secret.
-pub fn record(body: &crate::install::SecretBody) -> Result<Vec<u8>, String> {
+/// What to seal and its authenticated source type.
+pub fn record(body: &crate::install::SecretBody) -> Result<(Vec<u8>, SecretSource), String> {
     let source = match (&body.value, &body.env, &body.resolve) {
         (Some(value), None, None) => {
-            if value.as_bytes().starts_with(b"\0") {
-                return Err("a secret's value does not start with a NUL byte".into());
-            }
-            return Ok(value.clone().into_bytes());
+            return Ok((value.clone().into_bytes(), SecretSource::Stored));
         }
         (None, Some(var), None) if !var.is_empty() => Source::Env { var: var.clone() },
         (None, None, Some(resolve)) if !resolve.reference.is_empty() => {
@@ -74,18 +70,28 @@ pub fn record(body: &crate::install::SecretBody) -> Result<Vec<u8>, String> {
         }
         _ => return Err("give exactly one of `value`, `env` or `resolve`".into()),
     };
-    let mut out = MARKER.to_vec();
-    out.extend(serde_json::to_vec(&source).map_err(|e| e.to_string())?);
-    Ok(out)
+    let kind = match source {
+        Source::Env { .. } => SecretSource::Env,
+        Source::Resolve(_) => SecretSource::Resolve,
+    };
+    Ok((
+        serde_json::to_vec(&source).map_err(|e| e.to_string())?,
+        kind,
+    ))
 }
 
 /// The value of an opened secret: itself, or what its source gives.
-pub async fn open(plain: Vec<u8>, group: &str, name: &str) -> anyhow::Result<Vec<u8>> {
-    let Some(rest) = plain.strip_prefix(MARKER) else {
+pub async fn open(
+    plain: Vec<u8>,
+    kind: SecretSource,
+    group: &str,
+    name: &str,
+) -> anyhow::Result<Vec<u8>> {
+    if kind == SecretSource::Stored {
         return Ok(plain);
-    };
-    match serde_json::from_slice::<Source>(rest)? {
-        Source::Env { var } => {
+    }
+    match (kind, serde_json::from_slice::<Source>(&plain)?) {
+        (SecretSource::Env, Source::Env { var }) => {
             anyhow::ensure!(
                 ENV_ALLOWED.load(Ordering::SeqCst),
                 "secret {name} comes from the environment, which this install does not allow (--env-secrets)"
@@ -94,7 +100,14 @@ pub async fn open(plain: Vec<u8>, group: &str, name: &str) -> anyhow::Result<Vec
                 .map(String::into_bytes)
                 .map_err(|_| anyhow::anyhow!("secret {name}: {var} is not set on this executor"))
         }
-        Source::Resolve(resolve) => RESOLVER.get(&resolve, group, name).await,
+        (SecretSource::Resolve, Source::Resolve(resolve)) => {
+            anyhow::ensure!(
+                RESOLVER_ALLOWED.load(Ordering::SeqCst),
+                "secret {name} comes from a resolver, which this install does not allow (--allow-secret-resolver)"
+            );
+            RESOLVER.get(&resolve, group, name).await
+        }
+        _ => anyhow::bail!("secret {name}: sealed source type does not match its contents"),
     }
 }
 
@@ -108,13 +121,24 @@ const DEFAULT_KEEP: Duration = Duration::from_secs(60);
 
 static RESOLVER: LazyLock<Resolver> = LazyLock::new(Resolver::default);
 
-#[derive(Default)]
 struct Resolver {
-    http: reqwest::Client,
+    http: Result<reqwest::Client, reqwest::Error>,
     /// (url, ref, group) → value and when it expires.
     cache: Mutex<HashMap<CacheKey, (Vec<u8>, Instant)>>,
     /// url → misses in a row, and when the breaker opened.
     breaker: Mutex<HashMap<String, (u32, Option<Instant>)>>,
+}
+
+impl Default for Resolver {
+    fn default() -> Self {
+        Self {
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build(),
+            cache: Mutex::default(),
+            breaker: Mutex::default(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -126,26 +150,34 @@ struct Answer {
 
 impl Resolver {
     async fn get(&self, resolve: &Resolve, group: &str, name: &str) -> anyhow::Result<Vec<u8>> {
-        let url = resolve
-            .url
-            .clone()
-            .or_else(|| std::env::var("AGENTD_RESOLVER_URL").ok())
+        let url = std::env::var("AGENTD_RESOLVER_URL")
+            .ok()
             .filter(|u| !u.is_empty())
             .ok_or_else(|| anyhow::anyhow!("secret {name}: no resolver (AGENTD_RESOLVER_URL)"))?;
-        let key = (url.clone(), resolve.reference.clone(), group.to_owned());
+        self.get_at_url(&url, resolve, group, name).await
+    }
+
+    async fn get_at_url(
+        &self,
+        url: &str,
+        resolve: &Resolve,
+        group: &str,
+        name: &str,
+    ) -> anyhow::Result<Vec<u8>> {
+        let key = (url.to_owned(), resolve.reference.clone(), group.to_owned());
         if let Some((value, until)) = self.cache.lock().get(&key)
             && Instant::now() < *until
         {
             return Ok(value.clone());
         }
-        if let Some((_, Some(opened))) = self.breaker.lock().get(&url)
+        if let Some((_, Some(opened))) = self.breaker.lock().get(url)
             && opened.elapsed() < BREAK_FOR
         {
             anyhow::bail!("secret {name}: the resolver at {url} is failing; trying again shortly");
         }
-        match self.call(&url, resolve, group, name).await {
+        match self.call(url, resolve, group, name).await {
             Ok(answer) => {
-                self.breaker.lock().remove(&url);
+                self.breaker.lock().remove(url);
                 let keep = answer.expires_in.map_or(DEFAULT_KEEP, Duration::from_secs);
                 let value = answer.value.into_bytes();
                 self.cache
@@ -155,7 +187,7 @@ impl Resolver {
             }
             Err(error) => {
                 let mut breaker = self.breaker.lock();
-                let entry = breaker.entry(url).or_insert((0, None));
+                let entry = breaker.entry(url.to_owned()).or_insert((0, None));
                 entry.0 += 1;
                 if entry.0 >= BREAK_AFTER {
                     *entry = (0, Some(Instant::now()));
@@ -174,6 +206,8 @@ impl Resolver {
     ) -> anyhow::Result<Answer> {
         let mut request = self
             .http
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("resolver HTTP client: {error}"))?
             .post(format!("{}/resolve", url.trim_end_matches('/')))
             .timeout(RESOLVE_TIMEOUT)
             .json(&serde_json::json!({
@@ -208,9 +242,21 @@ mod tests {
             value: Some("sk-1".into()),
             ..SecretBody::default()
         };
-        let plain = record(&body).unwrap();
+        let (plain, kind) = record(&body).unwrap();
         assert_eq!(plain, b"sk-1");
-        assert_eq!(open(plain, "g", "k").await.unwrap(), b"sk-1");
+        assert_eq!(kind, SecretSource::Stored);
+        assert_eq!(open(plain, kind, "g", "k").await.unwrap(), b"sk-1");
+    }
+
+    #[tokio::test]
+    async fn a_stored_value_that_looks_like_a_source_stays_opaque() {
+        let plain = b"\0agentd-source\0not-json".to_vec();
+        assert_eq!(
+            open(plain.clone(), SecretSource::Stored, "g", "k")
+                .await
+                .unwrap(),
+            plain
+        );
     }
 
     #[tokio::test]
@@ -219,15 +265,15 @@ mod tests {
             env: Some("AGENTD_TEST_SECRET_SOURCE".into()),
             ..SecretBody::default()
         };
-        let plain = record(&body).unwrap();
-        assert!(plain.starts_with(MARKER));
+        let (plain, kind) = record(&body).unwrap();
+        assert_eq!(kind, SecretSource::Env);
         allow_env(false);
-        let refused = open(plain.clone(), "g", "k").await.unwrap_err();
+        let refused = open(plain.clone(), kind, "g", "k").await.unwrap_err();
         assert!(refused.to_string().contains("--env-secrets"), "{refused}");
         // SAFETY: the variable is this test's own.
         unsafe { std::env::set_var("AGENTD_TEST_SECRET_SOURCE", "from-env") };
         allow_env(true);
-        assert_eq!(open(plain, "g", "k").await.unwrap(), b"from-env");
+        assert_eq!(open(plain, kind, "g", "k").await.unwrap(), b"from-env");
         allow_env(false);
     }
 
@@ -242,19 +288,93 @@ mod tests {
         assert!(record(&SecretBody::default()).is_err());
     }
 
+    #[test]
+    fn a_secret_cannot_choose_the_resolver_url() {
+        let parsed = serde_json::from_str::<Resolve>(r#"{"ref":"r","url":"http://127.0.0.1:9"}"#);
+        assert!(parsed.is_err());
+    }
+
+    #[tokio::test]
+    async fn source_details_must_match_the_authenticated_kind() {
+        let plain = br#"{"source":"env","var":"SOME_KEY"}"#.to_vec();
+        assert!(open(plain, SecretSource::Resolve, "g", "k").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn resolver_is_off_by_default() {
+        allow_resolver(false);
+        let plain = br#"{"source":"resolve","ref":"secret"}"#.to_vec();
+        let error = open(plain, SecretSource::Resolve, "g", "k")
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("--allow-secret-resolver"));
+    }
+
+    #[tokio::test]
+    async fn resolver_token_does_not_follow_a_redirect() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let reached = std::sync::Arc::new(AtomicBool::new(false));
+        let reached_in_task = reached.clone();
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = target.accept().await {
+                reached_in_task.store(true, Ordering::SeqCst);
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                    .await;
+            }
+        });
+        let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin_addr = origin.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let mut request = [0; 2048];
+            let _ = socket.read(&mut request).await.unwrap();
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{target_addr}/resolve\r\nContent-Length: 0\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
+        // SAFETY: this test owns the resolver token variable.
+        unsafe { std::env::set_var("AGENTD_RESOLVER_TOKEN", "redirect-canary") };
+        let resolver = Resolver::default();
+        let resolve = Resolve {
+            reference: "r".into(),
+        };
+        let result = resolver
+            .call(&format!("http://{origin_addr}"), &resolve, "g", "k")
+            .await;
+        // SAFETY: this test owns the resolver token variable.
+        unsafe { std::env::remove_var("AGENTD_RESOLVER_TOKEN") };
+        assert!(result.is_err());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!reached.load(Ordering::SeqCst));
+    }
+
     #[tokio::test]
     async fn a_failing_resolver_opens_the_breaker() {
         let resolve = Resolve {
             reference: "r".into(),
-            // Nothing listens here.
-            url: Some("http://127.0.0.1:9".into()),
         };
         let resolver = Resolver::default();
         for _ in 0..BREAK_AFTER {
-            let error = resolver.get(&resolve, "g", "k").await.unwrap_err();
+            let error = resolver
+                .get_at_url("http://127.0.0.1:9", &resolve, "g", "k")
+                .await
+                .unwrap_err();
             assert!(!error.to_string().contains("failing"), "{error}");
         }
-        let error = resolver.get(&resolve, "g", "k").await.unwrap_err();
+        let error = resolver
+            .get_at_url("http://127.0.0.1:9", &resolve, "g", "k")
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("failing"), "{error}");
     }
 }

@@ -355,7 +355,7 @@ impl Remote {
 
     /// Fold `delta`, as `shard` answered it, in unless the mirror already
     /// holds a newer copy, and announce a newer copy on the mirror
-    /// (`Shared::publish`).
+    /// (`Shared::publish_at`).
     ///
     /// Decision: only the shard the session is bound to may move the mirror.
     /// Applied indices belong to one shard's log, so a reply from the shard a
@@ -372,7 +372,7 @@ impl Remote {
     /// claim renewal, an append) moves the mirror past it, so the watch,
     /// which waits for changes after the mirror, would never report it.
     fn absorb(&self, session: SessionId, shard: ShardId, delta: SessionDelta) -> bool {
-        let (merged, advanced) = {
+        let (merged, advanced, at) = {
             let mut applied = self.applied.lock();
             if self.home(session) != Some(shard) {
                 return true; // from a shard the session is not bound to
@@ -390,15 +390,16 @@ impl Remote {
                 {
                     s.drop_stored();
                 }
-                (true, at > current)
+                (true, at > current, at)
             } else {
                 state.sessions.remove(&session);
                 applied.remove(&session);
-                (false, false)
+                (false, false, at)
             }
         };
         if advanced {
-            self.shared.publish(crate::state::Change::Session(session));
+            self.shared
+                .publish_at(crate::state::Change::Session(session), at);
         }
         merged
     }

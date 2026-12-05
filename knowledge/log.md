@@ -8,7 +8,28 @@
   does not prove app reachability. See
   [maintenance](project/maintenance.md).
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) measures
+  memory pressure and reports node limits from the process's own cgroup v2
+  hierarchy; RSS converts pages using the host page size.
+
 ## 2026-12-04
+
+- Preserve driver request and history-summary policy through the opt-in
+  [logical call observer](operations/observability.md#logical-provider-call-attribution),
+  and keep summary attribution separate from arbitrary request metadata.
+
+- [Daytona execution](runtime-resources/session-sandbox.md) now gates the
+  entire command on a valid working directory and keeps shell syntax within the
+  per-call wrapper. See [threat model](security/threat-model.md).
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) keep an
+  installed snapshot invisible until its local file is durable; session
+  change waiters use each change's applied log index. The state-machine
+  regression tests cover failed persistence and batched entries.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) treat a
+  sealed turn as terminal for message waits, cancellation, streaming and
+  the control plane feed.
 
 - [Voice agents](framework/voice-agents.md) route OpenAI Realtime WebSockets
   through configured HTTP CONNECT proxies, preserving provider credentials

@@ -180,10 +180,7 @@ impl Install {
             command_id: format!("enable-{org}"),
             wrapped_data_key: wrapped,
             data_key_id,
-            policy: TenantPolicy {
-                events: vec!["*".into()],
-                ..TenantPolicy::default()
-            },
+            policy: install_policy(),
         });
         admin(gateway, org, command).await?;
         // A new group's first sessions tap every event from their first
@@ -237,11 +234,21 @@ impl Install {
             let position: ConfigPosition = gateway
                 .call(directory, &format!("/shard/orgs/{org}/config"), None)
                 .await?;
+            let mut changes = changes.clone();
+            // Base 0 is a full snapshot, which resets the group's policy
+            // (`Orgs::apply`). Without the install's policy in it the group
+            // would stop tapping session events after its first push, and
+            // `/v1/stream` would carry only conversation messages.
+            if position.applied_version == 0 && !changes.iter().any(is_policy) {
+                let mut policy = serde_json::to_value(install_policy()).map_err(internal)?;
+                policy["kind"] = "Policy".into();
+                changes.push(policy);
+            }
             let update = ConfigUpdate {
                 epoch: position.epoch.max(1),
                 version: position.applied_version + 1,
                 base_version: position.applied_version,
-                changes: changes.clone(),
+                changes,
             };
             let command = Command::Config {
                 org: org.to_owned(),
@@ -549,7 +556,7 @@ impl Install {
         let shown = name;
         let stored = scope.map(|scope| scoped(name, scope));
         let name = stored.as_deref().unwrap_or(name);
-        let plain =
+        let (plain, source) =
             crate::secret_sources::record(&body).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
         let (data_key, data_key_id) = self.data_key(gateway, org).await?;
         let revision = full(gateway, org)
@@ -557,13 +564,16 @@ impl Install {
             .and_then(|c| c.secrets.get(name).map(|s| s.revision))
             .unwrap_or(0)
             + 1;
-        let sealed = seal::seal(
+        let sealed = seal::seal_with_source(
             &data_key,
             &data_key_id,
             org,
             name,
             revision,
-            &plain,
+            seal::SecretPlaintext {
+                bytes: &plain,
+                source,
+            },
             seal::random_nonce(),
         )
         .map_err(internal)?;
@@ -1024,4 +1034,17 @@ pub async fn shard_labelled(
         })
         .collect();
     Ok(Json(out))
+}
+
+/// The policy an install group runs under: every session event is tapped
+/// onto the feed, so `/v1/stream` carries the whole turn.
+fn install_policy() -> TenantPolicy {
+    TenantPolicy {
+        events: vec!["*".into()],
+        ..TenantPolicy::default()
+    }
+}
+
+fn is_policy(change: &Value) -> bool {
+    change.get("kind").and_then(Value::as_str) == Some("Policy")
 }

@@ -107,7 +107,18 @@ pub async fn pause_idle(
     session: SessionId,
     activity: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<bool> {
-    let result = pause_idle_on_plane(service, org_id, session).await;
+    // Bounded like every sweep step (`background::sandbox_idle_sweep`): a
+    // shard or provider call that never returns is a failed attempt, which
+    // cools down instead of holding the sweep.
+    let result = match crate::background::sandbox_idle_sweep::bounded(
+        crate::background::sandbox_idle_sweep::ITEM_TIMEOUT,
+        pause_idle_on_plane(service, org_id, session),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(why) => Err(anyhow::anyhow!("idle pause {why}")),
+    };
     // Key the outcome to the activity we saw before pausing, so work that
     // finishes during the attempt starts a fresh idle spell. Legacy watermarks
     // did not record an outcome, so those sandboxes are checked once again.
