@@ -738,6 +738,7 @@ static BLOB_SIM: std::sync::LazyLock<LlmSimConfig> = std::sync::LazyLock::new(||
 /// Models (`model.provider` = `llmsim`):
 /// - `work-1`, `work-3`: call `work` that many times, then answer;
 /// - `slow`: `work-1` behind a slow model call (`AGENTD_MODEL_DELAY_MS`);
+/// - `cancel-slow`: `work-1` behind a long model call for cancellation tests;
 /// - `lead`: delegate to the member `worker3`, then report;
 /// - `chat`: a long answer, with no tools, and native compaction;
 /// - `files`: writes or reads a workspace file the message names;
@@ -761,6 +762,7 @@ pub fn host() -> StandardHost {
                 "work-1" => worker_model(1, None),
                 "work-3" => worker_model(3, None),
                 "slow" => worker_model(1, Some(env_ms("AGENTD_MODEL_DELAY_MS", 3000))),
+                "cancel-slow" => worker_model(1, Some(Duration::from_secs(12))),
                 "lead" => lead_model(),
                 "chat" => chat_model(),
                 "blob" => blob_model(),
@@ -862,6 +864,12 @@ pub fn definition(name: &str) -> Option<Value> {
         "worker" => agent("worker", "Do the work, then report.", "work-1", &["work"]),
         "worker3" => agent("worker3", "Do the work, then report.", "work-3", &["work"]),
         "slow" => agent("slow", "Do the work, then report.", "slow", &["work"]),
+        "cancel-slow" => agent(
+            "cancel-slow",
+            "Do the work, then report.",
+            "cancel-slow",
+            &["work"],
+        ),
         "sim" => agent(
             "sim",
             "Research with the file tools, then answer.",

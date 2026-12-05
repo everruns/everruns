@@ -15,7 +15,6 @@ use axum::{Json, Router};
 use everruns::hosting::SessionHosting as _;
 use everruns_contracts::execution_api::ToolApprovalAnswer;
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
-use everruns_core::events::EventData;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -209,30 +208,6 @@ struct CancelTurn {
     command: uuid::Uuid,
 }
 
-/// The input message of the turn still open in `events`, if any.
-fn running_input(events: &[everruns_core::events::Event]) -> Option<MessageId> {
-    let mut open: Option<(TurnId, MessageId)> = None;
-    for event in events {
-        match &event.data {
-            EventData::TurnStarted(data) => open = Some((data.turn_id, data.input_message_id)),
-            EventData::TurnCompleted(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            EventData::TurnFailed(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            EventData::TurnCancelled(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            EventData::TurnSealed(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            _ => {}
-        }
-    }
-    open.map(|(_, input)| input)
-}
-
 /// Cancel whichever turn runs now (`POST /v1/sessions/{id}/cancel`): a
 /// no-op when none does.
 async fn cancel_turn(
@@ -241,17 +216,18 @@ async fn cancel_turn(
     Json(body): Json<CancelTurn>,
 ) -> Result<Json<ShardReply>, ApiError> {
     let id = parse(&session)?;
-    let events = match node.shared.read_events(id, 0).await {
-        Some(Ok(events)) => events,
-        Some(Err(error)) => return Err((StatusCode::SERVICE_UNAVAILABLE, error.to_string())),
-        None => {
-            return Ok(Json(match crate::api::lookup(&node, id, |_| ()) {
-                Lookup::Moved { shard } => ShardReply::Moved { shard },
-                _ => ShardReply::NotFound,
-            }));
-        }
-    };
-    let Some(input) = running_input(&events) else {
+    // The gateway can send this to any replica. A follower must see the
+    // admitted turn before deciding there is nothing to cancel.
+    crate::api_files::read_barrier(&node)
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    let input =
+        match crate::api::lookup(&node, id, |s| s.authority.open.and(s.authority.open_input)) {
+            Lookup::Here(input) => input,
+            Lookup::Moved { shard } => return Ok(Json(ShardReply::Moved { shard })),
+            Lookup::Missing => return Ok(Json(ShardReply::NotFound)),
+        };
+    let Some(input) = input else {
         return Ok(Json(ShardReply::Ok {
             value: json!({ "status": "no_op", "message": "No turn is running" }),
         }));
@@ -790,55 +766,67 @@ async fn push_configs(
 mod tests {
     use super::*;
     use everruns_core::events::{
-        Event, EventContext, TurnCompletedData, TurnSealedData, TurnStartedData,
+        EventContext, EventRequest, TurnCompletedData, TurnSealedData, TurnStartedData,
     };
 
-    fn started(session: SessionId, turn: TurnId, input: MessageId) -> Event {
-        Event::new(
-            session,
-            EventContext::default(),
-            TurnStartedData {
-                turn_id: turn,
-                input_message_id: input,
-                input_content: None,
-                agent_id: None,
-                agent_name: None,
-                agent_description: None,
-                origin: None,
-            },
-        )
-    }
-
     #[test]
-    fn only_a_turn_with_no_end_is_running() {
+    fn authority_tracks_the_open_turn_input_through_terminal_events() {
         let session = SessionId::new();
         let (first, second) = (TurnId::new(), TurnId::new());
         let (a, b) = (MessageId::new(), MessageId::new());
-        let mut events = vec![started(session, first, a)];
-        assert_eq!(running_input(&events), Some(a));
-        events.push(Event::new(
-            session,
-            EventContext::default(),
-            TurnCompletedData {
-                turn_id: first,
-                ..Default::default()
-            },
-        ));
-        assert_eq!(running_input(&events), None);
-        events.push(started(session, second, b));
-        assert_eq!(running_input(&events), Some(b));
-        events.push(Event::new(
-            session,
-            EventContext::default(),
-            TurnSealedData {
-                turn_id: second,
-                reason: "no_progress".into(),
-                detail: None,
-                iterations: None,
-                usage: None,
-            },
-        ));
-        assert_eq!(running_input(&events), None);
+        let mut state = crate::state::SessionState::default();
+        let started = |turn, input| TurnStartedData {
+            turn_id: turn,
+            input_message_id: input,
+            input_content: None,
+            agent_id: None,
+            agent_name: None,
+            agent_description: None,
+            origin: None,
+        };
+        state.journal(
+            EventRequest::new(session, EventContext::default(), started(first, a)),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(
+            state.authority.open.and(state.authority.open_input),
+            Some(a)
+        );
+        state.journal(
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnCompletedData {
+                    turn_id: first,
+                    ..Default::default()
+                },
+            ),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(state.authority.open.and(state.authority.open_input), None);
+        state.journal(
+            EventRequest::new(session, EventContext::default(), started(second, b)),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(
+            state.authority.open.and(state.authority.open_input),
+            Some(b)
+        );
+        state.journal(
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnSealedData {
+                    turn_id: second,
+                    reason: "no_progress".into(),
+                    detail: None,
+                    iterations: None,
+                    usage: None,
+                },
+            ),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(state.authority.open.and(state.authority.open_input), None);
     }
 }
 

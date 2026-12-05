@@ -1922,7 +1922,8 @@ routes on the gateway (`gateway_dp.rs`): `messages` admits a message with
 its metadata (the platform's thread and channel ids) and its sender, and
 answers whether it started a turn or steered the running one, which tells
 the host whether a reply is owed; `seed` records history only while the
-session has no conversation; `cancel-turn`; and `sse` follows the
+session has no conversation; `cancel-turn` reads the open input from
+replicated authority state without loading the full log; and `sse` follows the
 session's stream, which the host resumes from the last sequence seen when
 the connection cycles (`crates/server/src/channels/host/data_plane.rs`).
 Reconnects back off from 200 ms to 5 s while the shard is unavailable or
