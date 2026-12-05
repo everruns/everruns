@@ -119,7 +119,11 @@ pub async fn require_link_token(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     if let Some(token) = token {
-        let sent = crate::org_token::bearer(request.headers());
+        let sent = request
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "));
         if !sent.is_some_and(|sent| same_secret(sent.as_bytes(), token.as_bytes())) {
             return (
                 axum::http::StatusCode::UNAUTHORIZED,
@@ -129,6 +133,57 @@ pub async fn require_link_token(
         }
     }
     next.run(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, http::StatusCode, routing::get};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn link_token_only_accepts_authorization_bearer() {
+        let app = Router::new()
+            .route("/dp/v1/test", get(|| async { StatusCode::OK }))
+            .layer(axum::middleware::from_fn_with_state(
+                Some(Arc::<str>::from("link-secret")),
+                require_link_token,
+            ));
+
+        for (authorization, org_header, cookie, expected) in [
+            (Some("Bearer link-secret"), None, None, StatusCode::OK),
+            (None, Some("link-secret"), None, StatusCode::UNAUTHORIZED),
+            (
+                None,
+                None,
+                Some("everruns_org_token=link-secret"),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                Some("Bearer wrong"),
+                Some("link-secret"),
+                Some("everruns_org_token=link-secret"),
+                StatusCode::UNAUTHORIZED,
+            ),
+        ] {
+            let mut request = axum::http::Request::builder().uri("/dp/v1/test");
+            if let Some(value) = authorization {
+                request = request.header(axum::http::header::AUTHORIZATION, value);
+            }
+            if let Some(value) = org_header {
+                request = request.header("X-Everruns-Org-Token", value);
+            }
+            if let Some(value) = cookie {
+                request = request.header(axum::http::header::COOKIE, value);
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+    }
 }
 
 /// Compare two secrets in time that doesn't depend on where they differ.
