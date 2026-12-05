@@ -520,3 +520,53 @@ fn code_journal_claims_are_fenced_private_and_survive_snapshot() {
             .contains("private snapshot")
     }));
 }
+
+#[test]
+fn code_journal_size_cache_survives_old_and_new_snapshots() {
+    let (mut state, session) = session();
+    let first = json!({"answer": "one"});
+    let second = json!(["two", 2]);
+    let settle = |state: &mut ShardState, key: &str, token, value: Value| {
+        apply(
+            state,
+            session,
+            RecordOp::CodeClaim {
+                key: key.into(),
+                fingerprint: "f".into(),
+                token,
+            },
+            T0,
+        );
+        assert_eq!(
+            apply(
+                state,
+                session,
+                RecordOp::CodeSettle {
+                    key: key.into(),
+                    token,
+                    value,
+                },
+                T0,
+            ),
+            json!(true)
+        );
+    };
+    settle(&mut state, "first", uuid::Uuid::new_v4(), first.clone());
+    let records = &state.sessions[&session].platform.records;
+    assert_eq!(records.code_bytes, Some(first.to_string().len()));
+
+    let saved = serde_json::to_value(records).unwrap();
+    let restored: Records = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(restored.code_bytes, records.code_bytes);
+    let mut legacy = saved;
+    legacy.as_object_mut().unwrap().remove("code_bytes");
+    state.sessions.get_mut(&session).unwrap().platform.records =
+        serde_json::from_value(legacy).unwrap();
+    assert_eq!(state.sessions[&session].platform.records.code_bytes, None);
+
+    settle(&mut state, "second", uuid::Uuid::new_v4(), second.clone());
+    assert_eq!(
+        state.sessions[&session].platform.records.code_bytes,
+        Some(first.to_string().len() + second.to_string().len())
+    );
+}

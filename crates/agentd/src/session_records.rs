@@ -136,6 +136,11 @@ mod code_journal;
 pub struct Records {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub code_execution: BTreeMap<String, CodeRecord>,
+    /// Sum of settled JSON result sizes. Old snapshots compute it on the
+    /// first settlement rather than rescanning on every one.
+    // THREAT[TM-DOS-057]: keep Raft apply work bounded per settlement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code_bytes: Option<usize>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resources: BTreeMap<String, SessionResourceEntry>,
     /// By [`lease_key`].
@@ -258,21 +263,37 @@ pub(crate) fn apply(
             json!(claim)
         }
         RecordOp::CodeSettle { key, token, value } => {
-            let used: usize = records
+            if !records
                 .code_execution
-                .values()
-                .filter_map(|r| r.value.as_ref())
-                .map(|v| v.to_string().len())
-                .sum();
-            if used.saturating_add(value.to_string().len()) > 64 * 1024 * 1024 {
-                return rejected("private code journal exceeds 64 MiB per session");
-            }
-            match records.code_execution.get_mut(&key) {
-                Some(record) if record.token == token && record.value.is_none() => {
-                    record.value = Some(value);
-                    json!(true)
+                .get(&key)
+                .is_some_and(|record| record.token == token && record.value.is_none())
+            {
+                json!(false)
+            } else {
+                let used = match records.code_bytes {
+                    Some(used) => used,
+                    None => {
+                        let used = records
+                            .code_execution
+                            .values()
+                            .filter_map(|record| record.value.as_ref())
+                            .map(|value| value.to_string().len())
+                            .sum();
+                        records.code_bytes = Some(used);
+                        used
+                    }
+                };
+                let size = value.to_string().len();
+                if used.saturating_add(size) > 64 * 1024 * 1024 {
+                    return rejected("private code journal exceeds 64 MiB per session");
                 }
-                _ => json!(false),
+                if let Some(record) = records.code_execution.get_mut(&key) {
+                    record.value = Some(value);
+                    records.code_bytes = Some(used + size);
+                    json!(true)
+                } else {
+                    json!(false)
+                }
             }
         }
         RecordOp::RegisterResource { entry } => {

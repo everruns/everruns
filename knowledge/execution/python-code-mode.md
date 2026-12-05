@@ -72,6 +72,9 @@ without entering the public feed. Framework can use a private file journal or
 an injected host store. Persisting this journal does not make Engine's default
 in-memory session authority durable. Retain records while a session or unsettled
 effect can still resume; deleting the session retires agentd records.
+The shard keeps an incremental settled-result byte total for the quota rather
+than rescanning every prior result on each settlement. A snapshot written before
+that total existed computes it on its next settlement.
 
 ## Composition and qualification
 
