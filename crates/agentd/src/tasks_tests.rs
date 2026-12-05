@@ -115,6 +115,13 @@ fn a_task_is_created_once_and_keeps_its_secrets() {
 #[test]
 fn a_finished_task_wakes_its_owner_once() {
     let (mut state, session) = session();
+    state
+        .sessions
+        .get_mut(&session)
+        .unwrap()
+        .platform
+        .senders
+        .record(MessageId::new(), "admin".into());
     let new = task(session, TaskWakePolicy::OnTerminal);
     apply_op(
         &mut state,
@@ -133,6 +140,28 @@ fn a_finished_task_wakes_its_owner_once() {
     };
     let done = value(apply_op(&mut state, session, finish(), T0 + 10));
     assert_eq!(done["state"], "succeeded");
+    let finished = load(&state.sessions[&session].platform.tasks["task-1"]).unwrap();
+    let identity = format!(
+        "{}:{}:{}:{:?}:{}",
+        finished.session_id,
+        finished.id,
+        finished.attempt,
+        TaskTransition::Terminal,
+        finished.state
+    );
+    let wake_id = MessageId::from_uuid(uuid::Uuid::new_v5(&WAKE, identity.as_bytes()));
+    assert!(
+        state.sessions[&session].events.iter().any(|event| matches!(
+            &event.data,
+            everruns_core::events::EventData::InputMessage(data) if data.message.id == wake_id
+        )),
+        "the task wake input was admitted"
+    );
+    assert_eq!(
+        state.sessions[&session].platform.senders.of(wake_id),
+        None,
+        "a task wake must not act as the previous user"
+    );
     let woke = head(&state, session);
     assert!(woke > before, "the wake is in the owner's log");
     // The same update again (a retry): no second wake.

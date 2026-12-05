@@ -278,6 +278,13 @@ fn an_occurrence_id_is_the_same_wherever_it_is_computed() {
 fn a_due_schedule_fires_once_and_moves_on() {
     let (mut state, session) = session();
     let schedule = create(&mut state, session, Some("*/5 * * * *"), None);
+    state
+        .sessions
+        .get_mut(&session)
+        .unwrap()
+        .platform
+        .senders
+        .record(MessageId::new(), "admin".into());
     let due = schedule.next_trigger_at.unwrap().timestamp_millis();
     assert_eq!(
         state.sessions[&session].platform.due(due - 1).count(),
@@ -295,6 +302,22 @@ fn a_due_schedule_fires_once_and_moves_on() {
     let fired = fire(&mut state, session, schedule.id, due, due + 40);
     assert_eq!(fired["fired"], true, "{fired}");
     assert_eq!(fired["lag_ms"], 40);
+    assert!(
+        state.sessions[&session].events.iter().any(|event| matches!(
+            &event.data,
+            everruns_core::events::EventData::InputMessage(data)
+                if data.message.id == occurrence_id(&schedule)
+        )),
+        "the scheduled input was admitted"
+    );
+    assert_eq!(
+        state.sessions[&session]
+            .platform
+            .senders
+            .of(occurrence_id(&schedule)),
+        None,
+        "a scheduled turn must not act as the previous user"
+    );
     let after = stored(&state, session, schedule.id);
     assert_eq!(after.trigger_count, 1);
     assert_eq!(

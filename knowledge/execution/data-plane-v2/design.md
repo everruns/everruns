@@ -2411,10 +2411,9 @@ sets the person, and the control plane re-derives the `platform`
 capability and the person's membership and current role, as for a v1
 worker's call. The session's shard records a sender only from a trusted
 admission path (the gateway, from a verified org token's subject; the
-control plane, for a message a person sent through it); a schedule's run
-or a task wake acts as the last person who wrote, as v1 copies the
-previous turn's record; a channel, trigger or webhook message acts as no
-one, so its platform calls are refused. The shell's `everruns` builtin
+control plane, for a message a person sent through it); schedules, task
+wakes, channel messages, triggers and webhooks have no person principal, so
+their platform calls are refused. The shell's `everruns` builtin
 forwards to the same tool (Phase B). The `slack` tools' actions (react, update,
 upload, look up a user) go over too, run by the control plane as the bot
 of the endpoint the session came through, so the bot token stays there.
