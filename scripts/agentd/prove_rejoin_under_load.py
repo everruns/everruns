@@ -17,7 +17,7 @@ restart to the end (no elections), and the follower catches up.
 import argparse, json, os, signal, subprocess, sys, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "scripts", "shard"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
 
 DRIVE = os.environ.get("AGENTD_DRIVE_BIN", os.path.join(ROOT, "target", "release", "agentd-drive"))

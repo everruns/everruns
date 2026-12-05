@@ -8,7 +8,7 @@ catches up with the shard.
 import argparse, json, os, subprocess, sys, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "scripts", "shard"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
 
 DRIVE = os.path.join(ROOT, "target", "release", "agentd-drive")
