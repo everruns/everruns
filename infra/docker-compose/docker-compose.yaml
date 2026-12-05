@@ -411,7 +411,8 @@ configs:
       :9300 {
         # Session calls go to the data plane's edge router first: it serves a
         # v2 org's sessions from the shard and passes everything else to the
-        # API unchanged. While the edge is down they go straight to the API. No compression: these are mostly SSE streams.
+        # API unchanged. While the edge is down they go straight to the API.
+        # No compression: these are mostly SSE streams.
         @sessions path_regexp ^/api/v1/(platform/)?(sessions|commands|workspaces/[^/]+/fs(/|$))
         handle @sessions {
           reverse_proxy edge:7100 server:9000 {
