@@ -27,9 +27,10 @@
 //! - Without `--dev` an install refuses to start with no credential: no
 //!   anonymous mode outside loopback. `--dev` refuses any address but
 //!   loopback.
-//! - Environment model keys are off unless `--env-secrets`: then each
-//!   provider key found in the environment is pushed as an install secret
-//!   bound to its provider, read by the executor at the turn.
+//! - `--dev` enables environment model keys by default; other installs need
+//!   `--env-secrets`. `--env-secrets=false` turns them off explicitly. Each
+//!   detected provider key is pushed as an install secret bound to its
+//!   provider, read by the executor at the turn.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -348,6 +349,7 @@ async fn bootstrap_once(
     if env_secrets {
         for (var, provider) in ENV_PROVIDERS {
             if std::env::var(var).is_ok_and(|v| !v.is_empty()) {
+                tracing::info!(provider, "environment model provider detected");
                 let body = SecretBody {
                     env: Some((*var).to_owned()),
                     bind: Some(Bind {
