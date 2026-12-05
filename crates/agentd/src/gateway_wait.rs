@@ -133,9 +133,24 @@ pub(crate) async fn answer(
     let deadline = Instant::now() + budget;
     let mut follow = Follow::default();
     loop {
-        match super::gateway_v1::read_events(gateway, session, follow.cursor).await {
-            Ok(events) => follow.read(message, &events),
-            Err(error) => return error.into_response(),
+        // A long session can have hundreds of MB of events. Keep only one
+        // byte-bounded page at a time while advancing the same cursor.
+        loop {
+            let before = follow.cursor;
+            let page = match super::gateway_v1::read_events_page(gateway, session, before, i32::MAX)
+                .await
+            {
+                Ok(page) => page,
+                Err(error) => return error.into_response(),
+            };
+            follow.read(message, &page.events);
+            if follow.ended.is_some()
+                || !page.more
+                || follow.cursor <= before
+                || Instant::now() >= deadline
+            {
+                break;
+            }
         }
         if follow.ended.is_some() || Instant::now() >= deadline {
             break;
