@@ -352,8 +352,10 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
                 // inbox; see the module note.
                 let can_continue =
                     reason_result.success && state.iteration < reason_result.max_iterations as u32;
-                let mut would_finish =
-                    !reason_schedules_act(&state, &reason_result) && can_continue;
+                // A send reminder reasons again, so the turn is not finishing.
+                let mut would_finish = !reason_schedules_act(&state, &reason_result)
+                    && can_continue
+                    && !reason_result.send_reminder;
                 // A reason that would finish the turn first passes the
                 // completion check, before the inbox takes input or closes,
                 // so a continuation keeps the inbox open like any steering

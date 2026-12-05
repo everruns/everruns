@@ -68,6 +68,7 @@ fn reason_result() -> ReasonResult {
         parallel_tool_calls: None,
         waiting_for_tool_results: false,
         truncation_retry: false,
+        send_reminder: false,
         review_tool_free_answers: false,
         has_completion_requirements: false,
     }
@@ -747,6 +748,46 @@ fn truncation_retry_without_calls_schedules_another_reason() {
     assert_eq!(next.iteration, 2);
     assert_eq!(next.previous_response_id, None);
     assert!(effects.is_empty());
+}
+
+/// An explicit agent that answered a person only in notes reasons once more,
+/// with the reminder note in a full (unchained) request.
+#[test]
+fn send_reminder_schedules_another_reason() {
+    let state = turn_state();
+    let result = ReasonResult {
+        text: "notes the person never saw".into(),
+        commentary: true,
+        send_reminder: true,
+        ..reason_result()
+    };
+    assert!(!reason_schedules_act(&state, &result));
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let TurnPlan::ScheduleReason(next) = plan else {
+        panic!("expected another reason step, got {plan:?}");
+    };
+    assert_eq!(next.iteration, 2);
+    assert!(effects.is_empty());
+}
+
+/// The reminder never goes past the iteration budget: the turn completes and
+/// the channel shows its "finished without a reply" notice.
+#[test]
+fn send_reminder_at_max_iterations_completes_the_turn() {
+    let result = ReasonResult {
+        max_iterations: 1,
+        commentary: true,
+        send_reminder: true,
+        ..reason_result()
+    };
+    let (plan, _) = plan_after_reason(&turn_state(), result, 0, fixed_now(), None);
+    assert!(matches!(
+        plan,
+        TurnPlan::Complete {
+            stop_reason: TurnStopReason::EndTurn,
+            error: None,
+        }
+    ));
 }
 
 /// Calls that survived the cut run first; the retry happens after the act.

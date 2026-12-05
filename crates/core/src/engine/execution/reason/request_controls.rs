@@ -14,6 +14,26 @@ impl super::ReasonAtom {
     }
 }
 
+/// Whether the turn streams incremental output: the triggering input's
+/// `output_streaming` hint, else the session's, else on for direct agents
+/// only. Resolved from host/session defaults and the triggering input, never
+/// inferred from whether an SSE socket is open.
+pub(super) fn output_streaming(
+    assembled: &crate::runtime_context::AssembledTurnContext,
+    input_message_id: crate::engine::typed_id::MessageId,
+) -> bool {
+    assembled
+        .messages
+        .iter()
+        .find(|message| message.id == input_message_id)
+        .and_then(|message| message.controls.as_ref())
+        .and_then(|controls| controls.hints.as_ref())
+        .and_then(|hints| hints.get("output_streaming"))
+        .and_then(serde_json::Value::as_bool)
+        .or(assembled.snapshot.output_streaming)
+        .unwrap_or(!assembled.turn_agent.communication.is_explicit())
+}
+
 pub(super) struct RequestControls {
     pub(super) reasoning_effort: Option<everruns_contracts::ReasoningEffort>,
     pub(super) speed: Option<String>,

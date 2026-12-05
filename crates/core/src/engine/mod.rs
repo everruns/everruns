@@ -79,7 +79,7 @@ pub use execution::{
     ActAtom, ActInput, ActResult, ClientSideToolHook, ConnectionSetupHook, ExecutionContext,
     InputAtom, InputAtomInput, InputAtomResult, NativeExecutionCounts, OutputHardLimitHook,
     PostActAction, PostActHook, ReasonAtom, ReasonInput, ReasonResult, ThreadCpuClock,
-    ToolApprovalPauseHook, ToolCallResult, has_pending_tool_approval,
+    ToolApprovalPauseHook, ToolCallResult, answer_continues_turn, has_pending_tool_approval,
 };
 pub use machine::{Execution, ExecutionTransition, TurnExecution};
 pub use phase_effects::{PhaseEffect, PhaseEffectSink};

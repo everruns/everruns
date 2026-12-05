@@ -113,6 +113,11 @@ pub struct ReasonResult {
     /// gate retries: the turn runs another reason step even without calls.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncation_retry: bool,
+    /// An explicit agent ended a person's turn without `send_message` or
+    /// `no_reply`; the turn runs one more reason step with a reminder
+    /// (`reason::send_reminder`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub send_reminder: bool,
     /// The agent's completion check is `always`, so the check also reviews a
     /// final answer that ran no tools (`crate::host::turn_completion_check`).
     /// Carried here so a tool-free answer of any other agent finishes without
