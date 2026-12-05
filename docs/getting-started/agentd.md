@@ -206,6 +206,18 @@ A secret's value can come from three places:
 Secret values never leave agentd: `GET /v1/secrets` lists names and
 revisions.
 
+## Examples
+
+Three working examples in the repository use agentd directly, with no
+control plane. Each runs nightly against a real model
+([check script](https://github.com/everruns/everruns/blob/main/scripts/check-agentd-examples.sh)):
+
+| Example | What it shows |
+|---|---|
+| [agentd-standalone](https://github.com/everruns/everruns/tree/main/examples/agentd-standalone) | A controller app: model keys, agents from files, customers as groups with spend limits, labels, and the stream for each customer's cost. |
+| [agentd-client-tools](https://github.com/everruns/everruns/tree/main/examples/agentd-client-tools) | Tools your app runs: the agent calls `client_side` tools, the turn waits, and the app answers through `POST /v1/sessions/{session}/tool-results`. |
+| [agentd-assistant](https://github.com/everruns/everruns/tree/main/examples/agentd-assistant) | agentd in your own Rust binary, with a model provider and a tool that live in it. |
+
 ## Production setup
 
 **Credentials.** Without `--dev`, an install refuses to start until it has

@@ -17,6 +17,8 @@ repository: these Cargo packages depend on local workspace crates.
 | [Poppy Personal Agent](poppy-personal-agent/) | Ask a company's agent for the person over the Personal Agent Protocol | `cargo run -p everruns-poppy-personal-agent -- <company-domain>` |
 | [Attached CLI](attached-cli/) | Drive a running session from a second terminal: list, attach, send, cancel | `cargo run -p everruns-attached-cli -- host` |
 | [agentd on its own](agentd-standalone/) | Use agentd as your app's backend: push agents and keys, group sessions per customer, read the stream | `python3 examples/agentd-standalone/controller.py` |
+| [agentd: tools your app runs](agentd-client-tools/) | The agent calls tools that live in your app; the turn waits for their results | `python3 examples/agentd-client-tools/app.py` |
+| [agentd in your own binary](agentd-assistant/) | Embed agentd with a model provider and a tool of your own | `cargo run -p everruns-agentd-example-assistant -- serve --dev` |
 | [Foreman](foreman-agent/) | Supervise a coding agent — a session, Codex, or yolop — with a decision service | `cargo run -p everruns-foreman-agent --bin foreman -- demo` |
 
 Each README lists credentials, contrasting scenarios, expected outcomes, and
@@ -57,7 +59,6 @@ advanced host example; see its README for build and Wrangler commands.
 
 | Directory | Focus |
 | --- | --- |
-| [agentd-assistant](agentd-assistant/) | Assistant app wired to a local `agentd` shard |
 | [agent-packages](agent-packages/) | Portable agent package bundles |
 | [celld-engine](celld-engine/) | Running the Framework Engine on `celld` |
 | [cloudflare-data-agent](cloudflare-data-agent/) | Data-analysis agent hosted on Cloudflare |
