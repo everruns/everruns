@@ -2910,7 +2910,9 @@ without `wait`, then the call follows the session's events until the turn
 that carries the message ends, and answers with the control plane's
 shape (`200` completed or failed, `202` on timeout). The turn is found by
 the message's own `input.message`, since a shard steers a running turn
-with it; a cancelled turn ends the wait as failed. A fork of a v2 session
+with it; a cancelled turn ends the wait as failed. The gateway follows
+byte-bounded event pages so a long history does not load as one response.
+A fork of a v2 session
 gets its parent's files, from one `snapshot` of them or file by file past
 a snapshot's limit (`moves::copy_files`). A trigger that runs a saved
 script runs it on the shard: the trigger's message carries the script run,
