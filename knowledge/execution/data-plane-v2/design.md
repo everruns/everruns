@@ -1922,6 +1922,9 @@ the host whether a reply is owed; `seed` records history only while the
 session has no conversation; `cancel-turn`; and `sse` follows the
 session's stream, which the host resumes from the last sequence seen when
 the connection cycles (`crates/server/src/channels/host/data_plane.rs`).
+Reconnects back off from 200 ms to 5 s while the shard is unavailable or
+closes streams without events; a 404 for a disappeared session ends the
+stream instead of retrying indefinitely.
 Attachments and reactions wait for the 11.6 sweep. Observers and trace
 exports need session events the control plane no longer has,
 so the org's policy names the types it uses (`TenantPolicy::events`,
