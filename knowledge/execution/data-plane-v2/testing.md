@@ -35,6 +35,9 @@ page is the state of it.
 - **Side effects are counted, not inferred.** Fleet tests run a tool that
   appends to a ledger file (`AGENTD_LEDGER`), so "ran exactly once" is a
   line count, compared with the `tool.started` events after the failure.
+- **Fleet scripts resolve their own helper.** The proof, drill, soak, and
+  benchmark scripts under `scripts/agentd/` import their sibling `fleet.py`
+  from the script directory, independent of the caller's working directory.
 - **Wait for the evidence being asserted.** A parent assignment can settle
   before the child's tool result is visible in its event stream. Cross-shard
   checks poll the child's completion evidence within a deadline; parent state
