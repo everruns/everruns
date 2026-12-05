@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- [Segment packs](execution/data-plane-v2/segment-packs.md) seed pack and
+  restore-pin IDs randomly per process, avoiding object-name reuse after a
+  restart with a backward clock while preserving the existing ID format.
+
 - Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
   to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and
   GHSA-qm7q-q8h9-jg8q. Same shape as the earlier apps/ui fix; the advisory alone

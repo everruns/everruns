@@ -11,8 +11,8 @@
 //! - One PUT per pass, not two per session per flush. Object-store requests
 //!   were the data plane's largest cost: a coding turn wrote 3.8 segment
 //!   objects and 1.0 retirement marks (75k verifier G1, 2026-11-26).
-//! - Packs are immutable and their names unique (writer node, then a stamp
-//!   from its clock that only grows), so readers cache by range and a
+//! - Packs are immutable and their names unique (writer node, then a
+//!   process-random stamp that only grows), so readers cache by range and a
 //!   retried PUT rewrites the same bytes.
 //! - Mark and sweep, not retirement marks. A pack holds live and replaced
 //!   entries of many sessions, so nothing is deleted per entry. Each archived
@@ -31,6 +31,7 @@
 //!   per GB-month), not requests.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -51,7 +52,7 @@ pub const PACK_CAP: usize = 8 << 20;
 pub const PACK_GRACE: Duration = Duration::from_secs(24 * 3600);
 
 /// Where one pack is: written by node `writer` of shard `shard`'s
-/// incarnation `inc`, at `stamp` (microseconds-ish, unique per writer).
+/// incarnation `inc`, at `stamp` (randomly seeded, increasing per process).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PackId {
     pub shard: u32,
@@ -60,22 +61,20 @@ pub struct PackId {
     pub stamp: u64,
 }
 
-static STAMP: AtomicU64 = AtomicU64::new(0);
+// THREAT[TM-TENANT-026]: A clock-derived stamp can repeat after a restart with the clock set back,
+// overwriting an immutable pack. A random process seed keeps the existing
+// four-part serialized ID readable by older replicas while avoiding that
+// cross-restart collision. The counter also names restore pins.
+static STAMP: LazyLock<AtomicU64> = LazyLock::new(|| AtomicU64::new(rand::random()));
 
 impl PackId {
     /// A new pack id for `writer`, unique among its packs.
     pub fn new(shard: u32, inc: u64, writer: u64) -> Self {
-        let now = crate::node::now_ms().max(0) as u64 * 1000;
-        let prev = STAMP
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |prev| {
-                Some(now.max(prev + 1))
-            })
-            .unwrap_or(0);
         Self {
             shard,
             inc,
             writer,
-            stamp: now.max(prev + 1),
+            stamp: STAMP.fetch_add(1, Ordering::Relaxed),
         }
     }
 
