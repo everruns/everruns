@@ -224,6 +224,9 @@ fn running_input(events: &[everruns_core::events::Event]) -> Option<MessageId> {
             EventData::TurnCancelled(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
                 open = None
             }
+            EventData::TurnSealed(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
+                open = None
+            }
             _ => {}
         }
     }
@@ -786,7 +789,9 @@ async fn push_configs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use everruns_core::events::{Event, EventContext, TurnCompletedData, TurnStartedData};
+    use everruns_core::events::{
+        Event, EventContext, TurnCompletedData, TurnSealedData, TurnStartedData,
+    };
 
     fn started(session: SessionId, turn: TurnId, input: MessageId) -> Event {
         Event::new(
@@ -822,6 +827,18 @@ mod tests {
         assert_eq!(running_input(&events), None);
         events.push(started(session, second, b));
         assert_eq!(running_input(&events), Some(b));
+        events.push(Event::new(
+            session,
+            EventContext::default(),
+            TurnSealedData {
+                turn_id: second,
+                reason: "no_progress".into(),
+                detail: None,
+                iterations: None,
+                usage: None,
+            },
+        ));
+        assert_eq!(running_input(&events), None);
     }
 }
 

@@ -98,7 +98,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 - **Turns outlive processes.** A turn continues after its executor dies or
   its shard's leader changes, from the session's log (`turn_resume.rs`).
   A turn whose holders keep dying without progress is sealed after a few
-  epochs, never earlier.
+  epochs, never earlier. A seal ends message waits, closes live stream deltas,
+  and reports a failed outcome to the control plane; cancellation sees no
+  running turn afterward.
 - **A started call is never run twice.** A call that is not safe to repeat
   runs only after its `tool.started` is in the object store (a ship-first
   write), so it is known after any failure, including the loss of every

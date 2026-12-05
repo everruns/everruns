@@ -15,6 +15,10 @@
   change waiters use each change's applied log index. The state-machine
   regression tests cover failed persistence and batched entries.
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) treat a
+  sealed turn as terminal for message waits, cancellation, streaming and
+  the control plane feed.
+
 - [Voice agents](framework/voice-agents.md) route OpenAI Realtime WebSockets
   through configured HTTP CONNECT proxies, preserving provider credentials
   inside TLS. An opt-in live speech check verifies audio output.
