@@ -10,6 +10,10 @@
   settled-result size for agentd's private code journal quota and computes it
   once when loading an older snapshot.
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) use SHA-256
+  keys for shared agent definitions, verify exact equality before interning,
+  and continue to read older snapshot reference keys.
+
 - Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
   to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and
   GHSA-qm7q-q8h9-jg8q. Same shape as the earlier apps/ui fix; the advisory alone
