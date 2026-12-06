@@ -712,11 +712,14 @@ async fn a_client_side_tool_parks_until_the_client_answers() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sessions_dream_is_kept_in_its_shard_and_reaches_its_memory() {
     let (fleet, cp) = org_fleet(&[]).await;
-    cp.set_lookup(MEMORY_FILE, Answer::Value(json!({ "ok": true })));
+    cp.set_lookup(MEMORY_FILE, Answer::Value(json!(null)));
     let mut definition = everruns_agentd_testkit::definition("files").unwrap();
     definition["capabilities"] = json!([{ "ref": "dreaming", "config": {
         "destinations": [{ "mount": "/memory/user", "path": "/notes.md" }],
         "trigger": { "mode": "idle", "idle_after_seconds": 1, "min_new_turns": 1 },
+        // The stand-in model has no price; a dream under a spending
+        // limit needs one.
+        "budget": { "max_cost_usd_per_day": null },
     }}]);
     let session = SessionId::new().to_string();
     let (status, created) = cp
@@ -749,6 +752,31 @@ async fn a_sessions_dream_is_kept_in_its_shard_and_reaches_its_memory() {
         assert!(
             std::time::Instant::now() < deadline,
             "the dream never reached the session's Memory: {asked:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    // The dream reports itself in the session's history once it runs, past
+    // the `queued` its turn recorded. It runs after the turn, outside any
+    // execution epoch (the turn's timer, whose epoch has ended, or the
+    // executor's sweep on reader ports), so its metadata-only events must
+    // append without one (`EventRequest::is_dreaming_metadata`). The
+    // stand-in model answers no dream, so it ends `retrying`, not done.
+    loop {
+        let events = fleet.events(&session).await;
+        let ran = events.iter().any(|e| {
+            e["type"] == "dreaming.activity" && e["data"]["status"].as_str() != Some("queued")
+        });
+        if ran {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the dream recorded nothing after its turn: {:#?}",
+            events
+                .iter()
+                .filter(|e| e["type"] == "dreaming.activity")
+                .collect::<Vec<_>>()
         );
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }

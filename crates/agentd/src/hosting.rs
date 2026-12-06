@@ -1047,8 +1047,9 @@ impl Ports {
                 detail: format!("ephemeral event {} is sink-only", request.event_type),
             });
         }
-        let epoch = self.epoch().map_err(|e| backend(e.to_string()))?;
-        let fence = epoch.fence;
+        // A dream's metadata needs no epoch (decision: `authority::NO_EPOCH`).
+        let epoch = (!request.is_dreaming_metadata()).then(|| self.epoch());
+        let epoch = epoch.transpose().map_err(|e| backend(e.to_string()))?;
         // A model call's prompt goes to the object store by part, before
         // the event that names it, so neither the log nor this executor's
         // copy of the event carries it (`prompt_parts.rs`).
@@ -1056,7 +1057,7 @@ impl Ports {
         let store = self.inner.store().map_err(|e| backend(e.to_string()))?;
         crate::prompt_parts::detach(&store, self.session, &mut request).await;
         let started = std::time::Instant::now();
-        if expected.is_none() && background(&request) {
+        if let Some(epoch) = epoch.filter(|_| expected.is_none() && background(&request)) {
             let event = self
                 .append_in_background(epoch, request)
                 .await
@@ -1067,7 +1068,7 @@ impl Ports {
         let response = self
             .order(Command::Append {
                 session: self.session,
-                fence,
+                fence: epoch.map_or(crate::authority::NO_EPOCH, |e| e.fence),
                 event_id: EventId::new(),
                 request,
                 expected,
@@ -1080,7 +1081,7 @@ impl Ports {
             Response::Value { value } => {
                 let event: Event =
                     serde_json::from_value(value).map_err(|e| backend(e.to_string()))?;
-                epoch.pipe.state.lock().next = event.sequence.map(|seq| seq + 1);
+                epoch.inspect(|e| e.pipe.state.lock().next = event.sequence.map(|s| s + 1));
                 self.appended(&event, Some(started));
                 Ok(event)
             }
