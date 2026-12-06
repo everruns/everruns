@@ -14,7 +14,10 @@
 //!   the delivery log. Repository and custom-filter misses are recorded as
 //!   `filtered`, since those are the ones a user debugs.
 //! - **The App never wakes itself.** Events sent by the App's own bot are
-//!   dropped, so a comment the agent posts cannot trigger it again.
+//!   dropped, so a comment the agent posts cannot trigger it again. CI results
+//!   (`workflow_run`, `check_suite`, `check_run`, `status`) are the exception:
+//!   GitHub names the pusher as their sender, but the result is CI's, so an
+//!   agent can watch the checks on its own pull requests.
 //! - **CI results are events too.** `workflow_run` and `check_suite`
 //!   deliveries carry a `github.ci` object (workflow, branch, conclusion and a
 //!   normalized `outcome`) and a per-workflow-and-branch subject, so a watcher
@@ -293,11 +296,18 @@ impl GitHubDeliveryRecipients {
     }
 }
 
-/// Whether the receiving App's own bot sent this event.
-fn sent_by_bot(bot_login: Option<&str>, payload: &Value) -> bool {
+/// Whether the receiving App's own bot sent this event. CI results never
+/// count: their sender is whoever pushed, not the author of the result.
+fn sent_by_bot(bot_login: Option<&str>, event: &str, payload: &Value) -> bool {
     let Some(bot_login) = bot_login else {
         return false;
     };
+    if matches!(
+        event,
+        "workflow_run" | "check_suite" | "check_run" | "status"
+    ) {
+        return false;
+    }
     payload
         .pointer("/sender/login")
         .and_then(Value::as_str)
@@ -339,7 +349,11 @@ pub async fn dispatch_github_delivery(
         .await?;
     }
     if recipients.identities.is_empty()
-        || sent_by_bot(recipients.bot_login.as_deref(), &delivery.payload)
+        || sent_by_bot(
+            recipients.bot_login.as_deref(),
+            &delivery.event,
+            &delivery.payload,
+        )
     {
         return Ok(Vec::new());
     }
@@ -624,6 +638,20 @@ mod tests {
             json!({"repository": {"full_name": "acme/api"}}),
         ));
         assert_eq!(pr["ci"], Value::Null);
+    }
+
+    #[test]
+    fn own_bot_events_are_dropped_except_ci_results() {
+        let bot = Some("acme-agent[bot]");
+        let from_bot = json!({"sender": {"login": "Acme-Agent[bot]"}});
+        let from_person = json!({"sender": {"login": "octocat"}});
+        assert!(sent_by_bot(bot, "issue_comment", &from_bot));
+        assert!(sent_by_bot(bot, "pull_request", &from_bot));
+        assert!(!sent_by_bot(bot, "issue_comment", &from_person));
+        assert!(!sent_by_bot(None, "issue_comment", &from_bot));
+        for ci in ["workflow_run", "check_suite", "check_run", "status"] {
+            assert!(!sent_by_bot(bot, ci, &from_bot), "{ci}");
+        }
     }
 
     #[test]
