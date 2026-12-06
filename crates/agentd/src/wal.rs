@@ -176,8 +176,8 @@ impl Ack {
     }
 }
 
-/// The last committed index, written at most once a second and not
-/// fsynced (`Wal::save_committed`).
+/// The last committed index, written and fsynced at most once a second
+/// (`Wal::save_committed`).
 const COMMITTED_FILE: &str = "committed.json";
 
 const REWRITE_TMP: &str = "rewrite.tmp";
@@ -471,8 +471,11 @@ impl Wal {
 
 fn write_committed(dir: &Path, committed: LogId) -> io::Result<()> {
     let tmp = dir.join("committed.json.tmp");
-    fs::write(&tmp, serde_json::to_vec(&committed)?)?;
-    fs::rename(&tmp, dir.join(COMMITTED_FILE))
+    let mut file = File::create(&tmp)?;
+    file.write_all(&serde_json::to_vec(&committed)?)?;
+    file.sync_all()?;
+    fs::rename(&tmp, dir.join(COMMITTED_FILE))?;
+    sync_dir(dir)
 }
 
 /// The commit index to restart with: the newer of the fsynced meta's and
@@ -494,7 +497,7 @@ fn restart_committed(
     if Some(wanted) == meta {
         return meta;
     }
-    // The newer index came from the unsynced file: use it only as far as
+    // The newer index came from the best-effort hint: use it only as far as
     // this log reaches, with the term of the entry it names.
     let index = entries
         .keys()
@@ -659,13 +662,14 @@ impl RaftLogStorage<TypeConfig> for Wal {
     }
 
     async fn save_committed(&mut self, committed: Option<LogId>) -> Result<(), StorageError> {
-        // Not fsynced on every commit: the state machine rebuilds from the
+        // Not written on every commit: the state machine rebuilds from the
         // snapshot plus the log, and Raft re-learns the commit index.
         //
         // Decision: but it is written down, at most once a second and
-        // without fsync. A node that restarts with a stale commit index
-        // applies its own log only when its leader's commit reaches it, and
-        // Raft then reads and applies the whole range in one batch. On EKS
+        // with a file and directory sync. A node that restarts with a stale
+        // commit index applies its own log only when its leader's commit
+        // reaches it, and Raft then reads and applies the whole range in one
+        // batch. On EKS
         // (runs 43747035567 and 43942107229) that was some 18 000 entries
         // on top of the restored state, and the node was killed out of
         // memory five times before it caught up. With the index on disk,
@@ -685,7 +689,8 @@ impl RaftLogStorage<TypeConfig> for Wal {
         };
         if let (Some(dir), Some(committed)) = (write, committed) {
             // Best effort: the index is a hint, so a failed write is not an error.
-            let _ = write_committed(&dir, committed);
+            // File and directory syncs must not block the Raft runtime thread.
+            let _ = tokio::task::spawn_blocking(move || write_committed(&dir, committed)).await;
         }
         Ok(())
     }

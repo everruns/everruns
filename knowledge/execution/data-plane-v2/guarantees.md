@@ -34,6 +34,10 @@ corrupt. It does not truncate an acknowledged record into apparent success.
 If a live WAL write, rewrite, metadata save or fsync fails, that process
 fences the WAL immediately: Raft and the shipper cannot read its speculative
 in-memory entries or append again. A restart reopens only intact disk records.
+The separate `committed.json` restart hint is written at most once per second,
+with its file and parent directory synced on a blocking worker. It can lag the
+latest commit, so recovery still bounds it to entries present in the WAL and
+Raft learns newer commits from its leader.
 
 Three kinds of write must survive more than a quorum commit, because losing
 them would break a promise below rather than just lose recent history: a

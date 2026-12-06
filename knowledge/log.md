@@ -23,6 +23,10 @@
   restore-pin IDs randomly per process, avoiding object-name reuse after a
   restart with a backward clock while preserving the existing ID format.
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) sync the
+  WAL commit hint's file and directory off the Raft runtime thread so a
+  restart is less likely to replay a large committed batch at once.
+
 - [Python Code Mode](execution/python-code-mode.md) keeps an incremental
   settled-result size for agentd's private code journal quota and computes it
   once when loading an older snapshot.
