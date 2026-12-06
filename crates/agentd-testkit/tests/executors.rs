@@ -266,16 +266,18 @@ async fn fleet_token_protects_shard_metrics_and_dedicated_raft_routes() {
             .as_u16(),
         401
     );
-    assert_eq!(
-        anonymous
-            .get(format!("http://{addr}/health"))
-            .send()
-            .await
-            .unwrap()
-            .status()
-            .as_u16(),
-        200
-    );
+    // A freshly started node may answer 503 until its first catch-up check.
+    // The health route remains public once it is ready.
+    let health = format!("http://{addr}/health");
+    let ready_by = Instant::now() + Duration::from_secs(10);
+    loop {
+        let status = anonymous.get(&health).send().await.unwrap().status();
+        if status.as_u16() == 200 {
+            break;
+        }
+        assert!(Instant::now() < ready_by, "health stayed at {status}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert_eq!(
         fleet
             .http
