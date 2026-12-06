@@ -123,6 +123,9 @@ shutil.rmtree(fleet.STATE, ignore_errors=True)
 os.makedirs(fleet.STATE)
 ledger = os.path.join(fleet.STATE, "ledger.txt")
 os.environ.update({"AGENTD_LEDGER": ledger, "AGENTD_MEMORY_BUDGET_MB": "128", "AGENTD_WORK_MS": "50"})
+# Fleet nodes share a CI runner cgroup. Give each a process limit so pressure
+# measures its own RSS instead of charging every node for the whole fleet.
+os.environ.setdefault("AGENTD_MEMORY_LIMIT_MB", "1024")
 fleet.up(a.shards, 3, 7100)
 time.sleep(1)
 t0 = time.time()
