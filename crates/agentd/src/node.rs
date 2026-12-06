@@ -12,7 +12,7 @@ use openraft::error::RaftError;
 use openraft::{BasicNode, Config, SnapshotPolicy};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
+use tokio::sync::{Mutex as AsyncMutex, broadcast};
 
 use crate::host::Host;
 use crate::metrics::Metrics;
@@ -182,6 +182,9 @@ pub struct Node {
     /// The shard's members (voters and learners) as Raft last committed
     /// them, refreshed by the liveness loop.
     members: parking_lot::RwLock<BTreeMap<NodeId, String>>,
+    /// One leader-local membership transition at a time. The learner must
+    /// catch up before the next request computes a new voter set.
+    membership_change: AsyncMutex<()>,
     /// Credits from executors outside the shard (`ExecutorMode::Pull`).
     pub dispatch: crate::dispatch::Dispatch,
     /// How close the shard's nodes are to their memory limits.
@@ -305,6 +308,7 @@ impl Node {
                 moving: Mutex::default(),
                 shipper: crate::ship::Shipper::new(shared_store, cfg.shard, ship_wal),
                 members: parking_lot::RwLock::new(cfg.members.clone()),
+                membership_change: AsyncMutex::new(()),
                 dispatch: Default::default(),
                 control: Default::default(),
                 pressure: crate::pressure::Pressure::new(crate::pressure::limit_bytes(
@@ -774,6 +778,19 @@ impl Node {
     /// Add `id` at `addr` to this shard: catch it up as a learner, then make
     /// it a voter. Run on the leader.
     pub async fn add_member(&self, id: NodeId, addr: String) -> anyhow::Result<()> {
+        let _change = self.membership_change.lock().await;
+        let membership = self.raft.metrics().borrow().membership_config.clone();
+        if membership.membership().voter_ids().any(|voter| voter == id) {
+            let current = membership
+                .nodes()
+                .find(|(node, _)| **node == id)
+                .map(|(_, node)| node.addr.as_str());
+            if current == Some(addr.as_str()) {
+                self.refresh_members();
+                return Ok(());
+            }
+            anyhow::bail!("node {id} is already a voter at a different address");
+        }
         self.raft
             .add_learner(id, BasicNode { addr }, true)
             .await
@@ -798,11 +815,15 @@ impl Node {
     /// Remove `id` from this shard. Its turns move once it stops answering.
     /// Run on the leader.
     pub async fn remove_member(&self, id: NodeId) -> anyhow::Result<()> {
-        let voters: BTreeSet<NodeId> = self
-            .raft
-            .metrics()
-            .borrow()
-            .membership_config
+        let _change = self.membership_change.lock().await;
+        let membership = self.raft.metrics().borrow().membership_config.clone();
+        if !membership.membership().voter_ids().any(|voter| voter == id)
+            && !membership.nodes().any(|(node, _)| *node == id)
+        {
+            self.refresh_members();
+            return Ok(());
+        }
+        let voters: BTreeSet<NodeId> = membership
             .membership()
             .voter_ids()
             .filter(|v| *v != id)
