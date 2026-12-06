@@ -9,6 +9,14 @@ use crate::state::ShardState;
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
 pub const MAX_PROTOCOL_VERSION: u32 = 1;
 
+/// Raft peers advertise their readable range on requests and responses.
+/// The active write version is separately committed in `ShardState`.
+pub const HEADER: &str = "x-agentd-protocol";
+
+pub fn supported_range() -> String {
+    format!("{MIN_PROTOCOL_VERSION}-{MAX_PROTOCOL_VERSION}")
+}
+
 pub const fn version_one() -> u32 {
     1
 }
