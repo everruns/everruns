@@ -10,6 +10,11 @@ overrides:
   'glob@>=9.0.0 <=14.0.1': 14.0.2
   'minimatch@>=7.0.0 <11.0.1': 11.0.1
   dompurify: 3.5.0
+  # cross-spawn 7.1.2 is the first release outside GHSA-ghv9-86vm-4v8m
+  # (Windows cmd.exe argument escaping, every 7.0.x) and GHSA-w3gc-668g-rf8f
+  # (batch-file command detection bypass, 7.1.0); transitive via
+  # @modelcontextprotocol/sdk and execa.
+  cross-spawn: 7.1.2
   http-cache-semantics: 4.3.0
   vite: 8.3.3
   katex: 0.18.2
