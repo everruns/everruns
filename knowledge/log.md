@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) serialize
+  shard membership changes through learner catch-up and voter promotion, and
+  treat completed add/remove retries as successful.
+
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) let
   release and forgiveness reach Raft after an epoch's background write pipe
   fails, allowing lease cleanup and recovery.

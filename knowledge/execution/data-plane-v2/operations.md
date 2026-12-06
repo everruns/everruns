@@ -137,6 +137,9 @@ itself resumes from the journal once its claim expires.
 2. Replace the node. When it comes back with its data directory, it catches up from the leader.
    When the data directory is gone, remove the member (`DELETE /v1/shards/{shard}/nodes/{node}`)
    and add a fresh one (`POST /v1/shards/{shard}/nodes`); it catches up from a snapshot.
+   The leader serializes member changes through learner catch-up and voter promotion.
+   Retrying a completed add with the same node address or a completed remove is safe;
+   an add with an existing voter's different address is rejected explicitly.
 3. `leader NONE` with fewer than two nodes answering means the shard lost its quorum and stops
    taking writes. Bring back a node that still has its data first. When two data
    directories are lost, stop the node that is left and rebuild the shard with
