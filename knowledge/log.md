@@ -2,6 +2,9 @@
 
 ## 2026-12-05
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) exercises
+  directed Raft network partitions in the seeded shard simulation.
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) bounds the
   leader's pending proposal queue and backpressures senders during a Raft stall.
 
