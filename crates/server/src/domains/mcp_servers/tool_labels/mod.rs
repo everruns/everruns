@@ -20,6 +20,12 @@
 //   clearing a label keeps the suggestion. Keeps one rule with no stale hints.
 // - Every runtime path loads labels for all of its servers in one query, never
 //   one per tool.
+// - A non-OAuth server whose tool cache was never filled is asked once when its
+//   tools are listed or labeled (EVE-1362). Only v1 workers fill that cache;
+//   data plane v2 discovers tools in agentd and never writes them back, so
+//   without this the Tools dialog stays empty for v2 orgs. `get_tools` single-
+//   flights the fetch through the egress boundary and stores it. A failed fetch
+//   keeps the empty list. OAuth servers keep discovery-only lists.
 
 use std::collections::{HashMap, HashSet};
 
@@ -160,7 +166,31 @@ async fn known_tools(
     ctx: &Ctx,
     row: &crate::storage::McpServerRow,
 ) -> Result<Vec<McpToolDefinition>, CommandError> {
-    Ok(known_tools_in(&ctx.db, ctx.org_id(), row).await?)
+    let row = fill_cold_tool_cache(ctx, row).await?;
+    Ok(known_tools_in(&ctx.db, ctx.org_id(), &row).await?)
+}
+
+/// The server row, with its tool cache filled first when it was never filled
+/// and the server is not OAuth. See the decision at the top of this file.
+async fn fill_cold_tool_cache(
+    ctx: &Ctx,
+    row: &crate::storage::McpServerRow,
+) -> Result<crate::storage::McpServerRow, CommandError> {
+    use everruns_core::McpServerAuthMode;
+    if row.tools_cached_at.is_some()
+        || McpServerService::settings_from_row(row).auth_mode == McpServerAuthMode::OAuth
+    {
+        return Ok(row.clone());
+    }
+    let caller = Caller::internal(ctx.org_id());
+    let service = ctx.capability_service.mcp_service();
+    if let Err(error) = service.get_tools(&caller, row.id.uuid(), false).await {
+        tracing::warn!(error = %error, "Failed to list MCP server tools");
+        return Ok(row.clone());
+    }
+    Ok(q::get_row(&ctx.db, ctx.org_id(), row.id.uuid())
+        .await?
+        .unwrap_or_else(|| row.clone()))
 }
 
 /// [`known_tools`] without a command context, for person-owned servers.
@@ -264,7 +294,8 @@ async fn list_tools(
     ctx: &Ctx,
     row: &crate::storage::McpServerRow,
 ) -> Result<Vec<McpServerTool>, CommandError> {
-    Ok(list_tools_in(&ctx.db, ctx.org_id(), row).await?)
+    let row = fill_cold_tool_cache(ctx, row).await?;
+    Ok(list_tools_in(&ctx.db, ctx.org_id(), &row).await?)
 }
 
 /// [`list_tools`] without a command context, for person-owned servers.
