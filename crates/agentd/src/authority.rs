@@ -41,6 +41,11 @@ use crate::types::NodeId;
 /// many turns later gets a new turn instead of the old receipt.
 const KEEP_TURNS: usize = 32;
 
+/// The fence of an append made without an execution epoch: leases start
+/// at fence 1, so no holder ever has it. Only a dream's metadata-only
+/// events are accepted under it ([`SessionState::append`]).
+pub const NO_EPOCH: u64 = 0;
+
 /// Turns whose outcome receipt and terminal event are kept.
 ///
 /// Decision: those two carry the turn's whole response (about 4 KB of JSON a
@@ -399,7 +404,14 @@ impl crate::state::SessionState {
         if let Some(event) = self.events.iter().rev().take(32).find(|e| e.id == id) {
             return Applied::Done(json!(event), Vec::new());
         }
-        if !self.authority.current(fence, now_ms) {
+        // Decision: a dream's metadata-only events (its activity and usage,
+        // `EventRequest::is_dreaming_metadata`) append under no epoch, as a
+        // v1 worker's unfenced dreaming emitter does. A dream runs after its
+        // turn: on the turn's ports, whose epoch has ended by then, or on an
+        // executor sweep's reader ports, and must not take the session's
+        // actor lease for its model calls (`Ports::append`).
+        let dream = fence == NO_EPOCH && request.is_dreaming_metadata();
+        if !dream && !self.authority.current(fence, now_ms) {
             return Applied::Fenced;
         }
         if is_terminal(&request.data)
@@ -992,6 +1004,58 @@ mod tests {
             reply["fence"].as_u64().unwrap(),
             reply["attempts"].as_u64().unwrap(),
         )
+    }
+
+    /// A dream's metadata-only events append with no epoch, beside a turn
+    /// or after it; any other event without the current epoch is fenced.
+    #[test]
+    fn only_dream_metadata_appends_without_an_epoch() {
+        use everruns_core::events::DreamingActivityData;
+        let session = SessionId::new();
+        let mut s = owed();
+        let (fence, _) = claim(&mut s, 0);
+        let dream = || {
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                DreamingActivityData {
+                    operation_id: "op".into(),
+                    status: "started".into(),
+                    note_count: 0,
+                    reason: None,
+                    cost_usd: None,
+                    model: None,
+                    usage: None,
+                },
+            )
+        };
+        let other = || {
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnCompletedData::default(),
+            )
+        };
+        let done = |a: Applied| matches!(a, Applied::Done(..));
+        // While a turn holds the session, and after its epoch ended.
+        assert!(done(s.append(NO_EPOCH, EventId::new(), dream(), None, 1)));
+        assert!(done(s.append(
+            NO_EPOCH,
+            EventId::new(),
+            dream(),
+            None,
+            TTL + 1
+        )));
+        assert!(matches!(
+            s.append(NO_EPOCH, EventId::new(), other(), None, 1),
+            Applied::Fenced
+        ));
+        // A stale epoch's dream event is fenced too: only no epoch skips it.
+        assert!(matches!(
+            s.append(fence + 1, EventId::new(), dream(), None, 1),
+            Applied::Fenced
+        ));
+        assert!(done(s.append(fence, EventId::new(), other(), None, 1)));
     }
 
     /// (a) A holder that dies never reports back: each expired epoch counts,
