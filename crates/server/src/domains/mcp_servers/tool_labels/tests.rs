@@ -371,3 +371,140 @@ async fn an_org_that_selects_its_own_decision_model_never_falls_back_to_the_depl
         "the deployment's service is never asked for an org that selects its own"
     );
 }
+
+/// Answers `tools/list` with fixed tools and counts the calls.
+struct ListingEgress {
+    calls: std::sync::atomic::AtomicUsize,
+    fail: bool,
+}
+
+#[async_trait::async_trait]
+impl everruns_core::EgressService for ListingEgress {
+    async fn send(
+        &self,
+        request: everruns_core::EgressRequest,
+    ) -> everruns_core::EgressResult<everruns_core::EgressResponse> {
+        let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["method"], "tools/list");
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let status = if self.fail { 500 } else { 200 };
+        Ok(everruns_core::EgressResponse {
+            status,
+            headers: Default::default(),
+            body: serde_json::to_vec(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {"tools": [
+                    {"name": "read_docs", "inputSchema": {"type": "object"}},
+                    {"name": "ask", "inputSchema": {"type": "object"}}
+                ]}
+            }))
+            .unwrap(),
+        })
+    }
+
+    async fn send_stream(
+        &self,
+        request: everruns_core::EgressRequest,
+    ) -> everruns_core::EgressResult<everruns_core::EgressStreamResponse> {
+        let response = self.send(request).await?;
+        Ok(everruns_core::EgressStreamResponse {
+            status: response.status,
+            headers: response.headers,
+            body: Box::pin(futures::stream::iter(vec![Ok(response.body)])),
+        })
+    }
+}
+
+fn ctx_with_egress(db: Arc<StorageBackend>, egress: Arc<ListingEgress>) -> Ctx {
+    let mut ctx = ctx_with(db.clone(), None);
+    ctx.capability_service =
+        Arc::new(crate::services::CapabilityService::new(db, None).with_mcp_egress_service(egress));
+    ctx
+}
+
+async fn cold_server(db: &StorageBackend, name: &str, settings: Option<serde_json::Value>) -> Uuid {
+    db.create_mcp_server(
+        ORG,
+        CreateMcpServerRow {
+            name: name.into(),
+            description: None,
+            url: "https://example.com/mcp".into(),
+            transport_type: "http".into(),
+            api_key_encrypted: None,
+            headers: None,
+            settings,
+        },
+    )
+    .await
+    .unwrap()
+    .id
+    .uuid()
+}
+
+// EVE-1362: on data plane v2 no worker fills the tool cache, so listing must
+// ask a never-cached server itself, or labels can never be set.
+#[tokio::test]
+async fn a_never_cached_server_is_asked_once_so_its_tools_can_be_labeled() {
+    let db = Arc::new(StorageBackend::test_database());
+    let server = cold_server(&db, "cold", None).await;
+    let egress = Arc::new(ListingEgress {
+        calls: Default::default(),
+        fail: false,
+    });
+    let ctx = ctx_with_egress(db.clone(), egress.clone());
+    let id = McpServerId::from_uuid(server).to_string();
+
+    let tools = ListMcpServerTools { id: id.clone() }
+        .execute(&ctx)
+        .await
+        .unwrap();
+    let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(names, ["ask", "read_docs"]);
+
+    let tool = SetMcpToolLabel {
+        id: id.clone(),
+        tool_name: "read_docs".into(),
+        label: Some(McpToolLabel::ReadOnly),
+    }
+    .execute(&ctx)
+    .await
+    .unwrap();
+    assert_eq!(tool.label, Some(McpToolLabel::ReadOnly));
+
+    ListMcpServerTools { id }.execute(&ctx).await.unwrap();
+    // Cached after the first ask: later reads never go upstream again.
+    assert_eq!(egress.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_failed_ask_and_oauth_servers_keep_an_empty_list() {
+    let db = Arc::new(StorageBackend::test_database());
+    let failing = cold_server(&db, "failing", None).await;
+    let oauth = cold_server(&db, "oauth", Some(json!({"auth_mode": "oauth"}))).await;
+    let egress = Arc::new(ListingEgress {
+        calls: Default::default(),
+        fail: true,
+    });
+    let ctx = ctx_with_egress(db.clone(), egress.clone());
+
+    for (server, asked_after) in [(oauth, 0), (failing, 1)] {
+        let id = McpServerId::from_uuid(server).to_string();
+        let tools = ListMcpServerTools { id: id.clone() }
+            .execute(&ctx)
+            .await
+            .unwrap();
+        assert!(tools.is_empty());
+        let missing = SetMcpToolLabel {
+            id,
+            tool_name: "read_docs".into(),
+            label: Some(McpToolLabel::ReadOnly),
+        }
+        .execute(&ctx)
+        .await;
+        assert!(missing.is_err());
+        // OAuth servers are never asked; the failing one once per read.
+        let calls = egress.calls.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(calls >= asked_after && (asked_after > 0 || calls == 0));
+    }
+}
