@@ -38,6 +38,8 @@ struct Seen {
     messages: Vec<(String, String, Value)>,
     /// Other session commands: (session, command, body).
     commands: Vec<(String, String, Value)>,
+    /// Block a command response to prove allowances do not wait for it.
+    command_gate: Option<Arc<tokio::sync::Semaphore>>,
     /// A session's files as its shard's `snapshot` answers them.
     files: std::collections::HashMap<String, Vec<Value>>,
     /// Refuse a `snapshot` as too large, as a shard does past its limit.
@@ -151,6 +153,10 @@ async fn stub() -> (String, Stub) {
         Path((_org, session, command)): Path<(String, String, String)>,
         Json(body): Json<Value>,
     ) -> Json<Value> {
+        let gate = seen.lock().command_gate.clone();
+        if let Some(gate) = gate {
+            let _permit = gate.acquire().await.unwrap();
+        }
         let mut seen = seen.lock();
         let first_seed = command == "seed"
             && !seen

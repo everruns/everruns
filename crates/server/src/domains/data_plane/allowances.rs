@@ -72,9 +72,6 @@ pub async fn answer(
         .dp_org(org_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("org {org_id} is not on a data plane"))?;
-    // Backstop: a held session whose budget changed out of band is
-    // released at least every grant period (`spend_holds.rs`).
-    super::spend_holds::refresh_org(cp, org_id).await;
     let cap = cap_micros(cp, org_id).await?;
     let answer = cp
         .db
@@ -99,5 +96,9 @@ pub async fn answer(
             per_call_micros: None,
         })
         .await?;
-    Ok(serde_json::from_value(answer)?)
+    let grant = serde_json::from_value(answer)?;
+    // Backstop for out-of-band budget changes. A shard has only five seconds
+    // to receive its grant, so held-session DB and shard calls run afterward.
+    super::spend_holds::queue_refresh_org(cp, org_id);
+    Ok(grant)
 }

@@ -36,6 +36,38 @@ fn holds(seen: &Stub, session: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn allowance_answer_does_not_wait_for_a_held_session_refresh() {
+    let (cp, seen, _) = control_plane().await;
+    let session = v2_session(&cp).await.to_string();
+    cp.db
+        .dp_set_spend_hold(ORG, &session, Some(&json!({ "status": "exhausted" })))
+        .await
+        .unwrap();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    seen.lock().command_gate = Some(gate.clone());
+
+    let grant = tokio::time::timeout(
+        Duration::from_secs(3),
+        allowances::answer(&cp, ORG, &ask("held-refresh", 100, vec![])),
+    )
+    .await
+    .expect("allowance waited for the held session's shard")
+    .unwrap();
+    assert_eq!(grant.granted_micros, 100);
+    assert!(cp.db.dp_spend_hold(&session).await.unwrap().is_some());
+
+    gate.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while cp.db.dp_spend_hold(&session).await.unwrap().is_some() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("background refresh did not release the hold");
+    assert_eq!(holds(&seen, &session), [Value::Null]);
+}
+
+#[tokio::test]
 async fn a_sessions_own_budget_holds_it_on_its_shard_until_topped_up() {
     let (cp, seen, _) = control_plane().await;
     let budgets = BudgetService::new(cp.db.clone());

@@ -13,13 +13,14 @@
 //! - The call that crossed the line is not undone, as on v1.
 //! - A hold is pushed only when it changes (`dp_spend_holds` keeps the
 //!   last one sent), and released when a budget changes (top up, raise,
-//!   delete, resume) or when the org's shard asks for money again, which
-//!   it does at least every grant period: a hold never outlives the
-//!   budget that caused it by more than that.
+//!   delete, resume) or after the org's shard asks for money again, which
+//!   it does at least every grant period. The allowance path queues a
+//!   bounded background refresh so a slow shard cannot delay the grant.
 //! - A shard that cannot be reached leaves the record unchanged, so the
 //!   next refresh tries again.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use everruns_contracts::runtime::tool_execution::BudgetChecker;
 use everruns_contracts::session_commands::SPEND_HOLD;
@@ -30,6 +31,36 @@ use super::ControlPlane;
 use crate::domains::budgets::BudgetService;
 use crate::storage::StorageBackend;
 use crate::worker_link::direct_worker_adapters::DirectBudgetChecker;
+
+/// A stalled DB or shard call may not hold up the rest of an org's sessions.
+const REFRESH_STEP_DEADLINE: Duration = Duration::from_secs(30);
+
+struct RefreshingOrg {
+    cp: ControlPlane,
+    org_id: i64,
+}
+
+impl Drop for RefreshingOrg {
+    fn drop(&mut self) {
+        self.cp.refreshing_holds.lock().remove(&self.org_id);
+    }
+}
+
+/// Backstop after an allowance answer, with at most one in-flight refresh
+/// per org. The grant path does not wait for shard HTTP calls.
+pub fn queue_refresh_org(cp: &ControlPlane, org_id: i64) {
+    if !cp.refreshing_holds.lock().insert(org_id) {
+        return;
+    }
+    let guard = RefreshingOrg {
+        cp: cp.clone(),
+        org_id,
+    };
+    tokio::spawn(async move {
+        refresh_org(&guard.cp, org_id).await;
+        // Dropping the guard permits the next grant to retry after this pass.
+    });
+}
 
 /// The reading that holds a session (status `exhausted` or `paused`), or
 /// `None` when its budgets let it run.
@@ -92,16 +123,31 @@ pub async fn refresh(cp: &ControlPlane, org_id: i64, session_id: &str) -> anyhow
 /// [`refresh`] every session of `org_id` held now: after a budget changed,
 /// and as a backstop when its shard asks for money. Errors are logged.
 pub async fn refresh_org(cp: &ControlPlane, org_id: i64) {
-    let held = match cp.db.dp_held_sessions(org_id).await {
-        Ok(held) => held,
-        Err(error) => {
-            tracing::warn!(org_id, %error, "held data plane sessions not read");
-            return;
-        }
-    };
+    let held =
+        match tokio::time::timeout(REFRESH_STEP_DEADLINE, cp.db.dp_held_sessions(org_id)).await {
+            Ok(Ok(held)) => held,
+            Ok(Err(error)) => {
+                tracing::warn!(org_id, %error, "held data plane sessions not read");
+                return;
+            }
+            Err(_) => {
+                tracing::warn!(org_id, "held data plane sessions read timed out");
+                return;
+            }
+        };
     for session_id in held {
-        if let Err(error) = refresh(cp, org_id, &session_id).await {
-            tracing::warn!(org_id, session_id, %error, "data plane spend hold not refreshed");
+        match tokio::time::timeout(REFRESH_STEP_DEADLINE, refresh(cp, org_id, &session_id)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(org_id, session_id, %error, "data plane spend hold not refreshed");
+            }
+            Err(_) => {
+                tracing::warn!(
+                    org_id,
+                    session_id,
+                    "data plane spend hold refresh timed out"
+                );
+            }
         }
     }
 }
