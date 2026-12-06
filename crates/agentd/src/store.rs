@@ -251,19 +251,37 @@ impl std::fmt::Debug for Store {
     }
 }
 
-/// `AGENTD_STORE_THROTTLE_MS` (`store_throttle.rs`); unset or 0: no wait.
-fn throttled(inner: Arc<dyn ObjectStore>) -> Arc<dyn ObjectStore> {
+/// Test fleet's object-store delay and deterministic faults (`store_throttle.rs`).
+fn throttled(inner: Arc<dyn ObjectStore>) -> anyhow::Result<Arc<dyn ObjectStore>> {
     let ms: u64 = std::env::var("AGENTD_STORE_THROTTLE_MS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    if ms == 0 {
-        return inner;
+    #[cfg(feature = "store-faults")]
+    let faults = std::env::var("AGENTD_STORE_FAULTS")
+        .ok()
+        .filter(|value| !value.is_empty());
+    #[cfg(feature = "store-faults")]
+    if ms == 0 && faults.is_none() {
+        return Ok(inner);
     }
-    Arc::new(crate::store_throttle::Slow::new(
-        inner,
-        Duration::from_millis(ms),
-    ))
+    #[cfg(not(feature = "store-faults"))]
+    if ms == 0 {
+        return Ok(inner);
+    }
+    let wrapper = crate::store_throttle::Slow::new(inner, Duration::from_millis(ms));
+    #[cfg(feature = "store-faults")]
+    let wrapper = match faults {
+        Some(spec) => wrapper.with_faults(&spec)?,
+        None => wrapper,
+    };
+    Ok(Arc::new(wrapper))
+}
+
+/// Faults consumed by this process's test-fleet store wrappers.
+#[cfg(feature = "store-faults")]
+pub fn injected_faults() -> u64 {
+    crate::store_throttle::injected_faults()
 }
 
 impl Store {
@@ -279,7 +297,7 @@ impl Store {
         let (inner, prefix) = object_store::parse_url_opts(&parsed, options)?;
         let inner: Arc<dyn ObjectStore> = Arc::from(inner);
         Ok(Self {
-            inner: throttled(inner),
+            inner: throttled(inner)?,
             prefix,
             cache: None,
         })
@@ -878,6 +896,24 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn object_store_retries_throttling_service_errors_and_lost_put_replies() {
+        let inner = Arc::new(object_store::memory::InMemory::new());
+        let faulty = crate::store_throttle::Slow::new(inner, Duration::ZERO)
+            .with_faults(
+                "put:blobs/:503:1,put:blobs/:429:1,put:blobs/:lost_ack:1,get:blobs/:503:1,get:blobs/:429:1",
+            )
+            .unwrap();
+        let store = Store {
+            inner: Arc::new(faulty),
+            prefix: Path::from(""),
+            cache: None,
+        };
+        let bytes = b"retry-safe blob";
+        let name = store.put_blob(bytes.to_vec()).await.unwrap();
+        assert_eq!(store.get_blob(&name).await.unwrap().as_ref(), bytes);
+    }
 
     #[tokio::test]
     async fn a_blob_with_bytes_other_than_its_name_is_rejected() {

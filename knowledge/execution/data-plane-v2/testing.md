@@ -119,8 +119,12 @@ Known, in the order we would close them:
    them; the drill and load runs kill pods only.
 3. **Disk faults beyond the log.** Full disk, fsync errors and slow fsync
    on snapshots and segments are untested.
-4. **Store faults.** The store is slowed in tests, never made to fail
-   (5xx, throttling, a lost response after a successful write).
+4. **Store faults.** The test node's `store-faults` build accepts ordered
+   `AGENTD_STORE_FAULTS` rules for 503, 429 SlowDown, and a successful PUT
+   whose response is lost. Unit tests cover retry and persistence after the
+   lost reply; the in-process durability fleet injects all three into shard
+   log shipping before a rebuild. Packing, snapshot archiving, and restore
+   still need fault drills against an S3-compatible store.
 5. **Model to code.** Nothing checks that the code's transitions are the
    models' transitions (trace checking).
 6. **The survivor path at scale.** `restore --survivor` is covered by fleet

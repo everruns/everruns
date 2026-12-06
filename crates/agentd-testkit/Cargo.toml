@@ -13,7 +13,7 @@ homepage.workspace = true
 workspace = true
 
 [dependencies]
-everruns-agentd = { path = "../agentd" }
+everruns-agentd = { path = "../agentd", features = ["store-faults"] }
 everruns = { workspace = true, features = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs"] }
 everruns-core = { workspace = true, features = ["host"] }
 everruns-contracts = { workspace = true, features = ["dataplane-seal", "session-sandbox", "runtime"] }
