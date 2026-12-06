@@ -654,6 +654,8 @@ impl ShardState {
             {
                 s.definition = definition.clone();
             }
+            // Bindings and suspensions from before the SHA-256 keys.
+            s.recover_legacy_build_key();
         }
     }
 }
