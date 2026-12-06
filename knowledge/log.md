@@ -2,6 +2,9 @@
 
 ## 2026-12-05
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) bounds the
+  leader's pending proposal queue and backpressures senders during a Raft stall.
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) serialize
   shard membership changes through learner catch-up and voter promotion, and
   treat completed add/remove retries as successful.

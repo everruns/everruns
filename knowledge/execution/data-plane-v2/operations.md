@@ -90,6 +90,9 @@ placements, `agentd_shard_commit_stalled` 1 and `agentd_shard_overload_level` 2 
 starts and stops. Without that, every request waits out its proposal deadline, clients retry, and
 the waiting requests fill the nodes' memory (SaaS load run 43774871232: three shards stalled about
 20 minutes each, and three nodes were killed).
+The leader's proposal batcher bounds its pending queue to 1,024 commands;
+senders wait for capacity while Raft is stalled, so new proposals cannot grow
+that queue without limit.
 
 The usual cause is Raft missing its deadlines on a host that is short of CPU: openraft gives an
 append one heartbeat interval (300 ms) and a vote 1.5 s. Nodes serve Raft on their own listener
