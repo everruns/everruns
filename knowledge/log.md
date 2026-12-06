@@ -43,6 +43,10 @@
   settled-result size for agentd's private code journal quota and computes it
   once when loading an older snapshot.
 
+- [Control/data plane protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  refreshes held-session budgets after an allowance answer in one bounded
+  background task per org, so a slow shard does not delay grants.
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) keeps
   memory restarts behind voter readiness and the shard-wide restart order
   even after the emergency wait, and excludes learners from that gate.

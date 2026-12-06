@@ -27,11 +27,13 @@
 //!   closed settlement, so a data plane can never spend more than a policy
 //!   allows (see `dp_allowance` for the arithmetic).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use everruns_contracts::dataplane::{self as dp, ConfigChange, TenantPolicy};
 use everruns_contracts::dataplane_seal as seal;
 use everruns_contracts::session_commands::{Kind, SessionCommand};
+use parking_lot::Mutex;
 use serde_json::Value;
 
 use crate::storage::{DataPlaneRow, DpOrgRow, EncryptionService, StorageBackend};
@@ -105,6 +107,8 @@ pub struct ControlPlane {
     pub encryption: Option<Arc<EncryptionService>>,
     pub link: Link,
     pub http: reqwest::Client,
+    /// Held-session refreshes already queued by allowance requests.
+    pub(crate) refreshing_holds: Arc<Mutex<HashSet<i64>>>,
     /// Delivers v2 tasks' webhooks (`task_webhooks.rs`); none drops them.
     pub egress: Option<Arc<dyn everruns_core::EgressService>>,
 }
@@ -120,6 +124,7 @@ impl ControlPlane {
             encryption,
             link,
             http: reqwest::Client::new(),
+            refreshing_holds: Arc::default(),
             egress: None,
         }
     }
@@ -151,6 +156,7 @@ impl ControlPlane {
             encryption: encryption.clone(),
             link: link.clone(),
             http: http.clone(),
+            refreshing_holds: Arc::default(),
             egress: None,
         }
     }
