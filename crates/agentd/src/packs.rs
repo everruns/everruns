@@ -41,7 +41,7 @@ use object_store::ObjectStoreExt;
 use object_store::path::Path;
 use serde::{Deserialize, Serialize};
 
-use crate::store::{SegRef, Store, is_context};
+use crate::store::{RangeDigest, SegRef, Store, is_context};
 
 /// A pass writes another pack once the current one holds this much.
 pub const PACK_CAP: usize = 8 << 20;
@@ -178,6 +178,9 @@ impl PackBuilder {
             pack: Some(self.id),
             events: (at(start)?, at(mid - start)?),
             context: (at(mid)?, at(end - mid)?),
+            pack_format: 2,
+            events_sha256: Some(RangeDigest::of(&self.body[start..mid])),
+            context_sha256: Some(RangeDigest::of(&self.body[mid..end])),
         })
     }
 

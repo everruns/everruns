@@ -41,6 +41,11 @@ What was built differs from the proposal below in three places:
   The serialized ID and object path keep their original shape so older
   replicas can still read new references. Restore pins share the stamp.
   See `crates/agentd/src/packs.rs`.
+- **New pack ranges are checksummed.** Each new `SegRef` carries format 2 and
+  SHA-256 digests for its events and context byte ranges. Ranged reads verify
+  the length and digest before decoding events; a corrupt or truncated pack
+  fails the read. Older references without a format or digest remain readable
+  until compaction replaces them. The pack object and range layout are unchanged.
 
 ## Why
 
