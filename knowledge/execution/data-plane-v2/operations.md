@@ -95,6 +95,8 @@ they do not appear as JSON decode failures.
 A follower 2 048 or more committed entries short of what its leader last sent steps aside until
 it is back within 256. While it does, it doesn't call elections, its `/health` answers 503, and it
 answers every session request with 421, so gateways, streams and its peers use another member.
+At startup a node also answers this way until it checks its lag against a leader's committed
+index or becomes the leader; a timer tick without leader evidence does not open stale reads.
 It keeps voting and taking the leader's entries. `agentd_shard_catching_up` is 1 on that node, and a WARN
 marks the start and the end.
 

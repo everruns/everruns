@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) keeps a
+  restarting shard node unavailable until it checks against a leader's
+  committed index or becomes leader, closing a stale-read window.
+
 - [Segment packs](execution/data-plane-v2/segment-packs.md) seed pack and
   restore-pin IDs randomly per process, avoiding object-name reuse after a
   restart with a backward clock while preserving the existing ID format.
