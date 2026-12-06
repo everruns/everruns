@@ -104,6 +104,10 @@
   ranges fetched for feed listeners during warehouse export, avoiding a
   second shard fetch for the same feed position.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) advertises each
+  Raft node's readable protocol range on requests and responses, preparing
+  capability observation before a future shard ratchet.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in

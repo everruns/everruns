@@ -246,7 +246,9 @@ until mixed releases are checked in CI:
 - Nodes now expose their supported protocol range and the shard's active
   protocol in inspection. The active version survives snapshots, and startup
   and snapshot installation reject a version newer than the binary supports.
-  Legacy snapshots count as version one. This is readiness visibility and a
+  Raft requests and responses also advertise the readable range in
+  `x-agentd-protocol` as `<min>-<max>`; older peers omit it. Legacy snapshots
+  count as version one. This is readiness visibility and a
   fail-fast guard; leaders must not ratchet the version until every voter can
   read the next version and a mixed-release replay gate proves the transition.
 
