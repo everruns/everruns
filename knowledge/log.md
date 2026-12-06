@@ -96,6 +96,10 @@
   ranges fetched for feed listeners during warehouse export, avoiding a
   second shard fetch for the same feed position.
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) unloads
+  event history for a pressure or snapshot pass in bounded batches rather
+  than reacquiring the shard state lock for each session.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in
