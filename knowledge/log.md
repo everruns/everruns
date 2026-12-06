@@ -19,6 +19,10 @@
   restarting shard node unavailable until it checks against a leader's
   committed index or becomes leader, closing a stale-read window.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) requires a
+  surviving replica's newer snapshot to overlap the shipped log at its tip
+  before restore accepts that snapshot.
+
 - [Segment packs](execution/data-plane-v2/segment-packs.md) seed pack and
   restore-pin IDs randomly per process, avoiding object-name reuse after a
   restart with a backward clock while preserving the existing ID format.

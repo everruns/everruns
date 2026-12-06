@@ -766,9 +766,12 @@ How:
   acknowledge, so the zone left after a two-zone loss holds every
   committed write it received. `restore --survivor <data dir>` adds its
   snapshot and log to the bucket's, joined only where its log provably
-  continues the shipped one (`restore.rs`). Its uncommitted tail comes
-  with it: Raft would have committed it had that node been elected, and
-  none of it was answered.
+  continues the shipped one (`restore.rs`). This includes checking the
+  shipped tip before accepting a newer local snapshot; if the survivor has
+  purged that overlap, restore refuses the unprovable join. Its uncommitted
+  tail comes with it: Raft would have committed it had that node been
+  elected, and none of it was answered. The once-per-second committed-index
+  hint can lag acknowledged writes, so it cannot safely truncate this tail.
 - **No started side effect is ever lost, even with every disk.** A tool
   call that isn't safe to repeat (today's AtMostOnce class) already writes
   `tool.started` before it runs; in v2 that record, a session's create and

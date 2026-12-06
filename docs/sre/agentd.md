@@ -227,6 +227,12 @@ agentd restore --shard 0 --survivor /mnt/survivor-data \
   --node 1=/data/1 --node 2=/data/2 --node 3=/data/3
 ```
 
+The survivor must still hold the object store's last shipped log entry (or
+have purged exactly through it), so restore can verify that a newer local
+snapshot belongs to the same log. If the overlap has been purged, restore
+stops instead of accepting an unverified snapshot. Use another survivor or
+restore from the object store alone, with the corresponding recovery window.
+
 **Back to a moment**, for example before a bad upgrade: add `--at` with an
 RFC 3339 time. Everything after that moment is gone from the shard.
 
