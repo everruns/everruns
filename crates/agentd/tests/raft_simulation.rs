@@ -77,7 +77,8 @@ const NODES: [NodeId; 3] = [1, 2, 3];
 /// The simulated network: who is up, who can reach whom, how lossy it is.
 struct Router {
     rafts: Mutex<HashMap<NodeId, Raft>>,
-    /// Pairs that cannot talk, in both directions.
+    /// Directed links that cannot carry messages. A one-way cut models a
+    /// peer that can receive Raft RPCs but cannot send them back.
     cut: Mutex<BTreeSet<(NodeId, NodeId)>>,
     /// Percent of messages lost.
     loss: Mutex<u64>,
@@ -87,7 +88,7 @@ struct Router {
 impl Router {
     fn reachable(&self, from: NodeId, to: NodeId) -> bool {
         let cut = self.cut.lock();
-        !cut.contains(&(from, to)) && !cut.contains(&(to, from))
+        !cut.contains(&(from, to))
     }
 
     /// The target, if the message gets through; after a random delay.
@@ -378,6 +379,7 @@ async fn run(seed: u64) {
     shard.raft(1).unwrap().initialize(members).await.unwrap();
 
     let mut kills = 0;
+    let mut directed_cuts = 0;
     let mut written: HashMap<SessionId, u32> = HashMap::new();
     let mut acked: HashMap<SessionId, u32> = HashMap::new();
     let mut acked_at: Vec<(SessionId, u32, u64)> = Vec::new();
@@ -411,6 +413,7 @@ async fn run(seed: u64) {
                 let b = NODES[rng.below(3) as usize];
                 if a != b {
                     shard.router.cut.lock().insert((a, b));
+                    directed_cuts += 1;
                 }
             }
             13..=17 => shard.router.cut.lock().clear(),
@@ -570,6 +573,10 @@ async fn run(seed: u64) {
         "seed {seed}: the shard made progress ({} of 400 acknowledged)",
         acked.len()
     );
+    assert!(
+        directed_cuts > 0,
+        "seed {seed}: no directed partition was injected"
+    );
     let snapshots: Vec<Option<u64>> = NODES
         .iter()
         .map(|node| {
@@ -579,7 +586,7 @@ async fn run(seed: u64) {
         })
         .collect();
     eprintln!(
-        "seed {seed}: {} of 400 acknowledged, {} leaders, {kills} kills, snapshots at {snapshots:?}",
+        "seed {seed}: {} of 400 acknowledged, {} leaders, {kills} kills, {directed_cuts} directed cuts, snapshots at {snapshots:?}",
         acked.len(),
         shard.leaders.lock().len(),
     );
