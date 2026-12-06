@@ -2,6 +2,9 @@
 
 ## 2026-12-05
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) bounds the
+  leader's pending proposal queue and backpressures senders during a Raft stall.
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) serialize
   shard membership changes through learner catch-up and voter promotion, and
   treat completed add/remove retries as successful.
@@ -30,6 +33,10 @@
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) let a
   source shard's leader finish delayed directory slot cleanup after the
   assigning leader restarts, using a fresh registry view and grace period.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) exposes shard
+  protocol readiness and committed version in inspection, preserves the
+  active version through snapshots, and refuses unsupported future snapshots.
 
 - [Segment packs](execution/data-plane-v2/segment-packs.md) seed pack and
   restore-pin IDs randomly per process, avoiding object-name reuse after a

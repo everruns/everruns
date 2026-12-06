@@ -85,6 +85,7 @@ pub mod pressure;
 pub mod prof;
 pub mod prom;
 pub mod prompt_parts;
+pub mod protocol;
 pub mod providers;
 pub mod push;
 pub mod remote;

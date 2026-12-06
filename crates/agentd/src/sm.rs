@@ -598,6 +598,7 @@ impl Shared {
 pub fn decode_archived(bytes: &[u8]) -> anyhow::Result<ShardState> {
     let (_, at) = split_snapshot(bytes)?;
     let mut state: ShardState = serde_json::from_slice(&bytes[at..])?;
+    crate::protocol::ensure_supported(state.active_protocol_version())?;
     state.resolve_definitions();
     Ok(state)
 }
@@ -868,6 +869,7 @@ impl StateMachine {
         };
         if let Some((_, data)) = machine.read_current()? {
             let mut state: ShardState = serde_json::from_slice(&data).map_err(io::Error::other)?;
+            crate::protocol::ensure_supported(state.active_protocol_version())?;
             state.resolve_definitions();
             let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
             *machine.shared.state.write() = state;
@@ -904,6 +906,7 @@ impl StateMachine {
         ShardState {
             last_applied: state.last_applied,
             membership: state.membership.clone(),
+            active_protocol_version: state.active_protocol_version,
             incarnation: state.incarnation,
             clock_ms: state.clock_ms,
             sessions: state
@@ -1069,6 +1072,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         // usual. The old state is dropped after the swap, outside the lock.
         let freed = self.shared.shed_stored();
         let mut state: ShardState = serde_json::from_slice(&data).map_err(sm_err)?;
+        crate::protocol::ensure_supported(state.active_protocol_version()).map_err(sm_err)?;
         state.resolve_definitions();
         let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
         let sessions: Vec<_> = state.sessions.keys().copied().collect();

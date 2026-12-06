@@ -128,6 +128,8 @@ Known, in the order we would close them:
 7. **Upgrade from a real older log.** The stored-format test pins today's
    JSON; it was added after the cell-to-shard rename renamed commands on
    disk and the live test fleet could not restart on its own log
-   (2026-11-22). Nothing yet replays a log written by the previous release.
+   (2026-11-22). Snapshot tests now reject a newer active protocol and
+   inspection reads older responses, but nothing yet replays a log written
+   by the previous release or runs mixed-version voters.
 8. **Cross-region restore.** Bucket replication and the second-region drill
    wait on the production bucket setup.

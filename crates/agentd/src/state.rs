@@ -558,6 +558,10 @@ pub fn new_branch(now_ms: i64) -> u64 {
 pub struct ShardState {
     pub last_applied: Option<LogId<NodeId>>,
     pub membership: StoredMembership<NodeId, BasicNode>,
+    /// Cluster-ratcheted wire and stored-state version. Zero means a legacy
+    /// snapshot without this field and is interpreted as version one.
+    #[serde(default, skip_serializing_if = "crate::protocol::is_zero")]
+    pub active_protocol_version: u32,
     /// Which life of the shard this is: 0 until its first restore, then the
     /// number the restore claimed (`restore.rs`). Feed records, segment
     /// names and the shipped log carry it, so nothing a lost incarnation
