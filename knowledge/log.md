@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) verify
+  versioned shipped-log length and SHA-256 before restore replay while still
+  reading legacy JSON log objects.
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) keeps a
   restarting shard node unavailable until it checks against a leader's
   committed index or becomes leader, closing a stale-read window.

@@ -88,6 +88,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   byte.
 - A content-addressed blob is verified against its SHA-256 name on read;
   corrupt bytes fail the read instead of reaching a caller.
+- New shipped log objects carry a format version, body length and SHA-256.
+  Restore verifies them before replaying entries; older raw JSON log objects
+  remain readable for retained restore points.
 - Agent definitions shared across sessions use a SHA-256 content key in new
   snapshots. The in-memory intern table checks full value equality before
   sharing; old snapshot definition references still resolve from their own
