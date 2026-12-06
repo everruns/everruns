@@ -85,6 +85,36 @@ pub struct Shared {
 /// A listener for every applied change.
 pub type ChangeHook = Box<dyn Fn(&Change) + Send + Sync>;
 
+/// Keep a memory pressure pass from monopolizing the Raft state lock.
+const SHED_LOCK_BATCH: usize = 128;
+
+fn unload_session(s: &mut SessionState) -> usize {
+    let last = s.last_sequence().unwrap_or(0);
+    if !s.idle() || s.events.is_empty() || s.flushed() < last {
+        return 0;
+    }
+    let freed = s.events.len();
+    s.events = Vec::new();
+    s.offloaded = last;
+    freed
+}
+
+fn trim_session(s: &mut SessionState) -> usize {
+    let keep = if s.checkpoints.is_empty() {
+        s.turn_from()
+    } else {
+        s.context_from()
+    };
+    let cut = s.flushed().min(keep - 1);
+    if cut <= s.offloaded {
+        return 0;
+    }
+    let freed = ((cut - s.offloaded) as usize).min(s.events.len());
+    s.events.drain(..freed);
+    s.offloaded = cut;
+    freed
+}
+
 impl Shared {
     pub fn new(store: Store, shard: ShardId) -> Arc<Self> {
         Arc::new(Self {
@@ -252,21 +282,24 @@ impl Shared {
         }
     }
 
-    /// Drop an idle session's events from memory once the object store
-    /// holds them all (the leader stores them; see [`flush`](Self::flush)).
-    /// Returns the events freed.
-    pub fn unload(&self, session: SessionId) -> usize {
-        let mut state = self.state.write();
-        let Some(s) = state.sessions.get_mut(&session) else {
-            return 0;
-        };
-        let last = s.last_sequence().unwrap_or(0);
-        if !s.idle() || s.events.is_empty() || s.flushed() < last {
-            return 0;
+    /// Unload candidates in bounded batches. A pressure pass can name
+    /// thousands of sessions; batching cuts lock churn while still allowing
+    /// Raft apply and readers between batches.
+    pub fn unload_many(&self, sessions: impl IntoIterator<Item = SessionId>) -> usize {
+        let mut sessions = sessions.into_iter();
+        let mut freed = 0;
+        loop {
+            let batch: Vec<_> = sessions.by_ref().take(SHED_LOCK_BATCH).collect();
+            if batch.is_empty() {
+                break;
+            }
+            let mut state = self.state.write();
+            for id in batch {
+                if let Some(session) = state.sessions.get_mut(&id) {
+                    freed += unload_session(session);
+                }
+            }
         }
-        let freed = s.events.len();
-        s.events = Vec::new();
-        s.offloaded = last;
         freed
     }
 
@@ -475,22 +508,7 @@ impl Shared {
     /// against a 256 MB budget.
     pub fn trim(&self, session: SessionId) -> usize {
         let mut state = self.state.write();
-        let Some(s) = state.sessions.get_mut(&session) else {
-            return 0;
-        };
-        let keep = if s.checkpoints.is_empty() {
-            s.turn_from()
-        } else {
-            s.context_from()
-        };
-        let cut = s.flushed().min(keep - 1);
-        if cut <= s.offloaded {
-            return 0;
-        }
-        let freed = ((cut - s.offloaded) as usize).min(s.events.len());
-        s.events.drain(..freed);
-        s.offloaded = cut;
-        freed
+        state.sessions.get_mut(&session).map_or(0, trim_session)
     }
 
     /// Drop every resident event the object store already holds: an idle
@@ -498,14 +516,20 @@ impl Shared {
     /// next turn reads (`trim`). Returns the events freed. Readers page
     /// them back as they do after the budget unloads them.
     pub fn shed_stored(&self) -> usize {
-        let sessions: Vec<SessionId> = self.state.read().sessions.keys().copied().collect();
-        sessions
-            .into_iter()
-            .map(|id| match self.unload(id) {
-                0 => self.trim(id),
-                freed => freed,
-            })
-            .sum()
+        let sessions: Vec<_> = self.state.read().sessions.keys().copied().collect();
+        let mut freed = 0;
+        for batch in sessions.chunks(SHED_LOCK_BATCH) {
+            let mut state = self.state.write();
+            for id in batch {
+                if let Some(session) = state.sessions.get_mut(id) {
+                    freed += match unload_session(session) {
+                        0 => trim_session(session),
+                        count => count,
+                    };
+                }
+            }
+        }
+        freed
     }
 
     /// Resident sessions, most resident events first.
@@ -1379,8 +1403,11 @@ mod tests {
             state.sessions.insert(stored, session(stored, 5, 5));
             state.sessions.insert(tail, session(tail, 5, 3));
         }
-        // All of the first; the stored 1..=3 of the second.
-        assert_eq!(shared.shed_stored(), 5 + 3);
+        // A pressure pass unloads the stored session once, even when a
+        // candidate was selected twice. The snapshot pass then trims the
+        // stored prefix of the session with an unstored tail.
+        assert_eq!(shared.unload_many([stored, stored, tail]), 5);
+        assert_eq!(shared.shed_stored(), 3);
         let state = shared.state.read();
         assert!(state.sessions[&stored].events.is_empty());
         assert_eq!(state.sessions[&stored].last_sequence(), Some(5));

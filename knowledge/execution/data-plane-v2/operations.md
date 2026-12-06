@@ -60,6 +60,9 @@ Unloading events comes first and runs all the time (`memory_budget`); the levels
 when unloading is not enough. The gauges are `agentd_shard_memory_pressure` (share of the limit),
 `agentd_shard_overload_level` (0, 1, 2) and the `agentd_shard_shed_sessions_total` and `agentd_shard_shed_inputs_total`
 counters; a level change is logged at WARN.
+Each unload or snapshot shedding pass visits candidates in batches of 128
+under the shard state lock. It avoids per-session lock churn while allowing
+Raft apply and readers between batches.
 
 The node also sweeps its local last-touched and change-index maps once a
 minute. Entries for sessions no longer on this shard expire while recent

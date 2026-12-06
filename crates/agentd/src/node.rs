@@ -740,7 +740,7 @@ impl Node {
             if let Some(age) = self.cfg.unload_idle {
                 sessions.extend(self.shared.idle_longer_than(age));
             }
-            let mut freed: usize = sessions.into_iter().map(|id| self.shared.unload(id)).sum();
+            let mut freed = self.shared.unload_many(sessions);
             // Still over: trim the stored history of busy sessions too.
             if self.shared.resident().0 > budget {
                 for (id, _) in self.shared.largest_resident() {
