@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) let
+  release and forgiveness reach Raft after an epoch's background write pipe
+  fails, allowing lease cleanup and recovery.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) shares one cached
   count of running holders and tenants across scheduler candidates, removing
   the per-candidate session scan under tenant turn limits.

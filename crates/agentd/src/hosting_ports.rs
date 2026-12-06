@@ -3,6 +3,30 @@
 
 use super::*;
 
+/// Whether an append may go in the background: a lifecycle event no reader
+/// of the authority depends on before the next waited write, and one the
+/// reducer stores unchanged.
+pub(super) fn background(request: &EventRequest) -> bool {
+    use everruns_core::events::EventData;
+    let annotated = request
+        .metadata
+        .as_ref()
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.contains_key("everruns.human_waits"));
+    !annotated
+        && matches!(
+            request.data,
+            EventData::SessionActivated(_)
+                | EventData::SessionIdled(_)
+                | EventData::ReasonStarted(_)
+                | EventData::ReasonCompleted(_)
+                | EventData::OutputMessageStarted(_)
+                | EventData::OutputMessageCompleted(_)
+                | EventData::LlmGeneration(_)
+                | EventData::CapabilityUsage(_)
+        )
+}
+
 #[async_trait]
 impl everruns_core::execution_loading::SessionStore for Ports {
     async fn get_session(&self, session: SessionId) -> Result<Option<ExecutionSession>> {

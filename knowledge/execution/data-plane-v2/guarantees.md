@@ -115,7 +115,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   A turn whose holders keep dying without progress is sealed after a few
   epochs, never earlier. A seal ends message waits, closes live stream deltas,
   and reports a failed outcome to the control plane; cancellation sees no
-  running turn afterward.
+  running turn afterward. A failed background write stops subsequent writes
+  from that epoch, but release and forgiveness still reach Raft so the lease
+  can end and another executor can resume it.
 - **A started call is never run twice.** A call that is not safe to repeat
   runs only after its `tool.started` is in the object store (a ship-first
   write), so it is known after any failure, including the loss of every

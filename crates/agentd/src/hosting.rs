@@ -853,30 +853,6 @@ impl Pipe {
     }
 }
 
-/// Whether an append may go in the background: a lifecycle event no reader
-/// of the authority depends on before the next waited write, and one the
-/// reducer stores unchanged.
-fn background(request: &EventRequest) -> bool {
-    use everruns_core::events::EventData;
-    let annotated = request
-        .metadata
-        .as_ref()
-        .and_then(Value::as_object)
-        .is_some_and(|m| m.contains_key("everruns.human_waits"));
-    !annotated
-        && matches!(
-            request.data,
-            EventData::SessionActivated(_)
-                | EventData::SessionIdled(_)
-                | EventData::ReasonStarted(_)
-                | EventData::ReasonCompleted(_)
-                | EventData::OutputMessageStarted(_)
-                | EventData::OutputMessageCompleted(_)
-                | EventData::LlmGeneration(_)
-                | EventData::CapabilityUsage(_)
-        )
-}
-
 struct StoredView {
     from: i32,
     to: i32,
@@ -916,7 +892,8 @@ impl Ports {
     }
 
     /// Propose `command` after this epoch's earlier writes (read-only
-    /// ports: directly), and wait for its reply.
+    /// ports: directly), and wait for its reply. A failed write pipe still
+    /// allows lease cleanup, so a background append cannot strand its epoch.
     async fn order(&self, command: Command) -> Result<Response> {
         let Some(epoch) = self.epoch.as_deref() else {
             return self.inner.propose(self.session, command).await;
@@ -925,6 +902,15 @@ impl Ports {
         {
             let _order = epoch.pipe.order.lock().await;
             if let Some(reason) = epoch.pipe.failure() {
+                // The pipe already rejected all later writes. Lease-ending
+                // commands must still reach Raft to free or forgive the
+                // epoch; they do not depend on the failed append's sequence.
+                if matches!(
+                    &command,
+                    Command::Release { .. } | Command::Progress { forgive: true, .. }
+                ) {
+                    return self.inner.propose(self.session, command).await;
+                }
                 return Err(AgentLoopError::store(reason));
             }
             let append = matches!(command, Command::Append { .. });
@@ -1057,7 +1043,7 @@ impl Ports {
         let store = self.inner.store().map_err(|e| backend(e.to_string()))?;
         crate::prompt_parts::detach(&store, self.session, &mut request).await;
         let started = std::time::Instant::now();
-        if let Some(epoch) = epoch.filter(|_| expected.is_none() && background(&request)) {
+        if let Some(epoch) = epoch.filter(|_| expected.is_none() && ports::background(&request)) {
             let event = self
                 .append_in_background(epoch, request)
                 .await
@@ -1256,6 +1242,10 @@ impl Ports {
         Ok((events, high, false))
     }
 }
+
+#[cfg(test)]
+#[path = "hosting_pipe_tests.rs"]
+mod pipe_tests;
 
 /// A page of `events` (in sequence order, gaps allowed) with the snapshot
 /// semantics `EventReader` requires; `current_high` is the log's end.
