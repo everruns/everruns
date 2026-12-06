@@ -207,7 +207,7 @@ pub(crate) async fn read_barrier(node: &Node) -> anyhow::Result<()> {
         let leader = node
             .leader_addr()
             .ok_or_else(|| anyhow::anyhow!("no leader for shard {}", node.cfg.shard))?;
-        node.http
+        node.shard_http
             .get(format!("http://{leader}/shard/read-index"))
             .timeout(Duration::from_secs(5))
             .send()

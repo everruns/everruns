@@ -98,6 +98,7 @@ pub mod senders;
 pub mod serve;
 pub mod session_records;
 pub mod session_storage;
+mod shard_http;
 pub mod ship;
 pub mod sm;
 pub mod sqldb;

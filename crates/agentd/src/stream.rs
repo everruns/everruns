@@ -813,6 +813,22 @@ impl Deliver {
         seeds: &[String],
         refresh: bool,
     ) -> Option<View> {
+        self.view_shard(
+            &crate::shard_http::ShardHttp::new(http.clone(), None),
+            shard,
+            seeds,
+            refresh,
+        )
+        .await
+    }
+
+    pub(crate) async fn view_shard(
+        &self,
+        http: &crate::shard_http::ShardHttp,
+        shard: ShardId,
+        seeds: &[String],
+        refresh: bool,
+    ) -> Option<View> {
         if !refresh
             && let Some((at, view)) = self.views.lock().get(&shard)
             && at.elapsed() < VIEW_FOR
@@ -849,11 +865,27 @@ impl Deliver {
         http: &reqwest::Client,
         shard: ShardId,
         seeds: &[String],
+        batch: LiveBatch,
+    ) -> bool {
+        self.send_shard(
+            &crate::shard_http::ShardHttp::new(http.clone(), None),
+            shard,
+            seeds,
+            batch,
+        )
+        .await
+    }
+
+    pub(crate) async fn send_shard(
+        &self,
+        http: &crate::shard_http::ShardHttp,
+        shard: ShardId,
+        seeds: &[String],
         mut batch: LiveBatch,
     ) -> bool {
         for _ in 0..3 {
             // A redirect taught the cache the newer view.
-            let Some(view) = self.view(http, shard, seeds, false).await else {
+            let Some(view) = self.view_shard(http, shard, seeds, false).await else {
                 return false;
             };
             batch.view = view.generation;

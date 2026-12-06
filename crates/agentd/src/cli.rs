@@ -377,10 +377,21 @@ fn require_data_plane(data_plane: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn require_install_link(token: Option<&str>, client_ca: bool) -> anyhow::Result<()> {
+fn require_install_link(token: Option<&str>) -> anyhow::Result<()> {
     anyhow::ensure!(
-        client_ca || token.is_some_and(|value| !value.trim().is_empty()),
-        "an install gateway needs AGENTD_DP_TOKEN or mTLS client authentication"
+        token.is_some_and(|value| !value.trim().is_empty()),
+        "an install gateway needs AGENTD_DP_TOKEN for shard and control-plane requests"
+    );
+    Ok(())
+}
+
+fn require_shard_listener_token(
+    listen: SocketAddr,
+    token: &crate::node_control::LinkToken,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        listen.ip().is_loopback() || token.is_some(),
+        "a non-loopback shard listener needs AGENTD_DP_TOKEN"
     );
     Ok(())
 }
@@ -553,6 +564,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 control_plane: std::env::var("AGENTD_CONTROL_PLANE")
                     .ok()
                     .filter(|url| !url.is_empty()),
+                link_token: crate::node_control::link_token(),
             };
             serve_executor(cfg, host, listen).await
         }
@@ -656,10 +668,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 _ => None,
             };
             if install {
-                require_install_link(
-                    crate::node_control::link_token().as_deref(),
-                    tls.as_ref().is_some_and(|files| files.client_ca.is_some()),
-                )?;
+                require_install_link(crate::node_control::link_token().as_deref())?;
             }
             let gateway = Gateway::new(TopologySource { path: topology });
             let mut app = crate::gateway::router(gateway.clone());
@@ -937,10 +946,14 @@ pub async fn serve_node_with(
     let shard = cfg.shard;
     let id = cfg.node_id;
     let listen = listener.local_addr()?;
+    require_shard_listener_token(
+        listen,
+        &crate::node_control::shard_link_token(cfg.control_plane.as_ref()),
+    )?;
     let node = Node::start(cfg, host).await?;
+    let shard_token = node.shard_http.token();
     let gateway = Gateway::new(topology);
     if let Some(cp) = &node.cfg.control_plane {
-        gateway.set_link_token(cp.token.clone());
         if let Some(key) = &cp.dp_key {
             gateway.set_dp_key(Some(key.0));
         }
@@ -951,16 +964,18 @@ pub async fn serve_node_with(
             )));
         }
     }
+    gateway.set_link_token(shard_token.as_ref().map(ToString::to_string));
     let _ = node.gateway.set(gateway.clone());
     let offset = node.cfg.raft_port_offset;
     let raft = if offset == 0 {
-        crate::network::router(node.raft.clone(), node.catchup.clone())
+        crate::network::router(node.raft.clone(), node.catchup.clone(), shard_token.clone())
     } else {
         let raft_listen = SocketAddr::new(listen.ip(), listen.port().saturating_add(offset));
         node.raft_threads.serve(
             raft_listener(raft_listen)?,
             node.raft.clone(),
             node.catchup.clone(),
+            shard_token.clone(),
         )?;
         tracing::info!(shard, node = id, %raft_listen, "raft listening");
         axum::Router::new()
@@ -978,6 +993,10 @@ pub async fn serve_node_with(
         .layer(axum::middleware::from_fn_with_state(
             node.clone(),
             crate::catchup::guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            shard_token,
+            crate::node_control::require_shard_token,
         ));
     tracing::info!(shard, node = id, %listen, "node listening");
     // Decision: serve a make-service, not the router. axum 0.8 serving a
@@ -1154,7 +1173,7 @@ mod tests {
 
     use super::{
         Cli, InstallOptions, Mode, require_data_plane, require_hosted_security,
-        require_install_link,
+        require_install_link, require_shard_listener_token,
     };
 
     #[test]
@@ -1168,9 +1187,22 @@ mod tests {
         );
         assert!(require_data_plane(None).is_err());
         assert!(require_data_plane(Some("dp-a")).is_ok());
-        assert!(require_install_link(None, false).is_err());
-        assert!(require_install_link(Some("token"), false).is_ok());
-        assert!(require_install_link(None, true).is_ok());
+        assert!(require_install_link(None).is_err());
+        assert!(require_install_link(Some("token")).is_ok());
+        assert!(require_install_link(Some(" ")).is_err());
+    }
+
+    #[test]
+    fn non_loopback_shard_listener_requires_a_token() {
+        assert!(require_shard_listener_token("127.0.0.1:7001".parse().unwrap(), &None).is_ok());
+        assert!(require_shard_listener_token("0.0.0.0:7001".parse().unwrap(), &None).is_err());
+        assert!(
+            require_shard_listener_token(
+                "0.0.0.0:7001".parse().unwrap(),
+                &Some(std::sync::Arc::from("token")),
+            )
+            .is_ok()
+        );
     }
 
     #[test]

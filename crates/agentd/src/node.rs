@@ -22,6 +22,8 @@ use crate::state::{Change, Command, Placed, Response, ShardId};
 use crate::types::{NodeId, Raft};
 use crate::wal::Wal;
 
+mod health;
+
 /// How long a prepared copy waits for its source's move before asking the
 /// directory itself.
 const PREPARED_GRACE: Duration = Duration::from_secs(2);
@@ -143,6 +145,8 @@ pub struct Node {
     pub raft: Raft,
     pub shared: Arc<Shared>,
     pub wal: Wal,
+    /// Fleet-only HTTP requests; never used for control-plane URLs.
+    pub(crate) shard_http: crate::shard_http::ShardHttp,
     pub http: reqwest::Client,
     /// Deltas of the sessions this node is the stream node of.
     pub live: crate::stream::LiveHub,
@@ -247,8 +251,13 @@ impl Node {
             ..Default::default()
         }
         .validate()?;
+        let shard_token = crate::node_control::shard_link_token(cfg.control_plane.as_ref());
         let raft_threads = crate::network::Isolation::new(cfg.raft_port_offset)?;
-        let (id, network, log) = (cfg.node_id, Network::new(cfg.raft_port_offset), wal.clone());
+        let (id, network, log) = (
+            cfg.node_id,
+            Network::new(cfg.raft_port_offset, shard_token.clone()),
+            wal.clone(),
+        );
         let raft = raft_threads
             .run(async move { Raft::new(id, Arc::new(config), network, log, sm).await })
             .await??;
@@ -258,6 +267,7 @@ impl Node {
             .pool_max_idle_per_host(256)
             .tcp_nodelay(true)
             .build()?;
+        let shard_http = crate::shard_http::ShardHttp::new(http.clone(), shard_token);
         let node = Arc::new_cyclic(|weak: &std::sync::Weak<Node>| {
             let hosting = crate::hosting::RaftHosting::new(weak.clone());
             hosting.set_sandboxes(Default::default());
@@ -275,6 +285,7 @@ impl Node {
                 raft,
                 shared,
                 wal,
+                shard_http,
                 http,
                 live: Default::default(),
                 deliver: Default::default(),
@@ -914,7 +925,7 @@ impl Node {
 
     async fn forward(&self, addr: &str, command: &Command) -> anyhow::Result<(Response, u64)> {
         let reply: Proposed = self
-            .http
+            .shard_http
             .post(format!("http://{addr}/shard/propose"))
             .json(command)
             .timeout(Duration::from_secs(10))
@@ -1319,7 +1330,7 @@ impl Node {
         let node = self.clone();
         tokio::spawn(async move {
             let sent = node
-                .http
+                .shard_http
                 .post(format!("http://{addr}/shard/activate/{session}"))
                 .timeout(Duration::from_secs(2))
                 .send()
@@ -1407,45 +1418,6 @@ impl Node {
         let free = self.dispatch.free_credits();
         for session in self.dispatch.waiting(free) {
             self.schedule(session);
-        }
-    }
-
-    pub(crate) fn alive_members(&self) -> BTreeSet<NodeId> {
-        let fresh = Duration::from_millis(1500);
-        let alive = self.alive.lock();
-        let mut set: BTreeSet<NodeId> = alive
-            .iter()
-            .filter(|(_, seen)| seen.elapsed() < fresh)
-            .map(|(id, _)| *id)
-            .collect();
-        set.insert(self.cfg.node_id);
-        set
-    }
-
-    /// Track which members answer, for executor placement.
-    async fn liveness_loop(self: Arc<Self>) {
-        let mut tick = tokio::time::interval(Duration::from_millis(300));
-        loop {
-            tick.tick().await;
-            self.refresh_members();
-            for (id, addr) in self.members() {
-                if id == self.cfg.node_id {
-                    continue;
-                }
-                let node = self.clone();
-                tokio::spawn(async move {
-                    let ok = node
-                        .http
-                        .get(format!("http://{addr}/health"))
-                        .timeout(Duration::from_millis(250))
-                        .send()
-                        .await
-                        .is_ok_and(|r| r.status().is_success());
-                    if ok {
-                        node.alive.lock().insert(id, Instant::now());
-                    }
-                });
-            }
         }
     }
 }

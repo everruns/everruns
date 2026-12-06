@@ -147,14 +147,16 @@ impl Client {
 
     /// Retry while the install is still electing its shard.
     async fn ready(&self, method: reqwest::Method, path: &str, body: Value) -> Value {
+        let mut last = None;
         for _ in 0..120 {
             let (status, reply) = self.call(method.clone(), path, Some(body.clone())).await;
             if (200..300).contains(&status) {
                 return reply;
             }
+            last = Some((status, reply));
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        panic!("{method} {path} never succeeded");
+        panic!("{method} {path} never succeeded: {last:?}");
     }
 }
 
@@ -506,12 +508,10 @@ async fn a_new_gateway_keeps_group_secrets_after_admin_history_eviction() {
 
     let (model_url, seen) = model_api().await;
     let data = tempfile::tempdir().unwrap();
-    let served = start(
-        config(data.path(), true, Auth::open()),
-        Arc::new(everruns_agentd::StandardHost::new()),
-    )
-    .await
-    .unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let mut served = start(config(data.path(), true, Auth::open()), host.clone())
+        .await
+        .unwrap();
     let client = Client::new(&served, None);
     client
         .ready(
@@ -540,20 +540,14 @@ async fn a_new_gateway_keeps_group_secrets_after_admin_history_eviction() {
             .await;
         assert_eq!(status, 200, "{reply}");
     }
-    // A new gateway has an empty enabled cache, as it does after a restart.
-    // The shard and its command history remain the same.
-    let gateway =
-        everruns_agentd::gateway::Gateway::new(everruns_agentd::cluster::TopologySource {
-            path: data.path().join("topology.json"),
-        });
-    let fresh = everruns_agentd::install::Install::new(
-        everruns_agentd::install::INSTALL,
-        Some("org".into()),
-        everruns_agentd::serve::dp_key(data.path()).unwrap(),
-        None,
-        Auth::open(),
-    );
-    fresh.ensure_group(&gateway, "o1").await.unwrap();
+    // Restart the whole install: its new gateway has an empty enabled cache,
+    // and its new internal fleet token must reach the recovered shard.
+    served.shutdown().await;
+    drop(served);
+    let served = start(config(data.path(), true, Auth::open()), host)
+        .await
+        .unwrap();
+    let client = Client::new(&served, None);
     let created = client
         .ready(
             Method::POST,

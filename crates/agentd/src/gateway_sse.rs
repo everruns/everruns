@@ -118,7 +118,7 @@ async fn connect(
         let seeds = gateway.nodes(shard)?;
         let view = gateway
             .views
-            .view(&gateway.http, shard, &seeds, false)
+            .view_shard(&gateway.http, shard, &seeds, false)
             .await
             .ok_or((
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -181,7 +181,10 @@ async fn connect(
         }
         if !again {
             // Nobody answered: read the view again before the next round.
-            gateway.views.view(&gateway.http, shard, &seeds, true).await;
+            gateway
+                .views
+                .view_shard(&gateway.http, shard, &seeds, true)
+                .await;
         }
         // A redirect retries at once for the first few rounds; past those,
         // the stream node is still applying the session, so pause.

@@ -236,7 +236,9 @@ async fn the_edge_adds_under_5ms_p99() {
     let ack = cp.push_config(&fleet.base(), ORG, &update).await.unwrap();
     assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
     let tokens = Arc::new(OrgTokens::new(Some(cp.jwks_url()), Some("dp-local".into())));
-    let edge = Edge::new(Gateway::new(fleet.topology()), &cp.url, tokens);
+    let gateway = Gateway::new(fleet.topology());
+    gateway.set_link_token(Some(LINK.into()));
+    let edge = Edge::new(gateway, &cp.url, tokens);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let edge_url = format!("http://{}", listener.local_addr().unwrap());
     let app = edge.router();
@@ -245,6 +247,7 @@ async fn the_edge_adds_under_5ms_p99() {
     let token = cp.org_token(ORG, "sessions:write").unwrap();
     // The edge's own gateway, as a client would reach it without the edge.
     let direct = Gateway::new(fleet.topology());
+    direct.set_link_token(Some(LINK.into()));
     let direct_app = everruns_agentd::gateway::router(direct);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let direct_url = format!("http://{}", listener.local_addr().unwrap());

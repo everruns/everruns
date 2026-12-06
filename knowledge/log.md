@@ -36,6 +36,10 @@
   refuses hosted node, edge, and install-gateway startup when their required
   link or org-token configuration is absent.
 
+- [Control/data plane protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  requires the link bearer token on internal shard, Raft, and metrics routes and
+  sends it on fleet HTTP requests, including standalone's generated token.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in

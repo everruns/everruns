@@ -77,7 +77,7 @@ pub struct Gateway {
     /// Each shard's load, refreshed with the registry; placement and the
     /// rebalancer read it.
     loads: Mutex<BTreeMap<ShardId, crate::api::ShardLoad>>,
-    pub(crate) http: reqwest::Client,
+    pub(crate) http: crate::shard_http::ShardHttp,
     cache: Mutex<HashMap<SessionId, ShardId>>,
     next: AtomicUsize,
     /// Messages admitted (`accepted`, `duplicate`) and sessions created.
@@ -91,8 +91,6 @@ pub struct Gateway {
     org_tokens: std::sync::OnceLock<Arc<crate::org_token::OrgTokens>>,
     /// Assigned tenants never change; an unassigned session is not cached.
     tenants: Mutex<HashMap<SessionId, String>>,
-    /// The link's token, required on `/dp/v1` (`AGENTD_DP_TOKEN`).
-    link_token: Mutex<crate::node_control::LinkToken>,
     /// The data plane's key, when linked (`ControlPlane::dp_key`).
     dp_key: Mutex<Option<everruns_contracts::dataplane_seal::Key>>,
     /// Each shard's stream view, for finding a session's stream node.
@@ -111,12 +109,15 @@ impl Gateway {
             topology,
             registry: Mutex::default(),
             loads: Mutex::default(),
-            http: reqwest::Client::builder()
-                .no_proxy() // fleet traffic is direct, whatever the system proxy says
-                .pool_max_idle_per_host(512)
-                .tcp_nodelay(true)
-                .build()
-                .expect("http client"),
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy() // fleet traffic is direct, whatever the system proxy says
+                    .pool_max_idle_per_host(512)
+                    .tcp_nodelay(true)
+                    .build()
+                    .expect("http client"),
+                crate::node_control::link_token().map(Arc::from),
+            ),
             cache: Mutex::default(),
             next: AtomicUsize::new(0),
             admitted: Default::default(),
@@ -125,7 +126,6 @@ impl Gateway {
             rebalanced: Default::default(),
             org_tokens: std::sync::OnceLock::new(),
             tenants: Mutex::default(),
-            link_token: Mutex::new(crate::node_control::link_token().map(Arc::from)),
             dp_key: Mutex::new(crate::executor::data_plane_key().ok().flatten()),
             views: Default::default(),
             install: std::sync::OnceLock::new(),
@@ -145,9 +145,9 @@ impl Gateway {
         gateway
     }
 
-    /// Require `token` on `/dp/v1`; takes effect for routers built after.
+    /// Require `token` on `/dp/v1` and send it to internal shard routes.
     pub fn set_link_token(&self, token: Option<String>) {
-        *self.link_token.lock() = token.map(Arc::from);
+        self.http.set_token(token.map(Arc::from));
     }
 
     /// Use `key` as the data plane's key.
@@ -161,7 +161,7 @@ impl Gateway {
     }
 
     pub fn link_token(&self) -> crate::node_control::LinkToken {
-        self.link_token.lock().clone()
+        self.http.token()
     }
 
     /// Require an org token on every `/v1` call (`org_token`).

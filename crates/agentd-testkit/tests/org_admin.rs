@@ -6,6 +6,7 @@
 
 mod support;
 
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use everruns_agentd::dp::{ConfigAck, ConfigChange, ConfigUpdate};
@@ -18,6 +19,8 @@ use support::Fleet;
 
 const ORG: &str = "org-a";
 const LINK: &str = "link-secret";
+static CALLER_HTTP: LazyLock<reqwest::Client> =
+    LazyLock::new(|| reqwest::Client::builder().no_proxy().build().unwrap());
 
 fn agent(id: &str) -> Value {
     let mut package = everruns_agentd_testkit::definition("worker").unwrap();
@@ -53,8 +56,7 @@ async fn as_caller(
     path: &str,
     body: Value,
 ) -> (StatusCode, Value) {
-    let mut request = fleet
-        .http
+    let mut request = CALLER_HTTP
         .request(method, format!("{}{path}", fleet.base()))
         .json(&body);
     if let Some(token) = token {

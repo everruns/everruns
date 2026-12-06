@@ -26,11 +26,14 @@ Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [d
 A node started with `AGENTD_CONTROL_PLANE` refuses to start without
 `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL`, and at least one nonempty
 `AGENTD_DATA_PLANE` id. An edge also requires a data-plane id; an install
-gateway requires its link token unless TLS requires client certificates.
-Standalone `serve` supplies its own internal token. This startup check does
-not authenticate the separate `/shard/*` peer routes, which still require
-private network placement until their listener and client authentication are
-separated.
+gateway requires its link token for outbound shard requests even when TLS
+requires client certificates on its inbound API.
+Standalone `serve` supplies its own internal token. Node-only `/shard/*`,
+`/raft/*`, and `/metrics` routes require that token in `Authorization: Bearer`; the shard
+nodes, gateways, executors, and inspector send it on fleet requests. `/health`
+remains open. Hosted nodes still require a private network because the shard
+routes share the gateway listener; moving them to a separate internal listener
+is a further isolation step.
 
 The control plane builds its link context once in API state, including the
 parsed link settings and pooled HTTP client. Its `/dp/v1` requests and injected
