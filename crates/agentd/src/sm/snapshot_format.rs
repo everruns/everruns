@@ -153,10 +153,10 @@ pub(crate) fn write_snapshot_file(
 ) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let tmp = dir.join("current.snap.tmp");
-    let mut file = fs::File::create(&tmp)?;
+    let mut file = crate::snapshot_file::Paced::new(fs::File::create(&tmp)?);
     file.write_all(&snapshot_header(meta, data)?)?;
     file.write_all(data)?;
-    file.sync_all()?;
+    file.into_inner().sync_all()?;
     fs::rename(&tmp, dir.join("current.snap"))?;
     fs::File::open(dir)?.sync_all()?;
     Ok(())
@@ -192,14 +192,18 @@ pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -
     let reserved = snapshot_header_with_digest(meta, "0".repeat(64), u64::MAX)?;
     file.write_all(&reserved)?;
     let mut writer = HashingWriter {
-        inner: io::BufWriter::with_capacity(1 << 20, file),
+        inner: io::BufWriter::with_capacity(1 << 20, crate::snapshot_file::Paced::new(file)),
         hash: snapshot_hasher(meta)?,
         len: 0,
     };
     serde_json::to_writer(&mut writer, state)?;
     let sha256 = hex::encode(writer.hash.finalize());
     let header = snapshot_header_with_digest(meta, sha256, writer.len)?;
-    let mut file = writer.inner.into_inner().map_err(|e| e.into_error())?;
+    let mut file = writer
+        .inner
+        .into_inner()
+        .map_err(|e| e.into_error())?
+        .into_inner();
     if header.len() > reserved.len() {
         return Err(io::Error::other("snapshot header exceeded reserved length"));
     }

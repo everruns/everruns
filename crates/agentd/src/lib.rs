@@ -101,6 +101,7 @@ pub mod session_storage;
 mod shard_http;
 pub mod ship;
 pub mod sm;
+mod snapshot_file;
 pub mod sqldb;
 pub mod state;
 pub mod store;
