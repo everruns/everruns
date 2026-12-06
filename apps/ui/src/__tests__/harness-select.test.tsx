@@ -1,6 +1,6 @@
 import { LocaleProvider } from "@/providers/locale-provider";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { HarnessSelect } from "@/components/harness/harness-select";
+import { HarnessSelect } from "@/components/harnesses/harness-select";
 import { useHarnesses } from "@/hooks";
 import type { Harness } from "@/lib/api/types";
 

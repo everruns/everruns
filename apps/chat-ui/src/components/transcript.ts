@@ -23,8 +23,11 @@ const ORIGIN_LABELS: Record<string, string> = {
 };
 
 /** The one line a consumer sees for a platform message: kind, name, count. */
-export function originLabel(origin: MessageOrigin): string {
-  const parts = [ORIGIN_LABELS[origin.kind] ?? "Automatic message"];
+export function originLabel(
+  origin: MessageOrigin,
+  t: (source: string) => string = (source) => source,
+): string {
+  const parts = [t(ORIGIN_LABELS[origin.kind] ?? "Automatic message")];
   if (origin.name) parts.push(origin.name);
   if (origin.count > 1) parts.push(`${origin.count}×`);
   return parts.join(" · ");

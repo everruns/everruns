@@ -16,6 +16,7 @@ and [how-to guide](https://everruns.com/docs/how-to/define-agents-as-files/).
 | [research-agent](research-agent) | Research workflow with a plan and evidence | “Research an engineering decision.” |
 | [incident-commander-agent](incident-commander-agent) | Incident coordination workflow | “Triage the current incident.” |
 | [builder-verifier](builder-verifier) | Helper models: a verifier subagent on another provider (`second_opinion`) | “Write a function that parses ISO 8601 durations.” |
+| [housekeeping-template](housekeeping-template) | Reusable setup contract, worker fallback, scoped repositories, Slack and schedules | Adopt, supply local settings, connect accounts, then explicitly start. |
 
 Except builder-verifier (which pins gpt-6.2-sol and needs a second provider), no provider model is pinned: choose the organization's enabled model, or bind a
 model in Framework code. Bashkit and file tools still depend on host policy.
@@ -77,7 +78,7 @@ instructions and capability requirements.
 Six older definitions depend on `fake_*` capabilities now owned by
 [`everruns-test-support`](../../crates/test-support/src/capabilities/mod.rs).
 They are kept in [fixtures/](fixtures/) for custom test hosts that explicitly
-register those capabilities. Production Platform/worker registries deliberately
+register those capabilities. Production Platform registries deliberately
 exclude them, so they are not standard imports and `just upload-agents` skips
 this directory. They do not connect to real business services.
 

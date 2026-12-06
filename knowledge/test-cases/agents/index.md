@@ -13,4 +13,5 @@
 
 * [Custom workers](custom_workers/) - Real-model private-data worker qualification through the CP.
 
+* [Discord channels](discord_channels/) - Native bot conversations, scoped sessions and recovery.
 * [Slack channels](slack_channels/) - Real-model messaging, approvals and delivery recovery through Channelkit.

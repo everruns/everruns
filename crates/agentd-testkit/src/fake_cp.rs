@@ -92,6 +92,9 @@ struct Knobs {
     lose_allowance_replies: AtomicUsize,
     lose_feed_replies: AtomicUsize,
     grant_ttl_ms: Mutex<i64>,
+    /// How long an allowance answer takes, as a slow control plane's
+    /// (prod's took 2 s on a rate-limit timeout, 2026-12-03).
+    allowance_delay_ms: Mutex<u64>,
     per_call_micros: Mutex<Option<i64>>,
     /// How long exchanged org tokens live.
     token_ttl_secs: Mutex<i64>,
@@ -138,6 +141,7 @@ impl FakeCp {
                 lose_allowance_replies: AtomicUsize::new(0),
                 lose_feed_replies: AtomicUsize::new(0),
                 grant_ttl_ms: Mutex::new(60_000),
+                allowance_delay_ms: Mutex::new(0),
                 per_call_micros: Mutex::new(Some(100)),
                 link_token: Mutex::new(None),
                 token_ttl_secs: Mutex::new(600),
@@ -148,7 +152,7 @@ impl FakeCp {
         };
         let app = Router::new()
             .route("/dp/v1/tenants/{org}/allowances", post(allowance))
-            .route("/injected/{name}/mcp", post(injected::serve))
+            .route("/v1/injected/{name}/mcp", post(injected::serve))
             .route("/dp/v1/feed", post(feed))
             .route("/.well-known/jwks.json", axum::routing::get(jwks))
             .route("/v1/platform/auth/token", post(exchange))
@@ -276,6 +280,11 @@ impl FakeCp {
     /// How long new grants may be spent.
     pub fn set_grant_ttl_ms(&self, ms: i64) {
         *self.knobs.grant_ttl_ms.lock() = ms;
+    }
+
+    /// Answer every allowance request after `ms`.
+    pub fn set_allowance_delay_ms(&self, ms: u64) {
+        *self.knobs.allowance_delay_ms.lock() = ms;
     }
 
     pub fn grants(&self) -> BTreeMap<String, IssuedGrant> {
@@ -489,6 +498,10 @@ async fn allowance(
     cp.admit(&headers)?;
     if cp.knobs.down.load(Ordering::SeqCst) {
         return Err(unavailable());
+    }
+    let delay = *cp.knobs.allowance_delay_ms.lock();
+    if delay > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
     }
     let answer = {
         let mut ledger = cp.ledger.lock();

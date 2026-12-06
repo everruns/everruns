@@ -281,6 +281,9 @@ pub async fn fixers_for(ctx: &Ctx, row: &HealthIssueRow) -> Result<Vec<IssueFixe
     if row.code == super::mcp_grants::MCP_SIGN_IN {
         return Ok(super::mcp_grants::fixer(row).into_iter().collect());
     }
+    if row.code == super::github_access::GITHUB_ACCESS {
+        return Ok(super::github_access::fixer(row).into_iter().collect());
+    }
     if row.code != "slack.permissions" {
         return Ok(Vec::new());
     }

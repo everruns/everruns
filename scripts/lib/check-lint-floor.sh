@@ -79,11 +79,13 @@ done < "$ALLOWLIST"
 FAILED=0
 ON_FLOOR=0
 declare -A SEEN=()
+declare -a ON_FLOOR_DIRS=()
 
 while read -r dir; do
   [ -n "$dir" ] || continue
   if opted_in "$dir"; then
     ON_FLOOR=$((ON_FLOOR + 1))
+    ON_FLOOR_DIRS+=("$dir")
     if [ -n "${EXEMPT[$dir]:-}" ]; then
       SEEN["$dir"]=1
       echo "  - $dir: on the lint floor but still listed in $ALLOWLIST"
@@ -100,6 +102,41 @@ while read -r dir; do
     FAILED=1
   fi
 done < <(members)
+
+# Opted-in crates must not silently re-exempt whole production modules with an
+# unguarded `#![allow(clippy::unwrap_used...)]` / `#![allow(clippy::expect_used...)]`.
+# Test-gated `#![cfg_attr(test, allow(...))]`, dedicated test modules, and
+# indented `#[cfg(test)] mod tests` blocks are allowed.
+if [ "${#ON_FLOOR_DIRS[@]}" -gt 0 ]; then
+  while IFS= read -r violation; do
+    [ -n "$violation" ] || continue
+    echo "  - $violation"
+    echo "      opted-in crates may not suppress unwrap_used/expect_used at module level in production code"
+    FAILED=1
+  done < <(
+    python3 - "${ON_FLOOR_DIRS[@]}" <<'PY'
+import pathlib, re, sys
+
+pat = re.compile(r'^#!\[allow\([^]]*(unwrap_used|expect_used)', re.M)
+for crate_dir in sys.argv[1:]:
+    src = pathlib.Path(crate_dir) / "src"
+    if not src.is_dir():
+        continue
+    for path in sorted(src.rglob("*.rs")):
+        parts = path.parts
+        if (
+            "tests" in parts
+            or path.name == "tests.rs"
+            or path.name.endswith(("_tests.rs", "_test.rs", "_test_support.rs"))
+        ):
+            continue
+        text = path.read_text()
+        for match in pat.finditer(text):
+            line_no = text.count("\n", 0, match.start()) + 1
+            print(f"{path}:{line_no}: unguarded module-level allow({match.group(1)})")
+PY
+  )
+fi
 
 if [ "${1:-}" = "--report" ]; then
   echo "On the lint floor: $ON_FLOOR"

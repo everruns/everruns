@@ -50,8 +50,8 @@ Hosts never re-implement it.
 
 - **Messaging**: a request arrives (usually a webhook), the request is
   acknowledged at once, and replies are delivered later through the driver.
-  Slack, webhook, scheduled posts with a delivery target, later Telegram,
-  Discord, Teams. Driven by reply delivery.
+  Slack, [Discord](discord.md), webhook, scheduled posts with a delivery target,
+  and later providers. Driven by reply delivery.
 - **Streaming**: the request carries the response (AG-UI, A2A, voice, the
   `api` channel of the [Agent Execution API](agent-execution-api.md)). A
   streaming channel has no driver: the host binds its conversation to a

@@ -36,15 +36,37 @@ curl -fsS http://localhost:7700/health
 A key is `id:secret`, one per line; the secret is at least 24 characters, and
 callers send it as `Authorization: Bearer <secret>`.
 
-**One binary**: each release has `agentd` for Linux (x86_64 and arm64) among
-its assets. For development, `--dev` serves without keys, on localhost only:
+**One binary**: each release has `agentd` for Linux (x86_64 and arm64) and
+macOS (Apple silicon and Intel) among its assets. For development, `--dev`
+serves without keys, on localhost only:
 
 ```bash
 agentd serve --dev --data ./agentd-data
 ```
 
-**Kubernetes**: the `agentd` chart runs the same install as a StatefulSet
-with a volume:
+**Kubernetes**: `agentd k8s up` installs the `agentd` chart, the way
+`everruns k8s up` installs the Platform. It needs `kubectl` and `helm`. A
+first install in a terminal asks which context to use when there are several,
+confirms where it goes, then asks what the flags leave open: one pod or high
+availability, the S3 location and its credentials for HA, and whether to copy
+provider keys from your shell. `--yes` asks nothing and takes the current
+context. It makes an API key and the data plane key as Secrets in the
+namespace and waits until the install answers:
+
+```bash
+agentd k8s up
+agentd k8s port-forward &
+export AGENTD_URL=http://127.0.0.1:7700 AGENTD_KEY="$(agentd k8s key)"
+```
+
+Run it again to repair the install or change a setting (`--store`,
+`--group-label`, `--slots`, `--memory-budget-mb`, `--set key=value`): a
+setting given once stays, and the keys never change. `--env-secrets` copies
+the provider keys in your shell (`OPENAI_API_KEY` and the like) into a
+Secret the install reads them from. `agentd k8s status`, `logs`,
+`uninstall` (keeps the volume and keys) and `destroy` (deletes everything,
+after asking) cover the rest; `--name`, `--namespace` (default `agentd`) and
+`--context` pick the install. With Helm alone:
 
 ```bash
 kubectl create secret generic agentd-keys --from-file=api-keys=keys/api-keys
@@ -179,10 +201,25 @@ A secret's value can come from three places:
   executor sends `POST <resolver>/resolve` with `{"name", "ref", "group"}`
   and uses the `value` in the answer for `expires_in` seconds. Set the
   resolver with `AGENTD_RESOLVER_URL` (and `AGENTD_RESOLVER_TOKEN`, sent as
-  a bearer token). Keys never rest in agentd at all.
+  a bearer token). Enable it with `--allow-secret-resolver` on `serve` (or
+  `AGENTD_ALLOW_SECRET_RESOLVER=true` on separate executors). The secret
+  cannot override the operator's resolver URL. Keys never rest in agentd
+  at all.
 
 Secret values never leave agentd: `GET /v1/secrets` lists names and
 revisions.
+
+## Examples
+
+Three working examples in the repository use agentd directly, with no
+control plane. Each runs nightly against a real model
+([check script](https://github.com/everruns/everruns/blob/main/scripts/check-agentd-examples.sh)):
+
+| Example | What it shows |
+|---|---|
+| [agentd-standalone](https://github.com/everruns/everruns/tree/main/examples/agentd-standalone) | A controller app: model keys, agents from files, customers as groups with spend limits, labels, and the stream for each customer's cost. |
+| [agentd-client-tools](https://github.com/everruns/everruns/tree/main/examples/agentd-client-tools) | Tools your app runs: the agent calls `client_side` tools, the turn waits, and the app answers through `POST /v1/sessions/{session}/tool-results`. |
+| [agentd-assistant](https://github.com/everruns/everruns/tree/main/examples/agentd-assistant) | agentd in your own Rust binary, with a model provider and a tool that live in it. |
 
 ## Production setup
 
@@ -213,5 +250,28 @@ covers what each setup survives and how to restore.
 keep the container's limit about 1.5 times it).
 
 `agentd serve` is one node. To keep running through a lost machine, run the
-roles apart, as the Platform does: three shard nodes, executors and a gateway
-with `--install` (see the [Kubernetes guide](/getting-started/kubernetes/#choose-the-data-plane)).
+roles apart: a three-node Raft shard that keeps the sessions, executors that
+run turns, and gateways (`agentd gateway --install`) that serve this same
+API, all over one object store. On Kubernetes, `agentd k8s up --ha` does it:
+
+For a direct TLS listener, both `serve` and `gateway --install` accept
+`--tls-cert` and `--tls-key`. Add `--client-ca` to require client certificates;
+without it, keep API keys or JWKS configured. The public `serve` listener
+starts after its local shard is ready, and SIGTERM or SIGINT drains running
+turns for up to 30 seconds before stopping its listeners.
+
+```bash
+kubectl create namespace agentd
+kubectl -n agentd create secret generic s3 \
+  --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
+  --from-literal=AWS_REGION=us-east-1
+agentd k8s up --ha --store s3://my-bucket/agentd --store-secret s3 --executors 2 --gateways 2
+```
+
+`--store-secret` names a Secret whose entries become the pods' environment:
+the `AWS_*` settings of any S3-compatible store (add `AWS_ENDPOINT` and
+`AWS_ALLOW_HTTP=true` for one such as SeaweedFS). `--slots` is then per
+executor and `--memory-budget-mb` per shard node. The API, keys and commands
+are the same as for one pod. An install is one shape or the other from its
+first `up`: they keep their data differently, so a one-pod install does not
+switch to `--ha`; install the HA one under another `--name`.

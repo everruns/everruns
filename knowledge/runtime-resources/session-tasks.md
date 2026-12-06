@@ -309,7 +309,7 @@ strictly `state IN (terminal) AND finished_at < cutoff`.
   the task's own primary key, so it cannot cross-delete between orgs (TM-TENANT).
 
 Source: `crates/worker/src/session_task_reaper.rs` (pass + config),
-`crates/server/src/storage/backend.rs`
+`crates/server/src/storage/backend/`
 (`prune_terminal_session_tasks_with_artifacts`), backed by a partial index on
 terminal `finished_at` (migration 075).
 
@@ -340,6 +340,15 @@ grouping tasks by `root_session_id` into a delegation tree (root session →
 owning sessions → tasks). It has no org-wide event stream, so it reconciles the
 same `task.created`/`task.updated` snapshots by `task_id` across one per-session
 SSE subscription per owning session.
+
+## Context continuity
+
+Active worker identity is rebuilt from this registry by the shared reason phase,
+including after compaction and interrupted-turn recovery. The bounded projection
+contains only same-session active task identifiers, linked child identifiers and
+lifecycle states. Free-form task content remains behind the existing task tools.
+This is a current-state view of this registry, not another task store or a source
+of approval. See [Compaction](compaction.md#active-worker-continuity).
 
 ## Agent-facing tools
 

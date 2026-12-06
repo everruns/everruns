@@ -28,6 +28,10 @@ impl SessionService {
             .get_session(org_id, parent_id)
             .await?
             .ok_or_else(|| ResourceNotFoundError::new("Session"))?;
+        let helper_model_binding = parent_row
+            .helper_model_binding
+            .clone()
+            .map(|binding| binding.0);
         let parent = Self::row_to_session(parent_row, &caller.org_public_id, None);
 
         if !crate::domains::sessions::platform_chat_owner_matches_session(&self.db, caller, &parent)
@@ -155,6 +159,7 @@ impl SessionService {
                 // chat thread is still a chat thread.
                 parent.source,
                 req,
+                helper_model_binding,
             )
             .await?;
 
@@ -179,27 +184,40 @@ impl SessionService {
         child_session_id: SessionId,
         up_to_sequence: Option<i32>,
     ) -> Result<Option<i32>> {
-        let mut events = self
-            .db
-            .list_events(source_session_id, None, None, &[], &[], None, None)
-            .await?;
-        if let Some(cut) = up_to_sequence {
-            events.retain(|event| event.sequence <= cut);
-        }
-        events.sort_by_key(|event| event.sequence);
-        let fork_sequence = events.last().map(|event| event.sequence);
-        for event in events {
-            self.db
-                .create_event(CreateEventRow {
-                    session_id: child_session_id,
-                    event_type: event.event_type,
-                    ts: event.ts,
-                    context: event.context,
-                    data: event.data,
-                    metadata: event.metadata,
-                    tags: event.tags,
-                })
+        // Copy page by page (bounded by rows and stored bytes), so forking a
+        // large session never holds its whole history, and every event is
+        // copied rather than the first 10,000.
+        let mut page = crate::storage::ListEventsParams {
+            session_id: source_session_id,
+            after_sequence: Some(0),
+            before_sequence: up_to_sequence.map(|cut| cut.saturating_add(1)),
+            limit: Some(500),
+            ..Default::default()
+        };
+        let mut fork_sequence = None;
+        loop {
+            let (events, more) = self
+                .db
+                .list_events_advanced_page(&page, crate::services::event::EVENT_PAGE_MAX_BYTES)
                 .await?;
+            for event in events {
+                page.after_sequence = Some(event.sequence);
+                fork_sequence = Some(event.sequence);
+                self.db
+                    .create_event(CreateEventRow {
+                        session_id: child_session_id,
+                        event_type: event.event_type,
+                        ts: event.ts,
+                        context: event.context,
+                        data: event.data,
+                        metadata: event.metadata,
+                        tags: event.tags,
+                    })
+                    .await?;
+            }
+            if !more {
+                break;
+            }
         }
         Ok(fork_sequence)
     }

@@ -23,6 +23,7 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: true },
   transpilePackages: [
     "@everruns/generative-ui",
+    "@everruns/workspace-ui",
     "@rjsf/core",
     "@rjsf/utils",
     "@rjsf/validator-ajv8",
@@ -30,6 +31,8 @@ const nextConfig: NextConfig = {
   ],
   async redirects() {
     return [
+      // Retired entry points redirect before layouts can stream a successful response.
+      { source: "/knowledge-indexes", destination: "/knowledge", permanent: true },
       {
         source: "/agents/:agentId/endpoints/:path*",
         destination: "/agents/:agentId/channels/:path*",

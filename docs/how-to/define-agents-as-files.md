@@ -67,19 +67,18 @@ TOML, YAML and JSON share one schema. Capability strings select default config;
 ## Agents it hands work to
 
 An agent can hand work to other agents. Put the agents it brings along under
-`.agents/agents/`, as a folder each (with its own `agent.toml`) or as one
+`team/`, as a folder each (with its own `agent.toml`) or as one
 Markdown file each. List agents that live elsewhere by name in `members`:
 
 ```text
 factory/
 ├── agent.toml
 ├── instructions.md
-└── .agents/
-    └── agents/
-        ├── implement/
-        │   ├── agent.toml
-        │   └── instructions.md
-        └── triage.md
+└── team/
+    ├── implement/
+    │   ├── agent.toml
+    │   └── instructions.md
+    └── triage.md
 ```
 
 ```toml
@@ -100,18 +99,72 @@ Reproduce the problem and write its scope.
 - Each agent is shown to the one handing it work by its `name` and
   `description`, so say in the description when to use it.
 - Agents nest one level, at most 32 per agent, with distinct names.
-- `members = []` turns off discovery of `.agents/agents/`.
+- `members = []` turns off discovery of `team/`.
 - In text formats, bundled agents are inlined under `agents`.
 
 On the Platform, import creates the bundled agents as **Created here** under
 this agent and links `members` to existing agents with those names. ZIP export
-bundles every direct team agent under `.agents/agents/`, including linked
+bundles every direct team agent under `team/`, including linked
 agents, so the ZIP can be imported into a fresh organization. These snapshots
 become created children there; credentials and GitHub connections are not copied.
 Text and GitHub source exports retain linked names. Agents with nested teams
 cannot be bundled under the one-level package format. The Framework builds
 bundled agents with the lead's
 providers and asks you to add linked ones with `AgentBuilder::spawns` (or `threads_with` when the package has Threads).
+
+## Triggers
+
+Schedules and event triggers are part of the definition too. Each has a name,
+a type (`schedule`, `webhook`, `github` or `mcp_event`) and the same settings as
+the trigger API:
+
+```toml
+[channels.slack]
+type = "slack"
+
+[triggers.daily-report]
+type = "schedule"
+channel = "slack"
+
+[triggers.daily-report.config]
+cron_expression = "0 0 18 * * * *"
+timezone = "America/Chicago"
+message = "Post today's report."
+```
+
+- Triggers are enabled unless `enabled = false`.
+- `channel` names a channel of this package that the trigger posts in. The exact
+  conversation (for example a Slack channel ID) stays with the destination, like
+  channel credentials, so a new trigger with a channel starts disabled until you
+  pick its conversation.
+- Webhook tokens and auth never appear in a package. Import gives a new webhook
+  trigger a fresh token.
+- `everruns agents triggers create --name daily-report` names a trigger; sync
+  uses the name to find it again.
+
+## Requirements
+
+`[requires]` lists what the destination organization must provide. Export
+writes it from the agent's configuration, and validate and import report each
+item as `met` or `missing` without refusing the package:
+
+```toml
+[requires]
+providers = ["openrouter"]
+channels = ["slack"]          # channels that need credentials at the destination
+secrets = ["TRACKER_TOKEN"]   # reported as unchecked: values stay private
+
+[[requires.connections]]
+provider = "daytona"
+name = "Daytona"
+
+[requires.github.permissions]
+actions = "write"
+contents = "write"
+```
+
+When the package's Sandbox connection ID does not exist at the destination,
+import uses the organization's connection with the same provider and name.
 
 ## Paths, environments and session files
 
@@ -284,6 +337,13 @@ side. Two-way sync requires **Contents: Read and write** in the GitHub App setti
 the installation must accept the updated permissions. Existing read-only bindings
 stay read-only until you change the sync direction and review the source again.
 
+Two-way sync can also start from the Everruns side. Select a folder that does not
+exist on the branch yet, or an empty repository: the preview says there is nothing
+to pull, and enabling sync commits the Agent's current package there (manifest,
+`instructions.md` and assets) before following the branch as usual. An empty
+repository starts on its default branch. Sync never writes into a folder that
+already holds files, and pull mode needs a package to read.
+
 In two-way mode, saved edits are queued and committed directly to the selected
 branch. Branch protection still applies: a branch that requires pull requests will
 reject direct updates, retain local edits and show an error. Use a branch that
@@ -296,8 +356,11 @@ or disconnect to keep local edits without publishing them.
 Write-back preserves the selected manifest format, instruction-file location and
 existing asset paths. New assets can be inline. Editing a manifest may normalize
 its formatting and comments. Unrelated repository files remain untouched. Source
-sync cannot change GitHub workflows. Credentials, unnamed destination channels and
-channel publication remain local. Sync follows the existing Agent Files lifecycle
+sync cannot change GitHub workflows. Two-way sync carries every channel and
+trigger: one created in Everruns joins the package under a name taken from its
+type (`slack`, `slack-2`, `schedule`). A trigger removed from the repository is
+archived; a channel removed there keeps running in Everruns but leaves the
+package. Credentials, trigger conversations and channel publication remain local. Sync follows the existing Agent Files lifecycle
 and never rewrites existing session files. Export and copy remain available.
 **Disconnect** retains your current definition and stops new sync attempts; a
 GitHub write already in flight may still complete.

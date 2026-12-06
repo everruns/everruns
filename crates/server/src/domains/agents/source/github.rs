@@ -202,6 +202,32 @@ async fn descend(
     Ok(current)
 }
 
+/// Whether `path` names nothing yet below `root`, so a first publication cannot
+/// overwrite or merge into existing files. The repository root is never free:
+/// a non-empty repository already holds files there.
+pub(super) async fn path_free(
+    ctx: &Ctx,
+    repo: &str,
+    mut current: String,
+    path: &str,
+    token: &str,
+) -> Result<bool, CommandError> {
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return Ok(false);
+    }
+    for part in parts {
+        let entries = tree(ctx, repo, &current, false, token).await?;
+        match entries.iter().find(|v| v["path"].as_str() == Some(part)) {
+            None => return Ok(true),
+            Some(entry) if entry["type"] == "tree" => current = sha(entry)?,
+            // A file, symlink or submodule occupies the name.
+            Some(_) => return Ok(false),
+        }
+    }
+    Ok(false)
+}
+
 pub(super) async fn browse(
     ctx: &Ctx,
     location: &SourceLocation,

@@ -264,7 +264,7 @@ sites build and deploy independently and no request passes through both.
    only to URLs it generates, so content keeps site-root links (`/framework/`)
    and `plugins/rehype-base-links.ts` prefixes them at build time; components
    use `src/lib/site.ts` helpers, never a hard-coded `/...` path
-2. `scripts/stage-worker-assets.mjs` copies `dist/` to `dist-worker/docs/`,
+2. `apps/docs/scripts/stage-worker-assets.mjs` copies `dist/` to `dist-worker/docs/`,
    because the asset server answers by public path, and turns every
    `redirects` entry into a real 301 in `_redirects`
 3. The Worker negotiates content like the landing site: `Accept:

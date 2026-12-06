@@ -87,6 +87,35 @@ async fn a_cancel_reaches_a_turn_on_an_executor() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn current_turn_cancel_uses_the_shards_open_input() {
+    let mut fleet = Fleet::start().await;
+    fleet.executor(1);
+    let session = fleet.create("cancel-slow").await;
+    fleet.say(&session, "go").await;
+    let holder = fleet.held(&session).await;
+    assert!(holder >= EXECUTOR_IDS, "held by an executor, not a node");
+    // A claimed epoch can precede TurnStarted. Cancel the active turn only
+    // after the shard has recorded which input it is running.
+    fleet
+        .until("the turn starts", || async {
+            types(&fleet.events(&session).await).contains(&"turn.started")
+        })
+        .await;
+    let reply = fleet
+        .post(
+            &format!("/v1/sessions/{session}/cancel"),
+            json!({ "command": uuid::Uuid::new_v4() }),
+        )
+        .await;
+    assert_eq!(reply["status"], "cancelled", "{reply}");
+    fleet.turns(&session, 1).await;
+    let events = fleet.events(&session).await;
+    let kinds = types(&events);
+    assert!(kinds.contains(&"turn.cancelled"), "{kinds:?}");
+    assert!(!kinds.contains(&"turn.completed"), "{kinds:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_killed_executors_turn_finishes_on_another() {
     let mut fleet = Fleet::start().await;
     fleet.executor(1);
@@ -211,6 +240,67 @@ async fn raft_on_its_own_listener_takes_large_snapshot_chunks() {
         .unwrap();
     // Read in full and refused for its missing header, not for its size.
     assert_eq!(response.status().as_u16(), 400);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fleet_token_protects_shard_metrics_and_dedicated_raft_routes() {
+    let fleet = Fleet::start_isolated_with_token("fleet-secret").await;
+    let (_, addr) = fleet.addrs(0).into_iter().next().unwrap();
+    let raft = everruns_agentd::network::raft_addr(&addr, 1);
+    let anonymous = reqwest::Client::builder().no_proxy().build().unwrap();
+
+    for url in [
+        format!("http://{addr}/shard/stats"),
+        format!("http://{addr}/metrics"),
+    ] {
+        let response = anonymous.get(url).send().await.unwrap();
+        assert_eq!(response.status().as_u16(), 401);
+    }
+    assert_eq!(
+        anonymous
+            .post(format!("http://{raft}/raft/snapshot"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        401
+    );
+    // A freshly started node may answer 503 until its first catch-up check.
+    // The health route remains public once it is ready.
+    let health = format!("http://{addr}/health");
+    let ready_by = Instant::now() + Duration::from_secs(10);
+    loop {
+        let status = anonymous.get(&health).send().await.unwrap().status();
+        if status.as_u16() == 200 {
+            break;
+        }
+        assert!(Instant::now() < ready_by, "health stayed at {status}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        fleet
+            .http
+            .get(format!("http://{addr}/shard/stats"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        200
+    );
+    let response = fleet
+        .http
+        .post(format!("http://{raft}/raft/snapshot"))
+        .body(vec![0u8; 3 << 20])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status().as_u16(),
+        400,
+        "auth passed body validation"
+    );
 }
 
 /// Only the leader's "not found" is final. A follower answers from its own

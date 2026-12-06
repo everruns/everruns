@@ -69,6 +69,42 @@ struct PendingProviderOAuth {
     expires_at: i64,
     /// PKCE code verifier exchanged for the credential.
     code_verifier: String,
+    /// A bounded UI destination, bound to this flow rather than supplied by the callback.
+    #[serde(default)]
+    return_to: ProviderOAuthDestination,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+enum ProviderOAuthDestination {
+    #[default]
+    Providers,
+    Setup {
+        org_public_id: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderOAuthReturnTo {
+    Setup,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ProviderOAuthAuthorizeQuery {
+    pub return_to: Option<ProviderOAuthReturnTo>,
+}
+
+fn oauth_return_page(frontend_url: &str, destination: &ProviderOAuthDestination) -> String {
+    let frontend = frontend_url.trim_end_matches('/');
+    match destination {
+        ProviderOAuthDestination::Providers => format!("{frontend}/models?tab=providers"),
+        ProviderOAuthDestination::Setup { org_public_id } => {
+            format!(
+                "{frontend}/orgs/{}/setup",
+                urlencoding::encode(org_public_id)
+            )
+        }
+    }
 }
 
 /// How long a started connect flow stays valid (state cookie and payload).
@@ -97,6 +133,7 @@ pub(super) async fn oauth_authorize(
     State(state): State<AppState>,
     jar: CookieJar,
     Path(id): Path<String>,
+    Query(query): Query<ProviderOAuthAuthorizeQuery>,
 ) -> Result<(CookieJar, Redirect), (StatusCode, String)> {
     let caller = require_provider_manage(&state, &org)?;
     let (provider, oauth) = resolve_oauth_provider(&state, &caller, &id).await?;
@@ -126,6 +163,12 @@ pub(super) async fn oauth_authorize(
             .flatten(),
         expires_at: chrono::Utc::now().timestamp() + PROVIDER_OAUTH_STATE_TTL_MINUTES * 60,
         code_verifier,
+        return_to: match query.return_to {
+            Some(ProviderOAuthReturnTo::Setup) => ProviderOAuthDestination::Setup {
+                org_public_id: org.public_id.clone(),
+            },
+            None => ProviderOAuthDestination::Providers,
+        },
     };
     let cookie = Cookie::build((
         oauth_state_cookie_name(&id),
@@ -178,8 +221,8 @@ pub(super) async fn oauth_authorize(
 /// own: the signed state cookie set by `oauth_authorize` authenticates it (see
 /// [`PendingProviderOAuth`]). Validates that state, exchanges the authorization
 /// code for a credential, stores it on the provider (encrypted at rest), and
-/// always returns the browser to the providers page: `?connected=<driver>` on
-/// success, `?connect_error=<code>` otherwise.
+/// returns to the signed UI destination: `connected=<driver>` on success,
+/// `connect_error=<code>` otherwise. Invalid state returns to Providers.
 pub(super) async fn oauth_callback(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -196,16 +239,33 @@ pub(super) async fn oauth_callback(
             .http_only(true)
             .build(),
     );
-    let providers_page = format!(
-        "{}/models?tab=providers",
-        state.auth.config.frontend_url.trim_end_matches('/'),
+    let pending = validate_pending_oauth(
+        &jar,
+        &id,
+        query.state.as_deref(),
+        &state.auth.config.jwt.secret,
+        chrono::Utc::now().timestamp(),
+    )
+    .map_err(|_| OAuthCallbackFailure::new("expired", "invalid or expired OAuth state"));
+    let return_page = oauth_return_page(
+        &state.auth.config.frontend_url,
+        pending
+            .as_ref()
+            .map(|pending| &pending.return_to)
+            .unwrap_or(&ProviderOAuthDestination::Providers),
     );
-    match finish_oauth_callback(&state, &jar, &id, query).await {
+    let separator = if return_page.contains('?') { '&' } else { '?' };
+    let result = match pending {
+        Ok(pending) => finish_oauth_callback(&state, &id, pending, query).await,
+        Err(failure) => Err(failure),
+    };
+    match result {
         Ok(provider_type) => (
             clear_cookie,
             Redirect::to(&format!(
-                "{providers_page}&connected={}",
+                "{return_page}{separator}connected={}&connected_provider={}",
                 urlencoding::encode(provider_type.as_str()),
+                urlencoding::encode(&id),
             )),
         ),
         Err(failure) => {
@@ -216,7 +276,10 @@ pub(super) async fn oauth_callback(
             );
             (
                 clear_cookie,
-                Redirect::to(&format!("{providers_page}&connect_error={}", failure.code)),
+                Redirect::to(&format!(
+                    "{return_page}{separator}connect_error={}",
+                    failure.code
+                )),
             )
         }
     }
@@ -238,18 +301,10 @@ impl OAuthCallbackFailure {
 
 async fn finish_oauth_callback(
     state: &AppState,
-    jar: &CookieJar,
     id: &str,
+    pending: PendingProviderOAuth,
     query: ProviderOAuthCallbackQuery,
 ) -> Result<DriverId, OAuthCallbackFailure> {
-    let pending = validate_pending_oauth(
-        jar,
-        id,
-        query.state.as_deref(),
-        &state.auth.config.jwt.secret,
-        chrono::Utc::now().timestamp(),
-    )
-    .map_err(|_| OAuthCallbackFailure::new("expired", "invalid or expired OAuth state"))?;
     if query.error.is_some() {
         return Err(OAuthCallbackFailure::new(
             "provider_refused",
@@ -442,7 +497,11 @@ async fn exchange_openrouter_code(
             format!("Token endpoint blocked: {e}"),
         )
     })?;
-    let response = reqwest::Client::new()
+    let response = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default()
         .post(token_url)
         .json(&serde_json::json!({
             "code": code,
@@ -457,7 +516,7 @@ async fn exchange_openrouter_code(
         })?;
     if !response.status().is_success() {
         let status = response.status();
-        let body = response.text().await.unwrap_or_default();
+        let body = everruns_contracts::http_body::error_text(response).await;
         tracing::error!(%status, body_len = body.len(), "OAuth token exchange returned error");
         return Err((StatusCode::BAD_GATEWAY, "Token exchange failed".to_string()));
     }
@@ -624,6 +683,7 @@ mod oauth_tests {
             user_id: Some(uuid::Uuid::nil()),
             expires_at: NOW + 600,
             code_verifier: "verifier".to_string(),
+            return_to: ProviderOAuthDestination::Providers,
         }
     }
 
@@ -886,6 +946,76 @@ mod oauth_tests {
             location.ends_with("connect_error=provider_refused"),
             "{location}"
         );
+    }
+
+    #[test]
+    fn authorize_return_destination_is_bounded() {
+        assert!(
+            serde_json::from_str::<ProviderOAuthAuthorizeQuery>(
+                r#"{"return_to":"https://attacker.example"}"#,
+            )
+            .is_err()
+        );
+        assert!(matches!(
+            serde_json::from_str::<ProviderOAuthAuthorizeQuery>(r#"{"return_to":"setup"}"#)
+                .unwrap()
+                .return_to,
+            Some(ProviderOAuthReturnTo::Setup)
+        ));
+    }
+
+    #[test]
+    fn existing_pending_flows_keep_the_providers_destination() {
+        let mut value = serde_json::to_value(sample_pending()).unwrap();
+        value.as_object_mut().unwrap().remove("return_to");
+        let pending: PendingProviderOAuth = serde_json::from_value(value).unwrap();
+        assert!(matches!(
+            pending.return_to,
+            ProviderOAuthDestination::Providers
+        ));
+    }
+
+    #[tokio::test]
+    async fn cancelled_setup_connection_returns_to_the_signed_organization() {
+        let pending = PendingProviderOAuth {
+            return_to: ProviderOAuthDestination::Setup {
+                org_public_id: "org_setup".into(),
+            },
+            ..live_pending()
+        };
+        let location = callback_location(
+            callback_state(AuthMode::Admin),
+            jar_with_pending(&pending),
+            ProviderOAuthCallbackQuery {
+                code: None,
+                state: Some("csrf-token".into()),
+                error: Some("access_denied".into()),
+            },
+        )
+        .await;
+        assert!(location.ends_with("/orgs/org_setup/setup?connect_error=provider_refused"));
+    }
+
+    #[tokio::test]
+    async fn expired_setup_connection_uses_the_safe_fallback_destination() {
+        let pending = PendingProviderOAuth {
+            return_to: ProviderOAuthDestination::Setup {
+                org_public_id: "org_setup".into(),
+            },
+            expires_at: chrono::Utc::now().timestamp() - 1,
+            ..live_pending()
+        };
+        let location = callback_location(
+            callback_state(AuthMode::Admin),
+            jar_with_pending(&pending),
+            ProviderOAuthCallbackQuery {
+                code: None,
+                state: Some("csrf-token".into()),
+                error: Some("access_denied".into()),
+            },
+        )
+        .await;
+        assert!(location.ends_with("/models?tab=providers&connect_error=expired"));
     }
 
     // With a valid signed state and no session, the callback acts as the admin

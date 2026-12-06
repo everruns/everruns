@@ -279,6 +279,21 @@ impl SlackHostDriver {
         inbound.message_metadata = slack_message_metadata(&self.context, &self.channel, &event)
             .into_iter()
             .collect();
+        if let Some(edit_id) = raw_event["slack_edit_event_id"].as_str() {
+            // Keep the original Slack timestamp for routing/correlation, but
+            // admit each revision once instead of deduplicating it as the post.
+            inbound.dedup_key.push_str(&format!(":edit:{edit_id}"));
+            inbound.text = format!(
+                "[Edited Slack message: this replaces the earlier text of this message.]\n{}",
+                inbound.text
+            );
+            inbound
+                .message_metadata
+                .insert("slack_edited".into(), json!(true));
+            inbound
+                .message_metadata
+                .insert("slack_edit_event_id".into(), json!(edit_id));
+        }
         if let Some(ts) = &event.ts {
             // A reaction on this message names it the same way.
             inbound.message_metadata.insert(
@@ -449,7 +464,8 @@ impl ChannelDriver for SlackHostDriver {
         let Some(normalized) = ingress.ingress.events.drain(..).next() else {
             return Ok(Inbound::Ignore);
         };
-        let Some((raw, event)) = super::provider::policy_event(normalized.kind, &ingress.context)
+        let Some((raw, event)) =
+            super::provider::policy_event(normalized.kind, &normalized.id, &ingress.context)
         else {
             return Ok(Inbound::Ignore);
         };
@@ -708,7 +724,17 @@ impl TurnDeliveryPlanner for SlackTurnPlanner {
             Some(agent) => self.acknowledges(agent).await,
             None => false,
         };
+        let agent_id = row.as_ref().and_then(|row| row.agent_id);
         let hints = row.and_then(|row| row.hints);
+        let frontend_url = self.state.frontend_url.trim_end_matches('/');
+        let sign_ins = (!frontend_url.is_empty()).then(|| {
+            crate::channels::slack::delivery::turn_adapter::SlackSignIns {
+                db: self.state.db.clone(),
+                org_id: self.org_id,
+                frontend_url: frontend_url.to_string(),
+                agent_id,
+            }
+        });
         let adapter = Arc::new(SlackTurnAdapter {
             inner: self.state.delivery_adapter.clone(),
             approval_cards: approvals_enabled(hints.as_ref()),
@@ -721,6 +747,7 @@ impl TurnDeliveryPlanner for SlackTurnPlanner {
                     session_link: session.and_then(|session| self.state.session_link(session)),
                 }
             }),
+            sign_ins,
         });
         let mut options = slack_turn_options(
             surface,

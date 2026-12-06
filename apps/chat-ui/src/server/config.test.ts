@@ -58,9 +58,11 @@ test("preserved Host selects the channel behind a proxy listener", () => {
   assert.equal(safeMutation(request), true);
 });
 
-test("Application stable names stay within one hostname and never select the broker", async () => {
+test("Application default addresses and aliases stay within one hostname and never select the broker", async () => {
   const { runtimePath } = await import("./config");
   assert.equal(hostLabel("content-studio.apps.example.com", "apps.example.com"), "content-studio");
+  const generated = `${"a".repeat(48)}-f19a02bc34de`;
+  assert.equal(hostLabel(`${generated}.apps.example.com`, "apps.example.com"), generated);
   for (const label of [
     "login",
     "two.labels",
@@ -68,7 +70,7 @@ test("Application stable names stay within one hostname and never select the bro
     "studio-",
     "studio/path",
     "ab",
-    "a".repeat(49),
+    "a".repeat(64),
   ]) {
     assert.equal(hostLabel(`${label}.apps.example.com`, "apps.example.com"), null);
   }

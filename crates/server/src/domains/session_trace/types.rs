@@ -496,6 +496,22 @@ pub struct TraceRequestPage {
     pub native_request: Option<serde_json::Value>,
 }
 
+/// What one model call was sent, from its `llm.generation` event: the
+/// prompt the session's request store keeps apart from the event.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceGenerationRequest {
+    /// Messages sent, system prompt included, in their publishable form.
+    #[schema(value_type = Vec<Object>)]
+    pub messages: Vec<serde_json::Value>,
+    /// Tools offered in the call.
+    #[schema(value_type = Vec<Object>)]
+    pub tools: Vec<serde_json::Value>,
+    /// The request body as the driver sent it to the provider, with inline
+    /// media and reasoning replay state replaced; absent when the driver
+    /// does not capture it.
+    pub request_body: Option<serde_json::Value>,
+}
+
 /// An event in the session log.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct TraceEventRef {

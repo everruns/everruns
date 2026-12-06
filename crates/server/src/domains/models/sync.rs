@@ -465,16 +465,17 @@ fn listed_under_any_spelling(
         .is_some_and(|identity| listed_identities.contains(&identity))
 }
 
-/// The registry's decision models for a provider type, as the model id stored
-/// for that provider. Decision vendors publish no catalog that covers pinned
-/// versions (TypeSafe lists only aliases), so the registry is what makes them
-/// available everywhere a key is set.
-pub(crate) fn registry_decision_models(
+/// Offline catalog entries for drivers without live discovery. This includes
+/// pinned decision models and Bedrock's curated Ergo profile.
+pub(crate) fn registry_models_without_discovery(
     provider_type: &str,
 ) -> Vec<everruns_contracts::model_profile_data::ModelProfileEntry> {
     everruns_contracts::model_profile_data::profile_entries_for_provider(provider_type)
         .into_iter()
-        .filter(|entry| entry.service == everruns_contracts::ServiceKind::Decisions)
+        .filter(|entry| {
+            entry.service == everruns_contracts::ServiceKind::Decisions
+                || provider_type == "bedrock"
+        })
         .map(|mut entry| {
             if provider_type == "openrouter" {
                 entry.model_id =
@@ -482,13 +483,20 @@ pub(crate) fn registry_decision_models(
                         &entry.model_id,
                     )
                     .to_owned();
+            } else if provider_type == "bedrock" {
+                entry.model_id = everruns_contracts::model_profile_data::provider_model_id(
+                    provider_type,
+                    &entry.key,
+                )
+                .unwrap_or(&entry.model_id)
+                .to_owned();
             }
             entry
         })
         .collect()
 }
 
-/// Add the registry's decision models a provider lacks, disabled, as
+/// Add the registry's offline models a provider lacks, disabled, as
 /// `predefined` rows. Returns how many were added. `exists(model_id,
 /// profile_key)` matches by profile too, so a row saved under an older
 /// spelling (`jev-latest` before OpenRouter's `~typesafe/jev-latest`) counts.
@@ -503,7 +511,7 @@ pub(crate) async fn seed_registry_models(
     exists: impl Fn(&str, &str) -> bool,
 ) -> Result<usize> {
     let mut added = 0;
-    for entry in registry_decision_models(&provider_row.provider_type) {
+    for entry in registry_models_without_discovery(&provider_row.provider_type) {
         if exists(&entry.model_id, &entry.key) {
             continue;
         }
@@ -515,7 +523,7 @@ pub(crate) async fn seed_registry_models(
                     provider_id: provider_row.id,
                     model_id: entry.model_id,
                     display_name: entry.profile.name,
-                    capabilities: vec!["decisions".into()],
+                    capabilities: vec![entry.service.to_string()],
                     enabled: false,
                     is_favorite: false,
                     source: "predefined".into(),
@@ -529,7 +537,7 @@ pub(crate) async fn seed_registry_models(
                 provider_id = %provider_row.id,
                 model_id,
                 %error,
-                "Registry decision model not added (likely added concurrently)"
+                "Registry model not added (likely added concurrently)"
             ),
         }
     }
@@ -540,6 +548,15 @@ pub(crate) async fn seed_registry_models(
 mod tests {
     use super::*;
     use crate::storage::{CreateOrganizationRow, CreateProviderRow};
+
+    #[test]
+    fn bedrock_offline_catalog_uses_callable_ergo_profile() {
+        let entries = registry_models_without_discovery("bedrock");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].model_id, "global.amazon.ergo-1.0");
+        assert_eq!(entries[0].key, "amazon/ergo-1.0");
+        assert_eq!(entries[0].service, everruns_contracts::ServiceKind::Chat);
+    }
 
     #[test]
     fn test_sync_result_success_serialization() {

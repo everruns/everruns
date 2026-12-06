@@ -65,6 +65,8 @@ import { cn } from "@/lib/utils";
 import { AgentRow } from "./agent-row";
 import { ChannelRow } from "./channel-row";
 import { NeedsAttention } from "./needs-attention";
+import { useWarningDismissals } from "@/hooks/use-warning-dismissals";
+import { warningIsDismissed } from "@/lib/warning-dismissals";
 
 type View = "agents" | "channels";
 type ChannelTab = "all" | ChannelState | "public";
@@ -129,7 +131,8 @@ export function AgentsHome() {
     [activity],
   );
 
-  const attention = useMemo(
+  const warnings = useWarningDismissals();
+  const allAttention = useMemo(
     () =>
       attentionItems({
         agents: agents ?? [],
@@ -145,6 +148,15 @@ export function AgentsHome() {
         activity: activity ? activityById : undefined,
       }),
     [agents, channels, healthIssues, models, examples, activity, activityById],
+  );
+  const attention = useMemo(
+    () =>
+      allAttention.filter(
+        (item) =>
+          !warningIsDismissed(item, warnings.keys) &&
+          (!warnings.isLoading || item.severity !== "warning"),
+      ),
+    [allAttention, warnings.keys, warnings.isLoading],
   );
   const attentionByAgent = useMemo(() => {
     const map = new Map<string, AttentionItem[]>();
@@ -320,11 +332,15 @@ export function AgentsHome() {
           agents={agents ?? []}
           capabilities={allCapabilities ?? []}
           onClose={() => setImportFile(null)}
-          onImported={(agent) => router.push(`/agents/${agent.id}`)}
+          onImported={(agent) =>
+            router.push(
+              `/agents/${agent.id}${agent.tags?.includes("setup:pending") ? "/setup" : ""}`,
+            )
+          }
         />
       )}
 
-      <NeedsAttention items={attention} canManage={canManage} />
+      <NeedsAttention items={allAttention} canManage={canManage} />
 
       {onlyBuiltInAgents && (
         <div className="flex flex-wrap items-center justify-between gap-3 border bg-card p-4">
@@ -587,7 +603,11 @@ function FreshOrganization() {
     setAdopting(name);
     try {
       const agent = await importExample.mutateAsync(name);
-      router.push(importedExampleLanding(examples, name, agent.id));
+      router.push(
+        agent.tags?.includes("setup:pending")
+          ? `/agents/${agent.id}/setup`
+          : importedExampleLanding(examples, name, agent.id),
+      );
     } finally {
       setAdopting(null);
     }

@@ -175,18 +175,21 @@ impl Command for CreateSession {
         // A spawned subagent: resolve the helper key it asked for (`same`
         // copies the person's explicit parent model). Hand-offs send none and
         // keep the member agent's own model.
+        let mut helper_model_binding = None;
         if req.model_id.is_none()
             && let Some(helper) = req.helper_model.clone()
             && let Some(parent_id) = req.parent_session_id
             && let Some(parent) = ctx.db.get_session(ctx.org_id(), parent_id).await?
-        {
-            req.model_id = crate::domains::model_presets::helper::resolve(
+            && let Some((id, binding)) = crate::domains::model_presets::helper::resolve_bound(
                 &ctx.db,
                 ctx.org_id(),
                 &parent,
                 &helper,
             )
-            .await?;
+            .await?
+        {
+            req.model_id = Some(id);
+            helper_model_binding = Some(binding);
         }
 
         if let Some(model_id) = req.model_id {
@@ -265,13 +268,14 @@ impl Command for CreateSession {
         }
         starter::mark_platform_chat_starter(&mut req, &harness.name, is_platform_chat)?;
         q::session_service(ctx)?
-            .create(
+            .create_bound(
                 &ctx.caller,
                 harness_id.uuid(),
                 agent_internal_id,
                 agent_public_id,
                 source,
                 req,
+                helper_model_binding,
             )
             .await
             .map_err(starter::classify_create_session_error)

@@ -31,29 +31,18 @@ fn health_reads_liveness_and_readiness() {
 }
 
 #[test]
-fn a_reinstall_after_uninstall_keeps_the_data_plane_it_ran() {
-    use docker::DataPlaneChoice::{V1, V2};
-    let record = |plane: Option<&str>| Record {
-        context: "kind-kind".into(),
-        namespace: "ns".into(),
-        release: "demo".into(),
-        chart: CHART_OCI.into(),
-        port: DEFAULT_PORT,
-        auth: None,
-        admin_email: None,
-        bundled_postgres: true,
-        data_plane: plane.map(str::to_string),
-    };
-    let v1 = record(Some("v1"));
-    // Uninstalled: no release values, the record brings v1 back.
-    assert_eq!(data_plane_choice(None, None, Some(&v1)), Some(V1));
-    // The flag wins over both.
-    assert_eq!(data_plane_choice(Some(V2), Some(V1), Some(&v1)), Some(V2));
-    // A live release keeps its own value; nothing to set.
-    assert_eq!(data_plane_choice(None, Some(V1), Some(&v1)), None);
-    // Nothing remembered: the chart default.
-    assert_eq!(data_plane_choice(None, None, Some(&record(None))), None);
-    assert_eq!(data_plane_choice(None, None, None), None);
+fn a_record_from_an_older_cli_still_loads() {
+    let record: Record = serde_json::from_str(
+        r#"{"context":"kind-kind","namespace":"ns","release":"demo","chart":"c","port":9300,"data_plane":"v1"}"#,
+    )
+    .unwrap();
+    assert_eq!(record.release, "demo");
+}
+
+#[test]
+fn up_refuses_data_plane_v1() {
+    assert!(docker::check_data_plane_flag(Some("v1")).is_err());
+    assert!(docker::check_data_plane_flag(Some("v2")).is_ok());
 }
 
 #[test]
@@ -153,7 +142,7 @@ fn the_generated_secret_unless_one_is_managed() {
 fn every_offered_provider_reaches_the_server() {
     let chart = concat!(env!("CARGO_MANIFEST_DIR"), "/../../charts/everruns");
     let read = |f: &str| std::fs::read_to_string(format!("{chart}/{f}")).unwrap();
-    let values: serde_yaml::Value = serde_yaml::from_str(&read("values.yaml")).unwrap();
+    let values: serde_json::Value = serde_saphyr::from_str(&read("values.yaml")).unwrap();
     let secrets = read("templates/secrets.yaml");
     let server = read("templates/server.yaml");
     for provider in LlmProvider::ALL {

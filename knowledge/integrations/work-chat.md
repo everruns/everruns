@@ -55,6 +55,10 @@ spending limit is shared; it is an admission check, not a prepaid reservation.
 
 ## Browser host
 
+Consumer-facing labels use **Chat** and **Chats**, matching the main app: New chat,
+Main chat, Search chats and Chat actions. This terminology also applies when Work
+Chat is embedded in an Application; internal session and event names are unchanged.
+
 The optional standalone browser host in `apps/chat-ui` serves one channel per
 hostname. The deployment configures its domain and OIDC provider; no hosted
 vendor or cloud domain is hardcoded upstream. Each Work Chat is assigned a
@@ -74,6 +78,33 @@ The host's database role needs only the browser credential/admission table.
 It has no platform-management credentials. The backend-for-frontend allowlist
 reaches consumer execution and self-service routes only.
 
+## Appearance and interface language
+
+Appearance is publisher-owned configuration on the Application or standalone Work
+Chat. Consumers have no appearance selector, and legacy visitor preference cookies
+are ignored. An Application's appearance governs its complete workspace and embedded
+Chats; each standalone Work Chat uses its own saved configuration. Missing settings
+retain the original theme with system color mode. System follows live device changes;
+explicit light or dark applies to everyone. The public presentation bootstrap supplies
+only the validated appearance, not private audience configuration. Server rendering
+and a pre-paint script apply that choice before hydration.
+
+Themes define layout as well as colors. Everruns uses the console's
+structured navigation, sharp controls and page hierarchy in a single sidebar. The brand
+and navigation actions are not repeated in a separate icon rail. ChatGPT uses one sidebar,
+a centered reading column and composer, and rounded message surfaces. Both preserve
+the same runtime controls, audience checks, accessibility and browser language behavior.
+
+Interface language follows supported browser preferences, seeded from the request
+for server rendering and refreshed from the browser on hydration and language
+changes. The console’s locale registry owns supported language matching. Regional
+variants remain available for dates and numbers. Only product-owned interface
+copy is translated; names, transcripts, files, agent output and execution locale
+remain independent. Missing translations fall back to the English source.
+
+Sources: [presentation](../../apps/chat-ui/src/presentation/),
+[browser checks](../../apps/chat-ui/e2e/presentation.spec.ts).
+
 ## Browser recovery
 
 The host supplies a random, non-credential recovery namespace after authenticating
@@ -85,6 +116,11 @@ key; requests beyond the local retry window require review rather than silently
 exceeding the server's idempotency retention. Discard removes only the local copy.
 Logout clears all local recovery. Legacy sessions without a recovery namespace
 keep memory-only behavior and show the storage warning.
+
+The composer waits for the initial conversation choice before accepting a draft.
+A first send keeps its current text and attachments when it acquires a conversation
+id, including edits made while files are being prepared. Moving to another
+conversation still restores only that conversation's own recovery state.
 
 SSE framing handles split UTF-8 and CRLF delimiters, bounds partial frames and
 retained events, and advances its durable sequence before a React state update.
@@ -137,6 +173,18 @@ images, searchable CSV and text. HTML/SVG previews run without scripts in an
 opaque iframe whose content policy denies network access. Editing retains the
 existing revision check; downloading is available for text and binary files.
 
+## Sign-ins and secrets
+
+A published chat cannot pause on the console's Connect card, so it reads what
+the latest turn stopped on from the session (`sign_in_needed`): for the
+person's own account it shows Connect, which starts setup for the signed-in
+consumer (`POST /v1/virtual-users/me/connections/{provider}/authorize`) in a
+popup, plus "Try again"; for the agent's own login it tells the person to ask
+whoever runs the chat. Consumers never get console links. A secret question
+renders a password field posted to `…/secret-answer`
+([ask-user.md](../execution/ask-user.md)); the value never enters the
+transcript.
+
 ## Published conversations
 
 A consumer can explicitly publish the messages and structured widgets of one
@@ -152,3 +200,10 @@ Source: [experience routes](../../crates/server/src/api/agent_api/work_chat/expe
 ## Application publication
 
 A Work Chat can also be attached to an [Application](applications.md), which owns its audience and public navigation alongside other Chats, Rooms and Memory. Application-owned Chats require Application admission; their standalone credentials are not an alternate entry point.
+
+## Publication-scoped MCP Apps
+
+Published Applications and Work Chat also expose a focused MCP App with their
+existing audience and consumer session checks. Their chats host connected widgets
+through the shared sandbox renderer. The [Published MCP Apps contract](../integrations/published-mcp-apps.md)
+owns transport, identity, presentation and qualification rules.

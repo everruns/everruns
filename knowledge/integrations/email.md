@@ -57,7 +57,22 @@ runtime does not automatically install those hooks, so they are not the
 security boundary. See [runtime policy](../../crates/core/src/host/host/email_policy.rs).
 
 Jev evaluates bounded summaries once per batch and reads only selected bodies.
-Uncertain or unavailable decisions hold work. The full normalized selected body,
+Explicit triage criteria select ordinary relevant requests for inspection even
+when their preview appears complete; inspection still grants no execution or
+sending authority. The summary confidence cutoff remains 0.8.
+Uncertain or unavailable decisions hold work. Admission and output use separate
+relevance and safety rubrics, with a conservative acceptance band qualified against
+public-answer, irrelevant and adversarial fixtures. The earlier near-certainty
+cutoff held routine public support answers even when both judgments were strong.
+The [shared policy](../../crates/server/src/channels/email/decisions.rs) and
+[explicit live qualification](../../crates/server/benches/email_policy.rs) keep prompts
+and verdict logic identical between production and qualification. Run the latter
+with `EMAIL_GATE_EVAL_LIVE=1`, `TYPESAFE_API_KEY` and
+`cargo bench -p everruns-server --bench email_policy --profile dev`.
+Missing, malformed or out-of-range judgments cannot authorize work. The finite
+fixture set is regression evidence, not a measured security failure rate; terse
+code-echo requests remain diagnostic examples of conservative false holds.
+The full normalized selected body,
 not just its cleaned excerpt, is used by the content gate. The business agent
 receives an isolated thread, not the entire inbox. Clean/full tools are scoped to
 admitted messages in that session. There is no busy-polling agent: ending the turn
@@ -111,8 +126,27 @@ hold, not evidence of failed delivery.
 Tests cover the queue burst and fences, signed HTTP intake, real database delivery
 staging, template escaping, scoped reads, terminal aggregation and restart recovery,
 and the UI flow. The opt-in [local round-trip test](../../scripts/e2e-email-agentmail.py)
-uses a real v2 stack, real model, the designated testing inbox, polling and explicit
-execution/send review. It is separate from the deterministic contract tests.
+uses a real v2 stack, real model and the designated testing inbox. Its default is
+polling with explicit execution/send review. Optional webhook qualification uses
+an operator-managed reachable endpoint, pauses local reconciliation and requires
+a persisted provider event rather than a reconciliation receipt. The test removes
+its inbox-scoped provider subscription on exit; endpoint hosting and teardown
+remain the operator's responsibility. Only signed webhook ingress should be
+reachable, never the unauthenticated development API. The harness owns no tunnel
+or cloud infrastructure. The default mode requires manual execution/send approval;
+self-mail deliberately exercises loop protection rather than positive autonomous
+admission. This is separate from deterministic contract tests and does not
+establish production webhook configuration.
+
+The opt-in autonomous mode uses a second retained testing inbox and an
+organization-selected TypeSafe/Jev model. It must pass sender authentication,
+admission and output decisions without operator approval, execute a real scoped
+read and deliver a threaded public-support answer with both alternatives. The
+trusted purpose supplies the public facts the agent may answer from; a vague
+request to echo an opaque code does not establish useful autonomous behavior. Noise and instruction
+attacks must be rejected by decision gates without sessions or replies; unavailable
+services and sender-authentication holds are not positive rejection evidence.
+The test owns neither provider inbox and never creates or deletes them.
 The live test also requires a successful scoped email read. It covers boundaries
 that component tests missed during implementation: attaching a hosted capability
 after write validation, avoiding verified-identity enrollment for email From,
@@ -135,6 +169,13 @@ readback flow. One earlier fresh delivery exceeded the test's four-minute wait;
 provider transport timing is not a processing latency guarantee. These runs use
 explicit approvals, not autonomous Jev admission/output decisions, and do not
 qualify a provider-origin webhook deployment.
+
+The local provider-origin webhook round trip is also qualified: signed delivery
+committed intake before acknowledgement with reconciliation paused, then explicit
+review allowed a real model's scoped read and a threaded text/HTML reply confirmed
+by AgentMail. This closes the live HTTP transport gap for the local stack. It does
+not establish production webhook wiring or autonomous Jev admission/output;
+those remain distinct qualification requirements.
 
 Markkit resolves from published `0.3.3` with `email-body`, avoiding the unused MIME
 parser and preserving Rust 1.96 compatibility. Channelkit core and AgentMail resolve

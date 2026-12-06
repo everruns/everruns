@@ -8,10 +8,24 @@
 
 pub mod a2a;
 pub mod ag_ui;
+pub mod discord;
 pub mod email;
 pub mod fcp;
 pub mod host;
 pub mod poppy;
 pub mod public_chat;
 pub mod slack;
+pub(crate) mod socket_transport;
 pub mod voice;
+
+/// Start provider sockets alongside the shared host. Keep their lifecycle
+/// composition with channel plumbing rather than growing the app builder.
+pub(crate) fn spawn_gateways(
+    supervisor: &mut crate::background::supervised_task::TaskSupervisor,
+    state: slack::events::SlackState,
+) {
+    slack::socket_mode::spawn(supervisor, state.clone());
+    if let Some(channels) = state.channels {
+        discord::spawn(supervisor, state.db, state.encryption, channels);
+    }
+}

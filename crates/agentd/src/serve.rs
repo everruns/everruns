@@ -27,9 +27,10 @@
 //! - Without `--dev` an install refuses to start with no credential: no
 //!   anonymous mode outside loopback. `--dev` refuses any address but
 //!   loopback.
-//! - Environment model keys are off unless `--env-secrets`: then each
-//!   provider key found in the environment is pushed as an install secret
-//!   bound to its provider, read by the executor at the turn.
+//! - `--dev` enables environment model keys by default; other installs need
+//!   `--env-secrets`. `--env-secrets=false` turns them off explicitly. Each
+//!   detected provider key is pushed as an install secret bound to its
+//!   provider, read by the executor at the turn.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -53,6 +54,7 @@ pub struct ServeConfig {
     pub group_label: Option<String>,
     pub dev: bool,
     pub env_secrets: bool,
+    pub allow_secret_resolver: bool,
     pub auth: Auth,
     /// Turns run at once.
     pub slots: usize,
@@ -74,21 +76,33 @@ pub const ENV_PROVIDERS: &[(&str, &str)] = &[
 pub struct Served {
     pub addr: SocketAddr,
     pub install: Arc<Install>,
+    executor: Arc<crate::executor::Executor>,
     tasks: Vec<tokio::task::JoinHandle<anyhow::Result<()>>>,
 }
 
 impl Served {
     /// Run until a task stops; its error, if any.
-    pub async fn wait(mut self) -> anyhow::Result<()> {
-        let tasks = std::mem::take(&mut self.tasks);
-        let (done, _, rest) = futures::future::select_all(tasks).await;
-        for task in rest {
-            task.abort();
-        }
+    pub async fn wait(&mut self) -> anyhow::Result<()> {
+        let (done, _, _) = futures::future::select_all(self.tasks.iter_mut()).await;
+        self.stop();
         done?
     }
 
+    /// Let running turns hand off before stopping the listeners and node.
+    pub async fn shutdown(&mut self) {
+        self.executor.drain();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while self.executor.running() > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        self.stop();
+        for task in &mut self.tasks {
+            let _ = task.await;
+        }
+    }
+
     pub fn stop(&self) {
+        self.executor.drain();
         for task in &self.tasks {
             task.abort();
         }
@@ -130,15 +144,56 @@ fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The loopback address the node keeps across restarts.
+/// Reuse the node's saved loopback address when available. If another
+/// process took its ephemeral port, choose and persist a new one.
 async fn internal_listener(data: &Path) -> anyhow::Result<tokio::net::TcpListener> {
     let path = data.join("internal.addr");
     if let Ok(addr) = std::fs::read_to_string(&path) {
-        return Ok(tokio::net::TcpListener::bind(addr.trim()).await?);
+        match tokio::net::TcpListener::bind(addr.trim()).await {
+            Ok(listener) => return Ok(listener),
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                tracing::warn!(address = %addr.trim(), "saved internal listener port is occupied; selecting another");
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     std::fs::write(&path, listener.local_addr()?.to_string())?;
     Ok(listener)
+}
+
+/// The public metrics route is behind the install's normal API auth. Only
+/// metrics are forwarded from the node's private loopback listener.
+async fn public_metrics(
+    http: crate::shard_http::ShardHttp,
+    internal_addr: SocketAddr,
+) -> axum::response::Response {
+    use axum::body::Body;
+    use axum::http::{StatusCode, header};
+    use axum::response::{IntoResponse, Response};
+
+    let reply = match http
+        .get(format!("http://{internal_addr}/metrics"))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+    {
+        Ok(reply) => reply,
+        Err(error) => {
+            tracing::warn!(%error, "standalone internal metrics unavailable");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let status = reply.status();
+    let content_type = reply.headers().get(header::CONTENT_TYPE).cloned();
+    let mut response = Response::new(Body::from_stream(reply.bytes_stream()));
+    *response.status_mut() = status;
+    if let Some(content_type) = content_type {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, content_type);
+    }
+    response
 }
 
 /// Start an install; it runs until [`Served`] is dropped or stopped.
@@ -155,6 +210,9 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             "an install needs credentials: --api-keys-file, AGENTD_API_KEYS, AGENTD_JWKS_URL or --client-ca (or --dev on localhost)"
         );
     }
+    if let Some(files) = &cfg.tls {
+        crate::install_tls::config(files)?;
+    }
     std::fs::create_dir_all(&cfg.data)?;
     let dp_key = dp_key(&cfg.data)?;
     let store_url = match &cfg.store {
@@ -166,9 +224,14 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
     };
     let store = crate::store::Store::open(&store_url)?;
     crate::secret_sources::allow_env(cfg.env_secrets);
+    crate::secret_sources::allow_resolver(cfg.allow_secret_resolver);
 
     let internal = internal_listener(&cfg.data).await?;
     let internal_addr = internal.local_addr()?;
+    // Reserve the public port before starting background work. The listener
+    // is not served until bootstrap finishes below.
+    let public = tokio::net::TcpListener::bind(cfg.listen).await?;
+    let addr = public.local_addr()?;
     let topology_path = cfg.data.join("topology.json");
     let topology = crate::cluster::Topology {
         directory_shard: 0,
@@ -199,7 +262,6 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         memory_limit: 0,
         raft_port_offset: 0,
         unload_idle: Some(Duration::from_secs(600)),
-        claim_ttl: Duration::from_secs(5),
         max_turns_per_node: cfg.slots,
         pressure_turns: cfg.slots,
         snapshot_every: 20_000,
@@ -217,8 +279,25 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             dp_key: Some(DpKey(dp_key)),
         }),
     };
-    let mut tasks = Vec::new();
     let node_host = host.clone();
+    let executor = crate::executor::Executor::start(
+        crate::executor::ExecutorConfig {
+            id: crate::remote::EXECUTOR_IDS,
+            topology: source.clone(),
+            store: store.clone().with_cache(64 << 20),
+            slots: cfg.slots,
+            mirror_sessions: 1024,
+            pull_wait: Duration::from_secs(1),
+            dream_sweep: Duration::from_secs(60),
+            memory_limit: 0,
+            control_plane: None,
+            link_token: Some(link_token.clone()),
+        },
+        host,
+    )?;
+    executor.set_dp_key(dp_key);
+    executor.spawn();
+    let mut tasks = Vec::new();
     let node_source = source.clone();
     let token: crate::node_control::LinkToken = Some(Arc::from(link_token.as_str()));
     tasks.push(tokio::spawn(async move {
@@ -240,34 +319,35 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         .await
     }));
 
-    let executor = crate::executor::Executor::start(
-        crate::executor::ExecutorConfig {
-            id: crate::remote::EXECUTOR_IDS,
-            topology: source.clone(),
-            store: store.clone().with_cache(64 << 20),
-            slots: cfg.slots,
-            mirror_sessions: 1024,
-            pull_wait: Duration::from_secs(1),
-            dream_sweep: Duration::from_secs(60),
-            memory_limit: 0,
-        },
-        host,
-    )?;
-    executor.set_dp_key(dp_key);
-    executor.spawn();
-
     let gateway = crate::gateway::Gateway::new(source);
     gateway.set_link_token(Some(link_token));
     gateway.set_dp_key(Some(dp_key));
     gateway.set_install(install.clone());
+    // Do not expose the public listener until Raft can serve the install's
+    // group. If the node stops during startup, surface its error instead of
+    // leaving an apparently healthy but unusable API behind.
+    tokio::select! {
+        ready = bootstrap_once(&gateway, &install, cfg.env_secrets) => ready?,
+        stopped = &mut tasks[0] => {
+            executor.drain();
+            stopped??;
+            anyhow::bail!("standalone shard stopped during startup");
+        }
+    }
+    let metrics_http = gateway.http.clone();
     let app = crate::gateway::router(gateway.clone())
         .route("/health", axum::routing::get(|| async { "ok" }))
+        .route(
+            "/metrics",
+            axum::routing::get(move || {
+                let http = metrics_http.clone();
+                async move { public_metrics(http, internal_addr).await }
+            }),
+        )
         .layer(axum::middleware::from_fn_with_state(
             auth,
             crate::install_auth::check,
         ));
-    let public = tokio::net::TcpListener::bind(cfg.listen).await?;
-    let addr = public.local_addr()?;
     tracing::info!(%addr, dev = cfg.dev, "agentd serving");
     let tls = cfg.tls.clone();
     tasks.push(tokio::spawn(async move {
@@ -280,28 +360,36 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         gateway.clone(),
         store,
     )));
-    tasks.push(tokio::spawn(bootstrap(
-        gateway,
-        install.clone(),
-        cfg.env_secrets,
-    )));
     Ok(Served {
         addr,
         install,
+        executor,
         tasks,
     })
 }
 
 /// Enable the install's own group once its shard elects, and push the
-/// environment's provider keys when allowed. Ends when done.
-async fn bootstrap(
+/// environment's provider keys when allowed. Then waits forever. An install's
+/// gateways run it too (`gateway --install`, the Helm chart's HA mode).
+pub(crate) async fn bootstrap(
     gateway: Arc<crate::gateway::Gateway>,
     install: Arc<Install>,
     env_secrets: bool,
 ) -> anyhow::Result<()> {
+    bootstrap_once(&gateway, &install, env_secrets).await?;
+    // Gateways keep the bootstrap task alive alongside their listeners.
+    std::future::pending::<()>().await;
+    Ok(())
+}
+
+async fn bootstrap_once(
+    gateway: &Arc<crate::gateway::Gateway>,
+    install: &Arc<Install>,
+    env_secrets: bool,
+) -> anyhow::Result<()> {
     let id = install.id.clone();
     let mut tries = 0u32;
-    while let Err((_, error)) = install.ensure_group(&gateway, &id).await {
+    while let Err((_, error)) = install.ensure_group(gateway, &id).await {
         tries += 1;
         if tries.is_multiple_of(20) {
             tracing::warn!(%error, "the install's group is not enabled yet");
@@ -311,6 +399,7 @@ async fn bootstrap(
     if env_secrets {
         for (var, provider) in ENV_PROVIDERS {
             if std::env::var(var).is_ok_and(|v| !v.is_empty()) {
+                tracing::info!(provider, "environment model provider detected");
                 let body = SecretBody {
                     env: Some((*var).to_owned()),
                     bind: Some(Bind {
@@ -320,13 +409,11 @@ async fn bootstrap(
                     ..SecretBody::default()
                 };
                 let name = format!("env-{provider}");
-                if let Err((_, error)) = install.put_secret(&gateway, &id, &name, body).await {
+                if let Err((_, error)) = install.put_secret(gateway, &id, &name, body).await {
                     tracing::warn!(%var, %error, "environment key not pushed");
                 }
             }
         }
     }
-    // Stay alive with the others: a finished task would end the install.
-    std::future::pending::<()>().await;
     Ok(())
 }

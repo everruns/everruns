@@ -79,12 +79,12 @@ pub use execution::{
     ActAtom, ActInput, ActResult, ClientSideToolHook, ConnectionSetupHook, ExecutionContext,
     InputAtom, InputAtomInput, InputAtomResult, NativeExecutionCounts, OutputHardLimitHook,
     PostActAction, PostActHook, ReasonAtom, ReasonInput, ReasonResult, ThreadCpuClock,
-    ToolApprovalPauseHook, ToolCallResult, has_pending_tool_approval,
+    ToolApprovalPauseHook, ToolCallResult, answer_continues_turn, has_pending_tool_approval,
 };
 pub use machine::{Execution, ExecutionTransition, TurnExecution};
 pub use phase_effects::{PhaseEffect, PhaseEffectSink};
 pub use turn::{
-    ActOutcome, ActPlan, ActSchedulingFacts, ActivityOutcome, HostFacts, TurnLifecycleEffect,
-    TurnPlan, TurnState, act_pauses_turn, plan_after_act, plan_after_process_input,
-    plan_after_reason, plan_next_turn, reason_schedules_act,
+    ActOutcome, ActPlan, ActSchedulingFacts, ActivityOutcome, HostFacts, MAX_TURN_DURATION,
+    TurnLifecycleEffect, TurnPlan, TurnState, act_pauses_turn, plan_after_act,
+    plan_after_process_input, plan_after_reason, plan_next_turn, reason_schedules_act,
 };

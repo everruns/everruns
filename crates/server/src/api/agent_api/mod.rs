@@ -125,6 +125,10 @@ pub fn routes(state: ChannelApiState) -> Router {
             post(agent_api_submit_tool_approvals),
         )
         .route(
+            "/v1/channels/{channel_id}/sessions/{session_id}/secret-answer",
+            post(agent_api_answer_secret),
+        )
+        .route(
             "/v1/channels/{channel_id}/sessions/{session_id}/messages/{message_id}/reactions/{emoji}",
             axum::routing::put(agent_api_add_reaction).delete(agent_api_remove_reaction),
         )
@@ -657,6 +661,19 @@ async fn get_session(state: &ChannelApiState, auth: Authorized, session_id: &str
         Err(err) => return internal_error(err),
     };
     let mut view = AgentSessionView::from(&session).with_pending(pending);
+    // A published chat cannot pause on a Connect card either; it shows one
+    // from the latest turn's sign-ins. Consumers get no console links.
+    if crate::domains::sessions::record::SessionStatus::from(session.status.as_str())
+        != crate::domains::sessions::record::SessionStatus::WaitingForToolResults
+    {
+        match crate::domains::sessions::sign_in::latest_turn_sign_ins(&state.db, &session, None)
+            .await
+        {
+            Ok(sign_ins) if !sign_ins.is_empty() => view.sign_in_needed = Some(sign_ins),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(error = %err, "could not read the turn's sign-ins"),
+        }
+    }
     view.work = work.map(|report| match auth.caller.config.visibility {
         ApiVisibility::Full => report,
         ApiVisibility::Messages | ApiVisibility::Activity => report.public_view(),
@@ -852,10 +869,11 @@ pub async fn agent_api_list_events(
         limit: Some(limit),
         ..Default::default()
     };
-    let events = match state.event_service.list_advanced(&params).await {
-        Ok(events) => events,
-        Err(err) => return internal_error(err),
-    };
+    let (events, next_sequence, has_more) =
+        match state.event_service.list_advanced_page(&params).await {
+            Ok(events) => events,
+            Err(err) => return internal_error(err),
+        };
     let data: Vec<Value> = events
         .iter()
         .filter_map(|event| {
@@ -867,7 +885,8 @@ pub async fn agent_api_list_events(
             }
         })
         .collect();
-    Json(json!({ "data": data })).into_response()
+    Json(json!({ "data": data, "next_sequence": next_sequence, "has_more": has_more }))
+        .into_response()
 }
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
@@ -1035,6 +1054,155 @@ pub async fn agent_api_answer_questions(
         target,
         request.tool_call_id.as_deref(),
         status,
+        &answers,
+    )
+    .await
+    {
+        Ok(result) => question_answers_response(&result).into_response(),
+        Err(err) => resolve_error_response(err).into_response(),
+    }
+}
+
+/// Body of `POST …/sessions/{id}/secret-answer`.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretAnswerRequest {
+    /// The `ask_user` call that asked.
+    pub tool_call_id: String,
+    /// The secret question's `id`.
+    pub question_id: String,
+    /// The credential. Stored encrypted as the session secret the question
+    /// names; never returned, never written to an event or a tool result.
+    pub value: String,
+}
+
+#[utoipa::path(
+    description = "Answer a secret question in a published Work Chat: store the value as the \
+        session secret the question names, then answer the question with a reference to it. \
+        Only a person signed in to the chat may call it.",
+    post,
+    path = "/v1/channels/{channel_id}/sessions/{session_id}/secret-answer",
+    params(
+        ("channel_id" = String, Path, description = "work_chat channel ID"),
+        ("session_id" = String, Path, description = "Session ID")
+    ),
+    request_body = SecretAnswerRequest,
+    responses(
+        (status = 200, description = "Stored and the turn resumed", body = QuestionAnswersResponse),
+        (status = 400, description = "Not a secret question, or an empty value", body = ErrorResponse),
+        (status = 403, description = "Not a person in a Work Chat", body = ErrorResponse),
+        (status = 404, description = "Channel, session or pending question not found", body = ErrorResponse),
+        (status = 409, description = "Not waiting, or already answered", body = ErrorResponse)
+    ),
+    tag = "agent-execution"
+)]
+pub async fn agent_api_answer_secret(
+    State(state): State<ChannelApiState>,
+    Path((channel_id, session_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    connect_info: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    body: Bytes,
+) -> Response {
+    use crate::domains::agent_channels::api_sessions::CallerIdentity;
+    let auth = match authorize_by_id(&state, &channel_id, &headers, connect_info).await {
+        Ok(auth) => auth,
+        Err(response) => return response,
+    };
+    // THREAT[TM-AGENT-016]: a credential never travels over the execution
+    // API from a program. A published Work Chat is a person typing into a
+    // password field in their own browser, signed in with a runtime token
+    // (no agent key behind it); that is the one caller this route serves.
+    let person_in_chat = auth.channel.channel_type == ChannelType::WorkChat
+        && matches!(
+            auth.caller.identity,
+            CallerIdentity::EndUser { key_id: None, .. }
+        );
+    if !person_in_chat {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Secrets are entered by a person in a Work Chat only",
+        );
+    }
+    let request: SecretAnswerRequest = match serde_json::from_slice(&body) {
+        Ok(request) => request,
+        Err(err) => return error(StatusCode::BAD_REQUEST, &format!("Invalid body: {err}")),
+    };
+    if request.value.is_empty() {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Enter a value, or decline the question",
+        );
+    }
+    let session = match callers_session(&state, &auth, &session_id).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let pending = match crate::domains::agent_channels::api_sessions::session_pending_input(
+        &state.db, &session,
+    )
+    .await
+    {
+        Ok(pending) => pending,
+        Err(err) => return internal_error(err),
+    };
+    // The question names the secret; the caller does not get to choose one.
+    let Some(secret_name) = pending
+        .pending_questions
+        .iter()
+        .filter(|asked| asked.tool_call_id == request.tool_call_id)
+        .flat_map(|asked| asked.questions.as_array().cloned().unwrap_or_default())
+        .find(|question| question["id"] == request.question_id.as_str())
+        .and_then(|question| {
+            (question["kind"] == "secret")
+                .then(|| question["secret_name"].as_str().map(str::to_string))
+                .flatten()
+        })
+    else {
+        return error(
+            StatusCode::NOT_FOUND,
+            "No secret question with that id is waiting",
+        );
+    };
+    let resolver = state
+        .runtime_auth
+        .as_ref()
+        .map(|auth| auth.permission_resolver.clone())
+        .unwrap_or_else(|| Arc::new(everruns_core::DefaultPermissionResolver));
+    let ctx = crate::domains::common::Ctx::minimal(
+        everruns_core::Caller::internal(auth.context.org_id),
+        state.db.clone(),
+        state.encryption.clone(),
+        resolver,
+    );
+    let stored = crate::domains::session_storage::BatchSetSessionSecrets {
+        session_id: session.id.to_string(),
+        secrets: std::collections::HashMap::from([(secret_name.clone(), request.value)]),
+        bindings: Default::default(),
+    };
+    if let Err(err) = crate::domains::common::Command::execute(stored, &ctx).await {
+        // The value is in the error's blast radius, so say nothing about it.
+        tracing::error!(error = %err, "Failed to store a Work Chat secret answer");
+        return error(err.status(), "The secret could not be stored. Try again.");
+    }
+    let resolver = QuestionResolver {
+        db: &state.db,
+        session_service: &state.session_service,
+        event_service: &state.event_service,
+        runner: state.message_service.runner().clone(),
+    };
+    let answers = [AskUserAnswer {
+        id: request.question_id,
+        selected: Vec::new(),
+        other_text: None,
+        secret_ref: Some(everruns_core::builtins::session_secret_ref(&secret_name)),
+    }];
+    let caller = everruns_core::Caller::internal(auth.context.org_id);
+    match resolve_question_answers(
+        &resolver,
+        &caller,
+        session.id,
+        Some(request.tool_call_id.as_str()),
+        AskUserStatus::Answered,
         &answers,
     )
     .await

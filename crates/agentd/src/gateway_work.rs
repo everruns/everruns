@@ -37,19 +37,26 @@ pub fn report(
 ) -> Option<WorkReport> {
     let turn = match turn {
         Some(turn) => turn.to_owned(),
-        None => events.iter().rev().find_map(|event| match &event.data {
-            EventData::TurnStarted(data) => Some(data.turn_id.to_string()),
-            _ => None,
-        })?,
+        None => latest_turn(events)?,
     };
-    let chosen = events.iter().filter(|event| {
-        WORK_REPORT_EVENT_TYPES.contains(&event.event_type.as_str())
-            && event
-                .context
-                .turn_id
-                .is_some_and(|id| id.to_string() == turn)
-    });
-    WorkReport::from_events(chosen, now)
+    WorkReport::from_events(events.iter().filter(|event| of_turn(event, &turn)), now)
+}
+
+/// The turn the last `turn.started` in `events` began.
+fn latest_turn(events: &[Event]) -> Option<String> {
+    events.iter().rev().find_map(|event| match &event.data {
+        EventData::TurnStarted(data) => Some(data.turn_id.to_string()),
+        _ => None,
+    })
+}
+
+/// Whether `event` is one of `turn`'s work events.
+fn of_turn(event: &Event, turn: &str) -> bool {
+    WORK_REPORT_EVENT_TYPES.contains(&event.event_type.as_str())
+        && event
+            .context
+            .turn_id
+            .is_some_and(|id| id.to_string() == turn)
 }
 
 /// `GET /v1/sessions/{id}/work`: `{"report": ...}`; 404 for a named turn
@@ -60,8 +67,32 @@ pub(crate) async fn work(
     Query(query): Query<WorkQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
-    let events = crate::gateway_v1::read_events(&gateway, session, 0).await?;
-    let report = report(&events, query.turn_id.as_deref(), chrono::Utc::now());
+    // A page at a time, keeping only the turn's work events (2026-12-04: a
+    // long session's whole log can run a node out of memory). Without a
+    // named turn, a first pass finds the latest one.
+    let turn = match query.turn_id.clone() {
+        Some(turn) => Some(turn),
+        None => {
+            let mut latest = None;
+            crate::gateway_v1::each_event_page(&gateway, session, 0, i32::MAX, |page| {
+                if let Some(turn) = latest_turn(&page) {
+                    latest = Some(turn);
+                }
+                true
+            })
+            .await?;
+            latest
+        }
+    };
+    let mut events = Vec::new();
+    if let Some(turn) = turn.as_deref() {
+        crate::gateway_v1::each_event_page(&gateway, session, 0, i32::MAX, |page| {
+            events.extend(page.into_iter().filter(|event| of_turn(event, turn)));
+            true
+        })
+        .await?;
+    }
+    let report = turn.and_then(|turn| report(&events, Some(&turn), chrono::Utc::now()));
     if report.is_none() && query.turn_id.is_some() {
         return Err((StatusCode::NOT_FOUND, "Turn not found".into()));
     }

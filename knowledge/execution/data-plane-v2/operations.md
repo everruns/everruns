@@ -46,7 +46,10 @@ A minute with no samples reports 0. The worst minute in a longer period is the g
 A node past its container's memory limit is killed, and catching up after the restart needs more
 memory still, so a shard takes on less work before that (`pressure.rs`). Each node measures its
 resident set against its limit (`--memory-limit-mb`, else the container's) and asks the shard's
-other members for theirs every second; the worst node decides for the shard:
+other voters for theirs every second; the worst voter decides for the shard:
+On cgroup v2, the limit is the tightest `memory.max` from the process's own
+cgroup up to the root. The pressure loop and node usage API use that same
+limit, including when the container is nested beneath another memory limit.
 
 | Level | At | The shard |
 |---|---|---|
@@ -57,6 +60,22 @@ Unloading events comes first and runs all the time (`memory_budget`); the levels
 when unloading is not enough. The gauges are `agentd_shard_memory_pressure` (share of the limit),
 `agentd_shard_overload_level` (0, 1, 2) and the `agentd_shard_shed_sessions_total` and `agentd_shard_shed_inputs_total`
 counters; a level change is logged at WARN.
+Each unload or snapshot shedding pass visits candidates in batches of 128
+under the shard state lock. It avoids per-session lock churn while allowing
+Raft apply and readers between batches.
+
+The node also sweeps its local last-touched and change-index maps once a
+minute. Entries for sessions no longer on this shard expire while recent
+publications stay until a newer state view can account for them.
+
+At 98% of its limit, or after 30 seconds at emergency pressure, a node
+announces a restart for three seconds. It restarts only while every Raft voter
+answers and no other voter is restarting, catching up, or first in the
+announcement order. This condition still holds after a long wait; restarting
+without it could take a second voter down and lose quorum. Learners do not
+gate a voter's restart. A voting node in a two-voter membership, or a joint
+transition that still depends on a singleton voter, also waits because that
+restart would lose quorum. A steady one-node shard can still restart itself.
 
 A shard that stays shedding has more sessions than its nodes hold: add a shard (new sessions go
 there and the rebalancer evens out the rest) or give the nodes more memory. Lowering the memory
@@ -78,18 +97,25 @@ placements, `agentd_shard_commit_stalled` 1 and `agentd_shard_overload_level` 2 
 starts and stops. Without that, every request waits out its proposal deadline, clients retry, and
 the waiting requests fill the nodes' memory (SaaS load run 43774871232: three shards stalled about
 20 minutes each, and three nodes were killed).
+The leader's proposal batcher bounds its pending queue to 1,024 commands;
+senders wait for capacity while Raft is stalled, so new proposals cannot grow
+that queue without limit.
 
 The usual cause is Raft missing its deadlines on a host that is short of CPU: openraft gives an
 append one heartbeat interval (300 ms) and a vote 1.5 s. Nodes serve Raft on their own listener
 and threads (`--raft-port-offset`, deployed as port 7001 beside 7000; every member of a shard must
 use the same offset), so client load does not delay it. A stall that lasts means the host is
 oversubscribed: give the shards more CPU or move shards to another host.
+Non-success Raft HTTP responses surface as network errors with their status;
+they do not appear as JSON decode failures.
 
 ## A node that rejoins far behind
 
 A follower 2 048 or more committed entries short of what its leader last sent steps aside until
 it is back within 256. While it does, it doesn't call elections, its `/health` answers 503, and it
 answers every session request with 421, so gateways, streams and its peers use another member.
+At startup a node also answers this way until it checks its lag against a leader's committed
+index or becomes the leader; a timer tick without leader evidence does not open stale reads.
 It keeps voting and taking the leader's entries. `agentd_shard_catching_up` is 1 on that node, and a WARN
 marks the start and the end.
 
@@ -121,6 +147,9 @@ itself resumes from the journal once its claim expires.
 2. Replace the node. When it comes back with its data directory, it catches up from the leader.
    When the data directory is gone, remove the member (`DELETE /v1/shards/{shard}/nodes/{node}`)
    and add a fresh one (`POST /v1/shards/{shard}/nodes`); it catches up from a snapshot.
+   The leader serializes member changes through learner catch-up and voter promotion.
+   Retrying a completed add with the same node address or a completed remove is safe;
+   an add with an existing voter's different address is rejected explicitly.
 3. `leader NONE` with fewer than two nodes answering means the shard lost its quorum and stops
    taking writes. Bring back a node that still has its data first. When two data
    directories are lost, stop the node that is left and rebuild the shard with
@@ -168,7 +197,36 @@ sessions out, running turns included, a share per round. `DELETE` on the same pa
 3. At zero sessions the shard can retire (`DELETE /v1/shards/{shard}`). Its directory slots move to
    the other shards first.
 
+After a directory slot is copied and reassigned, its old shard keeps a seal while
+gateways learn the new owner. The old shard's leader compares its sealed slots
+with a freshly read directory registry and reissues `DropSlot` after the grace
+period. This finishes cleanup even when the directory leader dies before its
+delayed cleanup task runs. If the registry cannot be read, cleanup waits.
+
 An executor drains on SIGTERM: it stops pulling, hands every running epoch back at its next step,
 and exits once none runs, or after 60 s when a turn cannot hand off (its shard does not answer);
 that turn resumes elsewhere once its claim expires. Another executor resumes each turn from the journal. Deleting an
 executor pod therefore costs the turns it ran one step each, not the turns.
+
+For a standalone `agentd serve` install, SIGTERM and SIGINT start the same
+executor drain and wait up to 30 s before stopping the public and internal
+listeners. The internal listener's saved loopback address is released on
+shutdown. If another process takes that port before restart, standalone
+chooses a new loopback port and updates the saved address and topology, so it
+can reuse the existing data directory. The
+install's outer API authentication accepts its configured API keys, JWTs, or
+mTLS client certificates even when a separate org JWKS is configured for
+cluster traffic.
+`agentd serve --dev` detects environment model provider keys by default and
+logs provider names as it pushes them as install secrets; an explicit
+`--env-secrets=false` or `AGENTD_ENV_SECRETS=false` disables this. Authenticated
+installs continue to require `--env-secrets` to enable environment keys.
+The public `/metrics` route forwards the node's Prometheus metrics from its
+private listener under the same install authentication; `/health` stays open.
+Standalone installs refuse task push configs with 501 because webhook delivery
+requires a linked control plane; they do not store a config that will never
+send its transitions.
+The public listener starts only after the local shard elects and the install's
+group is enabled. TLS installations limit active connections to 512 and close
+handshakes that take more than 10 s; `gateway --install` supports the same
+certificate, key, and client CA options as `serve`.

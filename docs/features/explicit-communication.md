@@ -39,9 +39,11 @@ deliberate thing, matters:
 
 - **Simple one-person chats.** Direct communication is simpler and streams the
   reply as the Agent writes it.
-- **Weaker models.** The Agent must remember to call `send_message`. A model
-  that is unreliable at tool calls may finish a turn without sending anything,
-  and the person then sees no answer. Test with the model you plan to use.
+- **Weaker models.** The Agent must remember to call `send_message`. When a
+  person's message gets an answer only in notes, Everruns reminds the Agent
+  once that nothing was sent. A model that still sends nothing leaves the
+  person with a "finished without a reply" notice. Test with the model you plan
+  to use.
 
 ## Turn it on
 
@@ -85,7 +87,7 @@ use everruns::prelude::*;
 
 let agent = Agent::builder()
     .instructions("You coordinate releases for the team.")
-    .model("gpt-5.6-terra")
+    .model("gpt-6.2-sol")
     .communication(Communication::Explicit)
     .build()?;
 ```

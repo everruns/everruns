@@ -1,0 +1,321 @@
+{{- if .Values.ha.enabled }}
+{{- /*
+High availability: the roles `agentd serve` runs in one process, apart.
+- A Raft shard of `ha.shard.nodes` nodes (a StatefulSet, each node with its
+  own disk for its log and snapshots) that keeps the sessions.
+- Executors that pull turns from the shard and run them.
+- Gateways (`gateway --install`) that serve the push API and the stream on
+  7700 and are the shard's control plane: the nodes deliver their feed and
+  ask for spend allowances there, with the link token.
+History, restore points and the stream live in the object store all of them
+share, so a node, executor or gateway can be lost without losing anything.
+
+Decisions:
+- Node and executor ids come from the pod's ordinal (no shell in the
+  image), so both are StatefulSets, as in the everruns chart's data plane.
+- Raft on the node's port plus one, on its own threads, so client load
+  cannot hold up replication.
+- Every node and executor is told it is part of the install
+  (AGENTD_INSTALL), so executors find install-wide secrets.
+*/}}
+{{- if not .Values.store }}
+{{- fail "ha.enabled needs store: an object store all pods share, such as s3://bucket/agentd" }}
+{{- end }}
+{{- if hasPrefix "file:" .Values.store }}
+{{- fail "ha.enabled needs a shared object store (s3://...), not a file store" }}
+{{- end }}
+{{- if not .Values.dpKey.existingSecret }}
+{{- fail "ha.enabled needs dpKey.existingSecret with `dp-key` and `link-token` entries" }}
+{{- end }}
+{{- if or .Values.tls.secretName .Values.tls.clientCaSecret }}
+{{- fail "ha.enabled does not serve TLS itself yet; terminate TLS in front of the gateway Service" }}
+{{- end }}
+{{- $full := include "agentd.fullname" . }}
+{{- $shard := printf "%s-shard" $full }}
+{{- $nodes := int .Values.ha.shard.nodes }}
+{{- $keys := or .Values.apiKeys.existingSecret .Values.apiKeys.keys }}
+{{- $members := dict }}
+{{- range $i := until $nodes }}
+{{- $_ := set $members (toString (add1 $i)) (printf "%s-%d.%s.%s.svc.cluster.local:7000" $shard $i $shard $.Release.Namespace) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-topology
+  labels:
+    {{- include "agentd.labels" . | nindent 4 }}
+data:
+  topology.json: {{ dict "directory_shard" 0 "shards" (dict "0" $members) | toJson | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $shard }}
+  labels:
+    {{- include "agentd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: shard
+spec:
+  # Headless: every node has its own name, which the topology lists.
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "agentd.selector" . | nindent 4 }}
+    app.kubernetes.io/component: shard
+  ports:
+    - { name: shard, port: 7000 }
+    - { name: raft, port: 7001 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $shard }}
+  labels:
+    {{- include "agentd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: shard
+spec:
+  serviceName: {{ $shard }}
+  replicas: {{ $nodes }}
+  # The nodes form the shard together; one at a time would wait forever for
+  # a majority.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "agentd.selector" . | nindent 6 }}
+      app.kubernetes.io/component: shard
+  template:
+    metadata:
+      labels:
+        {{- include "agentd.selector" . | nindent 8 }}
+        app.kubernetes.io/component: shard
+      annotations:
+        checksum/topology: {{ toJson $members | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: node
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (ternary "latest" (printf "v%s" .Chart.AppVersion) (eq .Chart.AppVersion "latest")) }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["node", "--shard", "0", "--data", "/data", "--listen", "0.0.0.0:7000"]
+          ports:
+            - { name: shard, containerPort: 7000 }
+            - { name: raft, containerPort: 7001 }
+          env:
+            {{- include "agentd.haEnv" . | nindent 12 }}
+            - { name: AGENTD_CONTROL_PLANE, value: {{ printf "http://%s:%v" $full .Values.service.port | quote }} }
+            - { name: AGENTD_RAFT_PORT_OFFSET, value: "1" }
+            # Turns the shard hands to executors at once: room for every
+            # slot, with turns that wait on tools and models.
+            - { name: AGENTD_EXECUTOR_CAP, value: {{ mul (int .Values.ha.executor.replicas) (int .Values.ha.executor.slots) 4 | quote }} }
+            - { name: AGENTD_MEMORY_BUDGET_MB, value: {{ .Values.ha.shard.memoryBudgetMb | quote }} }
+          {{- include "agentd.envFrom" . | nindent 10 }}
+          readinessProbe:
+            httpGet: { path: /health, port: shard }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.ha.shard.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: topology, mountPath: /etc/agentd/topology, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: topology, configMap: { name: {{ $full }}-topology } }
+        - { name: tmp, emptyDir: {} }
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  # Selector labels only: claim templates cannot change on upgrade, and
+  # `agentd k8s destroy` finds the volumes by them.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "agentd.selector" . | nindent 10 }}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.ha.shard.storage.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-executor
+  labels:
+    {{- include "agentd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: executor
+spec:
+  clusterIP: None
+  selector:
+    {{- include "agentd.selector" . | nindent 4 }}
+    app.kubernetes.io/component: executor
+  ports:
+    - { name: http, port: 7000 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $full }}-executor
+  labels:
+    {{- include "agentd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: executor
+spec:
+  serviceName: {{ $full }}-executor
+  replicas: {{ .Values.ha.executor.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "agentd.selector" . | nindent 6 }}
+      app.kubernetes.io/component: executor
+  template:
+    metadata:
+      labels:
+        {{- include "agentd.selector" . | nindent 8 }}
+        app.kubernetes.io/component: executor
+      annotations:
+        checksum/topology: {{ toJson $members | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # Above the executor's own drain limit (60 s): it hands turns back first.
+      terminationGracePeriodSeconds: 90
+      containers:
+        - name: executor
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (ternary "latest" (printf "v%s" .Chart.AppVersion) (eq .Chart.AppVersion "latest")) }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["executor", "--slots", {{ .Values.ha.executor.slots | quote }}, "--listen", "0.0.0.0:7000"]
+          ports:
+            - { name: http, containerPort: 7000 }
+          env:
+            {{- include "agentd.haEnv" . | nindent 12 }}
+          {{- include "agentd.envFrom" . | nindent 10 }}
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.ha.executor.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: topology, mountPath: /etc/agentd/topology, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: topology, configMap: { name: {{ $full }}-topology } }
+        - { name: tmp, emptyDir: {} }
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# The API: stateless, any number of replicas behind the install's Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-gateway
+  labels:
+    {{- include "agentd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: {{ .Values.ha.gateway.replicas }}
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "agentd.selector" . | nindent 6 }}
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        {{- include "agentd.selector" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+      annotations:
+        checksum/topology: {{ toJson $members | sha256sum }}
+        checksum/keys: {{ .Values.apiKeys.keys | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: gateway
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (ternary "latest" (printf "v%s" .Chart.AppVersion) (eq .Chart.AppVersion "latest")) }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["gateway", "--install", "--listen", "0.0.0.0:7700"]
+          ports:
+            - { name: api, containerPort: 7700 }
+          env:
+            {{- include "agentd.haEnv" . | nindent 12 }}
+            {{- if $keys }}
+            - { name: AGENTD_API_KEYS_FILE, value: /etc/agentd/keys/api-keys }
+            {{- end }}
+            {{- with .Values.jwksUrl }}
+            - { name: AGENTD_JWKS_URL, value: {{ . | quote }} }
+            {{- end }}
+            {{- with .Values.groupLabel }}
+            - { name: AGENTD_GROUP_LABEL, value: {{ . | quote }} }
+            {{- end }}
+          {{- include "agentd.envFrom" . | nindent 10 }}
+          readinessProbe:
+            httpGet: { path: /health, port: api }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.ha.gateway.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: topology, mountPath: /etc/agentd/topology, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            {{- if $keys }}
+            - { name: keys, mountPath: /etc/agentd/keys, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: topology, configMap: { name: {{ $full }}-topology } }
+        - { name: tmp, emptyDir: {} }
+        {{- if $keys }}
+        - name: keys
+          secret:
+            secretName: {{ include "agentd.keysSecret" . }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

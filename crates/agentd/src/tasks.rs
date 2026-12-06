@@ -474,7 +474,6 @@ fn wake(
     message.created_at = at(now_ms);
     message.metadata = Some(everruns_core::message::task_wake_message_metadata());
     everruns_core::causal::task_causal_context(task).write_metadata(&mut message.metadata);
-    state.platform.senders.inherit(message.id);
     let admit = SessionCommand::Admit {
         message: Box::new(message),
         cancelled: false,
@@ -593,22 +592,52 @@ pub fn api_op(write: ApiWrite, kind: &str) -> std::result::Result<TaskOp, String
     })
 }
 
+/// Sessions an activation's task registry may list on another shard,
+/// besides its parent: a budget root the control plane answered for a
+/// detached spawn (`subagents::ShardSessionCreation`), and the children the
+/// tasks it listed link, which are shard state, never model input. Only
+/// listed: nothing is proposed to them. The subagent caps walk a session
+/// tree from its root (`spawn_agents`), and its sessions run on any shard.
+#[derive(Clone, Default)]
+pub(crate) struct Reach(Arc<parking_lot::Mutex<std::collections::HashSet<SessionId>>>);
+
+impl Reach {
+    pub(crate) fn add(&self, session: SessionId) {
+        self.0.lock().insert(session);
+    }
+
+    pub(crate) fn contains(&self, session: SessionId) -> bool {
+        self.0.lock().contains(&session)
+    }
+}
+
 /// The session tasks of an activation, in the owning sessions' shard state.
 pub(crate) struct ShardTasks {
     port: Port,
     /// The activation's parent, when it is a child (a thread or a spawned
-    /// agent): the one other session whose tasks it may reach on another
-    /// shard, through the gateway. Nothing else leaves this shard.
+    /// agent): the one other session whose tasks it may change on another
+    /// shard, through the gateway. Nothing else is changed off this shard.
     parent: Option<SessionId>,
+    /// What it may list off this shard besides ([`Reach`]).
+    reach: Reach,
 }
 
 impl ShardTasks {
     pub(crate) fn new(port: Port) -> Self {
-        Self { port, parent: None }
+        Self {
+            port,
+            parent: None,
+            reach: Reach::default(),
+        }
     }
 
     pub(crate) fn with_parent(mut self, parent: Option<SessionId>) -> Self {
         self.parent = parent;
+        self
+    }
+
+    pub(crate) fn with_reach(mut self, reach: Reach) -> Self {
+        self.reach = reach;
         self
     }
 
@@ -658,6 +687,24 @@ impl ShardTasks {
         Err(AgentLoopError::store(format!(
             "session {session} keeps moving"
         )))
+    }
+
+    /// `session`'s tasks that `keep` keeps, from the shard that holds it, in
+    /// that shard's order (`listed`).
+    async fn listed_elsewhere(
+        &self,
+        session: SessionId,
+        keep: &impl Fn(&SessionTask) -> bool,
+    ) -> Result<Vec<SessionTask>> {
+        let listed = self.read_elsewhere(session, json!({})).await?;
+        Ok(listed
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(load)
+            .filter(|t| keep(t))
+            .collect())
     }
 
     /// `session`'s tasks (`task` none) or one task's detail, from the shard
@@ -743,31 +790,40 @@ impl SessionTaskRegistry for ShardTasks {
             filter.kind.as_ref().is_none_or(|k| &t.kind == k)
                 && filter.state.is_none_or(|state| t.state == state)
         };
-        if self.remote(session_id) {
-            // Already in the shard's order (`listed`).
-            let listed = self.read_elsewhere(session_id, json!({})).await?;
-            return Ok(listed
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(load)
-                .filter(|t| keep(t))
-                .collect());
+        let tasks = if self.remote(session_id) {
+            self.listed_elsewhere(session_id, &keep).await?
+        } else {
+            let local = keep.clone();
+            let read = self
+                .port
+                .read(session_id, move |s| {
+                    let mut tasks: Vec<SessionTask> = s
+                        .platform
+                        .tasks
+                        .values()
+                        .filter_map(load)
+                        .filter(|t| local(t))
+                        .collect();
+                    tasks.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+                    tasks
+                })
+                .await;
+            match read {
+                Ok(tasks) => tasks,
+                // A session of the tree on another shard (or moved away).
+                Err(_) if self.reach.contains(session_id) => {
+                    self.listed_elsewhere(session_id, &keep).await?
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        // The children these tasks link are the tree's (`Reach`).
+        for task in &tasks {
+            if let Some(child) = task.links.child_session_id {
+                self.reach.add(child);
+            }
         }
-        self.port
-            .read(session_id, move |s| {
-                let mut tasks: Vec<SessionTask> = s
-                    .platform
-                    .tasks
-                    .values()
-                    .filter_map(load)
-                    .filter(|t| keep(t))
-                    .collect();
-                tasks.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
-                tasks
-            })
-            .await
+        Ok(tasks)
     }
 
     async fn request_cancel(

@@ -32,7 +32,6 @@ jest.mock("@/hooks/use-session-schedules", () => ({
 jest.mock("next/link", () => ({
   __esModule: true,
   default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    // eslint-disable-next-line nextjs/no-html-link-for-pages
     <a href={href}>{children}</a>
   ),
 }));
@@ -44,7 +43,6 @@ jest.mock("../app/(main)/sessions/[sessionId]/session-context", () => ({
   }),
 }));
 
-// eslint-disable-next-line import/first
 import SessionWorkPage from "../app/(main)/sessions/[sessionId]/work/page";
 
 function makeTask(overrides: Partial<SessionTask>): SessionTask {

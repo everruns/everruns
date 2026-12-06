@@ -81,15 +81,13 @@ impl InjectedCapabilities {
         }
     }
 
-    /// The public URL of one capability's MCP endpoint, which is also the
-    /// audience its session tokens carry.
+    /// The URL of one capability's MCP endpoint. Its session tokens name the
+    /// control plane (`SESSION_TOKEN_AUDIENCE`), never this address.
     pub fn url_for(base_url: &str, name: &str) -> String {
         // Deployment/auth configuration names the API root (`.../api`),
         // while Channels mounts these endpoints under `/v1`. Accept an
         // explicitly versioned root too, without doubling the version.
-        let base_url = base_url.trim_end_matches('/');
-        let version = if base_url.ends_with("/v1") { "" } else { "/v1" };
-        format!("{base_url}{version}/injected/{name}/mcp")
+        everruns_contracts::runtime::capabilities::injected::injected_server_url(base_url, name)
     }
 
     pub fn base_url(&self) -> &str {
@@ -220,6 +218,11 @@ pub fn from_env(db: Arc<crate::storage::StorageBackend>, base_url: &str) -> Inje
             calls.clone(),
         )))
         .register(Arc::new(hosted::plugins::service(
+            base_url,
+            configs.clone(),
+            calls.clone(),
+        )))
+        .register(Arc::new(hosted::knowledge::service(
             base_url,
             configs.clone(),
             calls.clone(),
@@ -394,8 +397,16 @@ async fn serve(
     let Some(token) = bearer(&headers) else {
         return unauthorized();
     };
-    let audience = InjectedCapabilities::url_for(&state.base_url, &name);
-    let claims = match verifier.verify(token, &audience, &injected_capability_id(&name)) {
+    let capability = injected_capability_id(&name);
+    // Decision: a token names the control plane (`SESSION_TOKEN_AUDIENCE`)
+    // and nothing else. Every data plane mints that audience; the earlier
+    // URL-audience fallback let a token for one address open another.
+    let verified = verifier.verify(
+        token,
+        everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE,
+        &capability,
+    );
+    let claims = match verified {
         Ok(claims) => claims,
         Err(error) => {
             tracing::debug!(capability = %name, error = %error, "injected capability token refused");

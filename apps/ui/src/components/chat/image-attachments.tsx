@@ -1,78 +1,39 @@
 "use client";
 
 import { useUiTranslations } from "@/providers/locale-provider";
+import { AttachmentList } from "@everruns/workspace-ui";
 import { useState } from "react";
-import { X, Loader2, AlertCircle, ImageIcon, Download } from "lucide-react";
+import { ImageIcon, Download } from "lucide-react";
 import type { PendingImage } from "@/lib/api/images";
 import { isImageFilePart, type ContentPart } from "@/lib/api/types";
 import { getThumbnailUrl, getImageUrl } from "@/lib/api/images";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 
-interface ImageAttachmentsProps {
+export function ImageAttachments({
+  images,
+  onRemove,
+}: {
   images: PendingImage[];
-  onRemove: (tempId: string) => void;
-}
-
-/**
- * Component to display pending image attachments in the chat input area
- */
-export function ImageAttachments({ images, onRemove }: ImageAttachmentsProps) {
-  if (images.length === 0) return null;
-
-  return (
-    <div className="animate-chat-surface-in flex flex-wrap gap-3">
-      {images.map((img) => (
-        <ImageAttachmentItem key={img.tempId} image={img} onRemove={onRemove} />
-      ))}
-    </div>
-  );
-}
-
-interface ImageAttachmentItemProps {
-  image: PendingImage;
-  onRemove: (tempId: string) => void;
-}
-
-function ImageAttachmentItem({ image, onRemove }: ImageAttachmentItemProps) {
+  onRemove: (id: string) => void;
+}) {
   const ui = useUiTranslations();
-  // Use thumbnail URL if uploaded, otherwise use object URL preview
-  const displayUrl = image.imageId ? getThumbnailUrl(image.imageId) : image.previewUrl;
-
   return (
-    <div className="group relative w-[88px]">
-      <div className="relative flex aspect-square items-center justify-center overflow-hidden border border-border/70 bg-card shadow-[inset_0_1px_0_hsl(var(--background)/0.92)]">
-        {image.status === "error" ? (
-          <div className="flex h-full w-full flex-col items-center justify-center p-2 text-destructive">
-            <AlertCircle className="mb-1 h-6 w-6" />
-            <span className="line-clamp-2 text-center text-[10px]">
-              {image.error || ui("Error")}
-            </span>
-          </div>
-        ) : (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={displayUrl} alt={image.filename} className="h-full w-full object-cover" />
-            {image.status === "uploading" && (
-              <div className="absolute inset-0 flex items-center justify-center bg-background/72 backdrop-blur-[1px]">
-                <Loader2 className="h-6 w-6 animate-spin text-primary/80" />
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      <button
-        type="button"
-        className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center border border-border/80 bg-background opacity-0 transition-opacity group-hover:opacity-100 hover:bg-muted"
-        onClick={() => onRemove(image.tempId)}
-        aria-label={ui("Remove {value0}", { value0: image.filename })}
-      >
-        <X className="h-3 w-3 text-muted-foreground" />
-      </button>
-      <div className="mt-1 truncate text-[11px] text-muted-foreground" title={image.filename}>
-        {image.filename}
-      </div>
-    </div>
+    <AttachmentList
+      attachments={images.map((image) => ({
+        id: image.tempId,
+        name: image.filename,
+        status: image.status,
+        error: image.error,
+        previewUrl: image.imageId ? getThumbnailUrl(image.imageId) : image.previewUrl,
+      }))}
+      onRemove={onRemove}
+      labels={{
+        remove: (name) => ui("Remove {value0}", { value0: name }),
+        error: ui("Upload failed"),
+        uploading: ui("Uploading…"),
+      }}
+    />
   );
 }
 

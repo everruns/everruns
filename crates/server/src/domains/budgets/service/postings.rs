@@ -395,9 +395,13 @@ impl BudgetService {
 
     /// Meter one usage a data plane reported on its feed (data plane v2,
     /// `domains::data_plane::feed`). Keyed to the attempt, so a replayed
-    /// feed never charges twice. The data plane's sessions are not platform
-    /// sessions: the usage counts against the org's policies only. The
-    /// cost is the data plane's, rated at the provider's price there.
+    /// feed never charges twice. A v2 session has its control plane record
+    /// (`POST /v1/platform/sessions`), so the usage counts against the
+    /// session's, its agent's and its person's policies too, as on v1;
+    /// `data_plane::spend_holds` then stops the session on its shard when
+    /// one of them says so. Org policies only when the record can't be
+    /// read. The cost is the data plane's, rated at the provider's price
+    /// there.
     /// Returns whether the usage was new.
     pub async fn meter_data_plane_usage(&self, usage: DataPlaneUsage<'_>) -> anyhow::Result<bool> {
         let total_tokens = (usage.input_tokens + usage.output_tokens + usage.cached_tokens) as i64;
@@ -442,7 +446,7 @@ impl BudgetService {
             // The unique source index: this attempt is already recorded.
             Err(_) => return Ok(false),
         };
-        let scope = BudgetScope {
+        let org_only = BudgetScope {
             session_subject_id: String::new(),
             agent_subject_id: None,
             user_subject_id: None,
@@ -458,6 +462,18 @@ impl BudgetService {
             unattended: false,
             eval_run_subject_id: None,
             monitoring: false,
+        };
+        // The data plane's agent id is its opaque Engine agent key: the
+        // session's record names the agent.
+        let scope = match self
+            .resolve_scope(usage.org_id, usage.session_id, None)
+            .await
+        {
+            Ok(scope) => scope,
+            Err(error) => {
+                error!(session_id = usage.session_id, %error, "data plane usage: org policies only");
+                org_only
+            }
         };
         let ctx = PostingContext {
             journal_id: journal.id,
@@ -489,6 +505,9 @@ impl BudgetService {
     /// does not have yet. Run by a background job; each span is journaled
     /// once (the journal's unique source index).
     pub async fn meter_sandbox_spans(&self, limit: i64) -> anyhow::Result<usize> {
+        self.db
+            .reconcile_sandbox_runtime_estimates(limit.clamp(0, 500) as i32)
+            .await?;
         let spans = self.db.unmetered_sandbox_spans(limit).await?;
         let mut metered = 0;
         for span in spans {
@@ -509,13 +528,22 @@ impl BudgetService {
                 0.0,
                 span.end_at,
             );
-            let rated = crate::domains::budgets::costs::rate_sandbox(
+            let mut rated = crate::domains::budgets::costs::rate_sandbox(
                 &span.provider,
                 span.profile_name.as_deref(),
                 seconds,
                 list_usd,
                 &rates,
             );
+            // A rate cannot fill a gap in runtime evidence. Preserve the raw
+            // bounds, but never debit dollar policies for an invented duration.
+            if span.runtime_unverified {
+                rated = RatedCost {
+                    amount: None,
+                    basis: CostBasis::Unpriced,
+                    rate_id: None,
+                };
+            }
             let session = match span.session_id {
                 Some(id) => self
                     .db
@@ -580,6 +608,7 @@ impl BudgetService {
                         "source_label": label,
                         "started_at": span.start_at,
                         "ended_at": span.end_at,
+                        "runtime_unverified": span.runtime_unverified,
                     }),
                 })
                 .await

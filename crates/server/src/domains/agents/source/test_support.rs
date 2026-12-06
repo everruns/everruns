@@ -128,12 +128,45 @@ pub(crate) async fn package_with_skills(
     capability: Option<&str>,
     include_skills: bool,
 ) {
+    package_inner(
+        remote,
+        revision,
+        instructions,
+        capability,
+        include_skills,
+        "",
+    )
+    .await;
+}
+/// A package whose manifest ends with `extra` TOML (triggers, more channels).
+pub(crate) async fn package_toml(
+    remote: &MockServer,
+    revision: char,
+    instructions: &str,
+    extra: &str,
+) {
+    package_inner(remote, revision, instructions, None, false, extra).await;
+}
+async fn package_inner(
+    remote: &MockServer,
+    revision: char,
+    instructions: &str,
+    capability: Option<&str>,
+    include_skills: bool,
+    extra: &str,
+) {
     let commit = revision.to_string().repeat(40);
     let tree = "b".repeat(40);
     get(
         remote,
         "/repos/acme/agents",
         json!({"id":123,"full_name":"acme/agents","default_branch":"main"}),
+    )
+    .await;
+    get(
+        remote,
+        "/repos/acme/agents/branches",
+        json!([{"name":"main"}]),
     )
     .await;
     get(
@@ -154,7 +187,7 @@ pub(crate) async fn package_with_skills(
             .map(|c| format!("capabilities=['{c}']\n"))
             .unwrap_or_default()
     );
-    let manifest = format!("{manifest}\n[channels.chat]\ntype='ag_ui'\n");
+    let manifest = format!("{manifest}\n[channels.chat]\ntype='ag_ui'\n{extra}");
     let skill = "---\nname: helper\ndescription: A helper skill.\n---\nUse the runbook.";
     let mut files = vec![
         ("agent.toml", manifest.as_bytes()),

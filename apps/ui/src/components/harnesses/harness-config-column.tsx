@@ -16,7 +16,7 @@ import { useLocale as useDisplayLocale, useUiTranslations } from "@/providers/lo
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { TagInput } from "@/components/ui/tag-input";
-import { HarnessSelect } from "@/components/harness/harness-select";
+import { HarnessSelect } from "@/components/harnesses/harness-select";
 import { ModelPicker } from "@/components/models/model-picker";
 import type { HarnessDraft } from "@/components/harnesses/use-harness-draft";
 import type { Harness, ModelWithProvider } from "@/lib/api/types";

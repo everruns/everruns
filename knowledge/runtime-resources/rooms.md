@@ -260,8 +260,8 @@ shared with Slack's "Relevant messages" policy.
 
 ### Loop limits
 
-- `hops`: 0 when a person, guest or outside agent writes; one more than the
-  waking message when an agent writes. At `max_hops` (default 6) no agent is
+- `hops`: 0 when a person or guest writes; one more than the parent or waking
+  message when a hosted or outside agent writes (1 for a fresh automated thread). At `max_hops` (default 6) no agent is
   woken, so two agents cannot talk forever. A person replying resets it.
 - At most `max_wakes_per_agent_hour` (30) wakes of one agent in a room, and
   `max_agent_posts_hour` (200) agent posts in a room.
@@ -350,4 +350,4 @@ chain, the facilitator, and cost per room (usage does not carry a room id).
 
 ## Application publication
 
-[Applications](../integrations/applications.md) can publish a Room to an external audience. The consumer adapter assigns guest members server-side, retains ordinary Room message/reply and agent-mention behavior, and strips management-only session links and member instructions.
+[Applications](../integrations/applications.md) can publish a Room to an external audience. The consumer adapter assigns person or external-agent members server-side, retains ordinary Room message/reply and agent-mention behavior, and strips management-only session links and member instructions. [Application collaboration](../integrations/application-collaboration.md) adds runtime room ownership, scoped installations, templates and durable delivery without editing publisher navigation.

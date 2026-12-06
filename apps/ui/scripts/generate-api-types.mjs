@@ -16,6 +16,7 @@ const schemaTypesPath = resolve(uiRoot, "src/lib/api/generated/schema-types.ts")
 const legacyTypesPaths = [
   "legacy-api-types.ts",
   "compaction-types.ts",
+  "llm-generation-types.ts",
   "observer-types.ts",
   "eval-case-types.ts",
   "session-types.ts",

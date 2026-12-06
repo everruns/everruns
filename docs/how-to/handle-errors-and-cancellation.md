@@ -50,7 +50,7 @@ await asyncio.sleep(2)
 await client.sessions.cancel(session.id)
 ```
 
-Cancellation records `turn.cancelled` and a system-origin cancellation message. A live worker records the cancellation; when no worker owns the turn, the control plane records it and settles the session. Do not depend on a final agent message to detect cancellation. The session itself stays open and accepts new messages.
+Cancellation records `turn.cancelled` and a system-origin cancellation message. The executor running the turn records the cancellation; when no executor holds the turn, the session's shard records it and settles the session. Do not depend on a final agent message to detect cancellation. The session itself stays open and accepts new messages.
 
 ## React to terminal states
 
@@ -125,7 +125,7 @@ async def send_with_retry(client, session_id, content, attempts=2, timeout=120):
 | `provider_rate_limited` | LLM provider throttled the request. `reason: "in_flight_budget_exhausted"` means the provider's in-flight spending limit is reached; `retry_after` is the wait in seconds | Wait, retry with backoff. When `retry_after` is at most 600 s, the session retries on its own (`auto_retry: true`), up to 3 times an hour |
 | `provider_usage_limit_reached` | Provider subscription or plan limit hit; resets at a later time | Wait for the reset time, or switch model |
 | `provider_unavailable` | Provider is down or unreachable | Retry later, or switch provider |
-| `provider_quota_exhausted` | Provider account is out of credits. `requested_max_tokens` and `affordable_tokens` are set when the balance covers fewer output tokens than requested | Top up the provider account, or lower max output tokens. The runtime first retries once with fewer max output tokens when the balance covers at least 4,096; otherwise the session checks for credits every minute for up to an hour and continues on its own (`credit_wait: true`), see [`turn.credit_shortfall`](/event-reference/#turncredit_shortfall) |
+| `provider_quota_exhausted` | Provider account is out of credits. `requested_max_tokens` and `affordable_tokens` are set when the balance covers fewer output tokens than requested | Top up the provider account, or lower max output tokens. The runtime first retries once with fewer max output tokens when the balance covers at least 4,096; otherwise the session checks for credits at 1, 3, 8, 18, 38 and 78 minutes and then hourly for 12 hours, and continues on its own (`credit_wait: true`), see [`turn.credit_shortfall`](/event-reference/#turncredit_shortfall) |
 | `provider_misconfigured` | Missing or invalid provider API key | Fix the provider key |
 | `provider_attestation_required` | Provider needs an account confirmation (for example OpenRouter age verification) | Complete it in the provider settings |
 | `model_unavailable` / `model_not_configured` | Model missing, or none set for the agent or session | Pick a configured model |

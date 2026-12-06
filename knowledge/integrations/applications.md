@@ -21,9 +21,14 @@ This is a new aggregate, independent of the retired single-agent App.
 Organization owners and administrators manage Applications in Build, using the
 same organization settings permission as organization Memory. They create or attach Work Chats, Rooms and
 organization Memories, name and order their navigation entries, select an audience,
-and publish. A separate browser host serves the Application at its stable name under
+and publish. A separate browser host serves the Application at its generated stable address under
 the deployment's configured publication domain. Existing standalone Work Chat hosts
 continue to use their assigned random labels.
+
+The authoring list uses the shared page control strip and entity cards: searchable
+name, URL slug and description; publication-status filters; resource counts and
+audience; separate public-open and management actions. Public-open is available only
+for published Applications with an assigned URL.
 
 The optional launcher is available in both the compact navigation rail and the
 expanded sidebar. Navigation loads only the admitted launcher projection, without
@@ -41,28 +46,54 @@ flowchart LR
     S[Optional Everruns sidebar launcher] --> B
 ```
 
-The consumer overview groups the configured resources into Chats, Rooms and Memory.
+The consumer workspace uses one persistent sidebar for Chats, Rooms and Memory.
+The selected Chat's history and controls render inside that sidebar rather than adding
+a second navigation panel. No theme adds a duplicate icon rail or brand alongside it.
+Chat-scoped Customizations render in the sidebar footer above Sign out, after every
+resource group, and leave the footer when that Chat unmounts. With one Chat, history is shown directly without repeating
+the Chat's resource heading. Mobile uses a dismissible navigation drawer. The overview
+also groups configured resources; Memory uses a stacked masthead and file browser with
+preview, source and publisher-authorized edit modes.
 Each Chat retains the existing Work Chat conversation, thread, file, account and
 plugin interfaces. Rooms let participants read, post, reply and mention agent members.
+Chat message bodies and composers, Room feeds and composers, and the Memory file workspace
+come from [Shared Workspace UI](../ui/shared-workspace-ui.md), also consumed by the console.
 Memory has a directory browser and text editor; the publisher explicitly grants write
 access. Automations have a reserved configuration boundary, rejected when enabled until
-an automation runtime ships. Themes are outside this implementation.
+an automation runtime ships. Published browser presentation follows the shared
+[Work Chat appearance contract](work-chat.md#appearance-and-interface-language).
 
 ## Ownership and publication
 
-Stable names are globally unique, immutable, and retained after archival. Broker and
-infrastructure labels, and the existing random Work Chat namespace, are reserved.
-Publication requires resources and a configured domain. Unpublishing stops runtime
-access. Archiving retains resource bindings, history and the name. Owners can restore an
+URL slugs are immutable and unique only within their owning organization. The
+server assigns a default hostname once, combining the slug and an independent
+random suffix. Names and resource edits do not rotate that address. Host bindings
+are globally unique and separate from the Application identity and organization
+slug; creation retries collisions against both defaults and retained aliases.
+Existing pre-suffix addresses remain aliases, including for unpublished or archived
+Applications, and cannot be acquired by another Application. All bindings resolve
+only while their Application is published, with the same audience and credential
+checks. A random address reduces name collisions and guessing; it is not an access
+control boundary. Custom domains are a future feature, requiring verified domain
+ownership, TLS and explicit browser-auth admission; arbitrary CNAMEs are not admitted.
+Browser publication requires resources and a configured domain. API-only Applications
+may start empty without a browser hostname. Unpublishing stops runtime access. Archiving retains resource bindings, history and addresses. Owners can restore an
 archived Application as a draft before changing or republishing it. Configuration edits
 use optimistic versions; stale saves cannot overwrite someone else's edits.
 
 Configuration changes participate in the platform's revision history. Restoring a
 revision uses the current version guard and validates resource bindings again.
 Selected-field undo preserves the current audience and resources unless those
-fields were explicitly selected. The stable name, version token and publication
+fields were explicitly selected. The URL slug, version token and publication
 state cannot be restored from history; publication and archive restoration remain
 explicit lifecycle actions.
+
+The hostname-binding schema replaces the global slug contract. Upgrade with old
+API instances stopped: mixed versions could resolve a reused slug in the wrong
+organization. The [Applications runbook](../../docs/sre/runbooks/applications.md#default-address-migration)
+owns the coordinated migration and browser-host rollout procedure. Runtime channel
+ownership and session-memory lookups select only existing identity/status columns,
+so worker connections remain usable before and after the new column is added.
 
 A Chat or Room belongs to at most one Application. Attaching an existing resource is
 an explicit audience-sharing action. Every binding must resolve inside the owning
@@ -109,8 +140,8 @@ Consumer connection setup is limited to the union of the Application chats' user
 attachments.
 
 The public bootstrap exposes only presentation. Authenticated manifests expose only
-bound resources, never invite addresses. Room consumers receive server-selected guest
-members; a browser cannot provide `as_member`. Leaving/removing that guest revokes its
+bound resources, never invite addresses. Room consumers receive server-selected
+members; a browser cannot provide `as_member`. Leaving/removing that member revokes its
 Room access. Consumer Room projections omit private member instructions and agent
 session IDs. Memory calls resolve the bound resource, organization, scope and access
 mode before using the existing path-validated file service.
@@ -130,6 +161,9 @@ and restarts. Keep the session encryption key stable across upgrades.
 
 ## Implementation and evidence
 
+Participant-created rooms, external agents and Application MCP extend this boundary;
+see [Application collaboration](application-collaboration.md).
+
 * [Application commands and types](../../crates/server/src/domains/applications/)
 * [Consumer adapters](../../crates/server/src/api/applications/)
 * [Database migration](../../crates/server/migrations/20261125160523_applications.sql)
@@ -138,3 +172,10 @@ and restarts. Keep the session encryption key stable across upgrades.
 * [Boundary tests](../../crates/server/tests/domain/applications_test.rs)
 * [Work Chat](work-chat.md), the underlying chat and browser-auth contract
 * [Rooms](../runtime-resources/rooms.md) and [Memory](../runtime-resources/memory.md)
+
+## Publication-scoped MCP Apps
+
+Published Applications and Work Chat also expose a focused MCP App with their
+existing audience and consumer session checks. Their chats host connected widgets
+through the shared sandbox renderer. The [Published MCP Apps contract](../integrations/published-mcp-apps.md)
+owns transport, identity, presentation and qualification rules.

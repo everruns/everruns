@@ -148,24 +148,61 @@ fn turn(
 }
 
 async fn seeded() -> (Arc<StorageBackend>, SessionId) {
+    seeded_with(false).await
+}
+
+/// Store each `llm.generation` row's prompt in the request store, as the
+/// event service does, leaving the row with digests only.
+async fn split_prompts(db: &StorageBackend, rows: Vec<CreateEventRow>) -> Vec<CreateEventRow> {
+    let mut out = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        if row.event_type == "llm.generation" {
+            let mut data: LlmGenerationData = serde_json::from_value(row.data.clone()).unwrap();
+            let parts = data.detach_request();
+            db.database()
+                .store_llm_request_parts(row.session_id.uuid(), parts)
+                .await
+                .unwrap();
+            row.data = serde_json::to_value(&data).unwrap();
+            assert_eq!(row.data["messages"], json!([]));
+            assert!(row.data.get("request_body").is_none());
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// [`seeded`], with each model call's prompt in the request store when
+/// `split`, as new events store it; inline otherwise, as older events do.
+async fn seeded_with(split: bool) -> (Arc<StorageBackend>, SessionId) {
     let db = Arc::new(StorageBackend::test_database());
     let session = db.create_test_session().await;
+    let prepare = |rows: Vec<CreateEventRow>| {
+        let db = db.clone();
+        async move {
+            if split {
+                split_prompts(&db, rows).await
+            } else {
+                rows
+            }
+        }
+    };
     // Turn 1: one call. Turn 2: a batch of 12 web_fetch calls (5 failed),
     // then 3 get_agent calls. Turn 3: 250 alternating calls, never batched.
-    db.create_events(turn(session, "first", 2, &[("web_fetch", true)]))
+    db.create_events(prepare(turn(session, "first", 2, &[("web_fetch", true)])).await)
         .await
         .unwrap();
     let mut calls: Vec<(&str, bool)> = (0..12)
         .map(|i| ("web_fetch", i % 3 != 0 && i != 1))
         .collect();
     calls.extend([("get_agent", true); 3]);
-    db.create_events(turn(session, "second", 4, &calls))
+    db.create_events(prepare(turn(session, "second", 4, &calls)).await)
         .await
         .unwrap();
     let alternating: Vec<(&str, bool)> = (0..250)
         .map(|i| (if i % 2 == 0 { "a" } else { "b" }, i % 50 != 7))
         .collect();
-    db.create_events(turn(session, "third", 6, &alternating))
+    db.create_events(prepare(turn(session, "third", 6, &alternating)).await)
         .await
         .unwrap();
     (db, session)
@@ -275,7 +312,51 @@ async fn turns_fold_repeated_calls_and_elide_long_turns() {
 #[tokio::test]
 async fn step_detail_and_request_show_what_changed() {
     let (db, session) = seeded().await;
-    let c = ctx(&db, DEFAULT_ORG_ID);
+    step_detail_and_request(&db, session).await;
+}
+
+/// The same reads over events whose prompts are in the request store give
+/// the same answers as over events that carry them inline.
+#[tokio::test]
+async fn split_prompts_read_back_like_inline_ones() {
+    let (db, session) = seeded_with(true).await;
+    step_detail_and_request(&db, session).await;
+}
+
+/// The Events view's read: the prompt of one model call, by sequence, for
+/// both stored shapes.
+#[tokio::test]
+async fn generation_request_returns_the_prompt_for_both_shapes() {
+    for split in [false, true] {
+        let (db, session) = seeded_with(split).await;
+        let c = ctx(&db, DEFAULT_ORG_ID);
+        let generation = db
+            .database()
+            .latest_context_generation(session)
+            .await
+            .unwrap()
+            .expect("a model call");
+        let request = GetSessionGenerationRequest {
+            session_id: session.to_string(),
+            sequence: generation.sequence,
+        }
+        .execute(&c)
+        .await
+        .unwrap();
+        assert_eq!(request.messages.len(), 7, "split: {split}");
+        assert_eq!(request.messages[0]["role"], json!("user"));
+        let not_model = GetSessionGenerationRequest {
+            session_id: session.to_string(),
+            sequence: 1,
+        }
+        .execute(&c)
+        .await;
+        assert!(not_model.is_err(), "split: {split}");
+    }
+}
+
+async fn step_detail_and_request(db: &Arc<StorageBackend>, session: SessionId) {
+    let c = ctx(db, DEFAULT_ORG_ID);
     let tool = GetSessionTraceStep {
         session_id: session.to_string(),
         turn: 1,

@@ -1,8 +1,278 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-06
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the
+  follower-rejoin proof during S3-backed load in the scheduled recovery
+  workflow and saves its catch-up and turn-completion results.
+
+## 2026-12-05
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) bounds and expires
+  gateway placement hints while preserving directory lookup and move correction.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) exercises
+  directed Raft network partitions in the seeded shard simulation.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) returns pages
+  freed by unloading and log purging through jemalloc's all-arena purge.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) bounds the
+  leader's pending proposal queue and backpressures senders during a Raft stall.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) serialize
+  shard membership changes through learner catch-up and voter promotion, and
+  treat completed add/remove retries as successful.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) let
+  release and forgiveness reach Raft after an epoch's background write pipe
+  fails, allowing lease cleanup and recovery.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) shares one cached
+  count of running holders and tenants across scheduler candidates, removing
+  the per-candidate session scan under tenant turn limits.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) adds ordered
+  object-store 503, 429, and lost-PUT-reply faults to test-node builds and
+  verifies retry, persistence, and shard-log recovery in tests.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) write
+  versioned SHA-256 snapshot headers, reject corrupt local and archived
+  snapshot metadata or bodies, and continue to read legacy metadata-only
+  snapshots.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) keeps a
+  restarting shard node unavailable until it checks against a leader's
+  committed index or becomes leader, closing a stale-read window.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) requires a
+  surviving replica's newer snapshot to overlap the shipped log at its tip
+  before restore accepts that snapshot.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) let a
+  source shard's leader finish delayed directory slot cleanup after the
+  assigning leader restarts, using a fresh registry view and grace period.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) exposes shard
+  protocol readiness and committed version in inspection, preserves the
+  active version through snapshots, and refuses unsupported future snapshots.
+
+- [Segment packs](execution/data-plane-v2/segment-packs.md) seed pack and
+  restore-pin IDs randomly per process, avoiding object-name reuse after a
+  restart with a backward clock while preserving the existing ID format.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) sync the
+  WAL commit hint's file and directory off the Raft runtime thread so a
+  restart is less likely to replay a large committed batch at once.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) calibrates the
+  resident-event size estimate on followers using sparse applied-event
+  samples outside the state lock.
+
+- [Python Code Mode](execution/python-code-mode.md) keeps an incremental
+  settled-result size for agentd's private code journal quota and computes it
+  once when loading an older snapshot.
+
+- [Control/data plane protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  refreshes held-session budgets after an allowance answer in one bounded
+  background task per org, so a slow shard does not delay grants.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) keeps
+  memory restarts behind voter readiness and the shard-wide restart order
+  even after the emergency wait, and excludes learners from that gate.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) use SHA-256
+  keys for shared agent definitions, verify exact equality before interning,
+  and continue to read older snapshot reference keys.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) counts inline
+  workspace content in the memory ledger and rebuilds its counter after
+  snapshot restore.
+
+- [Segment packs](execution/data-plane-v2/segment-packs.md) let the pack sweep
+  pass a snapshot thinned after listing its sidecar while still stopping
+  deletion for a live snapshot with missing pack references.
+
+- [Segment packs](execution/data-plane-v2/segment-packs.md) record SHA-256 for
+  each new events and context range and verify ranged reads before decoding;
+  older references remain readable.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) fence a
+  live WAL after failed persistence so Raft and the shipper cannot read
+  speculative in-memory entries; storage proofs inject fsync failure.
+
+- Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
+  to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and
+  GHSA-qm7q-q8h9-jg8q. Same shape as the earlier apps/ui fix; the advisory alone
+  does not prove app reachability. See
+  [maintenance](project/maintenance.md).
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) measures
+  memory pressure and reports node limits from the process's own cgroup v2
+  hierarchy; RSS converts pages using the host page size.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) sweeps
+  local session touch and change indexes for sessions that leave a shard,
+  retaining publications newer than the sweep's state view.
+
+- [Control/data plane protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  refuses hosted node, edge, and install-gateway startup when their required
+  link or org-token configuration is absent.
+
+- [Control/data plane protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  requires the link bearer token on internal shard, Raft, and metrics routes and
+  sends it on fleet HTTP requests, including standalone's generated token.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) verify
+  versioned shipped-log length and SHA-256 before restore replay while still
+  reading legacy JSON log objects.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) reuses event
+  ranges fetched for feed listeners during warehouse export, avoiding a
+  second shard fetch for the same feed position.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) unloads
+  event history for a pressure or snapshot pass in bounded batches rather
+  than reacquiring the shard state lock for each session.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the shard
+  recovery drill against SeaweedFS S3 with a stopped survivor alongside the
+  2,000-session file-store recovery mode, including on drill changes. The
+  fleet nodes use per-process memory limits so one CI cgroup does not make
+  all nodes report emergency memory pressure at once.
+- [Data plane v2 design](execution/data-plane-v2/design.md) advertises each
+  Raft node's readable protocol range on requests and responses, preparing
+  capability observation before a future shard ratchet.
+
+## 2026-12-04
+
+- Preserve driver request and history-summary policy through the opt-in
+  [logical call observer](operations/observability.md#logical-provider-call-attribution),
+  and keep summary attribution separate from arbitrary request metadata.
+
+- [Daytona execution](runtime-resources/session-sandbox.md) now gates the
+  entire command on a valid working directory and keeps shell syntax within the
+  per-call wrapper. See [threat model](security/threat-model.md).
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) keep an
+  installed snapshot invisible until its local file is durable; session
+  change waiters use each change's applied log index. The state-machine
+  regression tests cover failed persistence and batched entries.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) treat a
+  sealed turn as terminal for message waits, cancellation, streaming and
+  the control plane feed.
+
+- [Voice agents](framework/voice-agents.md) route OpenAI Realtime WebSockets
+  through configured HTTP CONNECT proxies, preserving provider credentials
+  inside TLS. An opt-in live speech check verifies audio output.
+
+- Refresh the UI's transitive DOMPurify override and lock resolution to 3.5.0
+  after a production advisory gate rejected 3.4.17. Keep Mermaid rendering
+  covered by UI tests; the advisory alone does not prove app reachability. See
+  [maintenance](project/maintenance.md).
+
+## 2026-12-03
+
+- Preserve first-send text and attachments while Work Chat selects its initial
+  conversation or prepares files; explicit Retry keeps the original request and
+  newer unsent edits. See [Work Chat recovery](integrations/work-chat.md#browser-recovery).
+
+- [Overview](ui/org-home.md) treats MCP sign-in as a warning and supports personal,
+  persistent warning dismissal, review and restoration without changing canonical
+  [Health state](operations/health-issues.md).
+
+- [Cost accounting](security/budgeting.md) withdraws unverified sandbox estimates and restores applicable policy debits. [Agent Stats](ui/agent-stats.md) reports recorded service costs, unknown components and coverage limits.
+
+- [Compaction](runtime-resources/compaction.md#active-worker-continuity): rebuild active worker identity from the session task registry during recovery; preserve fixed context and the latest correction at zero ordinary carryover. Scripted recovery evidence does not establish model judgment.
+- [Compaction](runtime-resources/compaction.md): same-model local summaries preserve typed data-handling policy through the configured driver, with offline wire evidence and explicit model/provider isolation.
+
+## 2026-12-01
+
+- [Slack integration](integrations/slack-integration.md): user edits become correction inputs in the original conversation, with per-edit retry deduplication and display-only updates suppressed.
+- Add [Amazon Ergo support](foundations/llm-drivers.md#amazon-ergo-on-bedrock):
+  shared model identity, cross-region pricing, required reasoning, opaque replay,
+  system prompt caching, offline catalog review, and live tool-loop qualification.
+
+- [Agent packages](runtime-resources/agent-packages.md) and
+  [Agent sources](runtime-resources/agent-sources.md): portable template inputs,
+  resumable paused adoption, explicit activation and reviewed GitHub snapshots.
+  Public skills document template authoring and the Housekeeping example.
+
+## 2026-11-30
+
+- [Agent packages](runtime-resources/agent-packages.md) and
+  [Agent sources](runtime-resources/agent-sources.md): packages carry named triggers and
+  `requires`; two-way sources carry every channel and trigger, adopting derived names.
+
+- [Agents using agents](runtime-resources/agents-using-agents.md): bundled team agents live in a
+  visible top-level `team/<name>/` folder instead of `.agents/agents/<name>/`, so a synced
+  repository shows the team beside the lead agent's files.
+
+- Add [Discord channels](integrations/discord.md) on the shared host using
+  published Channelkit. Server-owned Gateway lifecycle and fenced ownership
+  preserve scope; text delivery retains confirmed parts without retrying
+  uncertain acceptance.
+- Moved the original console composer, reply layout, work-log disclosure, attachment and copy interactions into the shared library, with thin host adapters. Added scoped autocomplete/IME coverage and an independent private ESM/declaration/CSS build.
+
+- Extracted shared Chat, Room and Memory presentation into `@everruns/workspace-ui`; both hosts now consume the same components and Markdown engine through separate API adapters. Added an authority-boundary check and a console Memory Files tab.
+
+- [Work Chat](integrations/work-chat.md) and [Applications](integrations/applications.md):
+  move appearance to publisher configuration, ignore visitor appearance cookies,
+  distinguish Everruns and ChatGPT layouts, unify resource navigation and chat history,
+  and separate Memory preview/source from authorized editing.
+
 ## 2026-11-29
 
+- [Unit-test quality](evaluation/unit-test-quality.md): isolate Slack mock-provider
+  origins across test runtimes; preserve protocol assertions and single-send
+  checks after reproducing intermittent transport failures in the delivery suite.
+
+- [CI build time](project/ci-build-time.md): extend the server compiler-memory
+  bound to Clippy after repeated hosted runner shutdowns; retain all targets and
+  features with bounded cold-build headroom.
+
+- [Data plane tests](execution/data-plane-v2/testing.md): bound cross-shard
+  completion checks by the child's event evidence, rather than assuming a settled
+  parent assignment makes that evidence immediately visible.
+
+- [Knowledge pages](ui/knowledge-pages.md): redirect the retired indexes entry point
+  before page rendering so old bookmarks reliably reach Knowledge.
+- [Model jobs](foundations/model-presets.md#reasoning-defaults): bind independent reasoning defaults to each organization job, carry them through Framework, worker and Engine execution, preserve explicit controls, and retain helper bindings across recovery.
+
+- [Localization](operations/localization.md#catalog-structure): type the interface
+  locale-map constructor and keep Ukrainian monitoring copy inside its catalog;
+  guard the registry shape and message-chunk coverage.
+- [Agent sources](runtime-resources/agent-sources.md): a first two-way sync into a folder absent from the branch or an empty repository commits the current package there, then binds to what GitHub serves; occupied locations are only read.
+- [Models and Providers](ui/models-and-providers.md): offer additive provider
+  connections throughout onboarding, review discovered models and explicitly save
+  the selected default before completing setup. Bind the
+  [provider OAuth return](foundations/providers.md#oauth-provider-connection) to
+  the signed organization and a bounded destination.
+
+- [Navigation](ui/information-architecture.md): keep Build ordered Agents, Applications,
+  Playground; start Blocks and Observability closed, with accessible independent
+  toggles and unchanged command-search availability.
+- [Applications](integrations/applications.md#ownership-and-publication): scope URL slugs to organizations, assign random-suffixed stable default addresses, and retain previous addresses as publication-gated aliases. Keep worker and channel-ownership queries usable across the schema cutover. Custom domains remain a future feature.
+
+- [Applications](integrations/applications.md): align the authoring list with shared page controls and entity cards, including search, lifecycle filters, resource/audience details and separate open/edit actions.
+
+- [Work Chat](integrations/work-chat.md#browser-host): use Chat/Chats consistently in published browser navigation, actions, sharing, customizations and recovery messages, including Application placements and external MCP App controls.
+
+- [Application collaboration](integrations/application-collaboration.md): Applications own runtime room collections, scoped external-agent installations and participants. HTTP/MCP share room admission; idempotent creation, versioned files and durable delivery support agents across runtimes. API-only publication needs no browser domain. Owner purges remove collaboration work while retaining shared rooms when only their creator is erased.
+
 - [Slack agent actions](integrations/slack-agent-actions.md#generative-ui-buttons): generative UI replies reach Slack as native Block Kit through Channelkit alpha.8 `Content::Ui`; buttons post their message as the clicker, bound to the session and channel. Scheduled and trigger turns that end without a reply stay quiet.
+
+- [Published browser appearance](integrations/work-chat.md#appearance-and-interface-language): Applications and Work Chats share three themes, independent system/light/dark modes, host-local preferences and browser-driven interface localization.
+
+- Record the maintainer-approved [Curve25519 security exception](security/security-testing.md):
+  update fixed releases immediately, retain only the unreachable stable-toolchain
+  legacy advisory, and guard its scope across all committed lockfiles.
+
+- [Native submission idempotency](framework/engine-durable-sessions.md): opaque,
+  session-scoped keys reuse transactional admission receipts. Concurrent and
+  restarted retries return the first insertion's identity and outcome without
+  storing the raw key in conversation history.
 
 ## 2026-11-27
 

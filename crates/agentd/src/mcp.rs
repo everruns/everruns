@@ -127,6 +127,16 @@ pub fn take_bindings(servers: &mut everruns_core::ScopedMcpServers) -> Bindings 
                 },
             );
         }
+        if server.auth_mode == everruns_core::McpServerAuthMode::OAuth {
+            // An interactive sign-in a data plane cannot finish: the server
+            // is called without a token.
+            tracing::warn!(
+                server = %name,
+                provider = server.oauth_provider_id.is_some(),
+                acts_as = %server.acts_as,
+                "an OAuth MCP server with no grant the data plane can fill"
+            );
+        }
         let mut taken: Vec<(String, String)> = server
             .headers
             .iter()
@@ -476,11 +486,26 @@ impl OrgMcp {
         bindings: &Bindings,
         request: &McpAuthRequest<'_>,
     ) -> anyhow::Result<Option<McpCredential>> {
+        // A server with a grant that goes out without one is refused
+        // upstream (401) and dropped from the turn, which reads as a lost
+        // connection: say why here (2026-12-03, housekeeping's GitHub server
+        // on v2 with no lookup and no log).
+        let granted = bindings.per_turn.contains_key(request.server_name)
+            || bindings.oauth.contains_key(request.server_name);
         let Some(session) = request.session_id else {
+            if granted {
+                tracing::warn!(
+                    server = request.server_name,
+                    "MCP grant asked outside a session; sent without a token"
+                );
+            }
             return Ok(None);
         };
         let material = self.material()?;
         let Some(org) = material.tenant(SessionId::from_uuid(session)) else {
+            if granted {
+                tracing::warn!(server = request.server_name, %session, "MCP grant asked for a session with no org here; sent without a token");
+            }
             return Ok(None);
         };
         let mut credential = McpCredential::default();
@@ -524,6 +549,8 @@ impl OrgMcp {
             if let Some(token) = token {
                 credential.authorization = Some(format!("Bearer {token}"));
                 found = true;
+            } else {
+                tracing::warn!(server = request.server_name, %session, provider = %grant.provider, acts_as = %grant.acts_as, "the control plane answered no token for the MCP grant");
             }
         }
         if let Some(id) = bindings.oauth.get(request.server_name) {
@@ -596,12 +623,17 @@ impl OrgMcp {
             .ok_or_else(|| anyhow::anyhow!("session token for a session not running here"))?;
         // The person comes from the session's own record of who sent the
         // turn's message, never from the turn's tools (THREAT[TM-AGENT-017]).
-        let actor = match acting {
-            Acting::Open => material.turn_actor(session),
-            Acting::Message(message) => material.message_actor(session, message),
-            Acting::NoOne => None,
+        // The turn is named even when no person opened it (a channel
+        // message, a trigger): lookups that act as the agent find its
+        // invocation through it, as a v1 worker's do.
+        let (actor, turn) = match acting {
+            Acting::Open => (material.turn_actor(session), material.open_turn(session)),
+            Acting::Message(message) => (material.message_actor(session, message), Some(message)),
+            Acting::NoOne => (None, None),
         };
-        self.signer(&material)?.sign_as(request, Some(org), actor)
+        let turn = turn.map(|message| message.uuid().to_string());
+        self.signer(&material)?
+            .sign_for_turn(request, Some(org), actor, turn)
     }
 }
 
@@ -635,6 +667,54 @@ pub struct AgentMcpAuth {
 
 #[async_trait::async_trait]
 impl McpAuthProvider for AgentMcpAuth {
+    /// Who must sign in when a server rejects a call for want of a grant.
+    /// The agent's own login is its managers' to give (the console fills in
+    /// the agent's MCP tab); the turn's person's is theirs, in Connections.
+    fn sign_in_required(
+        &self,
+        request: &McpAuthRequest<'_>,
+    ) -> Option<everruns_contracts::ConnectionRequired> {
+        use everruns_contracts::{ConnectionRequired, ConnectionRequiredSubject};
+        // The agent's own login is its `mcp_oauth` connection; the server's
+        // name stands in where the binding names none.
+        let agent = || ConnectionRequired {
+            provider: self
+                .bindings
+                .oauth
+                .get(request.server_name)
+                .cloned()
+                .unwrap_or_else(|| request.server_name.to_string()),
+            subject: Some(ConnectionRequiredSubject::Agent),
+            setup_url: None,
+        };
+        let person = |provider: &str| {
+            ConnectionRequired::with_setup(
+                provider,
+                ConnectionRequiredSubject::User,
+                "/settings/connections",
+            )
+        };
+        if self.bindings.oauth.contains_key(request.server_name) {
+            return Some(agent());
+        }
+        let grant = self
+            .bindings
+            .per_turn
+            .get(request.server_name)
+            .cloned()
+            .or_else(|| {
+                request.session_id.and_then(|session| {
+                    crate::user_mcp::grant(session, request.server_name, request.server_url)
+                })
+            })?;
+        // `user_or_service` with no usable login at all: the agent's serves
+        // everybody, so its managers are asked (as on the control plane).
+        Some(match grant.acts_as {
+            everruns_core::McpServerActsAs::User => person(&grant.provider),
+            _ => agent(),
+        })
+    }
+
     async fn authorization(
         &self,
         request: &McpAuthRequest<'_>,

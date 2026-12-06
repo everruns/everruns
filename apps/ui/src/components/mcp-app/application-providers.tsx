@@ -13,7 +13,10 @@ export function ApplicationProviders({
   children: ReactNode;
   initialOrgId: string | null;
 }) {
-  const pathname = usePathname();
+  // Header route matchers ignore case and canonicalize trailing slashes.
+  // Keep the provider boundary at least as restrictive as that exemption.
+  const pathname = usePathname().toLowerCase().replace(/\/+$/, "");
+  if (pathname === "/mcp-app/published-view") return children;
   if (pathname === "/mcp-app" || pathname.startsWith("/mcp-app/"))
     return <McpAppProvider>{children}</McpAppProvider>;
   return (

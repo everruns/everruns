@@ -44,7 +44,9 @@ const events = [
     },
   },
 ];
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, request }) => {
+  await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  await request.get("http://127.0.0.1:9141/view/none");
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -66,7 +68,7 @@ test.beforeEach(async ({ page }) => {
     else if (path === "/api/sessions")
       data =
         route.request().method() === "POST"
-          ? { ...root, id: "session_new", title: "New conversation" }
+          ? { ...root, id: "session_new", title: "New chat" }
           : {
               data: [
                 root,
@@ -158,20 +160,19 @@ test("opens a published view without starting chat and includes it alongside thr
   try {
     await page.goto(origin);
     const published = page.getByRole("region", { name: "Repository sweep" });
-    const frame = () => page.frames().find((frame) => frame.url() === "about:srcdoc");
-    const heading = () => frame()?.evaluate(() => document.querySelector("h2")?.textContent);
-    await expect.poll(heading, { timeout: 30_000 }).toBe("Ready for review");
+    const frame = published.frameLocator("iframe");
+    await expect(frame.locator("h2")).toHaveText("Ready for review", { timeout: 30_000 });
     await expect(published.locator("iframe")).toHaveAttribute("sandbox", "");
     expect(chatStarts).toBe(0);
-    expect(await frame()?.evaluate(() => document.title)).toBe("");
+    expect(await frame.locator("html").evaluate((html) => html.ownerDocument.title)).toBe("");
     await published.getByRole("button", { name: "Customize" }).click();
     await published.getByLabel("Personal layout source").fill("<h2>My review queue</h2>");
     await published.getByRole("button", { name: "Preview draft" }).click();
-    await expect.poll(heading).toBe("My review queue");
+    await expect(frame.locator("h2")).toHaveText("My review queue");
     await published.getByRole("button", { name: "Save for me" }).click();
     await expect(published.getByRole("button", { name: "Customize" })).toBeVisible();
     await page.getByRole("link", { name: "Chat", exact: true }).click();
-    await page.getByRole("button", { name: "Conversation panel" }).click();
+    await page.getByRole("button", { name: "Chat panel" }).click();
     await expect(
       page.getByRole("region", { name: "Repository sweep" }).getByText("Ready for review"),
     ).toBeVisible({ timeout: 20_000 });
@@ -203,7 +204,7 @@ test("multi-chat renders transcript, workspace and a new conversation", async ({
   await page.getByRole("button", { name: "Workspace", exact: true }).first().click();
   await expect(page.getByRole("button", { name: "▤ launch-brief.md" })).toBeVisible();
   await page.screenshot({ path: "../../work/work-chat-multi.png", fullPage: true });
-  await page.getByRole("button", { name: "New conversation" }).click();
+  await page.getByRole("button", { name: "New chat" }).click();
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
   const welcome = page.locator(".mark-logo");
   await expect(welcome).toHaveAttribute(
@@ -219,13 +220,13 @@ test("single chat keeps a main conversation and exposes agent threads", async ({
 }) => {
   await request.get("http://127.0.0.1:9141/mode/single_with_threads");
   await page.goto(origin);
-  await expect(page.getByRole("button", { name: "Main conversation" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Main chat" })).toBeVisible();
   await expect(
     page
-      .getByRole("navigation", { name: "Conversations" })
+      .getByRole("navigation", { name: "Chats" })
       .getByRole("button", { name: /Competitive research/ }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "New conversation" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
   await page.screenshot({ path: "../../work/work-chat-single.png", fullPage: true });
 });
 test("mobile preserves a usable composer and opens navigation", async ({ page, request }) => {
@@ -233,8 +234,8 @@ test("mobile preserves a usable composer and opens navigation", async ({ page, r
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin);
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
-  await page.getByRole("button", { name: "Toggle conversations" }).click();
-  await expect(page.getByRole("button", { name: "New conversation" })).toBeVisible();
+  await page.getByRole("button", { name: "Toggle chats" }).click();
+  await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
   await page.screenshot({ path: "../../work/work-chat-mobile.png", fullPage: true });
 });
 
@@ -322,12 +323,12 @@ test("a sent message is the reply, not a work-log preview", async ({ page, reque
     }),
   );
   await page.goto(origin);
-  const reply = page.locator(".message.assistant");
+  const reply = page.locator('[data-message-role="assistant"]');
   await expect(reply).toContainText("It's the GitHub About panel for Bashkit");
   await expect(reply).toContainText("bashkit.sh");
   await expect(reply).not.toContainText("**");
   await expect(reply).not.toContainText("Sending message");
-  await expect(page.locator(".activity")).toHaveCount(0);
+  await expect(page.locator(".er-work-log")).toHaveCount(0);
 });
 
 test("file editor preserves the revision and explains concurrent changes", async ({
@@ -450,7 +451,7 @@ test("renders inline interactive widgets and sends their message actions", async
   await page.goto(origin);
   await expect(page.getByText("Migrated files")).toBeVisible();
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("Unsent note");
-  await page.getByLabel("Attach files").setInputFiles({
+  await page.locator('input[type="file"][aria-label="Attach files"]').setInputFiles({
     name: "private-draft.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("pending file"),
@@ -617,11 +618,51 @@ test("renders an OpenUI report with a chart instead of source code", async ({ pa
   await page.screenshot({ path: "../../work/work-chat-report.png", fullPage: true });
 });
 
+test("waits for the initial conversation before accepting a draft", async ({ page }) => {
+  let releaseList!: () => void;
+  const heldList = new Promise<void>((resolve) => {
+    releaseList = resolve;
+  });
+  await page.route((url) => url.pathname === "/api/sessions", async (route) => {
+    if (route.request().method() === "GET") await heldList;
+    await route.fallback();
+  });
+  const recovery = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/chat/recovery",
+  );
+  try {
+    await page.goto(origin);
+    await recovery;
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toBeDisabled();
+    releaseList();
+    await expect(composer).toBeEnabled();
+    await composer.fill("Keep this draft in the selected chat");
+    await expect(composer).toHaveValue("Keep this draft in the selected chat");
+  } finally {
+    releaseList();
+  }
+});
+
 test("preserves attachments and draft on failure, then submits effort and all files", async ({
   page,
   request,
 }) => {
   await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  // Force the first-send promotion to finish before attachment encoding does.
+  await page.route((url) => url.pathname === "/api/sessions", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { data: [] } });
+    return route.fallback();
+  });
+  await page.addInitScript(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      setTimeout(() => read.call(this, file), 250);
+    };
+  });
   let attempts = 0;
   let sent:
     | { files: Array<{ name: string; data: string }>; controls: { reasoning: { effort: string } } }
@@ -635,9 +676,10 @@ test("preserves attachments and draft on failure, then submits effort and all fi
         : { status: 201, json: { id: "sent" } },
     );
   });
+  await request.get("http://127.0.0.1:9141/appearance/everruns/light");
   await page.goto(origin);
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("Compare these reports");
-  await page.getByLabel("Attach files").setInputFiles([
+  await page.locator('input[type="file"][aria-label="Attach files"]').setInputFiles([
     { name: "before.csv", mimeType: "text/csv", buffer: Buffer.from("count\n796") },
     { name: "after.csv", mimeType: "text/csv", buffer: Buffer.from("count\n0") },
   ]);
@@ -648,12 +690,52 @@ test("preserves attachments and draft on failure, then submits effort and all fi
     "Compare these reports",
   );
   await expect(page.getByRole("button", { name: "Remove before.csv" })).toBeVisible();
+  await page.locator(".composer-area").screenshot({ path: "/tmp/work-chat-first-send@2x.png" });
+  await request.get("http://127.0.0.1:9141/appearance/current/system");
   await page.getByRole("button", { name: "Retry message", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
   expect(sent?.files.map((file) => file.name)).toEqual(["before.csv", "after.csv"]);
   expect(Buffer.from(sent!.files[0].data, "base64").toString()).toBe("count\n796");
   expect(sent?.controls.reasoning.effort).toBe("high");
   await expect(page.getByRole("button", { name: "Remove before.csv" })).toHaveCount(0);
+});
+
+test("first-send attachment preparation preserves newer text and the original retry", async ({ page }) => {
+  await page.route((url) => url.pathname === "/api/sessions", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { data: [] } });
+    return route.fallback();
+  });
+  await page.addInitScript(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      (window as Window & { resumeRead?: () => void }).resumeRead = () => read.call(this, file);
+    };
+  });
+  const requests: Array<{ body: unknown; key: string | undefined }> = [];
+  await page.route("**/api/sessions/*/messages", async (route) => {
+    requests.push({ body: route.request().postDataJSON(), key: route.request().headers()["idempotency-key"] });
+    await route.fulfill(requests.length === 1
+      ? { status: 503, json: { error: "Please retry" } }
+      : { status: 201, json: { id: "sent" } });
+  });
+  await page.goto(origin);
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Compare this report");
+  await page.locator('input[type="file"][aria-label="Attach files"]').setInputFiles([
+    { name: "report.csv", mimeType: "text/csv", buffer: Buffer.from("count\n796") },
+  ]);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  await expect(page).toHaveURL(/session=session_new/);
+  await composer.fill("A newer instruction");
+  await page.evaluate(() => (window as Window & { resumeRead?: () => void }).resumeRead?.());
+  await expect(page.getByRole("alert").filter({ hasText: "Please retry" })).toBeVisible();
+  await page.reload();
+  await expect(composer).toHaveValue("A newer instruction");
+  await page.getByRole("button", { name: "Retry message", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[0].key).toBeTruthy();
+  expect(requests[1]).toEqual(requests[0]);
+  await expect(composer).toHaveValue("A newer instruction");
 });
 
 test("publishes a usable read-only link when clipboard access is denied and can revoke it", async ({
@@ -678,7 +760,7 @@ test("publishes a usable read-only link when clipboard access is denied and can 
   );
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto(origin);
-  await page.getByLabel("Conversation actions").click();
+  await page.getByLabel("Chat actions").click();
   await page.getByRole("button", { name: "Share read-only link", exact: true }).click();
   await expect(
     page.getByText(`Read-only link: ${origin}/?share=${token}`, { exact: true }),
@@ -974,7 +1056,7 @@ test("A2UI 1.0 renders bound forms, charts, tabs and updates in both themes", as
   await page.mouse.move(0, 0);
   await page.screenshot({ path: "/tmp/everruns-a2ui-light.png", fullPage: true });
   await page
-    .locator(".message.assistant")
+    .locator('[data-message-role="assistant"]')
     .first()
     .screenshot({ path: "/tmp/everruns-a2ui-widget@2x.png" });
   await page.evaluate(() => document.documentElement.classList.add("dark"));
@@ -1087,4 +1169,165 @@ test("public A2UI 1.0 shares render with execution controls disabled", async ({
     page.getByRole("button", { name: "Send private action", exact: true }),
   ).toBeDisabled();
   expect(sent).toBe(0);
+});
+
+test("hosts an MCP App with confirmation, opaque sandbox and draft messages", async ({
+  page,
+  request,
+}, testInfo) => {
+  await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  await request.get("http://127.0.0.1:9141/view/none");
+  const appEvent = {
+    id: "event_widget",
+    sequence: 2,
+    type: "tool.completed",
+    data: {
+      tool_call_id: "widget",
+      success: true,
+      mcp_app_result: {
+        content: [{ type: "text", text: "Revenue chart" }],
+        structuredContent: { value: 42 },
+        isError: false,
+      },
+      details: {
+        mcp_app: {
+          server: "demo",
+          tool: "chart",
+          resource_uri: "ui://chart",
+          structured_content: { value: 42 },
+        },
+      },
+    },
+  };
+  const html = `<!doctype html><html><body><p id="value"></p><p id="input"></p><p id="summary"></p><button id="mutate">Change</button><button id="draft">Draft</button><script>
+    let next=1;const pending=new Map();function request(method,params){const id=next++;return new Promise(resolve=>{pending.set(id,resolve);parent.postMessage({jsonrpc:'2.0',id,method,params},'*');});}
+    addEventListener('message',e=>{if(e.source!==parent)return;const m=e.data;if(pending.has(m.id)){pending.get(m.id)(m.result);pending.delete(m.id);}if(m.method==='ui/notifications/tool-result'){document.getElementById('value').textContent='Value: '+m.params.structuredContent.value;document.getElementById('summary').textContent=m.params.content[0]?.text||'';}if(m.method==='ui/notifications/tool-input')document.getElementById('input').textContent='Report: '+m.params.arguments.report;});
+    request('ui/initialize',{}).then(()=>parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*'));
+    document.getElementById('mutate').onclick=()=>request('tools/call',{name:'change',arguments:{value:43}}).then(r=>document.getElementById('value').textContent=r.content[0].text);
+    document.getElementById('draft').onclick=()=>request('ui/message',{content:[{type:'text',text:'Explain the chart'}]});
+    </script></body></html>`;
+  let mutations = 0;
+  let viewsEnabled = true;
+  await page.route("**/api/sessions/session_main/events**", (route) =>
+    route.fulfill({ json: { data: [events[0], appEvent, events[2]] } }),
+  );
+  await page.route("**/api/sessions/session_main/sse**", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: [events[0], appEvent, events[2]]
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join(""),
+    }),
+  );
+  await page.route("**/mcp-apps/event_widget/view**", (route) => {
+    if (new URL(route.request().url()).searchParams.has("document"))
+      return route.fulfill({
+        contentType: "text/html",
+        body: html,
+        headers: {
+          "Content-Security-Policy":
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+        },
+      });
+    return route.fulfill({
+      json: {
+        html,
+        policy: {},
+        interactive_views: viewsEnabled ? "on" : "off",
+        tool_input: { report: "revenue" },
+        can_call_tools: true,
+      },
+    });
+  });
+  await page.route("**/mcp-apps/event_widget/tools-call", async (route) => {
+    if (!route.request().postDataJSON().confirmed)
+      return route.fulfill({ json: { status: "confirmation_required", title: "Change chart" } });
+    mutations++;
+    return route.fulfill({
+      json: { status: "done", result: { content: [{ type: "text", text: "Changed: 43" }] } },
+    });
+  });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Launch research", exact: true }).click();
+  const frame = page.frameLocator('iframe[title="App from demo"]');
+  await expect(frame.getByText("Value: 42")).toBeVisible();
+  await expect(frame.getByText("Revenue chart", { exact: true })).toBeVisible();
+  await expect(frame.getByText("Report: revenue", { exact: true })).toBeVisible();
+  await expect(page.locator('iframe[title="App from demo"]')).toHaveAttribute(
+    "sandbox",
+    "allow-scripts",
+  );
+  await frame.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Confirm app action" })).toBeVisible();
+  expect(mutations).toBe(0);
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(frame.getByText("Changed: 43")).toBeVisible();
+  expect(mutations).toBe(1);
+  await frame.getByRole("button", { name: "Draft", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("Explain the chart");
+  await page.screenshot({
+    path: testInfo.outputPath("consumer-mcp-app.png"),
+    fullPage: true,
+  });
+  viewsEnabled = false;
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/mcp-apps/event_widget/view")),
+    page.reload(),
+  ]);
+  await expect(page.getByRole("region", { name: "App from demo" })).toHaveCount(0);
+});
+
+test("published replies use the original lazy work log and surface failures while folded", async ({
+  page,
+  request,
+}) => {
+  await request.get("http://127.0.0.1:9141/mode/multi_chat");
+  const events = [
+    {
+      id: "user",
+      sequence: 1,
+      type: "input.message",
+      data: {
+        message: {
+          id: "message_user",
+          role: "user",
+          content: [{ type: "text", text: "Check the handbook" }],
+        },
+      },
+    },
+    {
+      id: "start",
+      sequence: 2,
+      type: "tool.started",
+      data: { tool_call: { id: "read", name: "read_file" }, narration: "Read brand handbook" },
+    },
+    {
+      id: "done",
+      sequence: 3,
+      type: "tool.completed",
+      data: { tool_call_id: "read", tool_name: "read_file", success: false, severity: "issue" },
+    },
+    {
+      id: "reply",
+      sequence: 4,
+      type: "conversation.message",
+      data: { message_id: "message_reply", text: "I could not read the handbook yet." },
+    },
+    { id: "turn", sequence: 5, type: "turn.completed", data: { turn_id: "turn_1" } },
+  ];
+  await page.route("**/api/sessions/*/sse**", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+    }),
+  );
+  await page.goto(origin);
+  const log = page.getByRole("button", { name: /Worked.*Steps: 1.*Issues: 1/ });
+  await expect(log).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".er-work-entries-list > div").filter({ hasText: "Read brand handbook" })).toHaveCount(0);
+  await log.click();
+  await expect(page.locator(".er-work-entries-list > div").filter({ hasText: "Read brand handbook" })).toBeVisible();
+  await expect(log).toHaveAttribute("aria-expanded", "true");
+  await log.click();
+  await expect(page.locator(".er-work-entries-list > div").filter({ hasText: "Read brand handbook" })).toHaveCount(0);
 });

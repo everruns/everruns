@@ -1,0 +1,120 @@
+# The nine verification points of the v2 parity goal. Weights add to 100
+# (owner, 2026-12-03: as proposed in the points doc). A failing gate caps
+# the score at 25.
+#
+# direction: at_least (m = value / target), at_most (m = target / value; a
+#            zero target is pass/fail), pass (value is true or false).
+# watches:   code the evidence depends on; a change since halves freshness,
+#            which puts the point back on the climb list (the regression
+#            guard, without a CI job of its own).
+
+[[point]]
+id = "W1"
+title = "Same wiring: per capability, v1 and agentd give a turn's tools the same tools, services and extensions"
+weight = 15
+gate = true
+direction = "at_most"
+target = "goal.wiring.unaccepted_diffs_max"
+unit = "differences"
+cheapest = "L1"
+built_from = "verifiers/v2-parity/wiring/{v1,agentd}.json (worker wiring_manifest_tests, agentd-testkit tests/wiring.rs) and accepted.toml"
+watches = [
+  "crates/worker/src/runtime_host.rs",
+  "crates/worker/src/engine_host",
+  "crates/core/src/host/turn_tool_context.rs",
+  "crates/core/src/engine/execution",
+  "crates/agentd/src/host.rs",
+  "crates/agentd/src/hosting.rs",
+  "crates/agentd/src/lookups.rs",
+  "crates/agentd/src/sandbox.rs",
+  "crates/agentd/src/platform_store.rs",
+  "crates/agentd/src/user_mcp.rs",
+  "crates/agentd/src/session_records.rs",
+  "crates/agentd/src/subagents.rs",
+  "crates/capabilities/src",
+  "verifiers/v2-parity/wiring",
+  "verifiers/v2-parity/accepted.toml",
+]
+
+[[point]]
+id = "S1"
+title = "Every counted production shape compiles for v2 (capability refs, MCP auth modes, session overrides, agentless harness sessions)"
+weight = 10
+direction = "at_least"
+target = "goal.shapes.share_min"
+unit = "share of shapes"
+cheapest = "L1"
+built_from = "shape fixtures generated from the counted production shapes (ids and counts only)"
+watches = ["crates/server/src/domains/agent_definitions", "crates/core/src/agent_package", "crates/server/src/domains/data_plane"]
+
+[[point]]
+id = "S2"
+title = "agentd takes each S1 shape (session check) and runs one simulated turn"
+weight = 10
+direction = "at_least"
+target = "goal.shapes.share_min"
+unit = "share of shapes"
+cheapest = "L2"
+built_from = "the S1 fixtures against a local agentd (session-checks, then one llmsim turn)"
+watches = ["crates/agentd/src/gateway_dp.rs", "crates/core/src/agent_package"]
+
+[[point]]
+id = "D1"
+title = "Differential: the same scenario on v1 and v2 gives the same events, tool calls, files and API answers"
+weight = 25
+direction = "at_least"
+target = "goal.differential.share_min"
+unit = "share of scenarios"
+cheapest = "L2"
+built_from = "the differential scenario corpus on a local stack with both planes"
+watches = ["crates/server/src/domains/data_plane", "crates/agentd/src", "crates/worker/src"]
+
+[[point]]
+id = "D2"
+title = "Inventory coverage: inventory items generated from code (capabilities, MCP auth modes, channels, session sources, override fields, public routes) with a D1 row"
+weight = 10
+direction = "at_least"
+target = "goal.differential.inventory_share_min"
+unit = "share of items"
+cheapest = "L1"
+built_from = "the inventory generator over its sources, joined with the D1 corpus"
+watches = ["docs/api/capability-catalog.json", "docs/api/openapi.json"]
+
+[[point]]
+id = "D3"
+title = "The v2 workflow suite passes every row"
+weight = 5
+direction = "pass"
+cheapest = "L2"
+built_from = "scripts/e2e-v2-workflows.mjs (v2 Workflows)"
+watches = ["scripts/e2e-v2-workflows.mjs"]
+
+[[point]]
+id = "M1"
+title = "A move keeps history: Trace, Cost and files of a moved session match v1"
+weight = 10
+direction = "pass"
+cheapest = "L2"
+built_from = "a moved session's Trace, Cost and files compared with its v1 record"
+watches = ["crates/server/src/domains/data_plane/moves.rs", "crates/server/src/domains/session_trace", "crates/server/src/domains/session_cost"]
+
+[[point]]
+id = "M2"
+title = "Large histories move within limits (goal.moves sizes)"
+weight = 5
+direction = "pass"
+cheapest = "L2"
+built_from = "moves of seeded sessions at goal.moves.large_history_mb and huge_history_mb"
+watches = ["crates/server/src/domains/data_plane/moves.rs", "crates/agentd/src/memwatch.rs"]
+
+[[point]]
+id = "P1"
+title = "Production: check-orgs over the orgs still on v1 refuses no session"
+weight = 10
+gate = true
+direction = "at_most"
+target = "goal.production.refused_max"
+unit = "sessions"
+cheapest = "L4"
+built_from = "`everruns-dataplane check-orgs` output, imported with verify --import-check-orgs"
+watches = ["crates/server/src/domains/data_plane", "crates/agentd/src/gateway_dp.rs"]

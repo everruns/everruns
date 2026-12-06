@@ -71,6 +71,14 @@ attempts, while a GitHub request already in flight may still complete. Agent Fil
 
 ## Boundaries and success bar
 
+A first two-way sync can go from Everruns to GitHub. A location with no package
+yet (a folder absent from the branch, or a repository without commits) previews as
+`initial`; connecting commits the current package export there with a non-forced
+ref update (the contents API makes an empty repository's first commit), then binds
+to exactly what GitHub serves. Digest and generation are rechecked before the
+external write. A location that already holds anything is always read, never
+written, and pull mode refuses a location with nothing to pull.
+
 Two-way synchronization compares local authored changes and the selected package
 against their shared baseline. An unrelated repository commit is retained as the
 parent of an outbound change. Concurrent package changes pause with a visible
@@ -96,16 +104,32 @@ roots. Changed asset sets become explicit declarations; new assets can remain
 inline without claiming unrelated repository files. Unchanged manifests retain
 their bytes; manifest edits may normalize formatting and comments. Only authored
 fields changed locally are replaced, preserving values normalized by import and
-local publication decisions. Unnamed destination channels stay local. Workflows
+local publication decisions. Two-way sources carry every channel and trigger:
+[package names](../../crates/server/src/domains/agents/package_triggers.rs) are
+derived from the type in creation order and stored (adopted) before a GitHub
+package is applied, so later changes match the same resource. A trigger the
+package drops is archived; a channel it drops keeps running but is detached and
+never re-adopted. Pull sources own only the channels and named triggers they
+declared. Workflows
 cannot be changed by source sync. Export and copy remain available in both modes.
 
 The [domain and reconciler](../../crates/server/src/domains/agents/source/mod.rs),
 [GitHub materializer](../../crates/server/src/domains/agents/source/github.rs),
 [lease repository](../../crates/server/src/storage/repositories/agent_sources.rs),
 [outbound writer](../../crates/server/src/domains/agents/source/write.rs),
+[first sync](../../crates/server/src/domains/agents/source/initial.rs),
 [shared package editor](../../crates/core/src/agent_package/edit.rs),
 [inbound tests](../../crates/server/src/domains/agents/source/tests.rs) and
 [write regressions](../../crates/server/src/domains/agents/source/write_tests.rs) own exact shapes
 and behavior. Acceptance includes full package application, transport-independent
 edit rejection, failed-revision retention, atomic rollback, disconnect fencing,
 connection loss and tenant-scoped push routing.
+
+## Adopting templates
+
+A source preview may identify a package with guided setup. The snapshot-adoption
+command rechecks its reviewed commit and current agent digest, then stages a new
+paused installation with provenance. It neither connects sync nor writes to
+GitHub. The original agent is unchanged. Continuous reconciliation refuses such
+packages, retaining the last successful definition. See
+[template adoption](agent-packages.md#guided-template-adoption).

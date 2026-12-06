@@ -435,27 +435,38 @@ async fn catch_up_from_pg(
     render: &SseRender,
     retry: Duration,
 ) -> Vec<Result<SseEvent, Infallible>> {
-    let missed = match event_service
-        .list(session_id, push.delivered, None, &[], &[], None, None)
-        .await
-    {
-        Ok(events) => events,
-        Err(e) => {
-            tracing::warn!(session_id = %session_id, error = %e, "SSE: catch-up read failed");
-            return Vec::new();
-        }
-    };
+    // Page by page (bounded by rows and stored bytes); only rendered frames
+    // are kept, never a whole raw history.
     let mut frames = Vec::new();
-    for event in &missed {
-        if push.advance(event)
-            && event_passes_stream_filter(event, session_id, filter_types, exclude_types)
-            && let Some(frame) = render(event, retry)
+    let mut cursor = push.delivered;
+    let mut count = 0;
+    loop {
+        let (missed, next, more) = match event_service
+            .forward_page(session_id, cursor, None, &[], &[])
+            .await
         {
-            frames.push(Ok(frame));
+            Ok(page) => page,
+            Err(e) => {
+                tracing::warn!(session_id = %session_id, error = %e, "SSE: catch-up read failed");
+                break;
+            }
+        };
+        count += missed.len();
+        for event in &missed {
+            if push.advance(event)
+                && event_passes_stream_filter(event, session_id, filter_types, exclude_types)
+                && let Some(frame) = render(event, retry)
+            {
+                frames.push(Ok(frame));
+            }
         }
+        if !more || next.is_none() {
+            break;
+        }
+        cursor = next;
     }
-    if !missed.is_empty() {
-        tracing::info!(session_id = %session_id, count = missed.len(), "SSE: caught up durable events push did not deliver");
+    if count > 0 {
+        tracing::info!(session_id = %session_id, count, "SSE: caught up durable events push did not deliver");
     }
     frames
 }
@@ -614,8 +625,10 @@ pub(crate) async fn session_event_sse(
                     // Ephemeral events (deltas) that were missed during disconnection
                     // are gone — the completed event has the full content.
                     tracing::debug!(session_id = %session_id, last_id = ?state.last_id, after_sequence = ?state.last_sequence, "SSE: replaying missed durable events from PG");
-                    match event_service.list(session_id, state.last_sequence, state.last_id, &state.filter_types, &state.exclude_types, None, None).await {
-                        Ok(events) => {
+                    // One bounded page per step; the phase repeats while more
+                    // follow, so a large session is never read whole.
+                    match event_service.forward_page(session_id, state.last_sequence, state.last_id, &state.filter_types, &state.exclude_types).await {
+                        Ok((events, next_sequence, more)) => {
                             let mut push = state.push;
                             for event in &events {
                                 push.advance(event);
@@ -636,7 +649,9 @@ pub(crate) async fn session_event_sse(
                                 );
                             }
 
-                            let next_phase = if use_push {
+                            let next_phase = if more && next_sequence.is_some() {
+                                StreamPhase::ReplayFromPg
+                            } else if use_push {
                                 StreamPhase::Streaming
                             } else {
                                 StreamPhase::PollingFallback
@@ -644,12 +659,17 @@ pub(crate) async fn session_event_sse(
 
                             let new_state = StreamState {
                                 phase: next_phase,
-                                last_id: new_last_id,
-                                // Replay is one-time. Keep the sequence cursor only
-                                // while no event id is known yet, so the polling
-                                // fallback still filters instead of re-listing the
-                                // whole session on every poll.
-                                last_sequence: if new_last_id.is_some() {
+                                // While paging, continue from the stored
+                                // sequence (it also covers rows the public
+                                // projection drops); afterwards keep the id
+                                // cursor, and the sequence one only while no
+                                // event id is known yet, so the polling
+                                // fallback still filters instead of re-listing
+                                // the whole session on every poll.
+                                last_id: if more && next_sequence.is_some() { None } else { new_last_id },
+                                last_sequence: if more && next_sequence.is_some() {
+                                    next_sequence
+                                } else if new_last_id.is_some() {
                                     None
                                 } else {
                                     state.last_sequence
@@ -759,7 +779,7 @@ pub(crate) async fn session_event_sse(
                         }));
                     }
 
-                    match event_service.list(session_id, state.last_sequence, state.last_id, &state.filter_types, &state.exclude_types, None, None).await {
+                    match event_service.forward_page(session_id, state.last_sequence, state.last_id, &state.filter_types, &state.exclude_types).await.map(|(events, _, _)| events) {
                         Ok(events) if !events.is_empty() => {
                             let new_last_id = Some(events.last().unwrap().id.uuid());
                             let retry_duration = state.config.retry_hint(state.config.min_backoff_ms);
@@ -845,7 +865,11 @@ impl<S: Stream> Stream for GuardedStream<S> {
 ///   with the count of non-delta events for the session
 /// - Turn boundary snapping: when fetching older pages, the batch boundary
 ///   snaps to the nearest `turn.started` event to avoid splitting turns
-/// - Without `limit`, all events are returned (backward compatible)
+/// - Without `limit`, events are returned forward from `since_id`
+/// - Every response is bounded by rows and by about 4 MiB of event data
+///   (at least one event). When matching events were left, the response
+///   carries `X-Has-More: true`: continue after the last event, or before
+///   the first when paging backward.
 #[utoipa::path(
     get,
     path = "/v1/platform/sessions/{session_id}/events",
@@ -856,7 +880,8 @@ impl<S: Stream> Stream for GuardedStream<S> {
     responses(
         (status = 200, description = "Events list", body = ListResponse<Event>,
          headers(
-             ("X-Total-Count" = i64, description = "Total non-delta event count for the session (only present when limit is used)")
+             ("X-Total-Count" = i64, description = "Total non-delta event count for the session (only present when limit is used)"),
+             ("X-Has-More" = bool, description = "Present (true) when the response stopped at its row or byte bound with matching events left")
          )),
         (status = 400, description = "Invalid session ID or invalid event type filter"),
         (status = 404, description = "Session not found"),
@@ -898,12 +923,15 @@ pub async fn list_events(
     let mut headers = HeaderMap::new();
     if let Some(total_count) = result.total {
         headers.insert("X-Total-Count", total_count.to_string().parse().unwrap());
-        // Expose X-Total-Count to browser JS (CORS)
-        headers.insert(
-            "Access-Control-Expose-Headers",
-            "X-Total-Count".parse().unwrap(),
-        );
     }
+    if result.has_more {
+        headers.insert("X-Has-More", axum::http::HeaderValue::from_static("true"));
+    }
+    // Expose the paging headers to browser JS (CORS)
+    headers.insert(
+        "Access-Control-Expose-Headers",
+        axum::http::HeaderValue::from_static("X-Total-Count, X-Has-More"),
+    );
 
     let body = Json(ListResponse { data: result.data });
     Ok((headers, body).into_response())

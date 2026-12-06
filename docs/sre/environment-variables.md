@@ -679,6 +679,17 @@ set these; the Compose guide's `.env` needs the first two.
 | `EVERRUNS_DEFAULT_DATA_PLANE_SINCE` | Optional RFC 3339 time: place only organizations created at or after it, so ones that signed up earlier and never ran an agent stay on v1. A value that does not parse turns the default data plane off. |
 | `EVERRUNS_DATA_PLANE` | `v1` turns placement off: new organizations run on the workers. |
 
+When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
+also needs nonempty `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and
+`AGENTD_DATA_PLANE`; the edge needs `AGENTD_DATA_PLANE`. An install gateway
+needs `AGENTD_DP_TOKEN` for its shard requests even when TLS client-certificate
+authentication protects its inbound API. Missing
+settings now stop startup rather than leaving the link or org-token scope open.
+The token also authenticates node `/shard/*`, `/raft/*`, and `/metrics` requests. Set it
+for operator `agentd inspect` commands that call hosted nodes directly;
+`/health` stays open. Keep node listeners on a private network because shard
+routes still share the gateway listener.
+
 **Example (`.env`):**
 
 ```bash

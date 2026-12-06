@@ -171,7 +171,11 @@ function ExamplesTab() {
     setAdopting(name);
     try {
       const agent = await importExample.mutateAsync(name);
-      router.push(importedExampleLanding(examples, name, agent.id));
+      router.push(
+        agent.tags?.includes("setup:pending")
+          ? `/agents/${agent.id}/setup`
+          : importedExampleLanding(examples, name, agent.id),
+      );
     } catch (err) {
       console.error("Failed to adopt example:", err);
     } finally {
@@ -281,7 +285,11 @@ function ImportTab() {
           agents={agents ?? []}
           capabilities={capabilities ?? []}
           onClose={() => setFile(null)}
-          onImported={(agent) => router.push(`/agents/${agent.id}`)}
+          onImported={(agent) =>
+            router.push(
+              `/agents/${agent.id}${agent.tags?.includes("setup:pending") ? "/setup" : ""}`,
+            )
+          }
         />
       )}
     </>

@@ -27,6 +27,7 @@ import type {
   SessionStatus,
   Event,
   ModelWithProvider,
+  ModelRequestDefaults,
   Controls,
   ReasoningEffort,
   Verbosity,
@@ -64,6 +65,7 @@ export interface SessionContextValue {
   session: Session | undefined;
   events: Event[] | undefined;
   llmModel: ModelWithProvider | undefined;
+  modelRequestDefaults?: ModelRequestDefaults;
   chatEvents: Event[];
   toolResultsMap: Map<string, ToolCompletedData>;
   toolProgressMap: Map<string, ToolProgressData>;
@@ -645,9 +647,9 @@ export function SessionProvider({
   };
 
   // Get the default effort display name
-  const defaultEffortName = reasoningEffortConfig?.default
-    ? getReasoningEffortName(reasoningEffortConfig.default)
-    : "Medium";
+  const defaultEffort =
+    resolvedModel?.request_defaults?.reasoning_effort ?? reasoningEffortConfig?.default;
+  const defaultEffortName = defaultEffort ? getReasoningEffortName(defaultEffort) : "Medium";
 
   // Extract text from message event data (stable ref — no deps)
   const getMessageText = useCallback(
@@ -698,6 +700,7 @@ export function SessionProvider({
     session,
     events,
     llmModel: llmModel ?? draftModel,
+    modelRequestDefaults: resolvedModel?.request_defaults,
     chatEvents,
     toolResultsMap,
     toolProgressMap,

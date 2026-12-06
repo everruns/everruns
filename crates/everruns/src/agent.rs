@@ -389,6 +389,7 @@ pub struct Agent {
     name: String,
     instructions: String,
     model: ModelSpec,
+    request_defaults: everruns_contracts::ModelRequestDefaults,
     /// `None` exactly when host provider services resolve the model.
     provider: Option<Provider>,
     capabilities: Vec<everruns_contracts::CapabilityRef>,
@@ -488,6 +489,10 @@ impl BackendInitError {
 }
 
 impl Agent {
+    pub(crate) fn model_binding(&self) -> everruns_contracts::ModelBinding {
+        everruns_contracts::ModelBinding::from(self.model.clone())
+            .with_request_defaults(self.request_defaults)
+    }
     pub(crate) fn requires_hosted_workspace(&self) -> bool {
         self.workspace_root.is_some()
             || !self.initial_files.is_empty()
@@ -1015,7 +1020,10 @@ impl Agent {
             .harness(harness)
             .agent(agent)
             .session(session)
-            .model_spec(self.model.clone())
+            .model_binding(
+                everruns_contracts::ModelBinding::from(self.model.clone())
+                    .with_request_defaults(self.request_defaults),
+            )
             .workspace_policy(self.workspace_policy.clone());
         // An activation rebuilds the runtime; an unchanged record is not
         // written back to the authority each time.
@@ -1181,7 +1189,10 @@ fn apply_host_services(
 pub struct AgentBuilder {
     name: Option<String>,
     instructions: Option<String>,
+    /// See [`AgentBuilder::allow_blank_instructions`].
+    blank_instructions_allowed: bool,
     model: Option<Model>,
+    request_defaults: Option<everruns_contracts::ModelRequestDefaults>,
     providers: Vec<Provider>,
     capabilities: Vec<crate::CapabilitySpec>,
     tools: Vec<Tool>,

@@ -1,0 +1,112 @@
+#:schema https://everruns.com/docs/schemas/agent/v1.json
+schema_version = 1
+name = "housekeeping"
+display_name = "Housekeeping"
+description = "Repository maintenance coordinator with a guided installation."
+harness = "bashkit-worker"
+communication = "explicit"
+instructions_file = "instructions.md"
+capabilities = [
+  { ref = "github", config = { allow_merge = false, allow_pull_requests = false } },
+  { ref = "threads", config = { self = true, max_open = 1, max_total = 40 } },
+  { ref = "agent_memory", config = { team = "read_write" } },
+]
+
+[channels.slack]
+type = "slack"
+enabled = true
+
+[triggers.maintenance]
+type = "schedule"
+channel = "slack"
+[triggers.maintenance.config]
+cron_expression = "0 0 9 * * 1-5 *"
+timezone = "UTC"
+message = "Check the configured repositories for maintenance work."
+
+[triggers.daily-report]
+type = "schedule"
+channel = "slack"
+[triggers.daily-report.config]
+cron_expression = "0 0 17 * * 1-5 *"
+timezone = "UTC"
+message = "Daily report: summarize completed work, CI health and decisions needed."
+
+[requires]
+channels = ["slack"]
+[requires.github.permissions]
+contents = "read"
+pull_requests = "write"
+actions = "read"
+
+[setup]
+version = 1
+guidance = "Choose repositories and a Slack owner. Finish configuration, install the Slack app from Channels and triggers, invite it to the channel, and connect GitHub for the coordinator and developer. Start only after reviewing the schedules and permissions. The Coding harness is an adoptable harness example."
+bindings = [
+  { input = "existing_worker", path = "/members" },
+  { input = "display_name", path = "/display_name" },
+  { input = "worker_harness", path = "/agents/0/harness" },
+  { input = "repositories", path = "/agents/0/capabilities/1/config/repositories", repository_access = "write" },
+  { input = "timezone", path = "/triggers/maintenance/config/timezone" },
+  { input = "timezone", path = "/triggers/daily-report/config/timezone" },
+  { input = "merge", path = "/capabilities/0/config/allow_merge" },
+]
+conversations = [{ input = "slack_channel", channel = "slack", triggers = ["maintenance", "daily-report"] }]
+
+[setup.inputs]
+type = "object"
+required = ["repositories", "owner", "slack_channel", "timezone"]
+additionalProperties = false
+[setup.inputs.properties.repositories]
+type = "array"
+title = "Repositories to maintain"
+x-everruns-picker = "github.repositories"
+description = "Use owner/repository names."
+minItems = 1
+maxItems = 32
+items = { type = "string", minLength = 3, maxLength = 255 }
+[setup.inputs.properties.owner]
+type = "string"
+title = "Maintenance owner"
+description = "Slack user ID of the person who makes maintenance decisions."
+minLength = 2
+maxLength = 64
+[setup.inputs.properties.slack_channel]
+type = "string"
+title = "Slack reporting channel"
+description = "Slack channel ID, such as C0123456789. Install the app in the matching workspace."
+minLength = 2
+maxLength = 64
+[setup.inputs.properties.timezone]
+type = "string"
+title = "Schedule timezone"
+default = "UTC"
+maxLength = 128
+[setup.inputs.properties.merge]
+type = "boolean"
+title = "Allow automatic merging"
+description = "Only green, mergeable changes may be merged. Also grant the required GitHub App permissions."
+default = false
+
+[setup.inputs.properties.display_name]
+type = "string"
+title = "Agent name"
+minLength = 1
+maxLength = 255
+default = "Housekeeping"
+[setup.inputs.properties.worker_harness]
+type = "string"
+title = "Implementation environment"
+description = "Adopt the Coding harness example before finishing, or choose another installed harness. Configure execution and GitHub on the worker before starting."
+default = "coding"
+minLength = 1
+maxLength = 255
+
+[setup.inputs.properties.existing_worker]
+type = "array"
+title = "Implementation agent"
+description = "Choose an existing agent or leave empty to create the bundled Developer. Existing agents keep their own configuration."
+x-everruns-picker = "agents"
+maxItems = 1
+default = []
+items = { type = "string", minLength = 1, maxLength = 255 }

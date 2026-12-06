@@ -11,7 +11,8 @@
 //!   One authority implementation, so the executor cannot drift from it.
 //! - Every proposal's reply carries the session as the shard holds it right
 //!   after the write (a [`SessionDelta`]): metadata whole, events only past
-//!   what the mirror has. Reads after an executor's own writes therefore
+//!   what the mirror has, and the workspace only when it differs from the
+//!   mirror's copy (it may hold up to `files::QUOTA` inline). Reads after an executor's own writes therefore
 //!   cost no extra round trip, and a turn's waited writes stay the only
 //!   waits. Writes by others (input, cancel, a freeze for a move) reach the
 //!   mirror through a long poll per running session ([`watch`](Remote::watch)).
@@ -58,6 +59,10 @@ pub struct SessionDelta {
     /// cannot mark a partial view.
     #[serde(default)]
     pub whole: bool,
+    /// The view leaves the session's workspace out: it is as the executor
+    /// holds it, at this mark ([`delta_held`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_kept: Option<crate::files::Mark>,
 }
 
 /// `POST /shard/exec/propose`.
@@ -67,6 +72,9 @@ pub struct ExecPropose {
     /// The last sequence the executor's mirror holds (`None`: send it all).
     pub since: Option<i32>,
     pub command: Command,
+    /// The workspace copy the mirror holds (`None`: send it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<crate::files::Mark>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -116,6 +124,9 @@ pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
             Arc::new(serde_json::Value::Null)
         },
         definition_ref: None,
+        // The executor running the session hands its epoch back while one
+        // waits (`SessionState::redefining`).
+        next_definition: s.next_definition.clone(),
         created_ms: s.created_ms,
         offloaded: s.offloaded,
         segments: s.segments.clone(),
@@ -144,14 +155,34 @@ pub fn delta(
     session: SessionId,
     since: Option<i32>,
 ) -> SessionDelta {
+    delta_held(state, applied, session, since, None)
+}
+
+/// [`delta`] for an executor whose mirror holds the session's workspace at
+/// `files`.
+pub fn delta_held(
+    state: &ShardState,
+    applied: u64,
+    session: SessionId,
+    since: Option<i32>,
+    files: Option<&crate::files::Mark>,
+) -> SessionDelta {
+    let held = state.sessions.get(&session);
+    let files_kept = held
+        .map(|s| s.files.mark())
+        .filter(|mark| since.is_some() && files == Some(mark));
     SessionDelta {
         applied,
-        session: state
-            .sessions
-            .get(&session)
-            .map(|s| Box::new(view(s, since))),
+        session: held.map(|s| {
+            let mut view = view(s, since);
+            if files_kept.is_some() {
+                view.files = crate::files::Files::default();
+            }
+            Box::new(view)
+        }),
         left: state.forwarded.get(&session).copied(),
         whole: since.is_none(),
+        files_kept,
     }
 }
 
@@ -175,7 +206,26 @@ pub fn merge(state: &mut ShardState, session: SessionId, delta: SessionDelta) ->
         if old.branch != new.branch {
             return false;
         }
+        // A new definition (`Command::Redefine`, taken at a claim) moves
+        // the build key; a partial view does not carry it.
+        let build = |s: &SessionState| {
+            s.authority
+                .binding
+                .as_ref()
+                .map(|b| b.behavior.agent.clone())
+        };
+        if build(&old) != build(&new) {
+            return false;
+        }
         new.definition = old.definition;
+        if let Some(mark) = &delta.files_kept {
+            // Kept only if the mirror still holds the copy the view
+            // matched; otherwise fetch the session whole.
+            if old.files.mark() != *mark {
+                return false;
+            }
+            new.files = old.files;
+        }
         // The mirror may have dropped more than the shard (a resting mirror,
         // `Remote::rest`): what it dropped is stored, so its own point
         // stands while the shard's segments still reach it.
@@ -209,7 +259,7 @@ pub struct Remote {
     pub id: ExecutorId,
     /// The mirror: the sessions this executor runs (or ran recently).
     pub shared: Arc<Shared>,
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     /// Each shard's members, from the topology.
     shards: parking_lot::RwLock<BTreeMap<ShardId, BTreeMap<NodeId, String>>>,
     /// Each shard's leader, as last heard.
@@ -234,11 +284,14 @@ const DEADLINE: Duration = Duration::from_secs(20);
 
 impl Remote {
     pub fn new(id: ExecutorId, store: crate::store::Store) -> anyhow::Result<Arc<Self>> {
-        let http = reqwest::Client::builder()
-            .no_proxy()
-            .pool_max_idle_per_host(256)
-            .tcp_nodelay(true)
-            .build()?;
+        let http = crate::shard_http::ShardHttp::new(
+            reqwest::Client::builder()
+                .no_proxy()
+                .pool_max_idle_per_host(256)
+                .tcp_nodelay(true)
+                .build()?,
+            crate::node_control::link_token().map(Arc::from),
+        );
         Ok(Arc::new(Self {
             id,
             shared: Shared::new(store, ShardId::MAX),
@@ -251,6 +304,10 @@ impl Remote {
             calls: Default::default(),
             deliver: Default::default(),
         }))
+    }
+
+    pub(crate) fn set_link_token(&self, token: Option<String>) {
+        self.http.set_token(token.map(Arc::from));
     }
 
     /// Set the shards this executor serves and their members.
@@ -331,6 +388,12 @@ impl Remote {
         self.shared.state.read().sessions.len()
     }
 
+    /// The workspace copy the mirror holds of `session`.
+    fn files_mark(&self, session: SessionId) -> Option<crate::files::Mark> {
+        let state = self.shared.state.read();
+        state.sessions.get(&session).map(|s| s.files.mark())
+    }
+
     fn since(&self, session: SessionId) -> Option<i32> {
         let state = self.shared.state.read();
         state
@@ -341,7 +404,7 @@ impl Remote {
 
     /// Fold `delta`, as `shard` answered it, in unless the mirror already
     /// holds a newer copy, and announce a newer copy on the mirror
-    /// (`Shared::publish`).
+    /// (`Shared::publish_at`).
     ///
     /// Decision: only the shard the session is bound to may move the mirror.
     /// Applied indices belong to one shard's log, so a reply from the shard a
@@ -358,7 +421,7 @@ impl Remote {
     /// claim renewal, an append) moves the mirror past it, so the watch,
     /// which waits for changes after the mirror, would never report it.
     fn absorb(&self, session: SessionId, shard: ShardId, delta: SessionDelta) -> bool {
-        let (merged, advanced) = {
+        let (merged, advanced, at) = {
             let mut applied = self.applied.lock();
             if self.home(session) != Some(shard) {
                 return true; // from a shard the session is not bound to
@@ -376,15 +439,16 @@ impl Remote {
                 {
                     s.drop_stored();
                 }
-                (true, at > current)
+                (true, at > current, at)
             } else {
                 state.sessions.remove(&session);
                 applied.remove(&session);
-                (false, false)
+                (false, false, at)
             }
         };
         if advanced {
-            self.shared.publish(crate::state::Change::Session(session));
+            self.shared
+                .publish_at(crate::state::Change::Session(session), at);
         }
         merged
     }
@@ -508,6 +572,7 @@ impl Remote {
                 session,
                 since,
                 command: command.clone(),
+                files: since.and_then(|_| self.files_mark(session)),
             };
             let reply: ExecProposed = self
                 .post(shard, "/shard/exec/propose", &body, ATTEMPT)
@@ -552,6 +617,7 @@ impl Remote {
             min_index,
             changed_after,
             wait_ms,
+            files: since.and_then(|_| self.files_mark(session)),
         };
         self.post(
             shard,
@@ -630,7 +696,11 @@ impl Remote {
             return;
         };
         let seeds = self.targets(shard);
-        if self.deliver.send(&self.http, shard, &seeds, batch).await {
+        if self
+            .deliver
+            .send_shard(&self.http, shard, &seeds, batch)
+            .await
+        {
             self.calls.inc(&[("call", "live")]);
         }
     }
@@ -779,6 +849,91 @@ mod tests {
         assert_eq!(held(&remote), (0, 101, Some(101)), "running mirrors fill");
     }
 
+    /// A mirror's workspace crosses the wire once, not with every reply.
+    ///
+    /// Prod dp-live, 2026-12-06: executor-1 took 690 GB from its shard
+    /// leader in 7 h (27 MB/s, cross-zone) while running one coding session.
+    /// Every propose reply and every watch carried the session's whole
+    /// workspace (inline files up to `files::QUOTA`), though only its new
+    /// events had changed.
+    #[test]
+    fn a_mirrored_workspace_is_sent_again_only_when_it_changes() {
+        let remote = Remote::new(
+            crate::remote::EXECUTOR_IDS,
+            crate::store::Store::open("memory://").unwrap(),
+        )
+        .unwrap();
+        let id = SessionId::new();
+        remote.bind(id, 0);
+        let mut shard = ShardState::default();
+        let mut s = session(id, 1..=5, 0);
+        let file = "x".repeat(crate::files::INLINE_MAX);
+        let puts = (0..64)
+            .map(|i| crate::files::Change::Put {
+                path: format!("/repo/{i}.rs"),
+                encoding: "text".into(),
+                content: crate::files::Content::Inline { data: file.clone() },
+                size: file.len() as u64,
+                readonly: false,
+                if_absent: false,
+                expected: None,
+            })
+            .collect();
+        s.files.commit("sync".into(), puts, 1);
+        shard.sessions.insert(id, s.clone());
+        assert!(remote.absorb(id, 0, delta(&shard, 10, id, None)));
+
+        // A new event, the workspace as it was: only the event comes.
+        s.events.push(event(id, 6));
+        shard.sessions.insert(id, s.clone());
+        let held = remote.files_mark(id);
+        let reply = delta_held(&shard, 11, id, remote.since(id), held.as_ref());
+        let bytes = serde_json::to_vec(&reply).unwrap().len();
+        assert!(bytes < 16 * 1024, "{bytes} bytes for one new event");
+        assert!(remote.absorb(id, 0, reply));
+        {
+            let state = remote.shared.state.read();
+            assert_eq!(state.sessions[&id].last_sequence(), Some(6));
+            assert_eq!(state.sessions[&id].files, s.files, "the mirror keeps it");
+        }
+
+        // A changed workspace comes whole.
+        s.files.commit(
+            "edit".into(),
+            vec![crate::files::Change::Delete {
+                path: "/repo/0.rs".into(),
+                recursive: false,
+            }],
+            2,
+        );
+        shard.sessions.insert(id, s.clone());
+        let held = remote.files_mark(id);
+        let reply = delta_held(&shard, 12, id, remote.since(id), held.as_ref());
+        assert!(remote.absorb(id, 0, reply));
+        let state = remote.shared.state.read();
+        assert_eq!(state.sessions[&id].files, s.files);
+        assert!(!state.sessions[&id].files.entries.contains_key("/repo/0.rs"));
+    }
+
+    /// A view that kept a workspace the mirror no longer holds does not
+    /// join up: the session is fetched whole.
+    #[test]
+    fn a_kept_workspace_the_mirror_does_not_hold_asks_for_the_whole_session() {
+        let id = SessionId::new();
+        let mut shard = ShardState::default();
+        let mut s = session(id, 1..=2, 0);
+        s.files.commit("a".into(), vec![], 1);
+        shard.sessions.insert(id, s.clone());
+        let mut mirror = ShardState::default();
+        assert!(merge(&mut mirror, id, delta(&shard, 1, id, None)));
+        let mut other = s.files.clone();
+        other.commit("b".into(), vec![], 2);
+        let partial = delta_held(&shard, 2, id, Some(2), Some(&s.files.mark()));
+        assert!(partial.files_kept.is_some());
+        mirror.sessions.get_mut(&id).unwrap().files = other;
+        assert!(!merge(&mut mirror, id, partial));
+    }
+
     #[test]
     fn a_delta_appends_only_new_events() {
         let id = SessionId::new();
@@ -877,6 +1032,9 @@ pub struct ViewRequest {
     pub changed_after: u64,
     #[serde(default)]
     pub wait_ms: u64,
+    /// The workspace copy the mirror holds (`None`: send it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<crate::files::Mark>,
 }
 
 fn path_kind(path: &str) -> &'static str {

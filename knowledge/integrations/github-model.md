@@ -52,7 +52,7 @@ Verified against `origin/main` at `c79edc4` and saas `main`.
 | `github` capability tools | `get_connection_token(session, "github")`: the invoking person's connection when the turn has a person, otherwise the agent's | Whichever of the two above was picked, implicitly | Capability on the agent | `crates/integrations/src/github/` |
 | GitHub MCP preset | `acts as service`: the agent's `github` connection (connection-backed preset). `acts as user`: a separate OAuth grant `mcp_oauth_<server>` through the preset's OAuth client | Agent bot, or the person | Agent MCP sheet | `setup/seed/mcp_servers.rs`, `domains/mcp_servers/connection_backed.rs` |
 | GitHub triggers | Per-agent App webhook only; the shared App has no webhook route | Inbound only | Agent > Integrations > Triggers | `api/github_webhooks.rs`, `domains/agent_triggers/github.rs` |
-| Sandbox git | `daytona_git_clone` writes a full installation token into `/tmp/.git-credentials` in the sandbox; Modal injects the `github` connection at its egress proxy; plain sandbox `bash` gets nothing. Since step 1c, `github_checkout_pull_request` fetches one pull request into the managed sandbox with a `contents: read, pull_requests: read` token for that repository, handed over in a file removed after the fetch (TM-GITHUB-007) | Same as tools | Daytona capability, Modal sandbox template, `github` capability with a managed sandbox | `integrations/src/daytona/tools.rs`, `integrations/src/modal/egress.rs`, `integrations/src/github/checkout.rs` |
+| Sandbox git | `daytona_git_clone` writes a full installation token into `/tmp/.git-credentials` in the sandbox; Modal injects the `github` connection at its egress proxy; plain sandbox `bash` gets nothing. Since step 1c, `github_checkout_pull_request` fetches one pull request into the managed sandbox with a `contents: read, pull_requests: read` token for that repository, handed over in a file removed after the fetch (TM-GITHUB-007) | Same as tools | Daytona capability, Modal sandbox template, `github` capability with a managed sandbox | `crates/integrations/src/daytona/tools/git.rs`, `crates/integrations/src/modal/egress.rs`, `crates/integrations/src/github/checkout.rs` |
 | Memory and knowledge index sync | `get_connection_token_for_user(resolved_owner_user_id, "github")` | The owner's shared-App installation | Memory / knowledge index source form | `domains/memory/source_sync.rs`, `domains/knowledge_indexes/source_sync/mod.rs` |
 
 What this costs people:
@@ -396,7 +396,7 @@ Each step is one PR unless noted, and leaves everything working.
    OAuth client for `user`.
 5. **GitHub channel** (D8) on the channel host, with the manifest additions.
 6. **Sandbox repositories**: done for the credential-helper path, as the
-   `repositories` capability (`integrations/src/github/repositories.rs`). The
+   `repositories` capability (`crates/integrations/src/github/repositories.rs`). The
    repository list and access level live in the capability's config on the
    agent or session, not on the sandbox template, so one template serves many
    repository sets. Each clone, fetch and push mints its own token (contents

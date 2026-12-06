@@ -85,6 +85,22 @@ pub trait ChatDriver: Send + Sync {
         true
     }
 
+    /// Prepare an independent local summary on this request's bound provider
+    /// and endpoint. This is pure configuration, never a provider call.
+    ///
+    /// Drivers may extend the typed allowlist with supported data-handling or
+    /// routing policy only when `model == source.model`. Never copy arbitrary
+    /// options, headers, tools, credentials or provider conversation state.
+    /// Callers retain their own summary output/sampling overrides.
+    fn history_summary_config(
+        &self,
+        _endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        Ok(source.for_history_summary(model))
+    }
+
     /// Provider-native offline requests, when implemented. Never falls back to chat.
     fn batch_driver(&self) -> Option<&dyn crate::batch::BatchDriver> {
         None
@@ -304,6 +320,15 @@ pub trait ChatDriver: Send + Sync {
 /// Implement ChatDriver for `Box<dyn ChatDriver>` to allow dynamic dispatch
 #[async_trait]
 impl ChatDriver for Box<dyn ChatDriver> {
+    fn history_summary_config(
+        &self,
+        endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        (**self).history_summary_config(endpoint, source, model)
+    }
+
     fn supports_history_summarization(&self) -> bool {
         (**self).supports_history_summarization()
     }
@@ -806,6 +831,15 @@ impl CredentialGateDriver {
 
 #[async_trait]
 impl ChatDriver for CredentialGateDriver {
+    fn history_summary_config(
+        &self,
+        endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        self.inner.history_summary_config(endpoint, source, model)
+    }
+
     fn supports_history_summarization(&self) -> bool {
         self.inner.supports_history_summarization()
     }
@@ -915,6 +949,15 @@ impl RequestOptionsDriver {
 
 #[async_trait]
 impl ChatDriver for RequestOptionsDriver {
+    fn history_summary_config(
+        &self,
+        endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        self.inner.history_summary_config(endpoint, source, model)
+    }
+
     fn supports_history_summarization(&self) -> bool {
         self.inner.supports_history_summarization()
     }

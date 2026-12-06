@@ -24,6 +24,7 @@ import type {
 } from "@/lib/api/types";
 import { getDisplayName, isArchivedStatus } from "@/lib/entity-lifecycle";
 import { formatRelativeTime } from "@/lib/formatting";
+import { healthIssueSeverity, healthWarningKey } from "@/lib/warning-dismissals";
 
 /* ───────────────────────────── Channel words ───────────────────────────── */
 
@@ -82,6 +83,8 @@ export function channelShortName(kind: ChannelType): string {
       return "Public Chat";
     case "work_chat":
       return "Work Chat";
+    case "discord":
+      return "Discord";
     case "slack":
       return "Slack";
     case "webhook":
@@ -194,6 +197,7 @@ export interface AttentionItem {
   /** Small trailing fact, such as when evidence was last checked. */
   detail?: string;
   healthIssueId?: string;
+  warningKey?: string;
   channelId?: string;
   /** Example whose guided setup is unfinished. */
   exampleName?: string;
@@ -284,9 +288,28 @@ export function attentionItems({
 
     // A guided example finishes its setup by creating the trigger that wakes
     // it, so an adopted guided example with no trigger never runs on its own.
+    if (agent.tags?.includes("setup:pending")) {
+      items.push({
+        key: `setup:${agent.id}`,
+        kind: "setup",
+        label: KIND_LABEL.setup,
+        title: "Setup not finished",
+        body: "Finish adopting this agent template.",
+        agentId: agent.id,
+        agentName: getDisplayName(agent),
+        severity: "warning",
+      });
+      continue;
+    }
     const exampleName = adoptedExample(agent);
     const example = exampleName ? guidedExamples?.get(exampleName) : undefined;
-    if (exampleName && example && activity && !activity.get(agent.id)?.triggers.length) {
+    if (
+      !agent.tags?.includes("setup:adopted") &&
+      exampleName &&
+      example &&
+      activity &&
+      !activity.get(agent.id)?.triggers.length
+    ) {
       items.push({
         key: `setup:${agent.id}`,
         kind: "setup",
@@ -315,11 +338,8 @@ export function attentionItems({
       body: issue.body,
       agentId: issue.agent_id,
       agentName: issue.agent_name ?? "",
-      // Higher unattended usage can be expected work, not broken setup.
-      severity:
-        kind === "permission" || issue.code === "agent.unattended_spend_spike"
-          ? "warning"
-          : "error",
+      severity: healthIssueSeverity(issue),
+      warningKey: healthWarningKey(issue),
       detail: `Checked ${formatRelativeTime(issue.last_checked_at)}`,
       healthIssueId: issue.id,
       channelId: issue.channel_id ?? undefined,

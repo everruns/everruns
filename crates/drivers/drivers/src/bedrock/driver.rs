@@ -15,9 +15,9 @@ use aws_sdk_bedrockruntime::config::{
 use aws_sdk_bedrockruntime::types::{
     CachePointBlock, CacheTtl, ContentBlock, ContentBlockDelta, ContentBlockStart,
     ConversationRole, ConverseStreamOutput, DocumentBlock, DocumentFormat, DocumentSource,
-    ImageBlock, ImageFormat, ImageSource, InferenceConfiguration, Message as BedrockMessage,
-    SystemContentBlock, Tool, ToolConfiguration, ToolInputSchema, ToolResultBlock,
-    ToolResultContentBlock, ToolSpecification, ToolUseBlock,
+    ImageBlock, ImageFormat, ImageSource, Message as BedrockMessage, SystemContentBlock, Tool,
+    ToolConfiguration, ToolInputSchema, ToolResultBlock, ToolResultContentBlock, ToolSpecification,
+    ToolUseBlock,
 };
 use aws_smithy_types::Document;
 use base64::prelude::*;
@@ -190,6 +190,7 @@ pub const BEDROCK_RECOMMENDED: everruns_contracts::recommended_models::ProviderR
         // canonical IDs to Bedrock wire IDs on sync.
         provider: "bedrock",
         recommended_models: &[
+            "global.amazon.ergo-1.0",
             "claude-opus-5-5",
             "claude-sonnet-5-5",
             "claude-fable-5-2",
@@ -299,6 +300,10 @@ impl ChatDriver for BedrockChatDriver {
         true
     }
 
+    fn supports_response_format(&self, model: &str) -> bool {
+        super::ergo::is_ergo(model)
+    }
+
     async fn chat_completion_non_streaming(
         &self,
         endpoint: &everruns_contracts::ProviderEndpoint,
@@ -344,10 +349,7 @@ impl ChatDriver for BedrockChatDriver {
             None
         };
 
-        let inference_cfg = InferenceConfiguration::builder()
-            .set_temperature(config.temperature)
-            .set_max_tokens(config.max_tokens.map(|t| t as i32))
-            .build();
+        let (inference_cfg, output_cfg) = super::ergo::inference(config)?;
 
         if config.prefer_non_streaming && !config.limits.needs_incremental_events() {
             let response = client
@@ -357,6 +359,7 @@ impl ChatDriver for BedrockChatDriver {
                 .set_system((!system_blocks.is_empty()).then_some(system_blocks))
                 .set_tool_config(tool_cfg)
                 .inference_config(inference_cfg)
+                .set_output_config(output_cfg)
                 .send()
                 .await
                 .map_err(|error| {
@@ -387,7 +390,9 @@ impl ChatDriver for BedrockChatDriver {
             req = req.tool_config(tc);
         }
 
-        req = req.inference_config(inference_cfg);
+        req = req
+            .inference_config(inference_cfg)
+            .set_output_config(output_cfg);
 
         let response = req.send().await.map_err(|e| {
             let msg = describe_sdk_error(&e);
@@ -412,6 +417,7 @@ impl ChatDriver for BedrockChatDriver {
             // Content blocks Bedrock closed with `contentBlockStop`: a tool
             // block that never closed was cut off mid-input.
             let mut stopped: HashSet<usize> = HashSet::new();
+            let mut reasoning: HashMap<usize, super::reasoning::PendingReasoning> = HashMap::new();
             let mut meta = LlmCompletionMetadata::default();
 
             loop {
@@ -434,6 +440,13 @@ impl ChatDriver for BedrockChatDriver {
                                         tc.input_json.push_str(t.input());
                                     }
                                 }
+                                Some(ContentBlockDelta::ReasoningContent(delta)) => {
+                                    reasoning.entry(idx).or_default().push(delta);
+                                    if let aws_sdk_bedrockruntime::types::ReasoningContentBlockDelta::Text(text) = delta
+                                        && tx.send(Ok(LlmStreamEvent::ReasoningDelta {
+                                            delta: text.clone(), summary: false,
+                                        })).await.is_err() { return; }
+                                }
                                 _ => {}
                             }
                         }
@@ -452,6 +465,15 @@ impl ChatDriver for BedrockChatDriver {
                         }
                         ConverseStreamOutput::ContentBlockStop(e) => {
                             stopped.insert(e.content_block_index() as usize);
+                            if let Some(part) =
+                                reasoning.remove(&(e.content_block_index() as usize))
+                                && tx
+                                    .send(Ok(LlmStreamEvent::ReasoningItem(part.finish())))
+                                    .await
+                                    .is_err()
+                            {
+                                return;
+                            }
                         }
                         ConverseStreamOutput::MessageStop(e) => {
                             let raw = e.stop_reason().as_str();
@@ -674,7 +696,11 @@ fn build_user_content(msg: &Message) -> Result<Vec<ContentBlock>> {
 }
 
 fn build_assistant_content(msg: &Message) -> Vec<ContentBlock> {
-    let mut blocks = Vec::new();
+    let mut blocks: Vec<_> = msg
+        .reasoning
+        .iter()
+        .filter_map(super::reasoning::replay)
+        .collect();
 
     match &msg.content {
         MessageContent::Text(text) if !text.is_empty() => {

@@ -38,6 +38,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::host::HostBackends;
 use everruns_core::tool_context::ToolContext;
 use everruns_core::tools::ToolExecutionResult;
+use futures::StreamExt;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -55,6 +56,14 @@ const RECORD: &str = "everruns_fs";
 const SKIPPED: &[&str] = &[".git", "node_modules", "target", ".venv", "__pycache__"];
 /// Files larger than this stay in the sandbox.
 const FILE_MAX: u64 = 16 * 1024 * 1024;
+/// Sandbox files read (and staged) at once when a call changed many.
+const READ_CONCURRENCY: usize = 16;
+/// Most changes one workspace commit carries.
+const COMMIT_CHANGES: usize = 256;
+/// Most bytes (inline contents and paths) one workspace commit carries. A
+/// commit is one Raft entry: kept well under what a shard takes in one
+/// request ([`crate::exec_api::PROPOSE_MAX`]).
+const COMMIT_BYTES: usize = 1024 * 1024;
 /// Changed files a scan lists inline; past this, the whole listing is read.
 const CHANGED_MAX: usize = 500;
 /// The scan's full listing of the workspace at `root`, inside the sandbox
@@ -108,10 +117,11 @@ impl OrgSandboxes {
         session: SessionId,
         backends: HostBackends,
         files: ShardFiles,
+        definition: &Value,
     ) -> HostBackends {
         let mut backends = crate::lookups::attach(
             backends,
-            Arc::new(SandboxKeys(self.clone())),
+            Arc::new(SandboxKeys(self.clone(), session)),
             self.material.get(),
             session,
         );
@@ -119,6 +129,7 @@ impl OrgSandboxes {
             sandboxes: self.clone(),
             files,
         }));
+        let capabilities = workspace_capabilities(definition);
         let embedder = backends.tool_context_extensions_factory.take();
         backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
             let mut extensions = embedder
@@ -126,6 +137,15 @@ impl OrgSandboxes {
                 .map(|factory| factory(org, session))
                 .unwrap_or_default();
             extensions.insert(Arc::new(sync.clone()));
+            // Integration tools that run a command in the sandbox (the
+            // GitHub repository tools, `github_checkout_pull_request`) reach
+            // it through the same extension a v1 worker installs
+            // (`runtime_host.rs`); without it they answered "need a sandbox"
+            // on every v2 session. Its calls go through the sync above.
+            everruns_capabilities::capabilities::install_sandbox_workspace(
+                &mut extensions,
+                &capabilities,
+            );
             extensions
         }));
         backends
@@ -138,7 +158,7 @@ impl OrgSandboxes {
         session: SessionId,
     ) -> Arc<dyn everruns_core::UserConnectionResolver> {
         crate::lookups::connections(
-            Arc::new(SandboxKeys(self.clone())),
+            Arc::new(SandboxKeys(self.clone(), session)),
             self.material.get(),
             session,
         )
@@ -220,7 +240,10 @@ impl OrgSandboxes {
 
 /// Provider keys for the sandbox tools; nothing else resolves here
 /// (`lookups.rs` adds the rest).
-struct SandboxKeys(Arc<OrgSandboxes>);
+/// One session's sandbox keys: the sealed key its pinned sandbox names
+/// (turns), or the one a lease names by its owner and account (the lease
+/// sweep releasing what the session left at the provider).
+struct SandboxKeys(Arc<OrgSandboxes>, SessionId);
 
 #[async_trait]
 impl everruns_core::UserConnectionResolver for SandboxKeys {
@@ -240,6 +263,44 @@ impl everruns_core::UserConnectionResolver for SandboxKeys {
     ) -> Result<Option<String>> {
         self.0
             .key(session_id, provider, credential)
+            .await
+            .map_err(|error| AgentLoopError::store(error.to_string()))
+    }
+
+    /// A lease's exact account (an org-scoped one): the key sealed under
+    /// the same binding the session's pin named. Without it the lease sweep
+    /// could never release a box such an account pays for (2026-12-03:
+    /// "the leased resource's exact provider connection is unavailable").
+    async fn get_connection_token_for_connection(
+        &self,
+        connection_id: uuid::Uuid,
+        virtual_user_id: uuid::Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        let credential = SessionSandboxCredential {
+            source: SessionSandboxCredentialSource::Organization,
+            virtual_user_id: Some(virtual_user_id),
+            connection_id: Some(connection_id),
+        };
+        self.0
+            .key(self.1, provider, &credential)
+            .await
+            .map_err(|error| AgentLoopError::store(error.to_string()))
+    }
+
+    /// A lease's owner's own account (a person's or an agent's).
+    async fn get_connection_token_for_user(
+        &self,
+        virtual_user_id: uuid::Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        let credential = SessionSandboxCredential {
+            source: SessionSandboxCredentialSource::SessionUser,
+            virtual_user_id: Some(virtual_user_id),
+            connection_id: None,
+        };
+        self.0
+            .key(self.1, provider, &credential)
             .await
             .map_err(|error| AgentLoopError::store(error.to_string()))
     }
@@ -539,6 +600,46 @@ fn synced_files(entries: &BTreeMap<String, Entry>) -> BTreeSet<String> {
         .collect()
 }
 
+fn change_path(change: &Change) -> &str {
+    match change {
+        Change::Put { path, .. } | Change::Delete { path, .. } => path,
+        _ => "",
+    }
+}
+
+/// About what `change` adds to a commit's body.
+fn change_bytes(change: &Change) -> usize {
+    let content = match change {
+        Change::Put {
+            content: Content::Inline { data },
+            ..
+        } => data.len(),
+        _ => 0,
+    };
+    change_path(change).len() + content + 128
+}
+
+/// `changes` split into commits of at most [`COMMIT_CHANGES`] changes and
+/// [`COMMIT_BYTES`] bytes (a single larger change goes alone), in order.
+fn commit_batches(changes: Vec<Change>) -> Vec<Vec<Change>> {
+    let mut batches = Vec::new();
+    let mut batch = Vec::new();
+    let mut bytes = 0;
+    for change in changes {
+        let size = change_bytes(&change);
+        if !batch.is_empty() && (batch.len() >= COMMIT_CHANGES || bytes + size > COMMIT_BYTES) {
+            batches.push(std::mem::take(&mut batch));
+            bytes = 0;
+        }
+        bytes += size;
+        batch.push(change);
+    }
+    if !batch.is_empty() {
+        batches.push(batch);
+    }
+    batches
+}
+
 /// Whether the workspace's `entry` holds exactly `content` in `encoding`.
 fn same(entry: &Entry, content: &str, encoding: &str) -> bool {
     entry.encoding == encoding
@@ -718,44 +819,70 @@ impl ShardSandboxSync {
         }
         let (version, entries) = self.files.snapshot(session).await.map_err(tool_error)?;
         let root = root(state);
+        let wanted = changed
+            .iter()
+            .filter(|(path, scanned)| {
+                let entry = entries.get(*path);
+                if skipped(path) || entry.is_some_and(|e| e.dir || e.readonly) {
+                    return false;
+                }
+                if scanned.size > FILE_MAX {
+                    tracing::warn!(%session, path = %path, size = scanned.size, "a sandbox file too large for the workspace stays in the sandbox");
+                    return false;
+                }
+                true
+            })
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>();
+        // Read and stage concurrently: a fresh checkout is thousands of
+        // files, and one provider round trip each in turn took over ten
+        // minutes per tool call (prod, 2026-12-05).
+        let instance = &state.instance;
+        let staged = futures::stream::iter(wanted)
+            .map(|path| {
+                let entry = entries.get(&path);
+                let root = &root;
+                async move {
+                    let file = call
+                        .provider
+                        .read_file(
+                            call.context,
+                            call.config,
+                            instance,
+                            &format!("{root}{path}"),
+                        )
+                        .await?;
+                    let bytes =
+                        everruns_core::SessionFile::decode_content(&file.content, &file.encoding)
+                            .map_err(tool_error)?;
+                    let (content, encoding) = everruns_core::SessionFile::encode_content(&bytes);
+                    if entry.is_some_and(|e| same(e, &content, &encoding)) {
+                        return Ok(None);
+                    }
+                    let size = content.len() as u64;
+                    let content = self.files.stage(&content).await.map_err(tool_error)?;
+                    Ok::<_, ToolExecutionResult>(Some(Change::Put {
+                        path,
+                        encoding,
+                        content,
+                        size,
+                        readonly: false,
+                        if_absent: false,
+                        expected: None,
+                    }))
+                }
+            })
+            .buffer_unordered(READ_CONCURRENCY)
+            .collect::<Vec<_>>()
+            .await;
         let mut changes = Vec::new();
-        let mut writes = 0u64;
-        for (path, scanned) in &changed {
-            let entry = entries.get(path);
-            if skipped(path) || entry.is_some_and(|e| e.dir || e.readonly) {
-                continue;
+        for change in staged {
+            if let Some(change) = change? {
+                changes.push(change);
             }
-            if scanned.size > FILE_MAX {
-                tracing::warn!(%session, path, size = scanned.size, "a sandbox file too large for the workspace stays in the sandbox");
-                continue;
-            }
-            let file = call
-                .provider
-                .read_file(
-                    call.context,
-                    call.config,
-                    &state.instance,
-                    &format!("{root}{path}"),
-                )
-                .await?;
-            let bytes = everruns_core::SessionFile::decode_content(&file.content, &file.encoding)
-                .map_err(tool_error)?;
-            let (content, encoding) = everruns_core::SessionFile::encode_content(&bytes);
-            if entry.is_some_and(|e| same(e, &content, &encoding)) {
-                continue;
-            }
-            let size = content.len() as u64;
-            changes.push(Change::Put {
-                path: path.clone(),
-                encoding,
-                content: self.files.stage(&content).await.map_err(tool_error)?,
-                size,
-                readonly: false,
-                if_absent: false,
-                expected: None,
-            });
-            writes += 1;
         }
+        changes.sort_by(|a, b| change_path(a).cmp(change_path(b)));
+        let writes = changes.len() as u64;
         // The workspace's files the sandbox no longer holds, unless the
         // workspace changed them during the call (a person's upload wins).
         let mut deletes = 0u64;
@@ -774,16 +901,20 @@ impl ShardSandboxSync {
             });
             deletes += 1;
         }
-        let committed = if changes.is_empty() {
-            version
-        } else {
+        // In bounded commits: one commit of a whole checkout was larger than
+        // a shard accepts (413), so the sync failed after every call and
+        // started over at the next (prod, 2026-12-05). Each commit lands on
+        // its own; a later failure leaves the earlier ones, and the next
+        // pull skips what already matches.
+        let mut committed = version;
+        for batch in commit_batches(changes) {
             let reply = self
                 .files
-                .commit(session, changes)
+                .commit(session, batch)
                 .await
                 .map_err(tool_error)?;
-            reply["version"].as_u64().unwrap_or(version)
-        };
+            committed = reply["version"].as_u64().unwrap_or(committed);
+        }
         self.sandboxes
             .files
             .add(&[("direction", "pull"), ("op", "write")], writes);
@@ -927,6 +1058,26 @@ pub const REPLACED: &[&str] = &[
     "bashkit_shell",
     "session_file_system",
 ];
+
+/// The managed sandbox entry of `definition`'s capabilities, the only one
+/// the sandbox workspace reads. None when it has none or does not parse.
+pub(crate) fn workspace_capabilities(
+    definition: &Value,
+) -> Arc<[everruns_contracts::CapabilityRef]> {
+    crate::host::package(definition)
+        .map(|package| {
+            package
+                .manifest()
+                .capabilities
+                .iter()
+                .filter(|c| {
+                    c.id() == everruns_capabilities::session_sandbox::SESSION_SANDBOX_CAPABILITY_ID
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// The sandbox capability's config a control plane pinned for a session
 /// (`OrgSession.sandbox`), as a definition's capability entry.

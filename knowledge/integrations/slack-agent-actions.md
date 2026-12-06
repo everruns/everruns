@@ -286,7 +286,7 @@ authorized is not drawn at all.
 
 ## Files
 
-- `crates/core/src/capabilities/` — capability registration
+- `crates/contracts/src/runtime/capabilities/` — capability registration
 - `crates/contracts/src/runtime/tool_context.rs` — `session_store`, `session_task_registry`, the services a Slack capability needs
 - `crates/server/src/channels/slack/events/` — webhook, manifest, and the future interactivity endpoint
 - `crates/server/src/channels/slack/delivery/mod.rs` — delivery adapter and progress rendering

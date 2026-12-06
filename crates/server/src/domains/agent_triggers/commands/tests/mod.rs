@@ -159,6 +159,7 @@ fn role_ctx(db: Arc<StorageBackend>, role: OrgRole) -> Ctx {
 
 fn webhook_req(enabled: bool) -> CreateAgentTriggerRequest {
     CreateAgentTriggerRequest {
+        name: None,
         trigger_type: AgentTriggerType::Webhook,
         cron_expression: None,
         timezone: "UTC".to_string(),
@@ -239,6 +240,7 @@ async fn webhook_publication_requires_dangerous_permission() {
 
 fn create_req(cron: &str, message: &str, enabled: bool) -> CreateAgentTriggerRequest {
     CreateAgentTriggerRequest {
+        name: None,
         trigger_type: AgentTriggerType::Schedule,
         cron_expression: Some(cron.to_string()),
         timezone: "UTC".to_string(),
@@ -340,6 +342,7 @@ async fn resolve_trigger_execution_context_preserves_migrated_app_context() {
         updated_at: now,
         archived_at: None,
         deleted_at: None,
+        package_name: None,
     };
 
     let context = resolve_trigger_execution_context(&db, DEFAULT_ORG_ID, &agent, &trigger)
@@ -391,6 +394,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
         .unwrap();
     let session = db
         .create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,
@@ -1046,6 +1050,7 @@ async fn webhook_events_are_filtered_deduplicated_and_routed_per_subject() {
     let trigger = CreateAgentTrigger {
         agent_id: agent_id.clone(),
         req: CreateAgentTriggerRequest {
+            name: None,
             session_mode: SessionBinding::Thread,
             message: "PR {{payload.number}} {{payload.action}}".to_string(),
             event_id_template: Some("{{webhook.headers.x-github-delivery}}".to_string()),
@@ -1183,6 +1188,7 @@ async fn per_thread_requires_a_subject_template() {
     let error = CreateAgentTrigger {
         agent_id,
         req: CreateAgentTriggerRequest {
+            name: None,
             session_mode: SessionBinding::Thread,
             ..webhook_req(true)
         },
@@ -1201,6 +1207,7 @@ async fn filter_conditions_need_a_path_and_values() {
     let error = CreateAgentTrigger {
         agent_id,
         req: CreateAgentTriggerRequest {
+            name: None,
             filter: Some(crate::domains::agent_triggers::record::TriggerEventFilter {
                 changes_only: None,
                 conditions: vec![
@@ -1266,6 +1273,7 @@ async fn delivery_history_is_bounded_per_trigger() {
 
 fn github_req(repositories: Option<Vec<String>>) -> CreateAgentTriggerRequest {
     CreateAgentTriggerRequest {
+        name: None,
         trigger_type: AgentTriggerType::GitHub,
         session_mode: SessionBinding::Thread,
         message: "Summarize {{github.repository}}#{{github.number}}".to_string(),

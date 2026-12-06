@@ -13,9 +13,9 @@
 //! pages histories in on demand, and each snapshot is also copied to the
 //! object store.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{self, Cursor, Write};
+use std::io::{self, Cursor};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -63,6 +63,8 @@ pub struct Shared {
     changed: parking_lot::Mutex<HashMap<SessionId, u64>>,
     /// Running estimate of an event's size in memory, in bytes.
     event_bytes: AtomicU64,
+    /// Applied events seen on this replica, for a bounded size sample.
+    events_seen: AtomicU64,
     /// How long the last snapshot took to build and write, in ms.
     pub snapshot_ms: AtomicU64,
     /// When this replica last built a snapshot (or started).
@@ -83,6 +85,36 @@ pub struct Shared {
 /// A listener for every applied change.
 pub type ChangeHook = Box<dyn Fn(&Change) + Send + Sync>;
 
+/// Keep a memory pressure pass from monopolizing the Raft state lock.
+const SHED_LOCK_BATCH: usize = 128;
+
+fn unload_session(s: &mut SessionState) -> usize {
+    let last = s.last_sequence().unwrap_or(0);
+    if !s.idle() || s.events.is_empty() || s.flushed() < last {
+        return 0;
+    }
+    let freed = s.events.len();
+    s.events = Vec::new();
+    s.offloaded = last;
+    freed
+}
+
+fn trim_session(s: &mut SessionState) -> usize {
+    let keep = if s.checkpoints.is_empty() {
+        s.turn_from()
+    } else {
+        s.context_from()
+    };
+    let cut = s.flushed().min(keep - 1);
+    if cut <= s.offloaded {
+        return 0;
+    }
+    let freed = ((cut - s.offloaded) as usize).min(s.events.len());
+    s.events.drain(..freed);
+    s.offloaded = cut;
+    freed
+}
+
 impl Shared {
     pub fn new(store: Store, shard: ShardId) -> Arc<Self> {
         Arc::new(Self {
@@ -96,6 +128,7 @@ impl Shared {
             touched: Default::default(),
             changed: Default::default(),
             event_bytes: AtomicU64::new(4096),
+            events_seen: AtomicU64::new(0),
             snapshot_ms: AtomicU64::new(0),
             last_snapshot: parking_lot::Mutex::new(Instant::now()),
             leading: Default::default(),
@@ -157,7 +190,7 @@ impl Shared {
         Ok(())
     }
 
-    fn holds_blobs(&self, session: SessionId) -> bool {
+    pub(crate) fn holds_blobs(&self, session: SessionId) -> bool {
         self.state
             .read()
             .sessions
@@ -249,21 +282,24 @@ impl Shared {
         }
     }
 
-    /// Drop an idle session's events from memory once the object store
-    /// holds them all (the leader stores them; see [`flush`](Self::flush)).
-    /// Returns the events freed.
-    pub fn unload(&self, session: SessionId) -> usize {
-        let mut state = self.state.write();
-        let Some(s) = state.sessions.get_mut(&session) else {
-            return 0;
-        };
-        let last = s.last_sequence().unwrap_or(0);
-        if !s.idle() || s.events.is_empty() || s.flushed() < last {
-            return 0;
+    /// Unload candidates in bounded batches. A pressure pass can name
+    /// thousands of sessions; batching cuts lock churn while still allowing
+    /// Raft apply and readers between batches.
+    pub fn unload_many(&self, sessions: impl IntoIterator<Item = SessionId>) -> usize {
+        let mut sessions = sessions.into_iter();
+        let mut freed = 0;
+        loop {
+            let batch: Vec<_> = sessions.by_ref().take(SHED_LOCK_BATCH).collect();
+            if batch.is_empty() {
+                break;
+            }
+            let mut state = self.state.write();
+            for id in batch {
+                if let Some(session) = state.sessions.get_mut(&id) {
+                    freed += unload_session(session);
+                }
+            }
         }
-        let freed = s.events.len();
-        s.events = Vec::new();
-        s.offloaded = last;
         freed
     }
 
@@ -420,6 +456,22 @@ impl Shared {
             .store((old * 7 + per) / 8, Ordering::Relaxed);
     }
 
+    /// Followers never build packs, so sample committed events outside the
+    /// state lock to keep their resident estimate calibrated too. A prime
+    /// interval avoids repeatedly sampling one position in a turn's events.
+    fn weigh_applied(&self, change: &Change) {
+        const SAMPLE_EVERY: u64 = 127;
+        if let Change::Event(_, event) = change
+            && self
+                .events_seen
+                .fetch_add(1, Ordering::Relaxed)
+                .is_multiple_of(SAMPLE_EVERY)
+            && let Ok(bytes) = serde_json::to_vec(event.as_ref())
+        {
+            self.weigh(bytes.len(), 1);
+        }
+    }
+
     /// How long since this replica last built a snapshot (or started).
     pub fn last_snapshot_age(&self) -> std::time::Duration {
         self.last_snapshot.lock().elapsed()
@@ -456,22 +508,7 @@ impl Shared {
     /// against a 256 MB budget.
     pub fn trim(&self, session: SessionId) -> usize {
         let mut state = self.state.write();
-        let Some(s) = state.sessions.get_mut(&session) else {
-            return 0;
-        };
-        let keep = if s.checkpoints.is_empty() {
-            s.turn_from()
-        } else {
-            s.context_from()
-        };
-        let cut = s.flushed().min(keep - 1);
-        if cut <= s.offloaded {
-            return 0;
-        }
-        let freed = ((cut - s.offloaded) as usize).min(s.events.len());
-        s.events.drain(..freed);
-        s.offloaded = cut;
-        freed
+        state.sessions.get_mut(&session).map_or(0, trim_session)
     }
 
     /// Drop every resident event the object store already holds: an idle
@@ -479,14 +516,20 @@ impl Shared {
     /// next turn reads (`trim`). Returns the events freed. Readers page
     /// them back as they do after the budget unloads them.
     pub fn shed_stored(&self) -> usize {
-        let sessions: Vec<SessionId> = self.state.read().sessions.keys().copied().collect();
-        sessions
-            .into_iter()
-            .map(|id| match self.unload(id) {
-                0 => self.trim(id),
-                freed => freed,
-            })
-            .sum()
+        let sessions: Vec<_> = self.state.read().sessions.keys().copied().collect();
+        let mut freed = 0;
+        for batch in sessions.chunks(SHED_LOCK_BATCH) {
+            let mut state = self.state.write();
+            for id in batch {
+                if let Some(session) = state.sessions.get_mut(id) {
+                    freed += match unload_session(session) {
+                        0 => trim_session(session),
+                        count => count,
+                    };
+                }
+            }
+        }
+        freed
     }
 
     /// Resident sessions, most resident events first.
@@ -548,11 +591,36 @@ impl Shared {
         self.watchers.lock().retain(|_, tx| tx.receiver_count() > 0);
     }
 
+    /// Remove local timestamps and change indexes for sessions that left
+    /// this shard. Keep publications newer than the state snapshot taken
+    /// above, so a concurrent apply cannot lose its read-your-writes index.
+    pub fn sweep_local_indexes(&self) {
+        let (live, applied): (HashSet<_>, _) = {
+            let state = self.state.read();
+            (
+                state.sessions.keys().copied().collect(),
+                state.last_applied.map_or(0, |id| id.index),
+            )
+        };
+        self.changed
+            .lock()
+            .retain(|id, index| live.contains(id) || *index > applied);
+        // A publication may land after the live-ID snapshot. Give it one
+        // sweep interval to become visible before discarding its timestamp.
+        self.touched
+            .lock()
+            .retain(|id, at| live.contains(id) || at.elapsed() < Duration::from_secs(60));
+    }
+
     /// Announce an applied change.
     pub fn publish(&self, change: Change) {
+        self.publish_at(change, *self.applied.borrow() + 1);
+    }
+
+    /// Announce a state-machine change at the Raft entry that produced it.
+    pub(crate) fn publish_at(&self, change: Change, at: u64) {
         let session = change.session();
         self.touched.lock().insert(session, Instant::now());
-        let at = *self.applied.borrow() + 1;
         self.changed.lock().insert(session, at);
         let mut watchers = self.watchers.lock();
         if let Some(tx) = watchers.get(&session)
@@ -589,79 +657,14 @@ impl Shared {
     }
 }
 
-/// An archived snapshot copy (`Store::put_snapshot`) as the shard state it
-/// holds.
-pub fn decode_archived(bytes: &[u8]) -> anyhow::Result<ShardState> {
-    let (_, at) = split_snapshot(bytes)?;
-    let mut state: ShardState = serde_json::from_slice(&bytes[at..])?;
-    state.resolve_definitions();
-    Ok(state)
-}
-
 pub(crate) type Meta = SnapshotMeta<NodeId, openraft::BasicNode>;
 
-/// The header of a stored snapshot (the node's file and the archived copy):
-/// the metadata as one JSON line. The shard state's JSON follows as it is.
-///
-/// Decision: no envelope around the state. Wrapping it in a JSON document
-/// escaped every quote (a 45% larger file) and serializing the envelope
-/// copied the state twice more. With 40 000 sessions a shard state is about
-/// 120 MB, and those copies, made every few seconds, are what pushed nodes
-/// out of memory in the 75 000-session run.
-fn snapshot_header(meta: &Meta) -> io::Result<Vec<u8>> {
-    let mut header = serde_json::to_vec(meta)?;
-    header.push(b'\n');
-    Ok(header)
-}
-
-/// A stored snapshot's metadata and where its state starts. Compact JSON
-/// has no raw newline, so the first one ends the header.
-pub(crate) fn split_snapshot(bytes: &[u8]) -> io::Result<(Meta, usize)> {
-    let end = bytes
-        .iter()
-        .position(|b| *b == b'\n')
-        .ok_or_else(|| io::Error::other("snapshot without a header"))?;
-    Ok((serde_json::from_slice(&bytes[..end])?, end + 1))
-}
-
-/// Write `data` (a shard state's JSON) as the current snapshot in `dir`, a
-/// node's snapshot directory: what a node opens on start.
-pub(crate) fn write_snapshot_file(
-    dir: &std::path::Path,
-    meta: &Meta,
-    data: &[u8],
-) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    let tmp = dir.join("current.snap.tmp");
-    let mut file = fs::File::create(&tmp)?;
-    file.write_all(&snapshot_header(meta)?)?;
-    file.write_all(data)?;
-    file.sync_all()?;
-    fs::rename(&tmp, dir.join("current.snap"))?;
-    fs::File::open(dir)?.sync_all()?;
-    Ok(())
-}
-
-/// The header and body of an archived snapshot of `state`, as
-/// `put_snapshot` stores it.
-pub(crate) fn archived_parts(meta: &Meta, data: bytes::Bytes) -> io::Result<[bytes::Bytes; 2]> {
-    Ok([bytes::Bytes::from(snapshot_header(meta)?), data])
-}
-
-/// The current snapshot in `dir`, a node's snapshot directory: its
-/// metadata and state. The state is the file's own buffer with the header
-/// cut off, not a copy.
-pub(crate) fn read_snapshot_file(dir: &std::path::Path) -> io::Result<Option<(Meta, Vec<u8>)>> {
-    match fs::read(dir.join("current.snap")) {
-        Ok(mut bytes) => {
-            let (meta, at) = split_snapshot(&bytes)?;
-            bytes.drain(..at);
-            Ok(Some((meta, bytes)))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
+mod snapshot_format;
+pub use snapshot_format::decode_archived;
+use snapshot_format::snapshot_header;
+pub(crate) use snapshot_format::{
+    archived_parts, read_snapshot_file, split_snapshot, write_snapshot_file,
+};
 
 /// One snapshot copy waiting for the object store.
 #[derive(Clone)]
@@ -753,7 +756,7 @@ impl Shared {
         if !self.leading.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(header) = snapshot_header(meta) else {
+        let Ok(header) = snapshot_header(meta, &data) else {
             return;
         };
         *self.archiver.next.lock() = Some(Copy {
@@ -882,6 +885,7 @@ fn stub(s: &SessionState) -> SessionState {
         agent: s.agent.clone(),
         definition: s.definition.clone(),
         definition_ref: None,
+        next_definition: s.next_definition.clone(),
         created_ms: s.created_ms,
         offloaded: s.flushed(),
         segments: s.segments.clone(),
@@ -920,6 +924,7 @@ impl StateMachine {
         };
         if let Some((_, data)) = machine.read_current()? {
             let mut state: ShardState = serde_json::from_slice(&data).map_err(io::Error::other)?;
+            crate::protocol::ensure_supported(state.active_protocol_version())?;
             state.resolve_definitions();
             let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
             *machine.shared.state.write() = state;
@@ -941,16 +946,7 @@ impl StateMachine {
     /// [`write_current`](Self::write_current) of `state`, encoded as it is
     /// written rather than into memory first.
     fn write_current_from(&self, meta: &Meta, state: &ShardState) -> io::Result<()> {
-        fs::create_dir_all(&self.dir)?;
-        let tmp = self.dir.join("current.snap.tmp");
-        let mut file = io::BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?);
-        file.write_all(&snapshot_header(meta)?)?;
-        serde_json::to_writer(&mut file, state)?;
-        let file = file.into_inner().map_err(|e| e.into_error())?;
-        file.sync_all()?;
-        fs::rename(&tmp, self.dir.join("current.snap"))?;
-        fs::File::open(&self.dir)?.sync_all()?;
-        Ok(())
+        snapshot_format::write_snapshot_from(&self.dir, meta, state)
     }
 
     /// The shard state as a snapshot holds it: metadata and segment lists,
@@ -965,6 +961,7 @@ impl StateMachine {
         ShardState {
             last_applied: state.last_applied,
             membership: state.membership.clone(),
+            active_protocol_version: state.active_protocol_version,
             incarnation: state.incarnation,
             clock_ms: state.clock_ms,
             sessions: state
@@ -1067,6 +1064,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
     {
         let mut responses = Vec::new();
         let mut changes = Vec::new();
+        let mut indexed_changes = Vec::new();
         let mut last = None;
         let t = std::time::Instant::now();
         {
@@ -1074,8 +1072,9 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
             let mut state = self.shared.state.write();
             crate::prof::add("apply_lock", lock, 1);
             for entry in entries {
+                let index = entry.log_id.index;
                 state.last_applied = Some(entry.log_id);
-                last = Some(entry.log_id.index);
+                last = Some(index);
                 match entry.payload {
                     EntryPayload::Blank => responses.push(Response::Ok),
                     EntryPayload::Normal(command) => {
@@ -1086,6 +1085,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
                         responses.push(Response::Ok);
                     }
                 }
+                indexed_changes.extend(changes.drain(..).map(|change| (index, change)));
             }
             for ms in std::mem::take(&mut state.turns_finished) {
                 self.shared.turn_window.observe(Duration::from_millis(ms));
@@ -1093,8 +1093,9 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         }
         crate::prof::add("apply", t, 1);
         let t = std::time::Instant::now();
-        for change in changes {
-            self.shared.publish(change);
+        for (index, change) in indexed_changes {
+            self.shared.weigh_applied(&change);
+            self.shared.publish_at(change, index);
         }
         crate::prof::add("publish", t, 1);
         if let Some(last) = last {
@@ -1127,6 +1128,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         // usual. The old state is dropped after the swap, outside the lock.
         let freed = self.shared.shed_stored();
         let mut state: ShardState = serde_json::from_slice(&data).map_err(sm_err)?;
+        crate::protocol::ensure_supported(state.active_protocol_version()).map_err(sm_err)?;
         state.resolve_definitions();
         let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
         let sessions: Vec<_> = state.sessions.keys().copied().collect();
@@ -1137,17 +1139,28 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
             freed,
             "installing a snapshot"
         );
-        let old = std::mem::replace(&mut *self.shared.state.write(), state);
-        drop(old);
-        self.shared.applied.send_replace(applied);
-        for session in sessions {
-            self.shared.publish(Change::Session(session));
-        }
+        // A failed write must not make an unpersisted snapshot visible to
+        // readers, watchers or the applied-index waiters.
         let (dir, meta) = (self.clone(), meta.clone());
         tokio::task::spawn_blocking(move || dir.write_current(&meta, &data))
             .await
             .map_err(sm_err)?
             .map_err(sm_err)?;
+        let old = std::mem::replace(&mut *self.shared.state.write(), state);
+        let current_ids: HashSet<_> = sessions.iter().copied().collect();
+        let removed: Vec<_> = old
+            .sessions
+            .keys()
+            .copied()
+            .filter(|session| !current_ids.contains(session))
+            .collect();
+        drop(old);
+        self.shared.changed.lock().clear();
+        self.shared.touched.lock().clear();
+        self.shared.applied.send_replace(applied);
+        for session in sessions.into_iter().chain(removed) {
+            self.shared.publish_at(Change::Session(session), applied);
+        }
         Ok(())
     }
 
@@ -1190,8 +1203,12 @@ pub(crate) fn log_wants_snapshot(
 }
 
 #[cfg(test)]
+#[path = "sm_snapshot_tests.rs"]
+mod sm_snapshot_tests;
+
+#[cfg(test)]
 mod tests {
-    use super::{event_allowance, log_wants_snapshot, staggered};
+    use super::{event_allowance, log_wants_snapshot};
     use std::time::Duration;
 
     #[test]
@@ -1215,12 +1232,42 @@ mod tests {
     const GB: u64 = 1 << 30;
 
     #[test]
-    fn replicas_of_one_shard_snapshot_apart() {
-        assert_eq!(staggered(20_000, 1), 20_000);
-        assert_eq!(staggered(20_000, 2), 22_000);
-        assert_eq!(staggered(20_000, 3), 24_000);
-        // Large ids stay within twice the interval.
-        assert_eq!(staggered(20_000, 1_000), 38_000);
+    fn local_indexes_sweep_departed_sessions_but_keep_recent_publications() {
+        use crate::state::{Change, SessionState};
+        use crate::store::Store;
+        use everruns_contracts::typed_id::SessionId;
+
+        let shared = super::Shared::new(Store::open("memory://").unwrap(), 0);
+        let live = SessionId::new();
+        let departed = SessionId::new();
+        let published_after_snapshot = SessionId::new();
+        {
+            let mut state = shared.state.write();
+            state.sessions.insert(live, SessionState::default());
+            state.last_applied = Some(openraft::LogId::new(
+                openraft::CommittedLeaderId::new(1, 1),
+                10,
+            ));
+        }
+        shared.publish_at(Change::Session(live), 10);
+        shared.publish_at(Change::Session(departed), 5);
+        shared.publish_at(Change::Session(published_after_snapshot), 11);
+        for id in [live, departed] {
+            shared
+                .touched
+                .lock()
+                .insert(id, std::time::Instant::now() - Duration::from_secs(120));
+        }
+
+        shared.sweep_local_indexes();
+        let touched = shared.touched.lock();
+        let changed = shared.changed.lock();
+        assert!(touched.contains_key(&live));
+        assert!(changed.contains_key(&live));
+        assert!(!touched.contains_key(&departed));
+        assert!(!changed.contains_key(&departed));
+        assert!(touched.contains_key(&published_after_snapshot));
+        assert!(changed.contains_key(&published_after_snapshot));
     }
 
     /// An applied event is not kept alive by the shard-wide change channel:
@@ -1252,6 +1299,49 @@ mod tests {
         shared.publish(Change::Session(session));
         assert!(matches!(scheduler.try_recv(), Ok(Change::Session(s)) if s == session));
         assert!(scheduler.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_follower_estimates_resident_events_from_applied_samples() {
+        use crate::state::{Change, SessionState};
+        use crate::store::Store;
+        use everruns_contracts::typed_id::SessionId;
+        use everruns_core::events::{Event, EventContext, SessionActivatedData};
+        use std::sync::Arc;
+
+        let shared = super::Shared::new(Store::open("memory://").unwrap(), 0);
+        let session = SessionId::new();
+        let event = Arc::new(Event::new(
+            session,
+            EventContext::default(),
+            SessionActivatedData {
+                turn_id: everruns_contracts::typed_id::TurnId::new(),
+                input_message_id: everruns_contracts::typed_id::MessageId::new(),
+            },
+        ));
+        shared.state.write().sessions.insert(
+            session,
+            SessionState {
+                events: vec![event.as_ref().clone()],
+                ..Default::default()
+            },
+        );
+        assert_eq!(shared.resident(), (4096, 1));
+        shared.weigh_applied(&Change::Session(session));
+        assert_eq!(shared.resident(), (4096, 1));
+
+        let sampled = (4096 * 7
+            + serde_json::to_vec(event.as_ref()).unwrap().len() as u64 * super::HEAP_PER_JSON_BYTE)
+            / 8;
+        let change = Change::Event(session, event);
+        shared.weigh_applied(&change);
+        assert_eq!(shared.resident(), (sampled, 1));
+        for _ in 0..126 {
+            shared.weigh_applied(&change);
+        }
+        assert_eq!(shared.resident(), (sampled, 1));
+        shared.weigh_applied(&change);
+        assert_ne!(shared.resident(), (sampled, 1));
     }
 
     /// Before a snapshot install: everything the store holds goes, an
@@ -1295,8 +1385,11 @@ mod tests {
             state.sessions.insert(stored, session(stored, 5, 5));
             state.sessions.insert(tail, session(tail, 5, 3));
         }
-        // All of the first; the stored 1..=3 of the second.
-        assert_eq!(shared.shed_stored(), 5 + 3);
+        // A pressure pass unloads the stored session once, even when a
+        // candidate was selected twice. The snapshot pass then trims the
+        // stored prefix of the session with an unstored tail.
+        assert_eq!(shared.unload_many([stored, stored, tail]), 5);
+        assert_eq!(shared.shed_stored(), 3);
         let state = shared.state.read();
         assert!(state.sessions[&stored].events.is_empty());
         assert_eq!(state.sessions[&stored].last_sequence(), Some(5));

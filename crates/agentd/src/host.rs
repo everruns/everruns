@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use everruns::hosting::services::{HostProviders, HostServices};
+use everruns::hosting::services::{DriverRegistry, HostProviders, HostServices};
 use everruns::{Agent, AgentPackage, FunctionTool, Model};
 use serde_json::Value;
 
@@ -21,6 +21,72 @@ use serde_json::Value;
 pub struct OrgServices {
     pub providers: HostProviders,
     pub mcp: Arc<crate::mcp::OrgMcp>,
+    /// The linked control plane's API root, when there is one: a
+    /// definition's injected capabilities call it at their well-known
+    /// addresses ([`point_injected_at`]).
+    pub controller: Option<String>,
+}
+
+/// The agent `definition` describes, its injected capabilities pointed at
+/// the linked control plane when `orgs` has one ([`point_injected_at`]).
+pub fn hydrate(
+    host: &dyn Host,
+    definition: &Value,
+    orgs: Option<&OrgServices>,
+) -> Result<Agent, String> {
+    let pointed = orgs
+        .and_then(|orgs| orgs.controller.as_deref())
+        .and_then(|controller| point_injected_at(definition, controller));
+    host.agent_with(pointed.as_ref().unwrap_or(definition), orgs)
+}
+
+/// `definition` with each injected capability's server at its well-known
+/// address under `controller` (`injected_server_url`), or None when every
+/// one already is.
+///
+/// Decision: an `injected:` capability is the control plane's to attach,
+/// never an author's to name (`injected::attach` on the control plane
+/// replaces any such ref with its own definition), so only its address is
+/// rewritten, and only to the control plane this data plane is linked to:
+/// a definition made before the control plane moved its servers (a public
+/// address to the cluster's own) reaches them where they are now.
+pub fn point_injected_at(definition: &Value, controller: &str) -> Option<Value> {
+    use everruns_contracts::runtime::capabilities::injected::{
+        injected_server_url, parse_injected_capability_id,
+    };
+    let mut definition = definition.clone();
+    let mut changed = false;
+    for entry in definition
+        .get_mut("capabilities")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = entry
+            .get("ref")
+            .and_then(Value::as_str)
+            .and_then(parse_injected_capability_id)
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let url = injected_server_url(controller, &name);
+        for server in entry
+            .pointer_mut("/config/mcp_servers")
+            .and_then(Value::as_object_mut)
+            .into_iter()
+            .flat_map(|servers| servers.values_mut())
+        {
+            let Some(current) = server.get_mut("url") else {
+                continue;
+            };
+            if current.as_str() != Some(url.as_str()) {
+                *current = Value::String(url.clone());
+                changed = true;
+            }
+        }
+    }
+    changed.then_some(definition)
 }
 
 pub trait Host: Send + Sync + 'static {
@@ -39,10 +105,17 @@ pub trait Host: Send + Sync + 'static {
     fn tools(&self) -> Vec<Value> {
         Vec::new()
     }
+
+    /// Add the model drivers this build brings beyond the open-source set,
+    /// for org providers whose type names one (`providers::drivers`).
+    fn register_drivers(&self, drivers: &mut DriverRegistry) {
+        let _ = drivers;
+    }
 }
 
 type ToolFactory = Arc<dyn Fn() -> FunctionTool + Send + Sync>;
 type ModelFactory = Arc<dyn Fn(&str) -> Option<Model> + Send + Sync>;
+type DriverFactory = Arc<dyn Fn(&mut DriverRegistry) + Send + Sync>;
 
 /// A host built from named tools and model providers.
 ///
@@ -56,6 +129,8 @@ pub struct StandardHost {
     providers: BTreeMap<String, ModelFactory>,
     /// The agents' outbound boundary, when not the Framework's own.
     egress: Option<Arc<dyn everruns_core::EgressService>>,
+    /// Model drivers beyond the open-source set.
+    drivers: Vec<DriverFactory>,
 }
 
 impl StandardHost {
@@ -87,6 +162,25 @@ impl StandardHost {
                 .to_owned(),
             Arc::new(factory),
         );
+        self
+    }
+
+    /// Serve org providers of the types `register` adds to the registry, as
+    /// a distribution's own binary does for its managed models.
+    ///
+    /// ```
+    /// use everruns_agentd::StandardHost;
+    ///
+    /// let host = StandardHost::new().drivers(|registry| {
+    ///     everruns_llmsim::register_driver(registry);
+    /// });
+    /// # let _ = host;
+    /// ```
+    pub fn drivers(
+        mut self,
+        register: impl Fn(&mut DriverRegistry) + Send + Sync + 'static,
+    ) -> Self {
+        self.drivers.push(Arc::new(register));
         self
     }
 
@@ -142,7 +236,9 @@ pub fn package_with_bindings(
     // of this turn; so they do not reach the Everruns builder.
     manifest.agents.clear();
     manifest.members = Some(Vec::new());
-    let package = AgentPackage::new(manifest).map_err(|e| e.to_string())?;
+    // A definition is the control plane's compiled declaration: it may carry
+    // no instructions (a harness with no prompt and no agent).
+    let package = AgentPackage::compiled(manifest).map_err(|e| e.to_string())?;
     Ok((package, bindings))
 }
 
@@ -230,18 +326,18 @@ impl Host for StandardHost {
                 // A direct host provider takes precedence over the org's provider.
                 let local = self
                     .providers
-                    .get(spec.provider.as_str())
-                    .and_then(|factory| factory(&spec.model));
+                    .get(spec.spec.provider.as_str())
+                    .and_then(|factory| factory(&spec.spec.model));
                 match (local, orgs) {
                     (Some(model), _) => model,
                     (None, Some(orgs)) => {
                         services = services.providers(orgs.providers.clone());
-                        Model::on(spec.provider.as_str(), spec.model.as_str())
+                        Model::on(spec.spec.provider.as_str(), spec.spec.model.as_str())
                     }
                     (None, None) => {
                         return Err(format!(
                             "this node does not serve {} on {}",
-                            spec.model, spec.provider
+                            spec.spec.model, spec.spec.provider
                         ));
                     }
                 }
@@ -274,6 +370,8 @@ impl Host for StandardHost {
         // allow (hidden and sensitive paths stay denied by the policy).
         builder
             .host_services(services)
+            // A compiled declaration may carry no instructions (`package`).
+            .allow_blank_instructions()
             .model(model)
             .package(&package)
             .map_err(|e| e.to_string())?
@@ -284,6 +382,12 @@ impl Host for StandardHost {
             .durable_approvals()
             .build()
             .map_err(|e| e.to_string())
+    }
+
+    fn register_drivers(&self, drivers: &mut DriverRegistry) {
+        for register in &self.drivers {
+            register(drivers);
+        }
     }
 
     fn tools(&self) -> Vec<Value> {
@@ -320,19 +424,25 @@ fn hosted_capabilities(
     named: &[everruns::CapabilityRef],
 ) -> HostServices {
     let registry = hosted_registry();
-    let mut have: std::collections::BTreeSet<String> =
+    let served: std::collections::BTreeSet<String> =
         services.capability_ids().into_iter().collect();
+    let mut seen = std::collections::BTreeSet::new();
     let mut queue: Vec<String> = named.iter().map(|c| c.id().to_owned()).collect();
     while let Some(id) = queue.pop() {
-        if have.contains(&id) || everruns::hosting::services::is_framework_capability(&id) {
+        if !seen.insert(id.clone()) {
             continue;
         }
         let Some(capability) = registry.get(&id) else {
             continue;
         };
-        have.insert(id);
+        // Decision: a capability the Framework or this host already serves
+        // is not registered again, but what it depends on is still followed:
+        // the Framework's `spawn_agents` needs `session_tasks` for its task
+        // tools, which nothing else registers.
         queue.extend(capability.dependencies().into_iter().map(str::to_owned));
-        services = services.register_shared(capability.clone());
+        if !served.contains(&id) && !everruns::hosting::services::is_framework_capability(&id) {
+            services = services.register_shared(capability.clone());
+        }
     }
     services
 }
@@ -340,6 +450,37 @@ fn hosted_capabilities(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A definition's injected capabilities call the linked control plane
+    /// at their well-known addresses, whatever address they were made with
+    /// (the control plane's public URL, before it moved its servers);
+    /// anything else keeps the address it names.
+    #[test]
+    fn injected_capabilities_call_the_linked_control_plane_where_it_is_now() {
+        let server = |url: &str| serde_json::json!({ "url": url, "auth_mode": "session_token" });
+        let definition = serde_json::json!({
+            "capabilities": [
+                { "ref": "injected:knowledge", "config": { "name": "knowledge",
+                    "mcp_servers": { "knowledge": server("https://app.example/api/v1/injected/knowledge/mcp") } } },
+                { "ref": "web_fetch" },
+                { "ref": "mcp_tools", "config": {
+                    "mcp_servers": { "theirs": server("https://app.example/api/v1/injected/knowledge/mcp") } } },
+            ],
+        });
+        let internal = "http://server.cluster:9000/api";
+        let pointed = point_injected_at(&definition, internal).unwrap();
+        assert_eq!(
+            pointed.pointer("/capabilities/0/config/mcp_servers/knowledge/url"),
+            Some(&serde_json::json!(
+                "http://server.cluster:9000/api/v1/injected/knowledge/mcp"
+            ))
+        );
+        assert_eq!(pointed["capabilities"][1], definition["capabilities"][1]);
+        // Not an injected capability: an author's own server stays put.
+        assert_eq!(pointed["capabilities"][2], definition["capabilities"][2]);
+        // Already at the well-known address: nothing to rewrite.
+        assert_eq!(point_injected_at(&pointed, internal), None);
+    }
 
     #[test]
     fn hosted_session_can_be_created_before_a_model_is_selected() {
@@ -350,11 +491,33 @@ mod tests {
             "instructions": "Help the user."
         });
         let orgs = OrgServices {
-            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
         };
 
         assert!(host.agent_with(&definition, Some(&orgs)).is_ok());
         assert!(host.agent(&definition).is_err());
+    }
+
+    /// A session with no agent on a harness with no prompt: the control
+    /// plane's declaration carries no instructions, and the executor still
+    /// builds its agent, as the platform's workers run it.
+    #[test]
+    fn a_definition_without_instructions_builds_an_agent() {
+        let host = StandardHost::new();
+        let definition = serde_json::json!({
+            "schema_version": 1,
+            "name": "generic",
+            "instructions": ""
+        });
+        let orgs = OrgServices {
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
+            mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
+        };
+        if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
+            panic!("no agent built: {error}");
+        }
     }
 }

@@ -50,6 +50,7 @@ pub const CONNECTION_TOKEN: &str = "connection_token";
 pub const MCP_CONNECTION_TOKEN: &str = "mcp_connection_token";
 pub const GITHUB_TOKEN: &str = "github_token";
 pub const SERVICE_API_KEY: &str = "service_api_key";
+pub const CREDENTIAL_SERVICE: &str = "credential_service";
 pub const KNOWLEDGE: &str = "knowledge";
 pub const POPPY_CALL: &str = "poppy_call";
 pub const PLATFORM_COMMAND: &str = "platform_command";
@@ -61,6 +62,9 @@ pub const SESSION_SPEND: &str = "session_spend";
 pub const AGENT_SCRIPTS: &str = "agent_scripts";
 pub const AGENT_SCRIPT_SAVE: &str = "agent_script_save";
 pub const PLUGINS_CALL: &str = "plugins_call";
+pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
+pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
+pub const SESSION_CREATION: &str = "session_creation";
 
 const fn call(name: &'static str, command: &'static str, person: bool) -> Call {
     Call {
@@ -84,6 +88,7 @@ pub const CALLS: &[Call] = &[
         "worker_get_service_api_key_connection",
         true,
     ),
+    call(CREDENTIAL_SERVICE, "worker_credentials", true),
     call(KNOWLEDGE, "worker_knowledge", false),
     call(POPPY_CALL, "worker_poppy_call", false),
     // The person is the command catalog's caller, not a recorded turn.
@@ -96,6 +101,14 @@ pub const CALLS: &[Call] = &[
     call(AGENT_SCRIPTS, "list_agent_scripts", false),
     call(AGENT_SCRIPT_SAVE, "agent_script_save", true),
     call(PLUGINS_CALL, "worker_plugins_call", false),
+    // No v1 command: a v1 subagent's create pins its sandbox itself.
+    call(SUBAGENT_SANDBOX, "subagent_sandbox", false),
+    // No v1 command: a v1 worker asks the same resolver over its own rpc
+    // (`GetDefaultProviderCredentials` and the model lookups).
+    call(PROVIDER_CREDENTIALS, "provider_credentials", false),
+    // Acts as the turn's person: their invocation is the one the check
+    // reads, as a v1 worker's `AuthorizeSessionCreation` rpc reads it.
+    call(SESSION_CREATION, "authorize_session_creation", true),
 ];
 
 /// The call named `name`.
@@ -118,6 +131,22 @@ pub async fn answer(
     call: &Call,
     params: serde_json::Value,
 ) -> anyhow::Result<Answer> {
+    // THREAT[TM-AGENT-017]: a call is for the session its token names
+    // (the hosted tools set `session_id` from the token, never from the
+    // data plane's request), and that session must be the token's org's
+    // own, whatever the command behind it checks. A token is scoped to what
+    // its session may do, decided here against this control plane's
+    // records (user, 2026-12-04).
+    if let Some(session) = params["session_id"]
+        .as_str()
+        .and_then(|id| SessionId::parse(id).ok())
+        && ctx.db.session_org_id(session).await? != Some(ctx.org_id())
+    {
+        return Ok(Answer::Error {
+            kind: everruns_internal_protocol::proto::command_error::Kind::NotFound as i32,
+            message: "Session not found".to_owned(),
+        });
+    }
     if call.person
         && let Err(error) = record_turn(cp, ctx, &params).await
     {
@@ -164,19 +193,40 @@ async fn run(
         USER_MCP_SERVERS => Ok(Answer::Value(super::user_mcp::servers(ctx, &params).await)),
         AGENT_SCRIPTS => super::agent_scripts::list(cp, ctx, &params).await,
         AGENT_SCRIPT_SAVE => super::agent_scripts::save(cp, ctx, &params).await,
-        _ => Ok(
-            match crate::domains::common::dispatch(call.command, params, ctx).await {
-                Ok(json) => Answer::Value(serde_json::from_str(&json)?),
-                Err(error) => {
-                    let error = crate::worker_link::grpc_service::command_error_to_proto(error);
-                    Answer::Error {
-                        kind: error.kind,
-                        message: error.message,
-                    }
-                }
-            },
-        ),
+        SUBAGENT_SANDBOX => super::subagents::sandbox(cp, ctx, &params).await,
+        PROVIDER_CREDENTIALS => super::providers::credentials(ctx, &params).await,
+        SESSION_CREATION => super::subagents::authorize_creation(cp, ctx, &params).await,
+        // The v1 command takes the turn's input message as a bare UUID; a
+        // scoped credential is never used outside a turn.
+        CREDENTIAL_SERVICE => {
+            let mut params = params;
+            let Some(message) = params["input_message_id"].as_str().and_then(input_message) else {
+                return Ok(Answer::Error {
+                    kind: everruns_internal_protocol::proto::command_error::Kind::Forbidden as i32,
+                    message: "Scoped credentials are only used inside a turn.".to_owned(),
+                });
+            };
+            params["input_message_id"] = serde_json::Value::String(message.uuid().to_string());
+            dispatch(call, params, ctx).await
+        }
+        _ => dispatch(call, params, ctx).await,
     }
+}
+
+/// `call`'s v1 worker command, run as `ctx`.
+async fn dispatch(call: &Call, params: serde_json::Value, ctx: &Ctx) -> anyhow::Result<Answer> {
+    Ok(
+        match crate::domains::common::dispatch(call.command, params, ctx).await {
+            Ok(json) => Answer::Value(serde_json::from_str(&json)?),
+            Err(error) => {
+                let error = crate::worker_link::grpc_service::command_error_to_proto(error);
+                Answer::Error {
+                    kind: error.kind,
+                    message: error.message,
+                }
+            }
+        },
+    )
 }
 
 /// Record the invocation of the turn a call names (`input_message_id`) on
@@ -238,7 +288,7 @@ async fn record_turn(
 }
 
 /// An input message id as a call names it: prefixed or a bare UUID.
-fn input_message(id: &str) -> Option<MessageId> {
+pub(super) fn input_message(id: &str) -> Option<MessageId> {
     MessageId::parse(id)
         .ok()
         .or_else(|| uuid::Uuid::parse_str(id).ok().map(MessageId::from_uuid))

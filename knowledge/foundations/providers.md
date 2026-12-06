@@ -62,6 +62,11 @@ graph LR
 
 Connectors are the user-scoped sibling concept (see "Providers vs Connections" below): **Connector (code) → Connection (user instance)** mirrors **Driver (code) → Provider (org instance)**.
 
+A shared profile key retains model identity across routes with different prices.
+Canonical enumeration reports reference pricing; lookup by the provider and exact
+wire ID applies routing-specific rates. See the
+[Ergo routing contract](llm-drivers.md#amazon-ergo-on-bedrock).
+
 ### Protocol driver and runtime provider
 
 `ChatDriver` is a wire protocol. Each request receives a `ProviderEndpoint`; the
@@ -368,6 +373,15 @@ The capability is declared, not special-cased, mirroring services and credential
 **OpenRouter** is the first driver to declare it (`DriverOAuthFlow::OpenRouterPkce`). OpenRouter's one-click PKCE flow returns a *user-controlled API key*; the admin authorizes once and the key is stored org-wide. The authorize redirect sets `key_label` to `Everruns <org name>` (capped at OpenRouter's 100-character limit) so the consent screen and the created key are named for this organization. PKCE uses a public client (no client id/secret or app registration). Note OpenRouter's callback URL must be HTTPS on port 443 or 3000 for non-localhost deployments.
 
 **Security model.** The flow is CSRF-protected by an HttpOnly, `SameSite=Lax`, 10-minute state cookie bound to the provider id, org id, and the browser's PKCE verifier; the CSRF token also rides in the callback URL so it round-trips regardless of provider echo behavior. The callback re-checks `provider.manage` and validates the cookie before storing anything, so a forged callback cannot inject an attacker's credential. The token-exchange endpoint is driver-declared (not user input) and still passes SSRF validation as defense-in-depth.
+
+**Return destination.** Authorize accepts only the bounded setup destination,
+capturing the current resolved organization's public identity inside the signed
+pending state. Success and cancellation return to that Configure step; ordinary
+connections keep the Providers destination. Missing or invalid state falls back
+to Providers, never a browser-supplied URL. Success feedback names the connected
+account for model review, but the UI must confirm it against the current org's
+inventory; query parameters confer no authority. Existing connections and model
+defaults are unaffected by returning from sign-in.
 
 ## Providers vs Connections
 

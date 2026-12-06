@@ -164,14 +164,14 @@ impl BenchmarkRunner {
         let rate_limiter = self
             .config
             .target_rate
-            .map(|_rate| Arc::new(tokio::sync::Mutex::new(Instant::now())));
+            .map(|rate| (Arc::new(tokio::sync::Mutex::new(Instant::now())), rate));
 
         // Create progress bar
         let pb = ProgressBar::new(total);
         pb.set_style(
             ProgressStyle::default_bar()
                 .template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} ({per_sec}) {msg}")
-                .unwrap()
+                .unwrap_or_else(|_| ProgressStyle::default_bar())
                 .progress_chars("=>-"),
         );
 
@@ -205,16 +205,18 @@ impl BenchmarkRunner {
             }
 
             // Rate limiting
-            if let Some(ref limiter) = rate_limiter {
+            if let Some((ref limiter, rate)) = rate_limiter {
                 let mut last = limiter.lock().await;
-                let next = *last + Duration::from_secs_f64(1.0 / self.config.target_rate.unwrap());
+                let next = *last + Duration::from_secs_f64(1.0 / rate);
                 if next > Instant::now() {
                     tokio::time::sleep_until(tokio::time::Instant::from_std(next)).await;
                 }
                 *last = Instant::now();
             }
 
-            let permit = semaphore.clone().acquire_owned().await.unwrap();
+            let Ok(permit) = semaphore.clone().acquire_owned().await else {
+                break;
+            };
             let scenario = scenario.clone();
             let metrics = self.metrics.clone();
             let completed = self.completed.clone();

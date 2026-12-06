@@ -248,8 +248,11 @@ impl Command for GetSkillContent {
         {
             frontmatter["metadata"] = row.metadata.clone();
         }
-        let serialized = serde_yaml::to_string(&frontmatter)
+        let mut serialized = serde_saphyr::to_string(&frontmatter)
             .map_err(|error| CommandError::internal(error.into()))?;
+        if !serialized.ends_with('\n') {
+            serialized.push('\n');
+        }
         let skill_md = format!("---\n{serialized}---\n\n{}", row.instructions);
 
         // Get files for archive-based skills

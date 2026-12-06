@@ -342,7 +342,7 @@ included. It replaces `/team`.
   agent list instead of coordination's `workers`.
 - **CLI / MCP:** capability config through the existing agent commands; the
   CLI help, eval catalog and OpenAPI regenerate.
-- **Agent packages:** `members = [...]` and `.agents/agents/` keep working and
+- **Agent packages:** `members = [...]` and `team/` keep working and
   write `threads.agents`; export writes the new form.
 
 ## Data plane v2 / agentd

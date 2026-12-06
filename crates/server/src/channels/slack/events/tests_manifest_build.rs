@@ -21,7 +21,7 @@ fn manifest_lets_people_message_the_app() {
             agent_surface,
             &[],
         );
-        let manifest: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
+        let manifest: serde_json::Value = serde_saphyr::from_str(&yaml).unwrap();
         let home = &manifest["features"]["app_home"];
         assert_eq!(home["messages_tab_enabled"], true, "{yaml}");
         assert_eq!(home["messages_tab_read_only_enabled"], false);
@@ -77,7 +77,7 @@ fn worst_case_agents_still_produce_a_manifest_within_slack_limits() {
                 );
                 let case =
                     format!("name={name:?} description={description:?} surface={agent_surface}");
-                let manifest: serde_json::Value = serde_yaml::from_str(&yaml)
+                let manifest: serde_json::Value = serde_saphyr::from_str(&yaml)
                     .unwrap_or_else(|error| panic!("{case}: invalid YAML: {error}\n{yaml}"));
                 let text = |pointer: &str| {
                     manifest
@@ -111,6 +111,9 @@ fn worst_case_agents_still_produce_a_manifest_within_slack_limits() {
                     !bot.is_empty() && bot.len() <= 80,
                     "{case}: display_name {bot:?}"
                 );
+                if !name.is_ascii() {
+                    assert_eq!(bot, "Everruns agent", "{case}");
+                }
 
                 if agent_surface {
                     let agent = text("/features/agent_view/agent_description");

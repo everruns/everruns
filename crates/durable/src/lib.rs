@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 //! PostgreSQL-backed durable execution for the [Everruns](https://everruns.com)
 //! ecosystem: a claimable task queue, an event log, schedules, a
 //! worker pool, and retries and circuit breakers.

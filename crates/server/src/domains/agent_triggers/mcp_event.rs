@@ -37,7 +37,6 @@ use crate::domains::mcp_servers::McpServerService;
 use crate::domains::mcp_servers::scoped_mcp;
 use crate::domains::messages::MessageService;
 use crate::domains::sessions::SessionService;
-use crate::services::standard_webhooks::{self, SignedHeaders, VerifyError};
 use crate::storage::AgentRow;
 use crate::storage::AgentTriggerRow;
 use crate::storage::StorageBackend;
@@ -48,6 +47,7 @@ use crate::storage::agent_trigger_mcp_subscriptions::{
 use crate::storage::encryption::EncryptionService;
 use chrono::{DateTime, Utc};
 use everruns_core::{EgressService, McpServerActsAs, McpServerAuthMode, ScopedMcpServer};
+use everruns_integrations::standard_webhooks::{self, SignedHeaders, VerifyError};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;

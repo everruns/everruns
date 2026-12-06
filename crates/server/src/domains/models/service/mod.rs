@@ -323,7 +323,7 @@ impl ModelService {
                     "Failed to list llm providers for stale detection"
                 );
             })?;
-        // Registry decision models normally arrive with a sync. Adding the
+        // Registry models without live discovery normally arrive with a sync. Adding the
         // missing ones here makes a model a release adds to the registry show
         // up on the next page load instead of after the next daily sync.
         let mut seeded = 0;

@@ -39,7 +39,7 @@ the [scanner regression](../../scripts/test-durable-isolation.sh) exercises both
 failure paths alongside matching and clean source fixtures.
 MCP credential and worker-transport changes also exercise the gRPC identity and
 connection-required contract before merge.
-The integrations offline configuration also selects Slack and webhook drivers, so
+The integrations offline configuration also selects Discord, Slack and webhook drivers, so
 provider bridge and signed-ingress regressions execute rather than merely compile.
 Hosted capability graph validation selects both portable builtins and environment
 capabilities, matching server/worker composition; either catalog alone can omit
@@ -146,6 +146,9 @@ durable 9.1m to 2-3m.
   the selected targets, cached profiles and test execution concurrency. The shared
   [compiler helper](../../.github/scripts/ci/libtest.py) applies the limit after
   cache selection for both focused PR and broad main runs.
+  Clippy uses the same compiler-memory bound for its large library and test
+  targets. Its bounded cold-build margin accommodates serialized linting;
+  target selection, feature flags, profiles and cache ownership stay unchanged.
 - Measured on `everruns-server`: `--lib` cold 6m00, the first `--test` after it 3m41,
   each further `--test` ~29s. The residue is linking that test binary, which is
   unavoidable — the crate has 51 of them. CI shows the same shape (4m25 then 3m00 for

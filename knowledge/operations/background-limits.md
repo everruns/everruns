@@ -72,6 +72,12 @@ the session.
 Source: `crates/server/src/domains/budgets/service/mod.rs` (`attach_unattended`,
 `unattended_fire_gate`), `crates/server/src/storage/background_limits.rs`.
 
+Unverified historical sandbox intervals are unpriced and do not consume a dollar
+policy. An append-only correction reverses any earlier estimate and its debit,
+including an exhausted policy's debit, without changing the configured limit.
+Only a debit from the current policy window restores current allowance. See
+[Costs and Usage Policies](../security/budgeting.md#sandbox-time).
+
 ## Detection
 
 Health issues in **Settings → Health** (see [Actionable Health Issues](health-issues.md))
@@ -82,7 +88,7 @@ for unattended work that goes wrong. Each is about one subject, kept in
 |---|---|---|---|
 | `schedule.runaway` | schedule | its runs ended the same way 24 times in a row | a run ends differently, or a person resumes or cancels it |
 | `schedule.budget_exhausted` | schedule | the scheduler stops it at its budget | a person resumes or cancels it |
-| `org.unattended_budget` | org | today's unattended budget is spent | the next day, or the cap is raised |
+| `org.unattended_budget` | org | today's unattended budget is spent | the next day, the cap is raised, or an invalid estimate is reversed |
 | `agent.unattended_spend_spike` | agent | its unattended spend over 24 hours passed $5 and 3× its average day over the six days before | the condition no longer holds |
 | `session.context_bloat` | session | its last 20 model calls averaged more than 200k prompt tokens with under 10% cached | the condition no longer holds, or it has no calls for an hour |
 | `session.tool_error_loop` | session | among its last 40 tool calls of the last hour, the same call (tool and target) failed 8 times | the condition no longer holds |

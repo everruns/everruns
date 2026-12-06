@@ -77,8 +77,8 @@ pub struct Gateway {
     /// Each shard's load, refreshed with the registry; placement and the
     /// rebalancer read it.
     loads: Mutex<BTreeMap<ShardId, crate::api::ShardLoad>>,
-    pub(crate) http: reqwest::Client,
-    cache: Mutex<HashMap<SessionId, ShardId>>,
+    pub(crate) http: crate::shard_http::ShardHttp,
+    cache: moka::sync::Cache<SessionId, ShardId>,
     next: AtomicUsize,
     /// Messages admitted (`accepted`, `duplicate`) and sessions created.
     pub admitted: crate::prom::Counters,
@@ -91,8 +91,6 @@ pub struct Gateway {
     org_tokens: std::sync::OnceLock<Arc<crate::org_token::OrgTokens>>,
     /// Assigned tenants never change; an unassigned session is not cached.
     tenants: Mutex<HashMap<SessionId, String>>,
-    /// The link's token, required on `/dp/v1` (`AGENTD_DP_TOKEN`).
-    link_token: Mutex<crate::node_control::LinkToken>,
     /// The data plane's key, when linked (`ControlPlane::dp_key`).
     dp_key: Mutex<Option<everruns_contracts::dataplane_seal::Key>>,
     /// Each shard's stream view, for finding a session's stream node.
@@ -111,13 +109,21 @@ impl Gateway {
             topology,
             registry: Mutex::default(),
             loads: Mutex::default(),
-            http: reqwest::Client::builder()
-                .no_proxy() // fleet traffic is direct, whatever the system proxy says
-                .pool_max_idle_per_host(512)
-                .tcp_nodelay(true)
-                .build()
-                .expect("http client"),
-            cache: Mutex::default(),
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy() // fleet traffic is direct, whatever the system proxy says
+                    .pool_max_idle_per_host(512)
+                    .tcp_nodelay(true)
+                    .build()
+                    .expect("http client"),
+                crate::node_control::link_token().map(Arc::from),
+            ),
+            // Placement is a hint: moves correct stale entries on use. Cap
+            // the hint across long-lived gateways and expire old placements.
+            cache: moka::sync::Cache::builder()
+                .max_capacity(100_000)
+                .time_to_live(Duration::from_secs(30 * 60))
+                .build(),
             next: AtomicUsize::new(0),
             admitted: Default::default(),
             admit_window: Default::default(),
@@ -125,7 +131,6 @@ impl Gateway {
             rebalanced: Default::default(),
             org_tokens: std::sync::OnceLock::new(),
             tenants: Mutex::default(),
-            link_token: Mutex::new(crate::node_control::link_token().map(Arc::from)),
             dp_key: Mutex::new(crate::executor::data_plane_key().ok().flatten()),
             views: Default::default(),
             install: std::sync::OnceLock::new(),
@@ -145,9 +150,9 @@ impl Gateway {
         gateway
     }
 
-    /// Require `token` on `/dp/v1`; takes effect for routers built after.
+    /// Require `token` on `/dp/v1` and send it to internal shard routes.
     pub fn set_link_token(&self, token: Option<String>) {
-        *self.link_token.lock() = token.map(Arc::from);
+        self.http.set_token(token.map(Arc::from));
     }
 
     /// Use `key` as the data plane's key.
@@ -161,7 +166,7 @@ impl Gateway {
     }
 
     pub fn link_token(&self) -> crate::node_control::LinkToken {
-        self.link_token.lock().clone()
+        self.http.token()
     }
 
     /// Require an org token on every `/v1` call (`org_token`).
@@ -227,8 +232,14 @@ impl Gateway {
     }
 
     pub async fn refresh_registry(&self) {
+        let _ = self.try_refresh_registry().await;
+    }
+
+    /// Refresh from a responding directory replica. Callers that remove
+    /// old directory data must not act on a cached view after a failed read.
+    pub(crate) async fn try_refresh_registry(&self) -> bool {
         let Ok(topology) = self.topology() else {
-            return;
+            return false;
         };
         for addr in topology.nodes(topology.directory_shard) {
             let response = self
@@ -242,9 +253,10 @@ impl Gateway {
                 && let Ok(registry) = response.json().await
             {
                 *self.registry.lock() = registry;
-                return;
+                return true;
             }
         }
+        false
     }
 
     async fn refresh_loads(&self) {
@@ -453,7 +465,10 @@ impl Gateway {
 
     /// The shard holding `session`'s directory entry.
     pub fn directory_of(&self, session: SessionId) -> Result<ShardId, ApiError> {
-        let slot = crate::state::slot_of(session);
+        self.slot_owner(crate::state::slot_of(session))
+    }
+
+    pub(crate) fn slot_owner(&self, slot: u16) -> Result<ShardId, ApiError> {
         let owner = self.registry.lock().slots.get(&slot).copied();
         match owner {
             Some(shard) => Ok(shard),
@@ -509,7 +524,7 @@ impl Gateway {
 
     /// The shard a session lives in, from the cache or the directory.
     pub async fn locate(&self, session: SessionId) -> Result<ShardId, ApiError> {
-        let cached = self.cache.lock().get(&session).copied();
+        let cached = self.cache.get(&session);
         if let Some(shard) = cached {
             // A cached shard that has since retired is stale.
             if self.topology()?.shards.contains_key(&shard) {
@@ -517,6 +532,7 @@ impl Gateway {
             }
             self.forget(session);
         }
+        let mut uncertain = false;
         for attempt in 0..2 {
             if attempt > 0 {
                 // The slot may have moved since the last registry refresh.
@@ -524,29 +540,47 @@ impl Gateway {
             }
             let directory = self.directory_of(session)?;
             // A replica may not have applied a fresh placement yet; ask each.
-            for addr in self.nodes(directory)? {
+            // Only an explicit null from every member can prove absence.
+            for addr in self
+                .nodes(directory)
+                .map_err(|(_, message)| unavailable(message))?
+            {
                 let url = format!("http://{addr}/shard/directory/{session}");
-                if let Ok(response) = self
+                let response = self
                     .http
                     .get(url)
                     .timeout(Duration::from_secs(5))
                     .send()
-                    .await
-                    && let Ok(Some(Placed { shard, .. })) = response.json::<Option<Placed>>().await
-                {
-                    self.cache.lock().insert(session, shard);
-                    return Ok(shard);
+                    .await;
+                match response {
+                    Ok(response) if response.status() == StatusCode::OK => {
+                        match response.json::<Option<Placed>>().await {
+                            Ok(Some(Placed { shard, .. })) => {
+                                self.cache.insert(session, shard);
+                                return Ok(shard);
+                            }
+                            Ok(None) => {}
+                            Err(_) => uncertain = true,
+                        }
+                    }
+                    _ => uncertain = true,
                 }
             }
         }
-        Err((
-            StatusCode::NOT_FOUND,
-            format!("session {session} not found"),
-        ))
+        if !uncertain {
+            Err((
+                StatusCode::NOT_FOUND,
+                format!("session {session} not found"),
+            ))
+        } else {
+            Err(unavailable(format!(
+                "could not confirm placement for session {session}"
+            )))
+        }
     }
 
     pub(crate) fn forget(&self, session: SessionId) {
-        self.cache.lock().remove(&session);
+        self.cache.invalidate(&session);
     }
 
     /// Run `f` against the session's shard, following moves.
@@ -565,7 +599,7 @@ impl Gateway {
             match f(shard).await? {
                 Lookup::Here(value) => return Ok(value),
                 Lookup::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                 }
                 Lookup::Missing => {
                     self.forget(session);
@@ -688,13 +722,13 @@ impl Gateway {
                 }
                 // A known session that moved since: it exists.
                 ShardReply::Moved { shard } if known.is_some() => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                     return Ok(json!({ "id": session, "agent": agent, "shard": shard }));
                 }
                 other => return Err((StatusCode::CONFLICT, format!("{other:?}"))),
             }
         }
-        self.cache.lock().insert(session, shard);
+        self.cache.insert(session, shard);
         if known.is_none() {
             self.created.inc(&[]);
         }
@@ -779,7 +813,7 @@ impl Gateway {
             match reply {
                 ShardReply::Ok { value } => return Ok(value),
                 ShardReply::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                 }
                 ShardReply::Frozen if Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -835,7 +869,7 @@ impl Gateway {
                 .await?;
             match view {
                 Lookup::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                     break;
                 }
                 Lookup::Missing => return Err((StatusCode::NOT_FOUND, "session left".into())),
@@ -915,6 +949,16 @@ async fn check_org_token(
 ) -> axum::response::Response {
     use crate::org_token::{ADMIN, OrgTokenClaimsExt, SESSIONS, bearer};
     use axum::response::IntoResponse;
+    // A standalone install's outer auth layer has already admitted this
+    // caller (API key, mTLS client certificate, or its own JWT). Requiring
+    // a second org JWT would reject otherwise valid install credentials.
+    if request
+        .extensions()
+        .get::<crate::install::Caller>()
+        .is_some()
+    {
+        return next.run(request).await;
+    }
     let Some(tokens) = gateway.org_tokens.get().cloned() else {
         return next.run(request).await;
     };
@@ -1324,8 +1368,21 @@ struct WaitQuery {
     timeout_ms: Option<u64>,
 }
 
+/// How long past its `timeout_ms` a wait may take to answer.
+const WAIT_MARGIN: Duration = Duration::from_secs(5);
+
+/// The answer to a wait that ran out of time: the turn may still be running.
+pub(crate) const WAIT_NOT_YET: StatusCode = StatusCode::GATEWAY_TIMEOUT;
+
 /// Long-poll until the session completed `turns` turns. Not part of the
 /// Everruns API; the load driver uses it instead of polling.
+///
+/// Decision (G1 on the Mac mini, 2026-11-29): the whole wait has one
+/// deadline, `timeout_ms` plus [`WAIT_MARGIN`]. `with_shard` follows moves
+/// and missing sessions, each pass with a fresh shard call and its own
+/// budget, so on a busy fleet one wait ran past a minute and its caller gave
+/// up on a turn that was still running. Past the deadline the answer is
+/// [`WAIT_NOT_YET`]: not done yet, ask again.
 async fn wait(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
@@ -1335,21 +1392,30 @@ async fn wait(
     let timeout = query.timeout_ms.unwrap_or(30_000);
     let turns = query.turns;
     let gw = gateway.clone();
-    let view = gateway
-        .with_shard(id, |shard| {
+    let deadline = Duration::from_millis(timeout) + WAIT_MARGIN;
+    let waited = tokio::time::timeout(
+        deadline,
+        gateway.with_shard(id, |shard| {
             let gw = gw.clone();
             async move {
                 gw.call_within(
                     shard,
                     &format!("/shard/sessions/{id}/wait?turns={turns}&timeout_ms={timeout}"),
                     None,
-                    Duration::from_millis(timeout) + Duration::from_secs(5),
+                    Duration::from_millis(timeout) + WAIT_MARGIN,
                 )
                 .await
             }
-        })
-        .await?;
-    Ok(Json(view))
+        }),
+    )
+    .await;
+    match waited {
+        Ok(view) => Ok(Json(view?)),
+        Err(_) => Err((
+            WAIT_NOT_YET,
+            format!("turn {turns} of {id} not done within {timeout} ms; wait again"),
+        )),
+    }
 }
 
 #[cfg(test)]

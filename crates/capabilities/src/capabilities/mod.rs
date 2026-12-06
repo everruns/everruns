@@ -315,8 +315,9 @@ pub fn portable_capability_registry() -> everruns_core::capabilities::Capability
     #[allow(unused_mut)]
     let mut registry = everruns_core::capabilities::CapabilityRegistry::new();
     #[cfg(feature = "portable-builtins")]
-    everruns_core::builtins::register_portable_capabilities(&mut registry)
-        .expect("portable built-in catalog must have unique capability IDs");
+    if let Err(err) = everruns_core::builtins::register_portable_capabilities(&mut registry) {
+        panic!("portable built-in catalog must have unique capability IDs: {err}");
+    }
     registry
 }
 
@@ -338,7 +339,7 @@ pub fn hosted_capability_registry() -> everruns_core::capabilities::CapabilityRe
 }
 
 /// Unified collection retrieval and browsing capability.
-pub use knowledge::KnowledgeCapability;
+pub use knowledge::{KNOWLEDGE_PROMPT, KnowledgeCapability};
 
 #[cfg(test)]
 mod tests {

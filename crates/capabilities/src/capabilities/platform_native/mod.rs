@@ -32,8 +32,9 @@ pub struct Operation {
 
 pub fn operations() -> &'static [Operation] {
     static CATALOG: LazyLock<Vec<Operation>> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("operations.json"))
-            .expect("inventory-generated platform operations must deserialize")
+        serde_json::from_str(include_str!("operations.json")).unwrap_or_else(|err| {
+            panic!("inventory-generated platform operations must deserialize: {err}")
+        })
     });
     &CATALOG
 }

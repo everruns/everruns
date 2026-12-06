@@ -29,6 +29,72 @@ use crate::storage::{CreateAgentChannelRow, StorageBackend};
 
 const LEASE: Duration = Duration::from_secs(60);
 
+#[tokio::test]
+async fn discord_gateway_ownership_is_fenced_and_reclaimed_after_expiry() {
+    let fixture = Fixture::new("discord").await;
+    let id = fixture.scope.channel.internal_id;
+    let mut unsupported = fixture
+        .db
+        .get_ingress_channel_by_id(id)
+        .await
+        .unwrap()
+        .unwrap();
+    unsupported.channel_type = "future-unsupported-provider".into();
+    assert!(row_to_ingress(None, unsupported).is_err());
+    let first = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    assert!(fixture.db.claim_discord_gateway(id, first).await.unwrap());
+    assert!(!fixture.db.claim_discord_gateway(id, second).await.unwrap());
+    assert!(fixture.db.claim_discord_gateway(id, first).await.unwrap());
+    sqlx::query("UPDATE discord_gateway_leases SET expires_at=now()-interval '1 second' WHERE channel_id=$1")
+        .bind(id).execute(fixture.db.pool()).await.unwrap();
+    assert!(fixture.db.claim_discord_gateway(id, second).await.unwrap());
+    assert!(!fixture.db.claim_discord_gateway(id, first).await.unwrap());
+}
+
+#[tokio::test]
+async fn discord_gateway_messages_use_canonical_channel_sessions_and_dedup() {
+    use everruns_contracts::runtime::channel::ChannelDriver;
+    use everruns_integrations::discord_channel::{Discord, DiscordConfig};
+    let config: DiscordConfig =
+        serde_json::from_value(json!({"application_id":"10","guild_id":"20",
+        "bot_user_id":"30","channel_id":"40","public_key":"00".repeat(32),"bot_token":"test-only"}))
+        .unwrap();
+    let fixture = Fixture::with_config("discord", serde_json::to_value(&config).unwrap()).await;
+    let host = ChannelHost::builder(Arc::new(fixture.port.clone()))
+        .store(Arc::new(fixture.store()))
+        .build();
+    let driver = Discord::new(fixture.name(), config);
+    let body = json!({"id":"50","guild_id":"20","channel_id":"40","author":{"id":"60","username":"Person"},
+        "content":"<@30> scoped hello", "mentions":[{"id":"30"}]});
+    let verified = driver
+        .gateway_dispatch("session", 1, "MESSAGE_CREATE", &body)
+        .unwrap()
+        .unwrap();
+    let mut config = fixture.config();
+    config.delivery.replies = false;
+    let resolved = ResolvedChannel::messaging(config, Arc::new(verified));
+    let first = host
+        .try_handle(&resolved, &Default::default())
+        .await
+        .unwrap();
+    let session_id: SessionId = first.body["session_id"].as_str().unwrap().parse().unwrap();
+    let row = fixture
+        .db
+        .get_session(DEFAULT_ORG_ID, session_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.source, "discord");
+    assert_eq!(row.channel_id, Some(fixture.scope.channel.internal_id));
+    let again = host
+        .try_handle(&resolved, &Default::default())
+        .await
+        .unwrap();
+    assert!(again.body.get("session_id").is_none());
+    assert!(driver.receive(&Default::default()).await.is_err());
+}
+
 /// Starts nothing: a started turn never ends.
 #[derive(Default)]
 struct IdleRunner {
@@ -1015,4 +1081,198 @@ async fn a_v2_channel_session_runs_on_its_data_plane() {
             "turn.completed"
         ]
     );
+}
+
+/// Production 2026-12-01: one turn wrote 400 MB of `llm.generation` rows and
+/// every server recovering its Slack delivery replayed the whole session into
+/// memory. Delivery replay starts at its turn and reads only the event types
+/// delivery uses, page by page.
+#[tokio::test]
+async fn delivery_replay_starts_at_its_turn_and_skips_diagnostic_events() {
+    use everruns_contracts::typed_id::{MessageId, TurnId};
+    use everruns_core::channel_runtime::{ChannelEventStream, DELIVERY_EVENT_TYPES};
+    use everruns_core::events::{EventContext, EventRequest, LlmGenerationData, TurnStartedData};
+
+    let fixture = Fixture::new("slack").await;
+    let session = fixture.session().await;
+    let session_id: SessionId = session.parse().unwrap();
+    let config = fixture.config();
+    let events = crate::services::EventService::new(fixture.db.clone(), EventDelivery::in_memory());
+    let generation = |context: EventContext| {
+        let mut data = LlmGenerationData::success(
+            vec![],
+            vec![],
+            None,
+            vec![],
+            "model".into(),
+            None,
+            None,
+            None,
+            None,
+        );
+        data.request_body = Some(json!("x".repeat(64 * 1024)));
+        EventRequest::new(session_id, context, data)
+    };
+    // An earlier turn's diagnostics, before this turn's message.
+    events
+        .emit_batch_returning_last((0..3).map(|_| generation(EventContext::empty())).collect())
+        .await
+        .unwrap();
+    let SendOutcome::Started { input_message_id } = fixture
+        .port
+        .send(&config, &session, InputMessage::user("hi there"))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a started turn")
+    };
+    let input: MessageId = input_message_id.parse().unwrap();
+    let turn = TurnId::new();
+    let context = EventContext::turn(turn, input);
+    // More turn starts than one replay page, between this turn's diagnostics.
+    let mut batch: Vec<EventRequest> = Vec::new();
+    for _ in 0..(port::REPLAY_PAGE + 10) {
+        batch.push(generation(context.clone()));
+        batch.push(EventRequest::new(
+            session_id,
+            context.clone(),
+            TurnStartedData {
+                turn_id: turn,
+                input_message_id: input,
+                input_content: None,
+                agent_id: None,
+                agent_name: None,
+                agent_description: None,
+                origin: None,
+            },
+        ));
+    }
+    events.emit_batch_returning_last(batch).await.unwrap();
+
+    async fn replayed(mut stream: ChannelEventStream) -> Vec<(String, Option<i64>)> {
+        let mut seen = Vec::new();
+        while let Ok(Some(event)) =
+            tokio::time::timeout(Duration::from_millis(500), stream.next()).await
+        {
+            seen.push((event.event_type, event.sequence));
+        }
+        seen
+    }
+    let everything = replayed(
+        fixture
+            .port
+            .events(&config, &session, Some(0))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let input_sequence = everything
+        .iter()
+        .find(|(event_type, _)| event_type == "input.message")
+        .and_then(|(_, sequence)| *sequence)
+        .expect("input message stored");
+    assert!(input_sequence > 3, "earlier diagnostics come first");
+    assert!(everything.iter().any(|(t, _)| t == "llm.generation"));
+
+    let resume = fixture
+        .port
+        .turn_resume_after(&config, &session, &input_message_id)
+        .await
+        .unwrap();
+    assert_eq!(resume, Some(input_sequence - 1));
+    assert_eq!(
+        fixture
+            .port
+            .turn_resume_after(&config, &session, &MessageId::new().to_string())
+            .await
+            .unwrap(),
+        None
+    );
+
+    let delivery = replayed(
+        fixture
+            .port
+            .delivery_events(&config, &session, resume)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(
+        delivery
+            .iter()
+            .all(|(t, _)| DELIVERY_EVENT_TYPES.contains(&t.as_str())),
+        "delivery replay read {delivery:?}"
+    );
+    let starts = delivery.iter().filter(|(t, _)| t == "turn.started").count();
+    assert_eq!(
+        starts,
+        (port::REPLAY_PAGE + 10) as usize,
+        "every page replayed"
+    );
+    let sequences: Vec<_> = delivery.iter().filter_map(|(_, s)| *s).collect();
+    assert!(sequences.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[tokio::test]
+async fn recovery_abandons_a_delivery_claimed_too_often_or_too_late() {
+    use crate::storage::repositories::{MAX_RECOVERY_AGE, MAX_RECOVERY_ATTEMPTS};
+    let fixture = Fixture::new("slack").await;
+    let store = fixture.store();
+    let session = fixture.session().await;
+    let pending = |id: &str| PendingDelivery {
+        channel: fixture.name(),
+        session_id: session.clone(),
+        input_message_id: id.into(),
+        target: DeliveryTarget::new("C1", "1.0"),
+        after_sequence: 0,
+    };
+    let abandoned = |id: &'static str| {
+        let db = fixture.db.clone();
+        let session: Uuid = session.parse::<SessionId>().unwrap().uuid();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT abandoned_at IS NOT NULL FROM channel_pending_deliveries WHERE session_id=$1 AND input_message_id=$2",
+            )
+            .bind(session)
+            .bind(id)
+            .fetch_one(db.database().pool())
+            .await
+            .expect("the row is kept")
+        }
+    };
+
+    // Every claim of a delivery that dies with its process counts.
+    store
+        .save_pending(&pending("crashes"), "a", Duration::ZERO)
+        .await
+        .unwrap();
+    for attempt in 0..MAX_RECOVERY_ATTEMPTS {
+        let claimed = store.claim_pending("b", LEASE).await.unwrap();
+        assert_eq!(claimed.len(), 1, "attempt {attempt}");
+        // A release for an unavailable channel gives its attempt back.
+        store
+            .release_pending(&session, "crashes", "b")
+            .await
+            .unwrap();
+        assert_eq!(store.claim_pending("b", LEASE).await.unwrap().len(), 1);
+        store
+            .renew_pending(&session, "crashes", "b", Duration::ZERO)
+            .await
+            .unwrap();
+    }
+    assert!(store.claim_pending("c", LEASE).await.unwrap().is_empty());
+    assert!(abandoned("crashes").await);
+
+    // A reply owed for longer than a day is not recovered either.
+    store
+        .save_pending(&pending("late"), "a", Duration::ZERO)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE channel_pending_deliveries SET created_at = NOW() - make_interval(secs => $1) WHERE input_message_id = 'late'")
+        .bind(MAX_RECOVERY_AGE.as_secs_f64() + 60.0)
+        .execute(fixture.db.database().pool())
+        .await
+        .unwrap();
+    assert!(store.claim_pending("c", LEASE).await.unwrap().is_empty());
+    assert!(abandoned("late").await);
 }

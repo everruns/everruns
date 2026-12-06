@@ -31,6 +31,11 @@ dpKey:
 # usual AWS_* variables; add them with `env` or a service account.
 store: ""
 
+# A Secret whose entries become environment variables of every agentd
+# container: the object store's AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+# AWS_REGION, AWS_ENDPOINT and AWS_ALLOW_HTTP for an S3-compatible store.
+storeEnvSecret: ""
+
 # The label whose value groups sessions for limits, spend and keys (e.g.
 # `org`). Empty: one group, the install.
 groupLabel: ""
@@ -54,6 +59,37 @@ tls:
 
 env: []
 envFrom: []
+
+# High availability: instead of one pod, a three-node Raft shard, executors
+# that run turns and gateways that serve the API, so the install keeps
+# running through a lost pod or machine. Needs an object store (`store`,
+# s3://) the pods share and `dpKey.existingSecret` with both `dp-key` and
+# `link-token` (the shared secret the shard and gateways talk with).
+# `agentd k8s up --ha` sets all of that up. An install cannot switch between
+# the two modes: they keep their data differently.
+ha:
+  enabled: false
+  shard:
+    # 3 keeps running with one node lost; 5 with two.
+    nodes: 3
+    memoryBudgetMb: 1024
+    storage:
+      size: 5Gi
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+  executor:
+    replicas: 2
+    # Turns one executor runs at once.
+    slots: 64
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 2Gi }
+  gateway:
+    replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { memory: 512Mi }
 
 persistence:
   size: 10Gi

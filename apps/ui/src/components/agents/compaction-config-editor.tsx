@@ -26,8 +26,11 @@ export function CompactionConfigEditor({
 }) {
   const ui = useUiTranslations();
   const strategy = typeof config.strategy === "string" ? config.strategy : "auto";
+  // Unset follows the model: the runtime picks the lower of its reliable
+  // context and 85% of its window.
   const working =
-    typeof config.context_budget_tokens === "number" ? config.context_budget_tokens : 64000;
+    typeof config.context_budget_tokens === "number" ? config.context_budget_tokens : undefined;
+  const tooSmall = working !== undefined && working < 4096;
   const summary =
     config.summarization && typeof config.summarization === "object"
       ? (config.summarization as Record<string, unknown>)
@@ -50,16 +53,22 @@ export function CompactionConfigEditor({
             type="number"
             min={4096}
             step={1024}
-            value={working}
+            value={working ?? ""}
+            placeholder={ui("Automatic")}
             disabled={disabled}
-            aria-invalid={working < 4096}
-            onChange={(event) => set("context_budget_tokens", Number(event.target.value))}
+            aria-invalid={tooSmall}
+            onChange={(event) =>
+              set(
+                "context_budget_tokens",
+                event.target.value === "" ? undefined : Number(event.target.value),
+              )
+            }
           />
         </Label>
         <p className="text-xs text-muted-foreground">
           {ui("Estimated tokens; separate from the model's maximum window.")}
         </p>
-        {working < 4096 && (
+        {tooSmall && (
           <p role="alert" className="text-xs text-destructive">
             {ui("Use at least 4,096 tokens.")}
           </p>

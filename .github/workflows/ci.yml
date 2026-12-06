@@ -689,48 +689,6 @@ jobs:
           python3 scripts/check_okf.py knowledge
           okf-lint knowledge --max-line-length 10000
 
-  # Architecture guard (EVE-873): capability identity/config/definition types
-  # live in crates/capability only; core/host/platform must consume the
-  # neutral contract instead of growing a competing one.
-  test-support-isolation:
-    name: Test-Support Isolation Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check test-support isolation
-        run: bash scripts/lib/check-test-support-isolation.sh
-
-  # Architecture guard: telemetry init and exporter implementations live
-  # behind everruns-host/observability. Core carries only neutral observability
-  # contracts, and Framework/provider trees ship no OTLP/exporter subtree.
-  observability-isolation:
-    name: Observability Isolation Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check observability isolation
-        run: bash scripts/lib/check-observability-isolation.sh
-
   # Architecture guard (EVE-883): filesystem, shell, web, Lua, concrete HTTP,
   # and MCP adapters live in focused integration crates. Core remains the
   # neutral contract/kernel boundary and the default Framework avoids those
@@ -768,90 +726,6 @@ jobs:
           install -d -m 0700 "$EVERRUNS_MONTY_STATE_DIR"
           cargo test --locked --manifest-path evals/shell-code-mode/Cargo.toml --features monty-runtime-tests monty_approval_eval -- --nocapture
 
-  environment-capability-isolation:
-    name: Environment Capability Isolation Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check environment capability isolation
-        run: bash scripts/lib/check-environment-capability-isolation.sh
-
-  # Architecture guard (EVE-884): portable policy implementations live in
-  # everruns-builtins, core retains only neutral contracts, and minimal
-  # Framework consumers can exclude the optional bundle.
-  portable-builtins-isolation:
-    name: Portable Built-ins Isolation Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check portable built-ins isolation
-        run: bash scripts/lib/check-portable-builtins-isolation.sh
-
-  # Architecture guard (EVE-877, EVE-881): stored Agent/AgentVersion and
-  # Harness persistence records plus the built-in harness provisioning
-  # templates live in the server crate's domain records. Kernel crates (core, engine, provider,
-  # capability) consume only the portable AgentDefinition/HarnessDefinition and
-  # the resolved execution snapshot, and carry no everruns-capabilities edge.
-  agent-record-isolation:
-    name: Agent-Record Isolation Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check agent-record isolation
-        run: bash scripts/lib/check-agent-record-isolation.sh
-
-  # Architecture guard (EVE-874): official wire-protocol provider crates build
-  # on the provider SPI (everruns-provider) alone — no direct core, host,
-  # platform, or server dependency on any edge kind, and no heavy core
-  # feature subtree in provider-only builds.
-  provider-isolation:
-    name: Provider Isolation Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check provider isolation
-        run: bash scripts/lib/check-provider-isolation.sh
-
   # Portability guard: the execution kernel builds for wasm32-unknown-unknown,
   # and the engine-in-a-celld-cell example builds and passes its tests.
   wasm-portability:
@@ -880,28 +754,6 @@ jobs:
 
       - name: Check wasm portability
         run: bash scripts/lib/check-wasm-portability.sh
-
-  # Architecture guard (EVE-903): core defaults are empty and its shipped
-  # dependency tree excludes concrete TLS, HTTP, process, database,
-  # interpreter, exporter, OpenAPI, and structural-parser implementations.
-  core-kernel-dependencies:
-    name: Core Kernel Dependency Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check core kernel dependencies
-        run: |
-          bash scripts/lib/check-core-kernel-dependencies.sh
-          bash scripts/test-core-feature-modules.sh
 
   # Architecture guard: everruns-durable is a generic durable-execution engine
   # with no everruns-* normal or build dependency; what its tasks mean lives in
@@ -965,27 +817,6 @@ jobs:
           CORE_API_TOOLCHAIN: nightly-2026-07-25
         run: bash scripts/lib/check-core-public-api.sh
 
-  # Architecture guard (EVE-885): hosted knowledge, delegation, task, hook,
-  # and management capability implementations live in crates/capabilities. Core
-  # carries portable implementations and neutral contracts only.
-  hosted-capability-isolation:
-    name: Hosted Capability Isolation Guard
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Check hosted capability isolation
-        run: bash scripts/lib/check-hosted-capability-isolation.sh
-
   migration-immutability:
     name: Migration Immutability
     runs-on: ubuntu-latest
@@ -1010,12 +841,14 @@ jobs:
 
   # Hand-enumerated cargo commands must cover nested driver libraries and
   # each crate's integration targets, with explicit reasons for exclusions.
+  # Also runs the non-compiling Rust architecture isolation guards so they
+  # gate `ci-success` without paying for 8 separate runner boots.
   repo-guards:
     name: Repository Guards
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.run_ci == 'true'
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
     - uses: actions/checkout@v7
       with:
@@ -1025,7 +858,11 @@ jobs:
       uses: dtolnay/rust-toolchain@1.96.0
     - name: Install source scanner
       timeout-minutes: 5
-      run: sudo apt-get update && sudo apt-get install -y ripgrep
+      run: |
+        if ! command -v rg >/dev/null 2>&1; then
+          sudo apt-get update || true
+          sudo apt-get install -y ripgrep
+        fi
     - name: Check capability contract ownership
       run: bash scripts/lib/check-capability-contract.sh
     - name: Check every crate test file is run by a workflow or allowlisted
@@ -1044,19 +881,51 @@ jobs:
       run: bash scripts/lib/check-server-api-layering.sh
     - name: Check control plane features read session events through the port
       run: bash scripts/lib/check-session-events-port.sh
+    - name: Check production HTTP clients have timeouts
+      run: bash scripts/lib/check-http-client-timeouts.sh
     - name: Check a shard calls its control plane only through host calls
       run: bash scripts/lib/check-agentd-control-plane-calls.sh
     - name: Check server modules use folder mod.rs and no path attributes
       run: bash scripts/lib/check-server-module-layout.sh
     - name: Check every crate is on the lint floor or has recorded debt
       run: bash scripts/lib/check-lint-floor.sh
+    - name: Check test-support isolation
+      if: needs.changes.outputs.rust == 'true'
+      run: bash scripts/lib/check-test-support-isolation.sh
+    - name: Check observability isolation
+      if: needs.changes.outputs.rust == 'true'
+      run: bash scripts/lib/check-observability-isolation.sh
+    - name: Check environment capability isolation
+      if: needs.changes.outputs.rust == 'true'
+      run: bash scripts/lib/check-environment-capability-isolation.sh
+    - name: Check portable built-ins isolation
+      if: needs.changes.outputs.rust == 'true'
+      run: bash scripts/lib/check-portable-builtins-isolation.sh
+    - name: Check agent-record isolation
+      if: needs.changes.outputs.rust == 'true'
+      run: bash scripts/lib/check-agent-record-isolation.sh
+    - name: Check provider isolation
+      if: needs.changes.outputs.rust == 'true'
+      run: bash scripts/lib/check-provider-isolation.sh
+    - name: Check core kernel dependencies
+      if: needs.changes.outputs.rust == 'true'
+      run: |
+        bash scripts/lib/check-core-kernel-dependencies.sh
+        bash scripts/test-core-feature-modules.sh
+    - name: Check hosted capability isolation
+      if: needs.changes.outputs.rust == 'true'
+      run: bash scripts/lib/check-hosted-capability-isolation.sh
 
   clippy:
     name: Clippy Lints
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 30
+    # The server library and test targets must not compete for runner memory.
+    # Retain all targets/features and allow for a serialized cold lint build.
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 1
 
     steps:
       - uses: actions/checkout@v7
@@ -1261,7 +1130,7 @@ jobs:
           # while CI stayed green, because nothing executed it. Run the whole
           # suite, not --lib: the point is the integration tests.
           cargo test -p everruns-contracts --all-features
-          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,cursor,daytona,daytona-test-util,duckduckgo,e2b,filesystem,github,lua,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,modal,modal-test-util,boxd,boxd-test-util,kubernetes-sandbox -- --test-threads=1
+          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,cursor,daytona,daytona-test-util,duckduckgo,e2b,filesystem,github,lua,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,modal,modal-test-util,boxd,boxd-test-util,kubernetes-sandbox,discord-channel -- --test-threads=1
           # Experimental integrations stay on their own support track; unit and
           # deterministic coverage runs here.
           cargo test -p everruns-integrations-experimental --features agentid -- --test-threads=1
@@ -1469,19 +1338,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
@@ -1511,19 +1368,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
@@ -1818,19 +1663,7 @@ jobs:
           key: ${{ runner.os }}-pg-embedded-17
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       # Must match the other jobs on the `integration` rust-cache key: RUSTFLAGS
       # is part of cargo's fingerprint, so a job sharing the key without the same
@@ -1903,19 +1736,7 @@ jobs:
           ref: ${{ needs.changes.outputs.revision }}
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
@@ -2456,19 +2277,7 @@ jobs:
           key: ${{ runner.os }}-pg-embedded-17
 
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
@@ -3469,6 +3278,7 @@ jobs:
       - clippy
       - wasm-portability
       - durable-isolation
+      - core-public-api
       - monty
       - focused-rust
       - unit-test

@@ -75,6 +75,24 @@ async fn a_call_runs_the_workers_command_for_the_orgs_own_session() {
         matches!(answer, Answer::Error { kind: 3, .. }),
         "not found: {answer:?}"
     );
+    // Whatever the command: another org's session is not found, before
+    // any command runs (Memory files, a credential lookup).
+    for (command, params) in [
+        (
+            "memory_file",
+            json!({ "session_id": stranger.to_string(), "op": "list", "path": "/memory/agent" }),
+        ),
+        (
+            "worker_get_connection_token",
+            json!({ "session_id": stranger.to_string(), "provider": "github" }),
+        ),
+    ] {
+        let answer = ask(&cp, ORG, command, params).await;
+        assert!(
+            matches!(answer, Answer::Error { kind: 3, .. }),
+            "{command}: not found, not {answer:?}"
+        );
+    }
 }
 
 #[test]
@@ -186,8 +204,9 @@ async fn a_platform_call_runs_as_the_named_member_and_never_as_the_org() {
 }
 
 /// A Slack action runs as the session's own endpoint, resolved within the
-/// org: a session that did not come through Slack, or another org's, has
-/// none, and the refusal comes back as the action's own error.
+/// org: a session that did not come through Slack has none, and the refusal
+/// comes back as the action's own error. Another org's session is not found
+/// before any action runs (`answer`'s session check).
 #[tokio::test]
 async fn a_slack_action_needs_the_sessions_own_slack_endpoint() {
     use crate::domains::data_plane::calls::SLACK_ACTION;
@@ -210,23 +229,32 @@ async fn a_slack_action_needs_the_sessions_own_slack_endpoint() {
     let react = json!({
         "action": "add_reaction", "channel": "C1", "timestamp": "1.2", "name": "eyes"
     });
-    for session in [mine, stranger] {
-        let answer = ask(
-            &cp,
-            ORG,
-            SLACK_ACTION,
-            json!({ "session_id": session.to_string(), "action": react }),
-        )
-        .await;
-        let Answer::Value(answer) = answer else {
-            panic!("a refusal is the action's error: {answer:?}");
-        };
-        assert_eq!(
-            answer["error"]["error"],
-            json!("no_slack_session"),
-            "{answer}"
-        );
-    }
+    let answer = ask(
+        &cp,
+        ORG,
+        SLACK_ACTION,
+        json!({ "session_id": mine.to_string(), "action": react.clone() }),
+    )
+    .await;
+    let Answer::Value(answer) = answer else {
+        panic!("a refusal is the action's error: {answer:?}");
+    };
+    assert_eq!(
+        answer["error"]["error"],
+        json!("no_slack_session"),
+        "{answer}"
+    );
+    let answer = ask(
+        &cp,
+        ORG,
+        SLACK_ACTION,
+        json!({ "session_id": stranger.to_string(), "action": react }),
+    )
+    .await;
+    assert!(
+        matches!(answer, Answer::Error { kind: 3, .. }),
+        "another org's session: {answer:?}"
+    );
 
     let answer = ask(
         &cp,
@@ -396,4 +424,234 @@ async fn a_persons_lookup_records_the_turn_it_acts_for() {
             "{why}"
         );
     }
+}
+
+/// A tool's scoped credentials (web_fetch's `$NAME` bindings) on a data
+/// plane session: the call runs the v1 command for the turn the shard
+/// names, whatever form the message id comes in, and never outside a turn.
+#[tokio::test]
+async fn scoped_credentials_answer_for_the_turn_and_only_inside_one() {
+    let (cp, _, _) = control_plane().await;
+    let member = cp.db.create_test_user(uuid::Uuid::now_v7()).await;
+    cp.db
+        .ensure_membership(member, ORG, "member")
+        .await
+        .unwrap();
+    let session = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(ORG))
+        .await
+        .unwrap()
+        .id;
+    let now = chrono::Utc::now();
+    cp.db
+        .dp_upsert_session_summary(crate::storage::DpSessionSummary {
+            session_id: &session.to_string(),
+            org_id: ORG,
+            data_plane_id: "dp-1",
+            agent_id: "ak_x",
+            session_version: 0,
+            title: "",
+            status: "started",
+            turns: 0,
+            cost_micros: 0,
+            created_at: now,
+            last_activity_at: now,
+        })
+        .await
+        .unwrap();
+    let list = |input_message_id: Value| {
+        json!({
+            "session_id": session.to_string(),
+            "input_message_id": input_message_id,
+            "acting_user": member.to_string(),
+            "operation": "list",
+            "params": { "usage": "user" },
+        })
+    };
+
+    // The shard names the turn by its prefixed id; the v1 command wants
+    // the bare UUID.
+    let turn = uuid::Uuid::now_v7();
+    let prefixed = everruns_contracts::typed_id::MessageId::from_uuid(turn).to_string();
+    let answer = ask(&cp, ORG, "worker_credentials", list(json!(prefixed))).await;
+    assert_eq!(answer, Answer::Value(json!([])), "{answer:?}");
+    assert_eq!(
+        cp.db
+            .runtime_invocation_management_user(session, turn)
+            .await
+            .unwrap(),
+        Some(member)
+    );
+
+    // No turn: refused, before any invocation is looked up.
+    let answer = ask(&cp, ORG, "worker_credentials", list(Value::Null)).await;
+    assert!(
+        matches!(&answer, Answer::Error { message, .. } if message.contains("inside a turn")),
+        "{answer:?}"
+    );
+}
+
+/// THREAT[TM-LLM-047]: a data plane's provider lookup answers the org's own
+/// account for its own session, from the same resolver a v1 worker asks;
+/// another org's session is not found, and an org that leaves decisions to
+/// the deployment says so.
+#[tokio::test]
+async fn a_provider_lookup_answers_the_orgs_own_account_for_its_own_session() {
+    let (cp, _, _) = control_plane().await;
+    let encryption = test_encryption();
+    cp.db
+        .create_provider(
+            ORG,
+            crate::storage::CreateProviderRow {
+                name: "Images".into(),
+                provider_type: "openai".into(),
+                base_url: Some("https://images.example/v1".into()),
+                api_key_encrypted: Some(encryption.encrypt_string("sk-org-images").unwrap()),
+                settings: None,
+            },
+        )
+        .await
+        .unwrap();
+    let session = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(ORG))
+        .await
+        .unwrap()
+        .id;
+    let call = dispatcher::by_name(dispatcher::PROVIDER_CREDENTIALS).expect("a call");
+    let ask = |params: Value| {
+        let cp = cp.clone();
+        async move {
+            dispatcher::answer(&cp, &internal_ctx(&cp, ORG), call, params)
+                .await
+                .unwrap()
+        }
+    };
+
+    let answer = ask(json!({
+        "session_id": session.to_string(),
+        "operation": "default_credentials",
+        "provider_type": "openai",
+    }))
+    .await;
+    assert_eq!(
+        answer,
+        Answer::Value(json!({
+            "api_key": "sk-org-images",
+            "base_url": "https://images.example/v1",
+        }))
+    );
+    let answer = ask(json!({
+        "session_id": session.to_string(),
+        "operation": "system_decision_model",
+    }))
+    .await;
+    assert_eq!(answer, Answer::Value(json!({ "source": "deployment" })));
+
+    let stranger = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(
+            everruns_core::DEFAULT_ORG_ID,
+        ))
+        .await
+        .unwrap()
+        .id;
+    let answer = ask(json!({
+        "session_id": stranger.to_string(),
+        "operation": "default_credentials",
+        "provider_type": "openai",
+    }))
+    .await;
+    assert!(
+        matches!(answer, Answer::Error { kind: 3, .. }),
+        "not found: {answer:?}"
+    );
+    let answer = ask(json!({ "session_id": session.to_string(), "operation": "keys" })).await;
+    assert!(
+        matches!(answer, Answer::Error { kind: 1, .. }),
+        "an unknown lookup is a bad request: {answer:?}"
+    );
+}
+
+/// THREAT[TM-AUTHZ-014][TM-DOS-030]: a shard may start a detached peer of a
+/// session only for the person behind the turn, with `session.manage`, as a
+/// v1 worker's `AuthorizeSessionCreation` decides it; the answer is the
+/// session's budget root. A turn no person opened, and another org's
+/// session, are refused.
+#[tokio::test]
+async fn a_detached_spawn_is_authorized_for_the_turns_person_against_the_root() {
+    let (cp, _, _) = control_plane().await;
+    let member = cp.db.create_test_user(uuid::Uuid::now_v7()).await;
+    cp.db
+        .ensure_membership(member, ORG, "member")
+        .await
+        .unwrap();
+    let session = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(ORG))
+        .await
+        .unwrap();
+    let now = chrono::Utc::now();
+    cp.db
+        .dp_upsert_session_summary(crate::storage::DpSessionSummary {
+            session_id: &session.id.to_string(),
+            org_id: ORG,
+            data_plane_id: "dp-1",
+            agent_id: "ak_x",
+            session_version: 0,
+            title: "",
+            status: "started",
+            turns: 0,
+            cost_micros: 0,
+            created_at: now,
+            last_activity_at: now,
+        })
+        .await
+        .unwrap();
+    let call = dispatcher::by_name(dispatcher::SESSION_CREATION).expect("the call");
+    let authorize = |org_id: i64, turn: Value, acting_user: Value| {
+        let cp = &cp;
+        let session = session.id;
+        async move {
+            dispatcher::answer(
+                cp,
+                &internal_ctx(cp, org_id),
+                call,
+                json!({
+                    "session_id": session.to_string(),
+                    "input_message_id": turn,
+                    "acting_user": acting_user,
+                }),
+            )
+            .await
+            .unwrap()
+        }
+    };
+
+    let turn = everruns_contracts::typed_id::MessageId::new().to_string();
+    let answer = authorize(ORG, json!(turn), json!(member.to_string())).await;
+    let root = session.root_session_id.unwrap_or(session.id).to_string();
+    assert_eq!(
+        answer,
+        Answer::Value(json!({ "budget_root_session_id": root })),
+        "{answer:?}"
+    );
+
+    // A turn no person opened (a channel message, a trigger).
+    let other_turn = everruns_contracts::typed_id::MessageId::new().to_string();
+    let answer = authorize(ORG, json!(other_turn), Value::Null).await;
+    assert!(
+        matches!(&answer, Answer::Error { message, .. } if message == crate::worker_link::NO_PERSON_REFUSAL),
+        "{answer:?}"
+    );
+    // No turn at all.
+    let answer = authorize(ORG, Value::Null, json!(member.to_string())).await;
+    assert!(matches!(answer, Answer::Error { .. }), "{answer:?}");
+    // Another org's session is not found.
+    let answer = authorize(3, json!(turn), json!(member.to_string())).await;
+    assert!(
+        matches!(&answer, Answer::Error { message, .. } if message == "Session not found"),
+        "{answer:?}"
+    );
 }

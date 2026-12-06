@@ -24,38 +24,18 @@ else
 fi
 echo ""
 
-# 1. Cargo.lock freshness
-echo "1️⃣  Checking Cargo.lock freshness..."
-if cargo fetch --locked 2>/dev/null; then
-  echo "   ✅ Cargo.lock is up to date"
+# 1. Shared pre-push checks (formatting, clippy, Cargo.lock, UI fmt/lint, migrations, repo guards)
+echo "1️⃣  Running shared pre-push checks..."
+if bash "$PROJECT_ROOT/scripts/lib/pre-push.sh"; then
+  echo "   ✅ Pre-push checks passed"
 else
-  echo "   ❌ Cargo.lock is outdated. Run: cargo fetch"
+  echo "   ❌ Pre-push checks failed"
   FAILED=1
 fi
 echo ""
 
-# 2. Rust formatting
-echo "2️⃣  Checking Rust formatting..."
-if cargo fmt --check; then
-  echo "   ✅ Rust formatting OK"
-else
-  echo "   ❌ Rust formatting failed. Run: cargo fmt"
-  FAILED=1
-fi
-echo ""
-
-# 3. Rust linting
-echo "3️⃣  Running Clippy..."
-if cargo clippy --all-targets --all-features -- -D warnings; then
-  echo "   ✅ Clippy passed"
-else
-  echo "   ❌ Clippy failed"
-  FAILED=1
-fi
-echo ""
-
-# 4. Rust tests
-echo "4️⃣  Running Rust tests..."
+# 2. Rust tests
+echo "2️⃣  Running Rust tests..."
 if cargo test --all-features --lib --bins; then
   echo "   ✅ Rust tests passed"
 else
@@ -64,32 +44,8 @@ else
 fi
 echo ""
 
-# 5. UI formatting
-echo "5️⃣  Checking UI formatting..."
-cd "$PROJECT_ROOT/apps/ui"
-if pnpm run format:check; then
-  echo "   ✅ UI formatting OK"
-else
-  echo "   ❌ UI formatting failed. Run: cd apps/ui && pnpm run format"
-  FAILED=1
-fi
-cd "$PROJECT_ROOT"
-echo ""
-
-# 6. UI lint
-echo "6️⃣  Running UI lint..."
-cd "$PROJECT_ROOT/apps/ui"
-if pnpm run lint; then
-  echo "   ✅ UI lint passed"
-else
-  echo "   ❌ UI lint failed"
-  FAILED=1
-fi
-cd "$PROJECT_ROOT"
-echo ""
-
-# 7. UI build
-echo "7️⃣  Building UI..."
+# 3. UI build
+echo "3️⃣  Building UI..."
 cd "$PROJECT_ROOT/apps/ui"
 if pnpm run build; then
   echo "   ✅ UI build passed"
@@ -100,10 +56,11 @@ fi
 cd "$PROJECT_ROOT"
 echo ""
 
-# 8. OpenAPI spec freshness
-echo "8️⃣  Checking OpenAPI spec freshness..."
+# 4. OpenAPI spec freshness
+echo "4️⃣  Checking OpenAPI spec freshness..."
 TEMP_SPEC=$(mktemp)
-if cargo run --bin export-openapi --release 2>/dev/null > "$TEMP_SPEC"; then
+TEMP_ERR=$(mktemp)
+if cargo run --locked -p everruns-server --bin export-openapi > "$TEMP_SPEC" 2> "$TEMP_ERR"; then
   node scripts/canonicalize-openapi.mjs "$TEMP_SPEC"
   if diff -q "$PROJECT_ROOT/docs/api/openapi.json" "$TEMP_SPEC" > /dev/null 2>&1; then
     echo "   ✅ OpenAPI spec is up to date"
@@ -113,24 +70,15 @@ if cargo run --bin export-openapi --release 2>/dev/null > "$TEMP_SPEC"; then
     FAILED=1
   fi
 else
+  sed 's/^/   /' "$TEMP_ERR"
   echo "   ❌ Failed to generate OpenAPI spec"
   FAILED=1
 fi
-rm -f "$TEMP_SPEC"
+rm -f "$TEMP_SPEC" "$TEMP_ERR"
 echo ""
 
-# 9. Migration ordering
-echo "9️⃣  Checking migration ordering..."
-if bash "$PROJECT_ROOT/scripts/lib/check-migration-ordering.sh"; then
-  echo "   ✅ migration names valid, versions unique"
-else
-  echo "   ❌ migration names or versions invalid (see knowledge/operations/migrations.md)"
-  FAILED=1
-fi
-echo ""
-
-# 10. Docs build
-echo "🔟 Building docs..."
+# 5. Docs build
+echo "5️⃣  Building docs..."
 cd "$PROJECT_ROOT/apps/docs"
 if pnpm run check && pnpm run build; then
   echo "   ✅ Docs build passed"

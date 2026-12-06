@@ -123,9 +123,12 @@ impl Platform {
         self.schedules.is_empty()
             && self.tasks.is_empty()
             && self.task_messages.is_empty()
+            && self.task_push_configs.is_empty()
+            && self.charging.is_empty()
             && self.senders.is_empty()
             && self.agent_ref.is_none()
             && self.memory.is_empty()
+            && self.servers.is_empty()
             && self.records.is_empty()
             && self.origin.is_none()
             && self.owner.is_none()
@@ -271,6 +274,38 @@ pub enum Op {
 /// The control plane's servers a session calls, by name
 /// (`injected::MEMORY_FILES`, `injected::PLATFORM_COMMANDS`) to URL.
 pub type Servers = std::collections::BTreeMap<String, String>;
+
+/// Where this data plane calls the control plane's server `name` for
+/// `session`: its linked control plane's well-known address
+/// ([`OrgMaterial::controller_url`](crate::providers::OrgMaterial::controller_url)).
+pub(crate) fn controller_url(
+    material: Option<&std::sync::Weak<dyn crate::providers::OrgMaterial>>,
+    session: SessionId,
+    name: &str,
+) -> Option<String> {
+    material
+        .and_then(std::sync::Weak::upgrade)?
+        .controller_url(session, name)
+}
+
+/// `servers`, the controller servers a session's create named, as this
+/// data plane calls them: each at its linked control plane's well-known
+/// address, so a session made before the control plane served one (the
+/// credentials server) or moved them (a public address to the cluster's
+/// own) reaches it where it is now. Without a linked control plane they
+/// stay as named.
+pub(crate) fn current_servers(
+    material: Option<&std::sync::Weak<dyn crate::providers::OrgMaterial>>,
+    session: SessionId,
+    mut servers: crate::platform::Servers,
+) -> crate::platform::Servers {
+    for name in everruns_contracts::runtime::capabilities::injected::CONTROLLER_SERVERS {
+        if let Some(url) = controller_url(material, session, name) {
+            servers.insert((*name).to_owned(), url);
+        }
+    }
+    servers
+}
 
 /// The event types the control plane may record on a session: reactions,
 /// and a voice call's traces (the call runs on the control plane, which
@@ -714,7 +749,6 @@ fn fire(
     fired.fire_origin().write(&mut input.metadata);
     let mut message = everruns_core::host::AcceptedTurnInput::new(input).into_message();
     message.id = occurrence;
-    state.platform.senders.inherit(occurrence);
     // Every replica builds the same message: no clock but the command's.
     message.created_at = now;
     let admit = SessionCommand::Admit {

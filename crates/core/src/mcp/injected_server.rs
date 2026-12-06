@@ -533,6 +533,7 @@ mod tests {
             cap: injected_capability_id("echo"),
             grp: Some("org_1".into()),
             act: None,
+            turn: None,
             iat: 0,
             exp: 0,
             jti: "j".into(),

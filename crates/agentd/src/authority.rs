@@ -41,6 +41,11 @@ use crate::types::NodeId;
 /// many turns later gets a new turn instead of the old receipt.
 const KEEP_TURNS: usize = 32;
 
+/// The fence of an append made without an execution epoch: leases start
+/// at fence 1, so no holder ever has it. Only a dream's metadata-only
+/// events are accepted under it ([`SessionState::append`]).
+pub const NO_EPOCH: u64 = 0;
+
 /// Turns whose outcome receipt and terminal event are kept.
 ///
 /// Decision: those two carry the turn's whole response (about 4 KB of JSON a
@@ -319,7 +324,29 @@ pub enum Applied {
     },
 }
 
+impl Authority {
+    /// A turn is open, parked on a wait or being finalized: it keeps the
+    /// definition it started with.
+    pub fn in_turn(&self) -> bool {
+        self.open.is_some() || !self.pending.is_empty() || !self.finalizing.is_empty()
+    }
+}
+
 impl crate::state::SessionState {
+    /// A new definition waits ([`crate::state::Command::Redefine`]) and no
+    /// turn holds the old one: the epoch running the session hands it back,
+    /// so the next claim takes the new one. An epoch otherwise stays with
+    /// its session across turns.
+    pub fn redefining(&self) -> bool {
+        self.next_definition.is_some() && !self.authority.in_turn()
+    }
+
+    /// Whether the epoch running this session hands it back: a frozen
+    /// session, or one [`Self::redefining`].
+    pub fn hands_off(&self) -> bool {
+        self.placement == crate::state::Placement::Frozen || self.redefining()
+    }
+
     /// Append one event to the journal, tracking what the authority derives
     /// from events (open turn, pending calls, waits, terminal outcomes).
     pub(crate) fn journal(&mut self, mut request: EventRequest, id: EventId) -> Event {
@@ -328,11 +355,10 @@ impl crate::state::SessionState {
         let event = request.into_event(id, sequence);
         let a = &mut self.authority;
         a.human_waits.observe(&event);
-        let turn = event.context.turn_id;
         match &event.data {
-            EventData::TurnStarted(_) => {
-                a.open = turn;
-                a.open_input = event.context.input_message_id;
+            EventData::TurnStarted(data) => {
+                a.open = Some(data.turn_id);
+                a.open_input = Some(data.input_message_id);
                 self.turn_start = sequence;
             }
             EventData::InputMessage(_) | EventData::OutputMessageCompleted(_) => {
@@ -344,11 +370,19 @@ impl crate::state::SessionState {
             }
             _ => {}
         }
-        if is_terminal(&event.data)
-            && let Some(turn) = turn
-        {
-            a.open = None;
-            a.pending.clear();
+        let ended = match &event.data {
+            EventData::TurnCompleted(data) => Some(data.turn_id),
+            EventData::TurnFailed(data) => Some(data.turn_id),
+            EventData::TurnCancelled(data) => Some(data.turn_id),
+            EventData::TurnSealed(data) => Some(data.turn_id),
+            _ => None,
+        };
+        if let Some(turn) = ended {
+            if a.open == Some(turn) {
+                a.open = None;
+                a.open_input = None;
+                a.pending.clear();
+            }
             a.finalizing.insert(turn);
             a.terminal.insert(turn, event.clone());
         }
@@ -370,7 +404,14 @@ impl crate::state::SessionState {
         if let Some(event) = self.events.iter().rev().take(32).find(|e| e.id == id) {
             return Applied::Done(json!(event), Vec::new());
         }
-        if !self.authority.current(fence, now_ms) {
+        // Decision: a dream's metadata-only events (its activity and usage,
+        // `EventRequest::is_dreaming_metadata`) append under no epoch, as a
+        // v1 worker's unfenced dreaming emitter does. A dream runs after its
+        // turn: on the turn's ports, whose epoch has ended by then, or on an
+        // executor sweep's reader ports, and must not take the session's
+        // actor lease for its model calls (`Ports::append`).
+        let dream = fence == NO_EPOCH && request.is_dreaming_metadata();
+        if !dream && !self.authority.current(fence, now_ms) {
             return Applied::Fenced;
         }
         if is_terminal(&request.data)
@@ -584,6 +625,21 @@ impl crate::state::SessionState {
         if !a.runnable || a.suspended || a.executing(now_ms) {
             return None;
         }
+        // A new turn runs the definition the control plane sent last
+        // (`Command::Redefine`), as a v1 turn read its agent afresh; a turn
+        // already open, parked on a wait or being finalized keeps the one it
+        // started with. Only the build key moves: Engine keeps the
+        // Environment and metadata the session was created with.
+        if !a.in_turn()
+            && let Some(next) = self.next_definition.take()
+            && let Some(binding) = self.authority.binding.as_mut()
+        {
+            let definition = crate::state::definitions::intern(next);
+            binding.behavior.agent = crate::state::definitions::key(&definition);
+            self.agent = definition["name"].as_str().unwrap_or_default().to_owned();
+            self.definition = definition;
+        }
+        let a = &mut self.authority;
         a.fence += 1;
         a.holder = Some(Holder {
             name: name.to_owned(),
@@ -948,6 +1004,58 @@ mod tests {
             reply["fence"].as_u64().unwrap(),
             reply["attempts"].as_u64().unwrap(),
         )
+    }
+
+    /// A dream's metadata-only events append with no epoch, beside a turn
+    /// or after it; any other event without the current epoch is fenced.
+    #[test]
+    fn only_dream_metadata_appends_without_an_epoch() {
+        use everruns_core::events::DreamingActivityData;
+        let session = SessionId::new();
+        let mut s = owed();
+        let (fence, _) = claim(&mut s, 0);
+        let dream = || {
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                DreamingActivityData {
+                    operation_id: "op".into(),
+                    status: "started".into(),
+                    note_count: 0,
+                    reason: None,
+                    cost_usd: None,
+                    model: None,
+                    usage: None,
+                },
+            )
+        };
+        let other = || {
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnCompletedData::default(),
+            )
+        };
+        let done = |a: Applied| matches!(a, Applied::Done(..));
+        // While a turn holds the session, and after its epoch ended.
+        assert!(done(s.append(NO_EPOCH, EventId::new(), dream(), None, 1)));
+        assert!(done(s.append(
+            NO_EPOCH,
+            EventId::new(),
+            dream(),
+            None,
+            TTL + 1
+        )));
+        assert!(matches!(
+            s.append(NO_EPOCH, EventId::new(), other(), None, 1),
+            Applied::Fenced
+        ));
+        // A stale epoch's dream event is fenced too: only no epoch skips it.
+        assert!(matches!(
+            s.append(fence + 1, EventId::new(), dream(), None, 1),
+            Applied::Fenced
+        ));
+        assert!(done(s.append(fence, EventId::new(), other(), None, 1)));
     }
 
     /// (a) A holder that dies never reports back: each expired epoch counts,

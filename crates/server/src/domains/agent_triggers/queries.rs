@@ -39,6 +39,7 @@ pub fn row_to_trigger(
         updated_at: row.updated_at,
         archived_at: row.archived_at,
         deleted_at: row.deleted_at,
+        name: row.package_name,
     }
 }
 

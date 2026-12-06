@@ -72,7 +72,29 @@ REST (`/v1/platform/model-presets`), MCP, the in-session platform capability and
 are recorded in change history. The Models page shows presets on their own tab (Models, Presets,
 Providers, Defaults); the agent page's Model section picks "Models from".
 
-### Helper models
+### Reasoning defaults
+
+Default, Small, Coding and Research each have independent typed request defaults
+in organization settings. Model and defaults are patched together; omitted
+fields are preserved, null clears, and changing a model without new defaults
+clears the previous preference. Storage compares the committed identity too,
+so concurrent edits cannot retain another model's tuning. Model management permission covers tuning as
+well as model identity. Supported levels come from the destination model's
+current profile, including Automatic Research's current pick. A stale saved
+level is omitted at execution and shown as a warning in Defaults.
+
+The host resolves a job into a credential-free model binding before execution.
+Framework, legacy workers and Engine-hosted sessions consume that same value.
+The Platform translates account identity at the host boundary: worker bindings
+use saved account keys, while portable definitions name their provider account.
+Keeping request defaults always requires the exact account and model; a shared
+provider-visible model name alone is insufficient.
+Explicit agent, preset, harness and session pins carry their own defaults;
+matching another job's model id does not grant that job's tuning. An unset
+Coding or Research fallback inherits the general default binding when it has
+no reasoning preference of its own. The built-in Chat selection stays separate.
+
+## Helper models
 
 An agent with the Subagents capability lists the models its subagents may run on as *helper
 keys* in that capability's config (`helper_models`, `helper_model_pick`; contract in
@@ -88,12 +110,14 @@ preset, never a raw model name, so the owner controls cost and which providers s
   model reads the brief and picks; a missing or failing decision service keeps `same`.
 - The control plane resolves the key when it creates the child
   (`crates/server/src/domains/model_presets/helper.rs`) and stores it as the child's session
-  model, so it sticks for follow-ups. `same` copies the person's explicit parent choice (session
-  model, else the latest message's model). Unusable targets leave the child on ordinary
+  binding, so its chosen model and reasoning survive worker recovery and follow-ups.
+  `same` keeps ordinary inheritance when the parent has no explicit control;
+  an explicit parent model or latest-message reasoning choice copies its effective binding. A model or provider-account switch discards the
+  previous binding's defaults. Unusable targets leave the child on ordinary
   resolution rather than failing the spawn.
 - Shards resolve the same way from the org's helper catalog, pushed with its config
   (`dataplane::HELPER_MODEL_SETTING`), and write the answer into the child's definition; no
-  catalog yet keeps the agent's model, and `same` copies the parent's definition model. Framework (local) runs every
+  catalog yet keeps the agent's model, and `same` copies the parent's definition binding. Framework (local) runs every
   key on the parent's model.
 - The task spec records `model`, `model_pick`, `model_pick_reason` and `model_id`; the session's
   Subagents tab shows them as a chip. Hand-offs keep the member agent's own model. Fixed

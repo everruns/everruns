@@ -19,6 +19,21 @@ pub struct EventRow {
     pub created_at: DateTime<Utc>,
 }
 
+/// What the turn latency replay reads of one stored event: its type, time,
+/// input message and the three durations it needs, and never the payload.
+/// A long turn holds thousands of `llm.generation` and `tool.completed`
+/// events with full prompts and results; loading those whole per finished
+/// turn ran the server out of memory.
+#[derive(Debug, Clone, FromRow)]
+pub struct TurnTimingRow {
+    pub event_type: String,
+    pub ts: DateTime<Utc>,
+    pub input_message_id: Option<String>,
+    pub llm_duration_ms: Option<i64>,
+    pub ttft_ms: Option<i64>,
+    pub tool_duration_ms: Option<i64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateEventRow {
     pub session_id: SessionId,

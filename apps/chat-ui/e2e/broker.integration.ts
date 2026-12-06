@@ -164,6 +164,18 @@ async function main() {
       admissions++;
       return json(response, { access_token: "execution-fixture-token" });
     }
+    if (path.endsWith("/mcp-apps/event_broker_test/view")) {
+      assert.equal(request.headers.authorization, "Bearer execution-fixture-token");
+      return json(response, {
+        html: `<!doctype html><html><body><p>Sandbox document</p><script>
+        let cookieReadable=true;try{document.cookie}catch{cookieReadable=false}
+        parent.postMessage({type:'sandbox-evidence',origin:self.origin,cookieReadable},'*');
+        </script></body></html>`,
+        policy: { connect_domains: [], resource_domains: [], frame_domains: [] },
+        interactive_views: "on",
+        can_call_tools: true,
+      });
+    }
     if (path.endsWith("/sessions")) return json(response, { data: [] });
     if (path.endsWith("/sessions/session_broker_test"))
       return json(response, {
@@ -286,7 +298,7 @@ async function main() {
         throw error;
       });
     await page
-      .waitForFunction(() => document.body.textContent?.includes("New conversation"), undefined, {
+      .waitForFunction(() => document.body.textContent?.includes("New chat"), undefined, {
         timeout: 120000,
       })
       .catch(async (error) => {
@@ -317,6 +329,43 @@ async function main() {
       email: "ada@example.com",
       picture: "https://cdn.example/ada.png",
     });
+
+    const sandboxPath = `${origin}/api/sessions/session_broker_test/mcp-apps/event_broker_test/view?document=1`;
+    const sandboxResponse = await context.request.get(sandboxPath);
+    assert.equal(sandboxResponse.status(), 200);
+    assert.match(sandboxResponse.headers()["content-type"], /text\/html/);
+    assert.match(sandboxResponse.headers()["content-security-policy"], /sandbox allow-scripts/);
+    assert.equal(sandboxResponse.headers()["x-frame-options"], "SAMEORIGIN");
+    await page.evaluate((src) => {
+      const frame = document.createElement("iframe");
+      frame.title = "Actual widget sandbox";
+      frame.sandbox.add("allow-scripts");
+      frame.src = src;
+      document.body.append(frame);
+    }, sandboxPath);
+    await page
+      .frameLocator('iframe[title="Actual widget sandbox"]')
+      .getByText("Sandbox document")
+      .waitFor();
+    const sandboxFrame = page.frame({ url: sandboxPath });
+    assert.ok(sandboxFrame);
+    assert.equal(await sandboxFrame.evaluate(() => self.origin), "null");
+    assert.equal(
+      await sandboxFrame.evaluate(() => {
+        try {
+          document.cookie;
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+      false,
+    );
+    // The URL is also opaque on direct navigation, without an iframe sandbox.
+    const direct = await context.newPage();
+    await direct.goto(sandboxPath);
+    assert.equal(await direct.evaluate(() => self.origin), "null");
+    await direct.close();
 
     assert.ok(handoff);
     assert.equal((await context.request.get(handoff)).status(), 400, "handoff replay");

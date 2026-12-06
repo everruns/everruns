@@ -30,6 +30,8 @@ use crate::runtime::session_file::{FileInfo, FileStat, GrepMatch, InitialFile, S
 use crate::runtime::session_files::SessionFileSystem;
 use crate::runtime::typed_id::SessionId;
 
+mod ancestors;
+
 /// The conventional mount point and default cwd for the workspace. Models
 /// trained on cloud-agent layouts address files here; it is a real mount, not a
 /// strip-prefix. Same string as [`crate::runtime::session_path::WORKSPACE_PREFIX`] (the
@@ -676,13 +678,15 @@ impl SessionFileSystem for MountFs {
 
     async fn list_directory(&self, session_id: SessionId, path: &str) -> Result<Vec<FileInfo>> {
         let resolved = self.resolve(path)?;
-        Ok(resolved
+        let mut entries: Vec<FileInfo> = resolved
             .backend
             .list_directory(session_id, &resolved.backend_path)
             .await?
             .into_iter()
             .map(|info| resolved.map_file_info(info))
-            .collect())
+            .collect();
+        self.add_mount_ancestors(session_id, path, &resolved, &mut entries);
+        Ok(entries)
     }
 
     async fn list_tree(&self, session_id: SessionId, path: &str) -> Result<Option<Vec<FileInfo>>> {
@@ -705,11 +709,14 @@ impl SessionFileSystem for MountFs {
 
     async fn stat_file(&self, session_id: SessionId, path: &str) -> Result<Option<FileStat>> {
         let resolved = self.resolve(path)?;
-        Ok(resolved
+        if let Some(stat) = resolved
             .backend
             .stat_file(session_id, &resolved.backend_path)
             .await?
-            .map(|stat| resolved.map_file_stat(stat)))
+        {
+            return Ok(Some(resolved.map_file_stat(stat)));
+        }
+        Ok(self.mount_ancestor_stat(path, &resolved))
     }
 
     async fn grep_files(
@@ -870,6 +877,7 @@ impl SessionFileSystem for MountFs {
 #[cfg(test)]
 mod tests {
     mod directory_rename;
+    mod mount_ancestors;
     use super::*;
     use crate::runtime::session_path::GrepPathPattern;
 

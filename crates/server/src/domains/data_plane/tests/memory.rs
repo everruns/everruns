@@ -183,3 +183,62 @@ async fn room_routes_exist_before_the_wake_binds_its_session() {
             .contains("not in this session's Memory")
     );
 }
+
+#[tokio::test]
+async fn knowledge_reaches_a_shard_read_only_and_only_with_the_capability() {
+    let (cp, _, _) = control_plane().await;
+    let with = cp
+        .db
+        .create_session(crate::storage::CreateSessionRow {
+            capabilities: json!([{ "ref": "knowledge", "config": {} }]),
+            ..crate::storage::test_database::test_session_row(ORG)
+        })
+        .await
+        .unwrap()
+        .id;
+    let mounts = memory::mounts(&cp, with).await.unwrap();
+    for root in memory::KNOWLEDGE_MOUNTS {
+        assert!(mounts.iter().any(|m| m == root), "{mounts:?}");
+    }
+    let ctx = internal_ctx(&cp, ORG);
+    let read = memory::answer(
+        &ctx,
+        &json!({"session_id": with, "op": "list", "path": "/knowledge"}),
+    )
+    .await;
+    assert!(read.get("ok").is_some(), "{read}");
+    // THREAT[TM-FS-023]: read-only, whatever the shard asks.
+    for op in ["write", "delete", "mkdir", "create_if_absent"] {
+        let refused = memory::answer(
+            &ctx,
+            &json!({"session_id": with, "op": op, "path": "/knowledge/x.md", "content": "x"}),
+        )
+        .await;
+        assert!(
+            refused["error"].as_str().unwrap().contains("read only"),
+            "{op}: {refused}"
+        );
+    }
+
+    // A session without Knowledge gets no roots and no reads.
+    let without = cp
+        .db
+        .create_session(crate::storage::test_database::test_session_row(ORG))
+        .await
+        .unwrap()
+        .id;
+    let mounts = memory::mounts(&cp, without).await.unwrap();
+    assert!(
+        !mounts.iter().any(|m| m.starts_with("/knowledge")),
+        "{mounts:?}"
+    );
+    let refused = memory::answer(
+        &ctx,
+        &json!({"session_id": without, "op": "read", "path": "/knowledge/index.md"}),
+    )
+    .await;
+    assert!(
+        refused["error"].as_str().unwrap().contains("no Knowledge"),
+        "{refused}"
+    );
+}

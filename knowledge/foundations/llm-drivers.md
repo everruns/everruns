@@ -105,8 +105,10 @@ bounded retries. See [Engine parking](../framework/engine-durable-sessions.md#pa
 The driver supplies a pure request projection using the same endpoint/model/feature
 selection as serialization. Runtime budgeting does not assume that serving a
 vendor's model implies supporting that vendor's inline protocol. Bound providers
-forward their real endpoint; wrappers preserve both projection and summarization
-refusal. The default remains conservative for open extensions. Exact SPI types
+forward their real endpoint; wrappers preserve projection, local-summary policy
+filtering and summarization refusal. Provider-owned summary policy stays typed
+inside the driver; see [compaction](../runtime-resources/compaction.md#local-summary-request-policy).
+The default remains conservative for open extensions. Exact SPI types
 live in [request projection](../../crates/contracts/src/request_projection.rs).
 
 [Completion outcomes](../../crates/contracts/src/completion_outcome.rs) normalize
@@ -231,6 +233,25 @@ native driver clients keep their existing routing. See the
    - `tool_search`: Optional deferred tool-loading config
    - `prompt_cache`: Optional provider-agnostic prompt-cache config
 
+### Amazon Ergo on Bedrock
+
+Ergo uses a cross-region profile, never its base in-region model ID. Both
+Converse paths share required reasoning-effort projection and omit unsupported
+temperature. Both enforce requested JSON Schema output through Bedrock's native
+output configuration. The default output allowance accommodates reasoning without
+overriding an explicit caller cap. Redacted reasoning remains opaque replay
+state on complete blocks; it must not appear as assistant text. The driver
+preserves readable reasoning and signatures on the same boundary.
+
+The catalog gives Ergo one Amazon identity across Bedrock and OpenRouter.
+Bedrock's US alias has distinct rates; resolving a stored profile must retain
+that wire-specific price. Bedrock accounts without discovery receive the
+curated global entry disabled for review, without claiming live entitlement.
+Exact metadata and wire rules live in the
+[Amazon profile](../../crates/contracts/src/model_profile_data/profiles/amazon_profiles.rs),
+[Bedrock driver](../../crates/drivers/drivers/src/bedrock/driver.rs), and
+[live tool-loop tests](../../crates/llm-tests/tests/provider_live/ergo.rs).
+
 ### Prompt Cache Request Contract
 
 Prompt caching is modeled as request intent on `LlmCallConfig.prompt_cache`. Drivers may ignore it when the provider or model does not support cache controls, but they must not fail a request solely because prompt caching was enabled.
@@ -240,7 +261,7 @@ Current provider mappings:
 - **OpenAI Responses API**: derives a deterministic cache routing key from stable cache-family inputs. The key goes out even when `prompt_cache` is unset (only `enabled: false` drops it): implicit-caching vendors behind the protocol need it, Muse Spark misses every prompt above ~100k tokens without one (probed 2026-11-01). Auto mode uses implicit caching. A 2026-11-23 live GPT-6.2 Sol probe supersedes the 2026-11-18 observation: implicit caching works, but top-level instructions remain outside its cacheable input. GPT-6.2 auto mode moves instructions into a leading developer message and adds bounded stable-history boundaries before volatile facts. A short instruction-only explicit prefix read zero cached tokens on the second request; a stable history boundary read 3,640. Default retention uses the cheaper short tier; longer retention is opt-in. The opt-in explicit strategy caches the developer-instruction prefix and leaves the conversation suffix unwritten. Explicit mode and GPT-6.2 auto mode use full transcript replay to avoid duplicating developer instructions through stateful continuation. Without developer instructions, explicit mode creates no breakpoint. Older models and non-native gateways retain their existing behavior. The [wire implementation](../../crates/contracts/src/openresponses_protocol/mod.rs) owns exact options and breakpoint placement; [OpenAI's cache contract](https://developers.openai.com/api/docs/guides/prompt-caching) owns API semantics.
 - **Anthropic**: adds bounded `cache_control: { type: "ephemeral" }` breakpoints to stable/high-value request sections instead of every text block: the tool array, the system prompt, and the **two** most recent stable messages. The pair on the transcript is what makes caching incremental, the newest marks where this turn's history is written, the one behind it sits where the previous turn already wrote, so each turn reads its predecessor's cache instead of re-paying for the transcript. Four total, Anthropic's per-request maximum. Trailing content the caller marks volatile (`volatile_suffix_len`) and mid-conversation system messages are skipped. The explicit strategy drops the two message breakpoints, so only the stable prefix (tools, system) is written. Retention `1h` adds `ttl: "1h"` to every breakpoint in one pass after the request is built (`driver_cache.rs`); a uniform TTL keeps Anthropic's longer-before-shorter ordering rule trivially satisfied. The 1 hour share of cache writes (`usage.cache_creation.ephemeral_1h_input_tokens`) is reported as `cache_creation_1h_tokens` and priced at 2x input instead of the profile's 5 minute `cache_write` rate
 - **Gemini**: uses `cachedContent` when the config includes an existing cached-content resource name; otherwise the request remains in implicit/default Gemini behavior
-- **Bedrock Converse**: caches nothing without `cachePoint` blocks and rejects them on models that cannot cache, so only Claude and Nova get them ([`bedrock/cache.rs`](../../crates/drivers/drivers/src/bedrock/cache.rs)). Placement mirrors Anthropic: system, tools (Claude only, Nova does not cache tools), and the two latest messages, dropped under explicit. Extended retention sets the point TTL only on the Claude models AWS documents as supporting one hour; unknown or older models keep the default. Usage reports cache reads and writes, with the 1 hour share from `cacheDetails`
+- **Bedrock Converse**: caches nothing without `cachePoint` blocks and rejects them on models that cannot cache, so only Claude, Nova, and Ergo get them ([`bedrock/cache.rs`](../../crates/drivers/drivers/src/bedrock/cache.rs)). Ergo uses a system checkpoint at its native 30-minute retention. Despite the AWS feature table, live Converse and ConverseStream reject tool checkpoints, so those are omitted along with message checkpoints. Claude and Nova placement mirrors Anthropic: system, tools (Claude only, Nova does not cache tools), and the two latest messages, dropped under explicit. Extended retention sets the point TTL only on the Claude models AWS documents as supporting one hour; unknown or older models keep the default. Usage reports cache reads and writes, with the 1 hour share from `cacheDetails`
 - **OpenRouter**: Claude models get a top-level `cache_control` (Anthropic automatic caching, TTL from retention) under the auto strategy; explicit sends nothing because automatic caching cannot leave the conversation out. Other vendors keep their implicit caching
 - **Mistral**: the shared Chat Completions driver sends a `prompt_cache_key` hashed from the cache family and model when caching is on (`with_prompt_cache_key`); off for other OpenAI-compatible hosts, which may reject unknown fields
 
@@ -897,7 +918,7 @@ framing.
 The four request boundaries are deliberately separate and compose as follows:
 
 - **Credential storage / resolution** (`CredentialProvider`,
-  `crates/core/src/credential_provider.rs`) resolves a *static*
+  `crates/contracts/src/credential_provider.rs`) resolves a *static*
   `ProviderCredentials` (`api_key`, `base_url`) **before** the driver is built.
   It cannot mint or refresh request-time tokens.
 - **Request auth** (`ProviderAuth`) runs **per HTTP attempt** and may return
@@ -1359,7 +1380,7 @@ Fail-closed prevents accidental cost-runaway under open signup.
 ### Path 2, Dev / CLI / Standalone Path
 
 Env-based credential loading is an explicit, injected concern routed through a
-single shared boundary in `crates/core/src/credential_provider.rs`:
+single shared boundary in `crates/contracts/src/credential_provider.rs`:
 
 - **`CredentialProvider`** (trait), the injectable source. Its one method,
   `resolve(&DriverDescriptor) -> Option<ProviderCredentials>`, returns the
@@ -1509,7 +1530,7 @@ This invariant is verified by the unit tests `resolve_provider_api_key_env_key_s
 and `resolve_provider_credentials_env_key_set_does_not_leak` in
 `crates/server/src/services/provider_resolver/mod.rs`. The complementary rule, that
 drivers never read env, is anchored by `EnvCredentialProvider` being the sole
-env reader, with unit tests in `crates/core/src/credential_provider.rs`.
+env reader, with unit tests in `crates/contracts/src/credential_provider.rs`.
 
 ## Testing
 

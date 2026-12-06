@@ -297,6 +297,8 @@ async fn invalid_arguments_never_dispatch_through_either_executor_path() {
             assert_eq!(issues[0]["instance_path"], instance);
             assert!(issues[0]["schema_path"].as_str().unwrap().contains(keyword));
             assert!(!issues[0]["message"].as_str().unwrap().is_empty());
+            // The schema comes back so the next call can match it.
+            assert_eq!(&error["parameters"], definition.parameters());
         }
     }
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
@@ -348,7 +350,7 @@ fn result_variants_keep_images_connections_and_classification_distinct() {
                 "/agents/agent_123?tab=mcp",
             ),
             (false, false, true),
-            json!({"tool_call_id":"variant-id","result":{"connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"},"error":"This tool did not run: its mcp_oauth_linear connection is not set up. An admin has to connect the agent's mcp_oauth_linear account at /agents/agent_123?tab=mcp, then try again."},"error":"This tool did not run: its mcp_oauth_linear connection is not set up. An admin has to connect the agent's mcp_oauth_linear account at /agents/agent_123?tab=mcp, then try again.","connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"}}),
+            json!({"tool_call_id":"variant-id","result":{"connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"},"error":"This tool did not run: its MCP server sign-in is not set up. Someone who manages this agent has to sign its MCP server in again on the agent's MCP tab in Everruns, then try again."},"error":"This tool did not run: its MCP server sign-in is not set up. Someone who manages this agent has to sign its MCP server in again on the agent's MCP tab in Everruns, then try again.","connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"}}),
         ),
         (
             ToolExecutionResult::tool_error("visible"),

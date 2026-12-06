@@ -229,6 +229,16 @@ describe("health issue actions", () => {
     expect(items.find((item) => item.healthIssueId === "spend")?.severity).toBe("warning");
     expect(items.find((item) => item.healthIssueId === "broken")?.severity).toBe("error");
   });
+
+  it("treats an MCP server needing sign-in as a warning", () => {
+    const [item] = attentionItems({
+      agents: [agent()],
+      exposures: [],
+      models,
+      healthIssues: [issue({ code: "mcp.sign_in_required", channel_id: null, missing_scopes: [] })],
+    });
+    expect(item.severity).toBe("warning");
+  });
 });
 
 describe("agent now", () => {
@@ -332,6 +342,16 @@ describe("setup not finished", () => {
       kind: "setup",
       exampleName: "pr-reviewer",
     });
+  });
+
+  it("does not send a configured adoption through legacy setup when its triggers are paused", () => {
+    expect(
+      attentionItems({
+        ...inputs,
+        agents: [{ ...adopted, tags: [...adopted.tags, "setup:adopted"] }],
+        activity: new Map(),
+      }),
+    ).toEqual([]);
   });
 
   it("stays quiet once the trigger exists, for plain examples, and before activity loads", () => {

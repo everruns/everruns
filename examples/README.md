@@ -17,6 +17,8 @@ repository: these Cargo packages depend on local workspace crates.
 | [Poppy Personal Agent](poppy-personal-agent/) | Ask a company's agent for the person over the Personal Agent Protocol | `cargo run -p everruns-poppy-personal-agent -- <company-domain>` |
 | [Attached CLI](attached-cli/) | Drive a running session from a second terminal: list, attach, send, cancel | `cargo run -p everruns-attached-cli -- host` |
 | [agentd on its own](agentd-standalone/) | Use agentd as your app's backend: push agents and keys, group sessions per customer, read the stream | `python3 examples/agentd-standalone/controller.py` |
+| [agentd: tools your app runs](agentd-client-tools/) | The agent calls tools that live in your app; the turn waits for their results | `python3 examples/agentd-client-tools/app.py` |
+| [agentd in your own binary](agentd-assistant/) | Embed agentd with a model provider and a tool of your own | `cargo run -p everruns-agentd-example-assistant -- serve --dev` |
 | [Foreman](foreman-agent/) | Supervise a coding agent — a session, Codex, or yolop — with a decision service | `cargo run -p everruns-foreman-agent --bin foreman -- demo` |
 
 Each README lists credentials, contrasting scenarios, expected outcomes, and
@@ -52,3 +54,21 @@ and one delegating to it (`cargo run -p serve-example-a2a --bin researcher`), an
 Cloudflare Durable Object, with shared conversations, forks, scheduled
 follow-ups, and a recoverable history-search child. It is an experimental
 advanced host example; see its README for build and Wrangler commands.
+
+## More examples
+
+| Directory | Focus |
+| --- | --- |
+| [agent-packages](agent-packages/) | Portable agent package bundles |
+| [celld-engine](celld-engine/) | Running the Framework Engine on `celld` |
+| [cloudflare-data-agent](cloudflare-data-agent/) | Data-analysis agent hosted on Cloudflare |
+| [coding-cli](coding-cli/) | Interactive coding CLI host built on the Framework |
+| [coordinator-agent](coordinator-agent/) | Multi-agent coordinator workflow |
+| [durable-object-agent](durable-object-agent/) | Shared Durable Object application for Cloudflare and `celld` |
+| [framework-cli-host](framework-cli-host/) | Minimal terminal CLI host for the Framework |
+| [hackernews-reader](hackernews-reader/) | Python SDK agent reading Hacker News |
+| [hook-bundles](hook-bundles/) | Lifecycle hook bundles and policy examples |
+| [host-shell-agent](host-shell-agent/) | Agent running against a local host shell |
+| [mcp-url-elicitation](mcp-url-elicitation/) | MCP URL-mode elicitation flow |
+| [openai-steering](openai-steering/) | Mid-turn steering prototype on OpenAI Responses |
+| [skills](skills/) | Sample skill archives for testing and discovery |

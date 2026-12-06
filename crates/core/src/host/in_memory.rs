@@ -206,7 +206,7 @@ impl HarnessStore for InMemoryHarnessStore {
 #[derive(Debug, Default, Clone)]
 pub struct InMemoryProviderStore {
     models: Arc<RwLock<HashMap<ModelId, ModelSpec>>>,
-    default_model: Arc<RwLock<Option<ModelSpec>>>,
+    default_model: Arc<RwLock<Option<everruns_contracts::ModelBinding>>>,
     provider_configs:
         Arc<RwLock<HashMap<ProviderKey, everruns_contracts::driver_registry::ProviderConfig>>>,
 }
@@ -274,7 +274,12 @@ impl InMemoryProviderStore {
 
     /// Set the default model used when a session has no explicit model id.
     pub async fn set_default_model_spec(&self, model: ModelSpec) {
-        *self.default_model.write().await = Some(model);
+        self.set_default_model_binding(model.into()).await;
+    }
+
+    /// Store identity and its request defaults atomically.
+    pub async fn set_default_model_binding(&self, binding: everruns_contracts::ModelBinding) {
+        *self.default_model.write().await = Some(binding);
     }
 
     /// Set credential-bearing construction material independently from model identity.
@@ -303,6 +308,15 @@ impl ProviderStore for InMemoryProviderStore {
     }
 
     async fn get_default_model_spec(&self) -> Result<Option<ModelSpec>> {
+        Ok(self
+            .default_model
+            .read()
+            .await
+            .as_ref()
+            .map(|binding| binding.spec.clone()))
+    }
+
+    async fn get_default_model_binding(&self) -> Result<Option<everruns_contracts::ModelBinding>> {
         Ok(self.default_model.read().await.clone())
     }
 

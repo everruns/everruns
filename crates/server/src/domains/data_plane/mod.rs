@@ -27,14 +27,26 @@
 //!   closed settlement, so a data plane can never spend more than a policy
 //!   allows (see `dp_allowance` for the arithmetic).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use everruns_contracts::dataplane::{self as dp, ConfigChange, TenantPolicy};
 use everruns_contracts::dataplane_seal as seal;
 use everruns_contracts::session_commands::{Kind, SessionCommand};
+use parking_lot::Mutex;
 use serde_json::Value;
 
 use crate::storage::{DataPlaneRow, DpOrgRow, EncryptionService, StorageBackend};
+
+/// Waits between asking a data plane again for a session it answers it
+/// does not have (about 7.5 s in all): a session is marked as the data
+/// plane's before the data plane creates it (`sessions::created`), so a
+/// command can arrive while the create is still running.
+pub(crate) const SESSION_CREATING_RETRIES_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
+
+/// What a data plane's gateway answers for a session it does not have
+/// (agentd `gateway_dp::owned_session`).
+const SESSION_NOT_FOUND: &str = "session not found";
 
 pub mod agent_scripts;
 pub mod allowances;
@@ -54,6 +66,7 @@ pub mod sandboxes;
 pub mod session_plane;
 pub mod session_records;
 pub mod sessions;
+pub mod spend_holds;
 pub mod subagents;
 pub mod task_webhooks;
 pub mod tokens;
@@ -94,6 +107,8 @@ pub struct ControlPlane {
     pub encryption: Option<Arc<EncryptionService>>,
     pub link: Link,
     pub http: reqwest::Client,
+    /// Held-session refreshes already queued by allowance requests.
+    pub(crate) refreshing_holds: Arc<Mutex<HashSet<i64>>>,
     /// Delivers v2 tasks' webhooks (`task_webhooks.rs`); none drops them.
     pub egress: Option<Arc<dyn everruns_core::EgressService>>,
 }
@@ -109,6 +124,7 @@ impl ControlPlane {
             encryption,
             link,
             http: reqwest::Client::new(),
+            refreshing_holds: Arc::default(),
             egress: None,
         }
     }
@@ -140,6 +156,7 @@ impl ControlPlane {
             encryption: encryption.clone(),
             link: link.clone(),
             http: http.clone(),
+            refreshing_holds: Arc::default(),
             egress: None,
         }
     }
@@ -220,6 +237,10 @@ pub trait DataPlane: Send + Sync {
     /// `POST /dp/v1/orgs/{org}/sessions`: create the org's session
     /// ([`NewSession`]). Creating again is a no-op.
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
+    /// `POST /dp/v1/orgs/{org}/session-checks`: whether the data plane would
+    /// take [`create_session`](Self::create_session) with the same body,
+    /// changing nothing there. The refusal's reason when it would not.
+    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
     /// `POST /dp/v1/orgs/{org}/sessions/{id}/{command}`: a declared session
     /// command the control plane runs on one of the org's sessions itself
     /// (`messages`: an agent trigger's run, a channel's message, where a
@@ -255,6 +276,37 @@ pub trait DataPlane: Send + Sync {
     ) -> anyhow::Result<futures::stream::BoxStream<'static, Value>>;
 }
 
+/// The body of a session create, and of its check.
+fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
+    let mut body = serde_json::json!({ "id": session.id, "agent_ref": session.agent_key });
+    if let Some(definition) = session.definition {
+        body["definition"] = definition.clone();
+    }
+    if !session.initial_files.is_empty() {
+        body["initial_files"] = serde_json::to_value(session.initial_files)?;
+    }
+    if let Some(sandbox) = session.sandbox {
+        body["sandbox"] = sandbox.clone();
+    }
+    if !session.memory.is_empty() {
+        body["memory"] = serde_json::to_value(session.memory)?;
+    }
+    // The servers the data plane calls for the session's Memory and
+    // platform commands, with a session token; none until a data plane
+    // is trusted, and then the host calls answer instead.
+    let servers = crate::injected::hosted::controller_servers();
+    if !servers.is_empty() {
+        body["servers"] = serde_json::to_value(servers)?;
+    }
+    if session.importing {
+        body["importing"] = serde_json::json!(true);
+    }
+    if let Some(owner) = session.owner {
+        body["owner"] = serde_json::json!(owner);
+    }
+    Ok(body)
+}
+
 /// v1: the org runs on the platform's own workers.
 pub struct NoDataPlane;
 
@@ -279,6 +331,10 @@ impl DataPlane for NoDataPlane {
     }
 
     async fn create_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn check_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
         Ok(())
     }
 
@@ -358,14 +414,17 @@ impl DataPlane for HttpDataPlane {
             update.epoch,
             update.version
         );
-        Ok(self
+        let response = self
             .request(reqwest::Method::PUT, url)
             .json(update)
             .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?)
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = everruns_contracts::http_body::error_text(response).await;
+            anyhow::bail!("the data plane refused config (HTTP {status}): {reason}");
+        }
+        Ok(response.json().await?)
     }
 
     async fn admin(
@@ -384,38 +443,40 @@ impl DataPlane for HttpDataPlane {
 
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
         let url = format!("{}{}/orgs/{org}/sessions", self.row.url, dp::PREFIX);
-        let mut body = serde_json::json!({ "id": session.id, "agent_ref": session.agent_key });
-        if let Some(definition) = session.definition {
-            body["definition"] = definition.clone();
-        }
-        if !session.initial_files.is_empty() {
-            body["initial_files"] = serde_json::to_value(session.initial_files)?;
-        }
-        if let Some(sandbox) = session.sandbox {
-            body["sandbox"] = sandbox.clone();
-        }
-        if !session.memory.is_empty() {
-            body["memory"] = serde_json::to_value(session.memory)?;
-        }
-        // The servers the data plane calls for the session's Memory and
-        // platform commands, with a session token; none until a data plane
-        // is trusted, and then the host calls answer instead.
-        let servers = crate::injected::hosted::controller_servers();
-        if !servers.is_empty() {
-            body["servers"] = serde_json::to_value(servers)?;
-        }
-        if session.importing {
-            body["importing"] = serde_json::json!(true);
-        }
-        if let Some(owner) = session.owner {
-            body["owner"] = serde_json::json!(owner);
-        }
-        self.request(reqwest::Method::POST, url)
-            .json(&body)
+        let response = self
+            .request(reqwest::Method::POST, url)
+            .json(&session_body(session)?)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = everruns_contracts::http_body::error_text(response).await;
+            anyhow::bail!("the data plane refused session creation (HTTP {status}): {reason}");
+        }
         Ok(())
+    }
+
+    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
+        let url = format!("{}{}/orgs/{org}/session-checks", self.row.url, dp::PREFIX);
+        let response = self
+            .request(reqwest::Method::POST, url)
+            .json(&session_body(session)?)
+            .send()
+            .await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        // Fail closed: a data plane without the route cannot vouch for the
+        // create, so nothing moves until it runs one that can.
+        if matches!(
+            status,
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            anyhow::bail!("the data plane predates session checks (HTTP {status}); roll it first");
+        }
+        let reason = everruns_contracts::http_body::error_text(response).await;
+        anyhow::bail!("the data plane would refuse the session (HTTP {status}): {reason}")
     }
 
     async fn session_command(
@@ -432,14 +493,26 @@ impl DataPlane for HttpDataPlane {
             dp::PREFIX,
             command.name
         );
-        Ok(self
-            .request(reqwest::Method::POST, url)
-            .json(body)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?)
+        let mut waits = SESSION_CREATING_RETRIES_MS.iter();
+        loop {
+            let response = self
+                .request(reqwest::Method::POST, url.clone())
+                .json(body)
+                .send()
+                .await?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                let reason = everruns_contracts::http_body::error_text(response).await;
+                if reason.contains(SESSION_NOT_FOUND)
+                    && let Some(wait) = waits.next()
+                {
+                    tracing::debug!(%session, command = command.name, wait_ms = wait, "the data plane has no such session yet; asking again");
+                    tokio::time::sleep(std::time::Duration::from_millis(*wait)).await;
+                    continue;
+                }
+                anyhow::bail!("the data plane answered HTTP 404 Not Found: {reason}");
+            }
+            return Ok(response.error_for_status()?.json().await?);
+        }
     }
 
     async fn session_read(
@@ -618,6 +691,10 @@ pub async fn agent_published(
         .package()
         .map_err(|e| anyhow::anyhow!("agent {agent_key} {revision}: {e}"))?;
     let n: u64 = revision.trim_start_matches('r').parse().unwrap_or(1);
+    let held = db
+        .dp_item(org_id, "agent", agent_key)
+        .await?
+        .map(|item| item.revision);
     let mut package = declaration.agent;
     mcp::prepare(cp, org_id, agent_key, &mut package).await?;
     sandboxes::strip(&mut package);
@@ -637,6 +714,24 @@ pub async fn agent_published(
         Some(&change.to_value()),
     )
     .await?;
+    // An edit (a newer revision than the data plane held) reaches the
+    // sessions already running the agent from their next turn, as a v1
+    // turn read its agent afresh. Off the edit's request: an agent may
+    // have thousands of sessions.
+    if held.is_some_and(|held| held < n as i64) {
+        let redefined = sessions::redefine_agent_sessions(cp.clone(), org_id, agent_key.to_owned());
+        let agent_key = agent_key.to_owned();
+        tokio::spawn(async move {
+            match redefined.await {
+                Ok(changed) => {
+                    tracing::info!(org_id, %agent_key, changed, "edited agent sent to its v2 sessions")
+                }
+                Err(error) => {
+                    tracing::warn!(org_id, %agent_key, %error, "edited agent not sent to its v2 sessions")
+                }
+            }
+        });
+    }
     Ok(())
 }
 
@@ -647,6 +742,10 @@ pub async fn put_secret(
     secret_id: &str,
     plain: &[u8],
 ) -> anyhow::Result<u64> {
+    anyhow::ensure!(
+        !plain.starts_with(b"\0"),
+        "a hosted secret value must not start with a NUL byte"
+    );
     let org = cp
         .db
         .dp_org(org_id)

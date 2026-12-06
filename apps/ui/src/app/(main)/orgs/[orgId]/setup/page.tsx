@@ -3,12 +3,10 @@
 // Org setup page — onboarding steps 2 (Configure) and 3 (Done), rendered inside
 // the shared OnboardingShell.
 //
-// Configure: provisioning checklist + inline LLM provider setup (provider type +
-//   API key). Polling queries drive the checklist; "Skip for now" is preserved.
-//   Creating the provider with a key also discovers its models and elects the
-//   org default model server-side (see `provision_provider_models`), so the key
-//   entered here is enough to leave chat usable — the form waits for that call.
-// Done: shown after the provider form is submitted OR skipped (replaces the old
+// Configure: provisioning checklist, independent provider connections and model
+// defaults. Connecting expands the catalog without replacing existing defaults.
+// Shared connection forms verify credentials and discover models before continuing.
+// Done: shown after the model defaults are saved OR setup is skipped (replaces the old
 //   redirect straight to /chats). The Done subline is conditional — it only
 //   claims a provider is connected when one actually exists; a skip shows a
 //   gentle nudge instead. The user proceeds from Done into a real first action,
@@ -27,7 +25,6 @@ import {
   Building2,
   Check,
   CircleDot,
-  Clock,
   Loader2,
   ArrowRight,
   Plus,
@@ -40,14 +37,16 @@ import {
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getOrganization, completeOrgOnboarding } from "@/lib/api/organizations";
-import { checkProviderCredentials } from "@/lib/api/providers";
 import { listHarnesses } from "@/lib/api/harnesses";
-import { useCreateProvider, useProviders } from "@/hooks/use-providers";
+import { useProviders } from "@/hooks/use-providers";
 import { usePageTitle } from "@/hooks";
-import { ProviderIcon } from "@/components/providers/provider-icon";
+import { ModelsSetup } from "@/components/onboarding/models-setup";
+import {
+  providerModelsAvailable,
+  useOnboardingModelAvailability,
+} from "@/components/onboarding/model-availability-context";
 import { queryKeys } from "@/lib/query-keys";
 import { useOrg } from "@/providers/org-provider";
 import { usePlatformChatThread } from "@/hooks/use-platform-chat-thread";
@@ -55,9 +54,6 @@ import { OnboardingShell } from "@/components/onboarding/onboarding-shell";
 import { CodingAgentConnectAction } from "@/components/layout/mcp-connect-button";
 import { useOnboardingArc } from "@/components/onboarding/onboarding-arc-context";
 import type { ApiError } from "@/lib/api/client";
-import type { DriverId } from "@/lib/api/types";
-
-type SetupProviderType = Extract<DriverId, "openai" | "anthropic">;
 
 interface SetupStep {
   label: string;
@@ -72,9 +68,8 @@ interface StepContext {
   baseHarnessId: string | null;
 }
 
-// Labels follow the onboarding-arc copy: the last item is an action ("first
-// provider" — more can be added later), rendered in-progress until a provider
-// actually exists rather than falsely ticking off.
+// Provisioning checks only. Connections and model selection stay actionable
+// below the checklist until the person continues or skips.
 const SETUP_STEPS: SetupStep[] = [
   {
     label: "Organisation created",
@@ -91,43 +86,21 @@ const SETUP_STEPS: SetupStep[] = [
     description: "Default and base harnesses have been assigned",
     check: (ctx) => !!ctx.defaultHarnessId && !!ctx.baseHarnessId,
   },
-  {
-    label: "Connect your first provider",
-    description: "Add a model provider to finish setup",
-    // Always part of the animated sequence — actual config happens inline
-    check: () => true,
-  },
 ];
 
 const STEP_DELAY_MS = 400;
 
-const PROVIDER_OPTIONS: { type: SetupProviderType; label: string; models: string }[] = [
-  { type: "openai", label: "OpenAI", models: "GPT-5.5, o-series" },
-  { type: "anthropic", label: "Anthropic", models: "Claude Opus, Sonnet" },
-];
-
-// The setup form features the two most common providers; the rest of the
-// driver catalog stays one click away after setup so the pair never reads as
-// "only two models exist".
-const MORE_PROVIDERS = ["Gemini", "Azure OpenAI", "Bedrock"];
-const MORE_PROVIDERS_EXTRA = 6; // openrouter, openai_completions, mai, fireworks, meta, mistral
-
 // Docs base used elsewhere in the app (see capabilities page).
 const DOCS_URL = "https://everruns.com/docs";
 
-function getProviderName(providerType: SetupProviderType): string {
-  switch (providerType) {
-    case "openai":
-      return "OpenAI";
-    case "anthropic":
-      return "Anthropic";
-  }
+export default function OrgSetupPage() {
+  const { orgId } = useParams<{ orgId: string }>();
+  return <OrgSetupContent key={orgId} orgId={orgId} />;
 }
 
-export default function OrgSetupPage() {
+function OrgSetupContent({ orgId }: { orgId: string }) {
   const ui = useUiTranslations();
   usePageTitle(ui("Org Setup"));
-  const { orgId } = useParams<{ orgId: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { currentOrg, organizations, setCurrentOrg, isSwitching } = useOrg();
@@ -167,9 +140,15 @@ export default function OrgSetupPage() {
     },
   });
 
-  // Check if a provider already exists (skip the form if so)
+  // Connections remain additive, including when the host provisioned a provider.
   const { data: providers = [] } = useProviders();
-  const hasProvider = providers.length > 0;
+  const availability = useOnboardingModelAvailability();
+  const hasProvider = providers.some(
+    (provider) =>
+      provider.status === "active" &&
+      (provider.api_key_set || provider.managed) &&
+      providerModelsAvailable(availability, provider.id),
+  );
 
   // Set current org once loaded — derive role from membership list when available
   useEffect(() => {
@@ -222,13 +201,6 @@ export default function OrgSetupPage() {
 
   const allAnimated = completedCount >= SETUP_STEPS.length;
 
-  // --- LLM provider form state ---
-  const [selectedProvider, setSelectedProvider] = useState<SetupProviderType>("openai");
-  const [apiKey, setApiKey] = useState("");
-  const createProvider = useCreateProvider();
-  const [providerError, setProviderError] = useState<string | null>(null);
-  const [verifying, setVerifying] = useState(false);
-
   // --- Done step state ---
   // `done` flips when the user finishes the provider form or skips. We track
   // whether a provider was actually configured (vs. skipped) so the Done copy
@@ -254,61 +226,20 @@ export default function OrgSetupPage() {
     setDone(true);
   }, [orgId, queryClient]);
 
-  // Validate the key with the provider before storing it. A key the provider
-  // rejects would otherwise be encrypted into the org and only surface at the
-  // first agent run, far from where the user can fix it. Only an outright
-  // rejection blocks: "unsupported" (driver has no check) and "unreachable"
-  // (outage, offline, air-gapped install) say nothing about the key, so setup
-  // continues rather than stranding the user behind an unprovable check.
-  const handleContinue = async () => {
-    if (!apiKey.trim()) {
-      setProviderError("Please enter an API key");
-      return;
-    }
-    setProviderError(null);
-    setVerifying(true);
-    try {
-      const check = await checkProviderCredentials({
-        provider_type: selectedProvider,
-        api_key: apiKey,
-      });
-      if (check.status === "rejected") {
-        setProviderError(
-          `${getProviderName(selectedProvider)} rejected this API key. Check the key and try again.`,
-        );
-        return;
-      }
-    } catch {
-      // The check itself failed — that is not evidence about the key, so fall
-      // through to creation rather than blocking setup.
-    } finally {
-      setVerifying(false);
-    }
-
-    try {
-      await createProvider.mutateAsync({
-        name: getProviderName(selectedProvider),
-        provider_type: selectedProvider,
-        api_key: apiKey,
-      });
-      setProviderJustConfigured(true);
-      await finishOnboarding();
-    } catch {
-      setProviderError("Failed to configure provider. Please try again.");
-    }
-  };
-
   usePageReadContext({
-    fields: ["provider", "setup_state"],
+    fields: ["connected_provider_count", "setup_state"],
     values: {
-      provider: selectedProvider,
-      setup_state: done ? "complete" : verifying ? "verifying" : "configure",
+      connected_provider_count: String(
+        orgReady
+          ? providers.filter((provider) => provider.api_key_set || provider.managed).length
+          : 0,
+      ),
+      setup_state: done ? "complete" : "configure",
     },
     entityType: "organization_setup",
     entityId: orgId,
     label: ui("Organization setup"),
   });
-  const busy = verifying || createProvider.isPending;
 
   // --- Loading skeleton ---
   if (orgLoading && !org) {
@@ -521,198 +452,80 @@ export default function OrgSetupPage() {
             {ui("Setting up")} {org?.name}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {ui("We’re provisioning your durable workspace. One last thing to finish.")}
+            {allReady
+              ? ui("Your workspace is ready. Connect providers and choose your default model.")
+              : ui("We’re provisioning your durable workspace. One last thing to finish.")}
           </p>
 
-          <div className="mt-6 space-y-4">
-            {SETUP_STEPS.map((step, i) => {
-              const passed = step.check(stepContext);
-              const animated = i < completedCount;
-              const isProviderStep = i === SETUP_STEPS.length - 1;
+          <details className="mt-4 border-b pb-4" open={!(allReady && allAnimated)}>
+            <summary className="cursor-pointer text-xs text-muted-foreground">
+              {allReady && allAnimated ? ui("Workspace ready") : ui("Preparing your workspace…")}
+            </summary>
+            <div className="mt-3 space-y-3">
+              {SETUP_STEPS.map((step, i) => {
+                const passed = step.check(stepContext);
+                const animated = i < completedCount;
 
-              // The provider step is an action, not a provisioning fact: it
-              // holds a gold in-progress badge until a provider actually
-              // exists instead of falsely ticking off with the animation.
-              if (isProviderStep && animated && !providerConnected) {
-                return (
-                  <div key={step.label} className="flex items-center gap-3">
-                    <div className="flex h-[26px] w-[26px] shrink-0 items-center justify-center border border-accent bg-accent/[0.14] text-accent-foreground">
-                      <Clock className="icon-sharp h-[13px] w-[13px]" strokeWidth={2} />
+                // Completed and animated — sharp navy check badge (0px radius,
+                // matches the stepper)
+                if (passed && animated) {
+                  return (
+                    <div key={step.label} className="flex items-center gap-3">
+                      <div className="flex h-[26px] w-[26px] shrink-0 items-center justify-center border border-primary bg-primary text-primary-foreground">
+                        <Check className="icon-sharp h-[13px] w-[13px]" strokeWidth={2.5} />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium">{ui(step.label)}</p>
+                        <p className="text-xs text-muted-foreground">{ui(step.description)}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold">{step.label}</p>
-                      <p className="text-xs text-accent-foreground">{step.description}</p>
-                    </div>
-                  </div>
-                );
-              }
+                  );
+                }
 
-              // Completed and animated — sharp navy check badge (0px radius,
-              // matches the stepper)
-              if (passed && animated) {
-                return (
-                  <div key={step.label} className="flex items-center gap-3">
-                    <div className="flex h-[26px] w-[26px] shrink-0 items-center justify-center border border-primary bg-primary text-primary-foreground">
-                      <Check className="icon-sharp h-[13px] w-[13px]" strokeWidth={2.5} />
+                // In progress (first non-animated step when checks are passing)
+                if (passed && !animated) {
+                  return (
+                    <div key={step.label} className="flex items-center gap-3">
+                      <div className="flex h-[26px] w-[26px] shrink-0 items-center justify-center">
+                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium">{ui(step.label)}</p>
+                        <p className="text-xs text-muted-foreground">{ui(step.description)}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-medium">{step.label}</p>
-                      <p className="text-xs text-muted-foreground">{step.description}</p>
-                    </div>
-                  </div>
-                );
-              }
+                  );
+                }
 
-              // In progress (first non-animated step when checks are passing)
-              if (passed && !animated) {
+                // Pending
                 return (
-                  <div key={step.label} className="flex items-center gap-3">
+                  <div key={step.label} className="flex items-center gap-3 opacity-40">
                     <div className="flex h-[26px] w-[26px] shrink-0 items-center justify-center">
-                      <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                      <CircleDot className="icon-sharp h-4 w-4 text-muted-foreground/50" />
                     </div>
                     <div>
-                      <p className="text-sm font-medium">{step.label}</p>
-                      <p className="text-xs text-muted-foreground">{step.description}</p>
+                      <p className="text-sm font-medium">{ui(step.label)}</p>
+                      <p className="text-xs text-muted-foreground">{ui(step.description)}</p>
                     </div>
                   </div>
                 );
-              }
+              })}
+            </div>
+          </details>
 
-              // Pending
-              return (
-                <div key={step.label} className="flex items-center gap-3 opacity-40">
-                  <div className="flex h-[26px] w-[26px] shrink-0 items-center justify-center">
-                    <CircleDot className="icon-sharp h-4 w-4 text-muted-foreground/50" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium">{step.label}</p>
-                    <p className="text-xs text-muted-foreground">{step.description}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* LLM Provider selection — shown after step animation completes */}
+          {/* Provider inventory and model defaults — after provisioning completes. */}
           <div
-            className={`mt-8 transition-opacity duration-500 ${allAnimated ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+            className={`mt-6 transition-opacity duration-500 ${allAnimated && allReady ? "opacity-100" : "opacity-0 pointer-events-none"}`}
           >
-            {hasProvider ? (
-              /* Provider already configured — go straight to the Done step */
-              <Button className="w-full" onClick={() => void finishOnboarding()}>
-                {ui("Continue")}
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            ) : (
-              <div className="space-y-5">
-                {/* Provider type selector */}
-                <div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {PROVIDER_OPTIONS.map((opt) => {
-                      const isSelected = selectedProvider === opt.type;
-                      return (
-                        <button
-                          key={opt.type}
-                          type="button"
-                          onClick={() => {
-                            setSelectedProvider(opt.type);
-                            setProviderError(null);
-                          }}
-                          className={`relative flex items-center gap-3 border p-3.5 text-left transition-colors ${
-                            isSelected
-                              ? "border-accent bg-accent/[0.07]"
-                              : "border-border hover:border-primary/40"
-                          }`}
-                        >
-                          <ProviderIcon providerType={opt.type} />
-                          <span className="min-w-0">
-                            <span
-                              className={`block text-sm ${isSelected ? "font-semibold" : "font-medium"}`}
-                            >
-                              {opt.label}
-                            </span>
-                            <span className="block truncate text-xs text-muted-foreground">
-                              {opt.models}
-                            </span>
-                          </span>
-                          {/* Sharp gold selection badge (0px radius) */}
-                          {isSelected && (
-                            <span className="absolute right-2.5 top-2.5 flex h-[18px] w-[18px] items-center justify-center bg-accent text-accent-foreground">
-                              <Check className="icon-sharp h-[11px] w-[11px]" strokeWidth={3} />
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Breadth strip: the two featured cards must not read as
-                      the whole catalog. Informational only: the full picker
-                      lives in Models → Providers after setup. */}
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{ui("Also supported")}</span>
-                    {MORE_PROVIDERS.map((name) => (
-                      <span
-                        key={name}
-                        className="border px-2 py-[3px] text-xs text-muted-foreground"
-                      >
-                        {name}
-                      </span>
-                    ))}
-                    <span className="text-xs text-muted-foreground">
-                      + {MORE_PROVIDERS_EXTRA} {ui("more in Settings after setup")}
-                    </span>
-                  </div>
-                </div>
-
-                {/* API Key input */}
-                <div>
-                  <label htmlFor="setup-api-key" className="text-sm font-semibold">
-                    {ui("API Key")}
-                  </label>
-                  <Input
-                    id="setup-api-key"
-                    type="password"
-                    className="mt-1.5"
-                    value={apiKey}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      setApiKey(e.target.value);
-                      setProviderError(null);
-                    }}
-                    placeholder={ui("Enter your {value0} API key", {
-                      value0: getProviderName(selectedProvider),
-                    })}
-                  />
-                  <p className="mt-1.5 text-xs text-muted-foreground">
-                    {ui("Your API key will be stored securely and encrypted")}
-                  </p>
-                  {providerError && (
-                    <p role="alert" className="mt-1.5 text-xs text-destructive">
-                      {providerError}
-                    </p>
-                  )}
-                </div>
-
-                {/* Footer row: skip escape hatch left, primary action right */}
-                <div className="flex items-center justify-between pt-1">
-                  <button
-                    type="button"
-                    onClick={() => void finishOnboarding()}
-                    disabled={busy}
-                    className="text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-                  >
-                    {ui("Skip for now")}
-                  </button>
-                  <Button onClick={handleContinue} disabled={busy}>
-                    {verifying
-                      ? ui("Checking key...")
-                      : createProvider.isPending
-                        ? ui("Discovering models...")
-                        : ui("Finish setup")}
-                    {!busy && <ArrowRight className="ml-2 h-4 w-4" />}
-                  </Button>
-                </div>
-              </div>
+            {org && orgReady && allReady && allAnimated && (
+              <ModelsSetup
+                organization={org}
+                onContinue={async () => {
+                  setProviderJustConfigured(true);
+                  await finishOnboarding();
+                }}
+                onSkip={finishOnboarding}
+              />
             )}
           </div>
         </div>

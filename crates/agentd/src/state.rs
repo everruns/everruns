@@ -64,6 +64,14 @@ pub enum Command {
     },
     /// Read the authorization tenant through the log, after committed Assign.
     Tenant { session: SessionId },
+    /// The control plane's new declaration of `session`'s agent: its agent,
+    /// a harness or an org default was edited. Held as the session's next
+    /// definition and taken when its next turn starts (`claim`), so a turn
+    /// always finishes on the definition it started with.
+    Redefine {
+        session: SessionId,
+        definition: serde_json::Value,
+    },
     /// Hold `session` closed to messages while the control plane imports a
     /// moved v1 session into it (`on`), or open it once the import is done.
     /// Proposed before the create, so the session never takes a message
@@ -126,6 +134,11 @@ pub enum Command {
     /// Reserve `session`'s next provider call; the reply is the Engine's
     /// budget reading.
     Reserve { session: SessionId, now_ms: i64 },
+    /// Hold `session` with its budgets' reading, or release it (`state_spend.rs`).
+    SpendHold {
+        session: SessionId,
+        hold: Option<serde_json::Value>,
+    },
     /// Engine's claim: a new epoch for `holder` on `node`, if the session
     /// owes work and no unexpired epoch holds it.
     Claim {
@@ -353,8 +366,7 @@ pub enum Command {
 }
 
 impl Command {
-    /// When the command was proposed, if it says: the newest time among
-    /// the commands it holds.
+    /// Proposal time, or the newest time in a batch or chain.
     pub fn time(&self) -> Option<i64> {
         match self {
             Command::Batch { commands } | Command::Chain { commands } => {
@@ -376,7 +388,8 @@ impl Command {
             | Command::SqlDb { now_ms, .. }
             | Command::Platform { now_ms, .. }
             | Command::Revoke { now_ms, .. }
-            | Command::Revert { now_ms, .. } => Some(*now_ms),
+            | Command::Revert { now_ms, .. }
+            | Command::Part { at_ms: now_ms, .. } => Some(*now_ms),
             _ => None,
         }
     }
@@ -461,6 +474,10 @@ pub struct SessionState {
     /// In a snapshot: the key of `definition` in [`ShardState::definitions`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition_ref: Option<String>,
+    /// The definition the session runs from its next turn
+    /// ([`Command::Redefine`]), until a claim takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_definition: Option<serde_json::Value>,
     pub created_ms: i64,
     /// Events `1..=offloaded` are only in the object store; `events` holds
     /// the rest, in order. A replica unloads an idle session by flushing its
@@ -541,6 +558,10 @@ pub fn new_branch(now_ms: i64) -> u64 {
 pub struct ShardState {
     pub last_applied: Option<LogId<NodeId>>,
     pub membership: StoredMembership<NodeId, BasicNode>,
+    /// Cluster-ratcheted wire and stored-state version. Zero means a legacy
+    /// snapshot without this field and is interpreted as version one.
+    #[serde(default, skip_serializing_if = "crate::protocol::is_zero")]
+    pub active_protocol_version: u32,
     /// Which life of the shard this is: 0 until its first restore, then the
     /// number the restore claimed (`restore.rs`). Feed records, segment
     /// names and the shipped log carry it, so nothing a lost incarnation
@@ -627,6 +648,7 @@ impl ShardState {
             .map(|(key, value)| (key, definitions::intern(value)))
             .collect();
         for s in self.sessions.values_mut() {
+            s.files.recount_inline_bytes();
             if let Some(key) = s.definition_ref.take()
                 && let Some(definition) = shared.get(&key)
             {
@@ -879,6 +901,22 @@ impl ShardState {
                 },
                 None => self.missing(session),
             },
+            Command::Redefine {
+                session,
+                definition,
+            } => {
+                let Some(state) = self.session_mut(session) else {
+                    return self.missing(session);
+                };
+                if state.placement != Placement::Live {
+                    return Response::Frozen;
+                }
+                let same = definition == *state.definition;
+                state.next_definition = (!same).then_some(definition);
+                Response::Value {
+                    value: serde_json::json!({ "next_turn": !same }),
+                }
+            }
             Command::Importing { session, on } => {
                 if on {
                     self.importing.insert(session);
@@ -920,31 +958,10 @@ impl ShardState {
                     }
                 }
             }
-            Command::Grant {
-                tenant,
-                grant_id,
-                grant,
-            } => {
-                if self.allowances.grant(&tenant, &grant_id, grant) {
-                    Response::Ok
-                } else {
-                    Response::Duplicate
-                }
-            }
-            Command::Allowance {
-                tenant,
-                request,
-                grant,
-                refused,
-                closed,
-            } => {
-                let allowance = self.allowances.tenants.entry(tenant).or_default();
-                if allowance.answered(request, grant, refused, &closed) {
-                    Response::Ok
-                } else {
-                    Response::Duplicate
-                }
-            }
+            command @ (Command::Grant { .. }
+            | Command::Allowance { .. }
+            | Command::Reserve { .. }
+            | Command::SpendHold { .. }) => self.apply_spend(command),
             Command::Config {
                 org,
                 update,
@@ -985,21 +1002,6 @@ impl ShardState {
                     .report(index, self.sessions.values(), self.forwarded.len(), &report);
                 Response::Ok
             }
-            Command::Reserve { session, now_ms } => {
-                let Some(state) = self.sessions.get(&session) else {
-                    return self.missing(session);
-                };
-                // A prepared copy runs nothing. A frozen one may: its epoch
-                // runs on to the next step boundary, and that step's call
-                // is reserved here, where it settles.
-                if state.placement == Placement::Prepared {
-                    return Response::Frozen;
-                }
-                let tenant = state.tenant.clone();
-                Response::Value {
-                    value: self.allowances.reserve(tenant.as_deref(), session, now_ms),
-                }
-            }
             Command::Renew {
                 session,
                 holder,
@@ -1034,17 +1036,7 @@ impl ShardState {
                 fence,
                 now_ms,
                 forgive,
-            } => {
-                let Some(state) = self.session_mut(session) else {
-                    return self.missing(session);
-                };
-                let done = if forgive {
-                    state.forgive(&holder, fence)
-                } else {
-                    state.progress(&holder, fence, now_ms)
-                };
-                if done { Response::Ok } else { Response::Fenced }
-            }
+            } => self.apply_progress(session, &holder, fence, now_ms, forgive, changes),
             Command::Release {
                 session,
                 holder,
@@ -1484,8 +1476,14 @@ impl ShardState {
 #[path = "state_session.rs"]
 mod session;
 
+#[path = "state_spend.rs"]
+mod spend;
+
 #[path = "tap.rs"]
 mod tap;
+
+#[path = "state_progress.rs"]
+mod progress;
 
 #[cfg(test)]
 #[path = "state_tests.rs"]

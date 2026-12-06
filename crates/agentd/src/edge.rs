@@ -266,25 +266,26 @@ impl Edge {
     }
 
     /// Whether the data plane holds `session`.
-    async fn on_data_plane(&self, session: SessionId) -> bool {
+    async fn on_data_plane(&self, session: SessionId) -> Result<bool, Response> {
         if self
             .unknown
             .lock()
             .get(&session)
             .is_some_and(|at| at.elapsed() < UNKNOWN_FOR)
         {
-            return false;
+            return Ok(false);
         }
         match self.gateway.locate(session).await {
-            Ok(_) => true,
-            Err(_) => {
+            Ok(_) => Ok(true),
+            Err((StatusCode::NOT_FOUND, _)) => {
                 let mut unknown = self.unknown.lock();
                 if unknown.len() >= CACHE {
                     unknown.retain(|_, at| at.elapsed() < UNKNOWN_FOR);
                 }
                 unknown.insert(session, Instant::now());
-                false
+                Ok(false)
             }
+            Err(error) => Err(error.into_response()),
         }
     }
 
@@ -432,8 +433,10 @@ async fn handle_canonical(State(edge): State<Arc<Edge>>, request: Request) -> Re
         Ok(None) => return edge.to_control_plane(request).await,
         Err(refused) => return refused,
     };
-    if !edge.on_data_plane(session).await {
-        return edge.to_control_plane(request).await;
+    match edge.on_data_plane(session).await {
+        Ok(true) => {}
+        Ok(false) => return edge.to_control_plane(request).await,
+        Err(response) => return response,
     }
     // A message that refers to uploads goes through the control plane,
     // which keeps them and copies them into the session's files first
@@ -515,10 +518,11 @@ impl Edge {
             Some(call) => match self.token_for(&parts.headers).await {
                 Err(refused) => return refused,
                 Ok(None) => None,
-                Ok(Some(token)) => self
-                    .on_data_plane(call.session)
-                    .await
-                    .then_some((call, token)),
+                Ok(Some(token)) => match self.on_data_plane(call.session).await {
+                    Ok(true) => Some((call, token)),
+                    Ok(false) => None,
+                    Err(response) => return response,
+                },
             },
         };
         let Some((call, token)) = target else {
@@ -617,6 +621,74 @@ fn hop_by_hop(name: &HeaderName) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicU8, Ordering};
+
+    #[tokio::test]
+    async fn directory_failure_is_not_cached_as_a_missing_session() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let state = Arc::new(AtomicU8::new(0));
+        let reply_state = state.clone();
+        let app = Router::new().route(
+            "/shard/directory/{session}",
+            axum::routing::get(move || {
+                let reply_state = reply_state.clone();
+                async move {
+                    match reply_state.load(Ordering::Relaxed) {
+                        0 => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                        1 => axum::Json(None::<crate::state::Placed>).into_response(),
+                        2 => axum::Json(Some(crate::state::Placed {
+                            shard: 0,
+                            generation: 1,
+                        }))
+                        .into_response(),
+                        _ => (StatusCode::OK, "bad directory reply").into_response(),
+                    }
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("topology.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&crate::cluster::Topology {
+                directory_shard: 0,
+                shards: BTreeMap::from([(0, BTreeMap::from([(1, addr)]))]),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let gateway = Gateway::new(crate::cluster::TopologySource { path });
+        let edge = Edge::new(
+            gateway,
+            "http://127.0.0.1:9",
+            Arc::new(OrgTokens::new(None, None)),
+        );
+
+        let session = SessionId::new();
+        assert_eq!(
+            edge.on_data_plane(session).await.unwrap_err().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert!(!edge.unknown.lock().contains_key(&session));
+        state.store(3, Ordering::Relaxed);
+        assert_eq!(
+            edge.on_data_plane(session).await.unwrap_err().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        state.store(2, Ordering::Relaxed);
+        assert!(edge.on_data_plane(session).await.unwrap());
+
+        let missing = SessionId::new();
+        state.store(1, Ordering::Relaxed);
+        assert!(!edge.on_data_plane(missing).await.unwrap());
+        assert!(edge.unknown.lock().contains_key(&missing));
+        state.store(2, Ordering::Relaxed);
+        assert!(!edge.on_data_plane(missing).await.unwrap());
+    }
 
     #[test]
     fn only_a_message_that_refers_to_uploads_goes_through_the_control_plane() {

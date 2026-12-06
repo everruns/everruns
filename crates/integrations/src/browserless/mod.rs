@@ -1,7 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-// This module carried production unwrap/expect debt while its standalone crate
-// was outside the workspace lint floor; keep that debt local to Browserless.
-
 //! Browserless cloud browser automation for Everruns agents.
 //!
 //! This integration contributes REST and CDP tools for screenshots, DOM reads,

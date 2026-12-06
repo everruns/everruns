@@ -22,7 +22,10 @@ impl Agent {
         });
         m.name = self.name.clone();
         m.instructions = self.instructions.clone();
-        m.model = Some(self.model.clone());
+        m.model = Some(
+            everruns_contracts::ModelBinding::from(self.model.clone())
+                .with_request_defaults(self.request_defaults),
+        );
         m.initial_files = self
             .initial_files
             .iter()
@@ -108,6 +111,12 @@ impl AgentBuilder {
     pub fn package(mut self, package: &crate::AgentPackage) -> Result<Self, crate::PackageError> {
         use crate::package::failure;
         let m = package.manifest();
+        if m.setup.is_some() {
+            return Err(failure(
+                "setup",
+                "resolve template setup before building an agent",
+            ));
+        }
         let files = package.0.files()?;
         if m.sandbox_policy.is_some() {
             return Err(failure(
@@ -234,10 +243,16 @@ impl AgentBuilder {
         {
             // Keep the manifest's provider key so a mismatched Agent provider
             // fails and host provider services can resolve it.
-            self.model = Some(Model::on(model.provider.to_string(), model.model.clone()));
+            self.model = Some(Model::on(
+                model.spec.provider.to_string(),
+                model.spec.model.clone(),
+            ));
         }
         if let Some(model) = &m.model
-            && self.providers.iter().any(|p| p.id() != &model.provider)
+            && self
+                .providers
+                .iter()
+                .any(|p| p.id() != &model.spec.provider)
         {
             return Err(failure(
                 "model",

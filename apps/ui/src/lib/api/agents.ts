@@ -19,7 +19,8 @@ import type {
   LatestHealthCheckRun,
   CreateAgentRequest,
   PreviewAgentRequest,
-  ResourceStats,
+  AgentStatsBreakdown,
+  AgentStatsPeriod,
   PaginatedResponse,
   UpdateAgentRequest,
   AgentCredentialBinding,
@@ -74,7 +75,10 @@ function packageQuery(file?: File, target?: string): string {
 
 export type AgentImport = string | { file: File; target?: string };
 
-function packageRequest(input: AgentImport): { body: BodyInit; headers: HeadersInit } {
+function packageRequest(input: AgentImport): {
+  body: BodyInit;
+  headers: HeadersInit;
+} {
   const body = typeof input === "string" ? input : input.file;
   return {
     body,
@@ -100,6 +104,7 @@ export async function importAgent(input: AgentImport): Promise<Agent> {
 }
 
 export interface AgentPackagePreview {
+  setup?: PackageSetup;
   name: string;
   display_name?: string;
   description?: string;
@@ -129,6 +134,8 @@ export async function inspectAgentPackage(
   target?: string,
 ): Promise<{
   valid?: boolean;
+  setup_required?: boolean;
+  requirements?: PackageRequirement[];
   preview?: AgentPackagePreview;
   diagnostics?: { path: string; message: string }[];
   changes?: { path: string; before: unknown; after: unknown }[];
@@ -143,6 +150,19 @@ export async function inspectAgentPackage(
   );
   if (!response.ok) await throwApiError(response);
   return response.json();
+}
+
+export interface PackageSetup {
+  version: number;
+  guidance: string;
+  inputs: Record<string, unknown>;
+  bindings: { input: string; path: string; repository_access?: "read" | "write" }[];
+  conversations?: { input: string; channel: string; triggers: string[] }[];
+}
+export interface PackageRequirement {
+  kind: string;
+  name: string;
+  status: string;
 }
 
 export async function exportAgentPackage(
@@ -162,8 +182,15 @@ export async function copyAgent(agentId: string): Promise<Agent> {
   return response.data;
 }
 
-export async function getAgentStats(agentId: string): Promise<ResourceStats> {
-  const response = await api.get<ResourceStats>(`/v1/platform/agents/${agentId}/stats`);
+export async function getAgentStatsBreakdown(
+  agentId: string,
+  period: AgentStatsPeriod,
+  timeZone: string,
+): Promise<AgentStatsBreakdown> {
+  const params = new URLSearchParams({ period, tz: timeZone });
+  const response = await api.get<AgentStatsBreakdown>(
+    `/v1/platform/agents/${encodeURIComponent(agentId)}/stats/breakdown?${params}`,
+  );
   return response.data;
 }
 
@@ -360,6 +387,10 @@ export async function planAgentCosts(
   locale: string,
 ): Promise<AgentCostPlan> {
   return (
-    await api.post<AgentCostPlan>("/v1/platform/agents/cost-plan", { agent, guidance, locale })
+    await api.post<AgentCostPlan>("/v1/platform/agents/cost-plan", {
+      agent,
+      guidance,
+      locale,
+    })
   ).data;
 }

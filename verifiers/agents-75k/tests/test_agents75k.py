@@ -312,6 +312,33 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class Dispatch(unittest.TestCase):
+    IMAGE = "ghcr.io/everruns/agentd@sha256:" + "d" * 64
+
+    def test_turns_fit_the_workflow_window(self):
+        # The goal's 30-minute ramp leaves room for 8 turns; a short ramp keeps 10.
+        self.assertEqual(cloud.fitting_turns(1800), 8)
+        self.assertEqual(cloud.fitting_turns(600), 10)
+        self.assertEqual(cloud.fitting_turns(9000), 1)
+
+    def test_full_dispatch_pins_the_image_and_fits(self):
+        cfg = copy.deepcopy(CFG)
+        cfg.goal.setdefault("approval", {})["full_run"] = "test"
+        cmd = cloud.dispatch(cfg, "L4", "test", self.IMAGE, dry_run=True)
+        self.assertIn(f"inputs[image]={self.IMAGE}", cmd)
+        self.assertIn("inputs[sessions]=75000", cmd)
+        self.assertIn("inputs[turns]=8", cmd)
+
+    def test_a_slice_is_one_cell(self):
+        cmd = cloud.dispatch(CFG, "L3", "test", self.IMAGE, dry_run=True)
+        self.assertIn("inputs[sessions]=25000", cmd)
+        self.assertIn("inputs[cells]=1", cmd)
+
+    def test_no_dispatch_without_a_pinned_image(self):
+        with self.assertRaises(SystemExit):
+            cloud.dispatch(CFG, "L3", "test", "ghcr.io/everruns/agentd:latest", dry_run=True)
+
+
 class GateImport(unittest.TestCase):
     """Gate runs go into the journal in order, each with the commit its
     agentd image was built from."""

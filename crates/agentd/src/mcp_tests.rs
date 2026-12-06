@@ -288,6 +288,36 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
             .unwrap()
             .is_none()
     );
+    // The person, not the agent's managers, is asked to sign in: the same
+    // Connect card the control plane's worker shows.
+    let required = auth
+        .sign_in_required(&request("My Notes", session))
+        .expect("a sign-in for the person");
+    assert_eq!(required.provider, "mcp_oauth_notes");
+    assert_eq!(
+        required.subject,
+        Some(everruns_contracts::ConnectionRequiredSubject::User)
+    );
+    assert_eq!(required.setup_url.as_deref(), Some("/settings/connections"));
+    // A server with no login of anyone's asks nobody.
+    assert!(auth.sign_in_required(&request("plain", session)).is_none());
+}
+
+/// The agent's own login is its managers' to sign in again, named by its
+/// connection.
+#[test]
+fn an_agent_acting_server_asks_the_agents_managers() {
+    let directory = Arc::new(Directory::default());
+    let auth = executor(&directory, Arc::new(TokenEndpoint::default())).for_agent(crm(GRANT));
+    let required = auth
+        .sign_in_required(&request("crm", SessionId::new()))
+        .expect("a sign-in for the agent");
+    assert_eq!(required.provider, GRANT);
+    assert_eq!(
+        required.subject,
+        Some(everruns_contracts::ConnectionRequiredSubject::Agent)
+    );
+    assert_eq!(required.setup_url, None);
 }
 
 #[tokio::test]
@@ -399,6 +429,7 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
     use everruns_core::mcp::session_token::SessionTokenVerifier;
     const URL: &str = "https://cp.example/api/v1/injected/knowledge_base/mcp";
     const CAP: &str = "injected:knowledge_base";
+    use everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE as AUDIENCE;
     let directory = Arc::new(Directory::default());
     let session = SessionId::new();
     directory.sessions.lock().insert(session, ORG.into());
@@ -430,7 +461,7 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
     .unwrap();
     let verifier =
         SessionTokenVerifier::from_jwks(&signer.jwks(), vec![signer.issuer().into()]).unwrap();
-    let claims = verifier.verify(token, URL, CAP).unwrap();
+    let claims = verifier.verify(token, AUDIENCE, CAP).unwrap();
     assert_eq!(claims.sub, session.uuid().to_string());
     assert_eq!(claims.grp.as_deref(), Some(ORG));
     assert_eq!(claims.act, None, "no person opened the turn");
@@ -443,15 +474,13 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
         .unwrap();
     let acted = credential.authorization.unwrap();
     let acted = verifier
-        .verify(acted.strip_prefix("Bearer ").unwrap(), URL, CAP)
+        .verify(acted.strip_prefix("Bearer ").unwrap(), AUDIENCE, CAP)
         .unwrap();
     assert_eq!(acted.act.map(|a| a.sub).as_deref(), Some("usr_1"));
-    // Not for another server.
-    assert!(
-        verifier
-            .verify(token, "https://elsewhere/mcp", CAP)
-            .is_err()
-    );
+    // For the control plane, not the server's address; and not for
+    // another capability.
+    assert!(verifier.verify(token, URL, CAP).is_err());
+    assert!(verifier.verify(token, AUDIENCE, "injected:poppy").is_err());
 
     // A session not running here, or no session: refused, never unsigned.
     assert!(

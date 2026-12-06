@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { HarnessSelect } from "@/components/harness/harness-select";
+import { HarnessSelect } from "@/components/harnesses/harness-select";
 
 jest.mock("@/hooks", () => ({
   useHarnesses: () => ({

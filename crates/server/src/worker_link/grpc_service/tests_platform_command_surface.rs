@@ -34,6 +34,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
     let session = service
         .db
         .create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,
@@ -115,6 +116,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
     let session_without_platform = service
         .db
         .create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,
@@ -175,6 +177,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
     let session_via_dependency = service
         .db
         .create_session(CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,

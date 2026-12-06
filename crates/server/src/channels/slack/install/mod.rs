@@ -378,7 +378,7 @@ pub struct BeginInstallResponse {
 pub(crate) fn slack_app_install_page(app_id: &str) -> String {
     format!(
         "https://api.slack.com/apps/{}/install-on-team",
-        urlencoding_encode(app_id)
+        urlencoding::encode(app_id)
     )
 }
 
@@ -623,7 +623,19 @@ async fn begin_install(
     // could publish it by hand: publishing is a dangerous agent action and
     // installing is not. Decided now, with the caller in hand, because the
     // callback is unauthenticated.
-    provisioned.publish_on_install = may_publish;
+    // Adoption owns the final publication step. OAuth may finish while setup is
+    // still being filled in; consent must not expose the provisional agent.
+    let adopting = state
+        .slack
+        .db
+        .get_agent_package_setup(org.org_id, app.agent_internal_id)
+        .await
+        .map_err(|_| {
+            ErrorResponse::new("Could not check agent setup")
+                .into_response(StatusCode::SERVICE_UNAVAILABLE)
+        })?
+        .is_some_and(|setup| setup["started"] != true);
+    provisioned.publish_on_install = may_publish && !adopting;
     config.provisioned_app = Some(provisioned);
 
     persist(&state, endpoint.internal_id, &config).await?;
@@ -760,16 +772,16 @@ fn authorize_url(
     let scopes = super::events::slack_bot_scopes(agent_surface_enabled).join(",");
     let mut authorize_url = format!(
         "{SLACK_OAUTH_AUTHORIZE_URL}?client_id={}&state={}&redirect_uri={}&scope={}",
-        urlencoding_encode(client_id),
-        urlencoding_encode(install_state),
-        urlencoding_encode(redirect_uri),
-        urlencoding_encode(&scopes),
+        urlencoding::encode(client_id),
+        urlencoding::encode(install_state),
+        urlencoding::encode(redirect_uri),
+        urlencoding::encode(&scopes),
     );
     // Pre-select the workspace on Slack's consent screen. Without it Slack
     // offers every workspace the operator belongs to, and picking any other
     // fails, since the app exists only in this one.
     if let Some(team_id) = team_id {
-        authorize_url.push_str(&format!("&team={}", urlencoding_encode(team_id)));
+        authorize_url.push_str(&format!("&team={}", urlencoding::encode(team_id)));
     }
     authorize_url
 }
@@ -1205,10 +1217,6 @@ fn constant_time_eq(expected: &str, presented: &str) -> bool {
         .zip(presented)
         .fold(0u8, |acc, (left, right)| acc | (left ^ right))
         == 0
-}
-
-fn urlencoding_encode(value: &str) -> String {
-    super::events::urlencoding_encode(value)
 }
 
 #[cfg(test)]

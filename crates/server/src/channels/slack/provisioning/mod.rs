@@ -771,7 +771,15 @@ impl SlackAppProvisioner for SlackApiProvisioner {
         // Slack's manifest API requires a JSON-encoded string. The UI's
         // copy-paste flow accepts YAML, but sending that YAML to this API
         // fails with invalid_manifest even for an otherwise valid manifest.
-        let manifest: serde_json::Value = serde_yaml::from_str(manifest_yaml).map_err(|_| {
+        let manifest: serde_json::Value = serde_saphyr::from_str_with_options(
+            manifest_yaml,
+            serde_saphyr::options! {
+                strict_booleans: true,
+                merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+                with_snippet: false,
+            },
+        )
+        .map_err(|_| {
             SlackProvisioningError::Unreachable("Could not encode Slack app manifest".to_string())
         })?;
         let manifest_json = serde_json::to_string(&manifest).map_err(|_| {

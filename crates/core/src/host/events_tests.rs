@@ -761,3 +761,84 @@ async fn a_final_answer_rides_on_turn_completed_and_a_tool_call_does_not_wait() 
         ]
     );
 }
+
+async fn append_turn(log: &InMemoryEventLog, session_id: SessionId, question: &str, result: &str) {
+    log.append(EventRequest::new(
+        session_id,
+        EventContext::empty(),
+        InputMessageData::new(RuntimeMessage::user(question)),
+    ))
+    .await
+    .expect("append input");
+    log.append(EventRequest::new(
+        session_id,
+        EventContext::empty(),
+        OutputMessageCompletedData::new(RuntimeMessage::assistant_with_tools(
+            "",
+            vec![everruns_contracts::tool_types::ToolCall {
+                id: format!("call_{question}"),
+                name: "read_file".into(),
+                arguments: serde_json::json!({}),
+            }],
+        )),
+    ))
+    .await
+    .expect("append tool call");
+    log.append(EventRequest::new(
+        session_id,
+        EventContext::empty(),
+        crate::events::ToolCompletedData::success(
+            format!("call_{question}"),
+            "read_file".into(),
+            vec![ContentPart::text(result.to_string())],
+            None,
+        ),
+    ))
+    .await
+    .expect("append tool result");
+}
+
+#[tokio::test]
+async fn a_history_within_its_byte_budget_is_whole() {
+    let session_id = SessionId::new();
+    let log = Arc::new(InMemoryEventLog::new());
+    append_turn(&log, session_id, "one", "small").await;
+    append_turn(&log, session_id, "two", "small").await;
+    let history = EventHistory::new(log);
+    let all = history.load(session_id).await.expect("load");
+    assert_eq!(all.len(), 6);
+}
+
+#[tokio::test]
+async fn a_history_past_its_byte_budget_keeps_the_newest_turns_from_an_input() {
+    let session_id = SessionId::new();
+    let log = Arc::new(InMemoryEventLog::new());
+    let big = "x".repeat(4096);
+    for turn in ["one", "two", "three", "four"] {
+        append_turn(&log, session_id, turn, &big).await;
+    }
+    // Room for a little more than one turn: the window may not start in the
+    // middle of a turn, where a tool result would lose its call.
+    let history = EventHistory::new(log).with_max_bytes(6000);
+    let kept = history
+        .load_filtered_history(MessageQuery::new(session_id))
+        .await
+        .expect("load");
+    assert_eq!(kept.messages.len(), 3, "the newest whole turn");
+    assert_eq!(kept.messages[0].text(), Some("four"));
+    assert_eq!(
+        kept.source_sequence,
+        Some(12),
+        "still names the newest message"
+    );
+}
+
+#[tokio::test]
+async fn one_message_larger_than_the_budget_is_still_kept() {
+    let session_id = SessionId::new();
+    let log = Arc::new(InMemoryEventLog::new());
+    append_turn(&log, session_id, "one", &"y".repeat(10_000)).await;
+    let history = EventHistory::new(log).with_max_bytes(100);
+    let kept = history.load(session_id).await.expect("load");
+    assert_eq!(kept.len(), 1, "the newest message survives on its own");
+}

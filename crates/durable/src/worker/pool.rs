@@ -271,20 +271,20 @@ pub struct WorkerPool {
     store: Arc<dyn WorkflowEventStore>,
     config: WorkerPoolConfig,
     backpressure: Arc<BackpressureState>,
-    handlers: std::sync::RwLock<HashMap<String, ActivityHandler>>,
+    handlers: parking_lot::RwLock<HashMap<String, ActivityHandler>>,
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: watch::Receiver<bool>,
-    status: std::sync::RwLock<WorkerPoolStatus>,
+    status: parking_lot::RwLock<WorkerPoolStatus>,
     active_tasks: Arc<Semaphore>,
     /// EVE-639: cached system capacity snapshot. Refreshed on the heartbeat tick
     /// (every `heartbeat_interval`, default 5s) instead of being queried on every
     /// poll iteration (min interval 10ms), which ran a SUM/COUNT aggregate over
     /// `durable_workers` per poll.
-    capacity_snapshot: Arc<std::sync::RwLock<CapacitySnapshot>>,
-    poll_handle: std::sync::Mutex<Option<JoinHandle<()>>>,
-    heartbeat_handle: std::sync::Mutex<Option<JoinHandle<()>>>,
-    reclaim_handle: std::sync::Mutex<Option<JoinHandle<()>>>,
-    resource_handle: std::sync::Mutex<Option<JoinHandle<()>>>,
+    capacity_snapshot: Arc<parking_lot::RwLock<CapacitySnapshot>>,
+    poll_handle: parking_lot::Mutex<Option<JoinHandle<()>>>,
+    heartbeat_handle: parking_lot::Mutex<Option<JoinHandle<()>>>,
+    reclaim_handle: parking_lot::Mutex<Option<JoinHandle<()>>>,
+    resource_handle: parking_lot::Mutex<Option<JoinHandle<()>>>,
 }
 
 impl WorkerPool {
@@ -300,16 +300,16 @@ impl WorkerPool {
             store,
             config: config.clone(),
             backpressure,
-            handlers: std::sync::RwLock::new(HashMap::new()),
+            handlers: parking_lot::RwLock::new(HashMap::new()),
             shutdown_tx,
             shutdown_rx,
-            status: std::sync::RwLock::new(WorkerPoolStatus::Stopped),
+            status: parking_lot::RwLock::new(WorkerPoolStatus::Stopped),
             active_tasks: Arc::new(Semaphore::new(config.max_concurrency)),
-            capacity_snapshot: Arc::new(std::sync::RwLock::new(CapacitySnapshot::default())),
-            poll_handle: std::sync::Mutex::new(None),
-            heartbeat_handle: std::sync::Mutex::new(None),
-            reclaim_handle: std::sync::Mutex::new(None),
-            resource_handle: std::sync::Mutex::new(None),
+            capacity_snapshot: Arc::new(parking_lot::RwLock::new(CapacitySnapshot::default())),
+            poll_handle: parking_lot::Mutex::new(None),
+            heartbeat_handle: parking_lot::Mutex::new(None),
+            reclaim_handle: parking_lot::Mutex::new(None),
+            resource_handle: parking_lot::Mutex::new(None),
         }
     }
 
@@ -322,7 +322,6 @@ impl WorkerPool {
         let handler: ActivityHandler = Arc::new(move |task| Box::pin(handler(task)));
         self.handlers
             .write()
-            .unwrap()
             .insert(activity_type.to_string(), handler);
     }
 
@@ -330,7 +329,7 @@ impl WorkerPool {
     #[instrument(skip(self), fields(worker_id = %self.config.worker_id))]
     pub async fn start(&self) -> Result<(), WorkerPoolError> {
         {
-            let status = *self.status.read().unwrap();
+            let status = *self.status.read();
             if status == WorkerPoolStatus::Running {
                 return Err(WorkerPoolError::AlreadyRunning);
             }
@@ -350,11 +349,11 @@ impl WorkerPool {
         // data instead of the (0, 0) default. Refreshed thereafter on the
         // heartbeat tick. A failure here is non-fatal (default => no cap).
         if let Ok(snap) = self.store.get_capacity_snapshot().await {
-            *self.capacity_snapshot.write().unwrap() = snap;
+            *self.capacity_snapshot.write() = snap;
         }
 
         // Update status
-        *self.status.write().unwrap() = WorkerPoolStatus::Running;
+        *self.status.write() = WorkerPoolStatus::Running;
 
         // Start background tasks
         let has_resource_thresholds = self.config.backpressure.memory_threshold.is_some()
@@ -375,7 +374,7 @@ impl WorkerPool {
     #[instrument(skip(self), fields(worker_id = %self.config.worker_id))]
     pub async fn shutdown(&self) -> Result<(), WorkerPoolError> {
         {
-            let status = *self.status.read().unwrap();
+            let status = *self.status.read();
             if status == WorkerPoolStatus::Stopped {
                 return Ok(());
             }
@@ -384,7 +383,7 @@ impl WorkerPool {
         info!(worker_id = %self.config.worker_id, "Initiating graceful shutdown");
 
         // Signal shutdown
-        *self.status.write().unwrap() = WorkerPoolStatus::Draining;
+        *self.status.write() = WorkerPoolStatus::Draining;
         let _ = self.shutdown_tx.send(true);
 
         // Wait for active tasks to complete (with timeout)
@@ -412,7 +411,7 @@ impl WorkerPool {
         self.deregister_worker().await?;
 
         // Update status
-        *self.status.write().unwrap() = WorkerPoolStatus::Stopped;
+        *self.status.write() = WorkerPoolStatus::Stopped;
 
         info!(worker_id = %self.config.worker_id, "Worker pool stopped");
         Ok(())
@@ -420,7 +419,7 @@ impl WorkerPool {
 
     /// Get current status
     pub fn status(&self) -> WorkerPoolStatus {
-        *self.status.read().unwrap()
+        *self.status.read()
     }
 
     /// Get current load
@@ -435,8 +434,7 @@ impl WorkerPool {
 
     /// Check if accepting tasks
     pub fn is_accepting(&self) -> bool {
-        self.backpressure.is_accepting()
-            && *self.status.read().unwrap() == WorkerPoolStatus::Running
+        self.backpressure.is_accepting() && *self.status.read() == WorkerPoolStatus::Running
     }
 
     /// Register worker with store
@@ -475,7 +473,7 @@ impl WorkerPool {
         let store = Arc::clone(&self.store);
         let config = self.config.clone();
         let backpressure = Arc::clone(&self.backpressure);
-        let handlers = self.handlers.read().unwrap().clone();
+        let handlers = self.handlers.read().clone();
         let active_tasks = Arc::clone(&self.active_tasks);
         let shutdown_rx = self.shutdown_rx.clone();
         let capacity_snapshot = Arc::clone(&self.capacity_snapshot);
@@ -518,7 +516,7 @@ impl WorkerPool {
                 // EVE-639: read the cached snapshot (refreshed on the heartbeat
                 // tick) instead of running a SUM/COUNT aggregate every poll.
                 let claim_limit = {
-                    let snap = capacity_snapshot.read().unwrap();
+                    let snap = capacity_snapshot.read();
                     fair_share_claim_limit(my_available, snap.total_available, snap.active_workers)
                 };
 
@@ -623,7 +621,7 @@ impl WorkerPool {
             debug!("Poll loop exited");
         });
 
-        *self.poll_handle.lock().unwrap() = Some(handle);
+        *self.poll_handle.lock() = Some(handle);
     }
 
     /// Start the heartbeat loop
@@ -658,7 +656,7 @@ impl WorkerPool {
                         // after the heartbeat so this worker's own fresh load is
                         // reflected. A failure is non-fatal: keep the prior value.
                         match store.get_capacity_snapshot().await {
-                            Ok(snap) => *capacity_snapshot.write().unwrap() = snap,
+                            Ok(snap) => *capacity_snapshot.write() = snap,
                             Err(e) => debug!("Capacity snapshot refresh failed: {}", e),
                         }
                     }
@@ -672,7 +670,7 @@ impl WorkerPool {
             debug!("Heartbeat loop exited");
         });
 
-        *self.heartbeat_handle.lock().unwrap() = Some(handle);
+        *self.heartbeat_handle.lock() = Some(handle);
     }
 
     /// Start the resource monitor loop (CPU/memory sampling)
@@ -712,7 +710,7 @@ impl WorkerPool {
             debug!("Resource monitor loop exited");
         });
 
-        *self.resource_handle.lock().unwrap() = Some(handle);
+        *self.resource_handle.lock() = Some(handle);
     }
 
     /// Start the stale task reclamation loop
@@ -754,7 +752,7 @@ impl WorkerPool {
             debug!("Reclaim loop exited");
         });
 
-        *self.reclaim_handle.lock().unwrap() = Some(handle);
+        *self.reclaim_handle.lock() = Some(handle);
     }
 }
 

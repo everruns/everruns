@@ -47,6 +47,14 @@ pub struct OrganizationResponse {
     /// None falls back to the default model.
     #[schema(value_type = Option<String>, example = "model_01933b5a00007000800000000000001")]
     pub coding_model_id: Option<everruns_contracts::typed_id::ModelId>,
+    /// Low-precedence request defaults for the default model job.
+    pub default_model_request_defaults: everruns_contracts::ModelRequestDefaults,
+    /// Low-precedence request defaults for the small model job.
+    pub small_model_request_defaults: everruns_contracts::ModelRequestDefaults,
+    /// Low-precedence request defaults for the coding model job.
+    pub coding_model_request_defaults: everruns_contracts::ModelRequestDefaults,
+    /// Low-precedence request defaults for the research model job.
+    pub research_model_request_defaults: everruns_contracts::ModelRequestDefaults,
     /// Default harness to preselect in the UI.
     #[schema(value_type = Option<String>, example = "harness_01933b5a00007000800000000000001")]
     pub default_harness_id: Option<everruns_contracts::typed_id::HarnessId>,
@@ -161,6 +169,18 @@ pub struct UpdateOrganizationRequest {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<String>)]
     pub coding_model_id: Option<Option<everruns_contracts::typed_id::ModelId>>,
+    /// Request defaults for the default model job. Omit to preserve; null clears.
+    #[serde(default, deserialize_with = "double_option")]
+    pub default_model_request_defaults: Option<Option<everruns_contracts::ModelRequestDefaults>>,
+    /// Request defaults for the small model job. Omit to preserve; null clears.
+    #[serde(default, deserialize_with = "double_option")]
+    pub small_model_request_defaults: Option<Option<everruns_contracts::ModelRequestDefaults>>,
+    /// Request defaults for the coding model job. Omit to preserve; null clears.
+    #[serde(default, deserialize_with = "double_option")]
+    pub coding_model_request_defaults: Option<Option<everruns_contracts::ModelRequestDefaults>>,
+    /// Request defaults for the research model job. Omit to preserve; null clears.
+    #[serde(default, deserialize_with = "double_option")]
+    pub research_model_request_defaults: Option<Option<everruns_contracts::ModelRequestDefaults>>,
     /// Default harness to preselect in the UI for new sessions.
     /// Mutually exclusive with `default_harness_name`.
     #[serde(skip_serializing_if = "Option::is_none")]

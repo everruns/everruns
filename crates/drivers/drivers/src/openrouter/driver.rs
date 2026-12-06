@@ -89,6 +89,25 @@ impl OpenRouterChatDriver {
 
 #[async_trait]
 impl ChatDriver for OpenRouterChatDriver {
+    fn history_summary_config(
+        &self,
+        _endpoint: &ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        let mut summary = source.for_history_summary(model);
+        if source.model == model {
+            crate::openrouter::request_ext::inherit_summary_policy(source, &mut summary)?;
+        }
+        Ok(summary)
+    }
+
+    fn supports_response_format(&self, model: &str) -> bool {
+        self.inner.supports_response_format(model)
+            && everruns_contracts::model_profile_data::get_model_profile("openrouter", model)
+                .is_some_and(|profile| profile.structured_output)
+    }
+
     fn tool_request_projection(
         &self,
         endpoint: &everruns_contracts::ProviderEndpoint,
@@ -395,6 +414,13 @@ mod tests {
     use super::*;
     use everruns_contracts::driver_registry::{DriverId, ProviderConfig, ServiceKind};
     use everruns_contracts::error::{BillingPressureReason, LlmErrorKind};
+
+    #[test]
+    fn structured_output_requires_a_model_with_a_verified_schema_capability() {
+        let driver = OpenRouterChatDriver::new();
+        assert!(driver.supports_response_format("amazon/ergo-1.0"));
+        assert!(!driver.supports_response_format("unknown/opaque-model"));
+    }
 
     fn base_config(model: &str) -> LlmCallConfig {
         LlmCallConfig::new(model)

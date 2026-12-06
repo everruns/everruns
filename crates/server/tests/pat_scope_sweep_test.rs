@@ -145,6 +145,10 @@ async fn mint_pat(db: &StorageBackend, scopes: &[&str]) -> String {
 const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
     // Application consumer operations validate their own scoped runtime
     // credential (or deployment OIDC for exchange), never an organization PAT.
+    ("POST", "/v1/applications/{}/agent-token", APPLICATION),
+    ("POST", "/v1/applications/{}/collaboration", APPLICATION),
+    ("POST", "/v1/applications/{}/mcp", APPLICATION),
+    ("POST", "/v1/applications/{}/rooms", APPLICATION),
     ("POST", "/v1/applications/{}/runtime-auth", APPLICATION),
     ("GET", "/v1/applications/{}/rooms/{}", APPLICATION),
     ("POST", "/v1/applications/{}/rooms/{}/messages", APPLICATION),
@@ -188,6 +192,7 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
         "/v1/channels/{}/sessions/{}/question-answers",
         INGRESS,
     ),
+    ("POST", "/v1/channels/{}/sessions/{}/secret-answer", INGRESS),
     (
         "POST",
         "/v1/channels/{}/sessions/{}/tool-approvals",
@@ -209,6 +214,7 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
     ("POST", "/v1/e/{}/sessions/{}/cancel", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/messages", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/question-answers", INGRESS),
+    ("POST", "/v1/e/{}/sessions/{}/secret-answer", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/tool-approvals", INGRESS),
     ("POST", "/v1/e/{}/webhook", INGRESS),
     // OAuth and app-install callbacks: they finish a flow whose start is
@@ -405,6 +411,27 @@ async fn sweep(port: u16, context: ServerContext) {
     for token in [&read_token, &full_token] {
         for (method, suffix, body) in [
             (Method::GET, "manifest", None),
+            (Method::POST, "agent-token", None),
+            (
+                Method::POST,
+                "collaboration",
+                Some(serde_json::json!({"operation": "whoami", "arguments": {}})),
+            ),
+            (
+                Method::POST,
+                "mcp",
+                Some(
+                    serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+                ),
+            ),
+            (Method::GET, "rooms", None),
+            (
+                Method::POST,
+                "rooms",
+                Some(
+                    serde_json::json!({"name": "Refused", "slug": "refused", "idempotency_key": "pat-refused"}),
+                ),
+            ),
             (Method::GET, "rooms/editorial", None),
             (Method::GET, "rooms/editorial/messages", None),
             (

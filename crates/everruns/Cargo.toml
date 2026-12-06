@@ -110,10 +110,6 @@ capabilities = ["everruns-contracts/definition", "dep:schemars"]
 # optional so `default-features = false` Framework consumers compile no built-in
 # implementation package.
 builtins = ["everruns-core/builtins"]
-# 0.17 feature-name compatibility. Writable message JSONL was retired in favor
-# of canonical event logs; retaining the no-op name keeps dependent feature
-# lists compiling without exposing a writable message store.
-jsonl = []
 filesystem = ["dep:everruns-integrations", "everruns-integrations/filesystem"]
 # Agent definition disk I/O; independent of the session filesystem integration.
 agent-package-fs = ["everruns-core/agent-package-fs"]
@@ -237,7 +233,7 @@ otel = ["everruns-core/otel"]
 braintrust = ["everruns-core/braintrust"]
 
 [dependencies]
-url = { version = "2", optional = true }
+url = { workspace = true, optional = true }
 hmac = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
@@ -270,7 +266,7 @@ tokio = { version = "1.50", default-features = false, features = ["sync", "macro
 # `CancellationToken` backs the facade's public cancellation handle without
 # leaking the tokio-util type onto the public surface. Matches the pin used by
 # everruns-core.
-tokio-util = { version = "0.7", default-features = false }
+tokio-util.workspace = true
 # Activated by `macros` and/or `capabilities`. `everruns-macros` provides the
 # `#[everruns::tool]` attribute; `schemars` and `serde` back generated and
 # advanced typed protocol schemas.
@@ -285,7 +281,7 @@ rusqlite = { version = "0.43.0", features = ["bundled", "backup", "hooks"], opti
 aes-gcm = { workspace = true, optional = true }
 rand = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }
-libc = { version = "0.2", optional = true }
+libc = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 chrono-tz = { version = "0.10", optional = true }
 futures = { workspace = true, optional = true }
@@ -324,7 +320,7 @@ futures = { workspace = true }
 trybuild = { workspace = true }
 # Temporary workspaces and plugin fixtures used by facade acceptance tests.
 tempfile = { workspace = true }
-wiremock = "0.6"
+wiremock.workspace = true
 
 [[example]]
 name = "mcp_resources"

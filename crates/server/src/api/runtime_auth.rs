@@ -80,6 +80,60 @@ async fn exchange(
             email: principal.email,
         }
     };
+    mint_identity(&state, context, channel, endpoint, principal).await
+}
+
+/// The external MCP host has already verified an exact publication audience.
+/// This exchange still enforces publication and membership before minting a
+/// short-lived credential used only inside the server.
+pub(crate) async fn exchange_mcp_identity(
+    state: &AppState,
+    endpoint: String,
+    subject: String,
+    email: Option<String>,
+    realm: String,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let (context, channel) =
+        super::channel_ingress::resolve_channel(&state.db, state.encryption.as_ref(), &endpoint)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+    if channel.channel_type != ChannelType::WorkChat
+        || super::channel_ingress::channel_liveness(&context, &channel).is_err()
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    if state
+        .db
+        .application_for_channel(channel.internal_id)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .is_some()
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    mint_identity(
+        state,
+        context,
+        channel,
+        endpoint,
+        Principal {
+            provider: "everruns_mcp".into(),
+            realm,
+            subject,
+            email,
+        },
+    )
+    .await
+}
+
+async fn mint_identity(
+    state: &AppState,
+    context: super::channel_ingress::IngressContext,
+    channel: super::channel_ingress::IngressChannel,
+    endpoint: String,
+    principal: Principal,
+) -> Result<Json<serde_json::Value>, StatusCode> {
     // An api channel's tokens name the channel's own id, which is what its
     // routes compare against, whichever alias the URL used.
     let endpoint = if matches!(

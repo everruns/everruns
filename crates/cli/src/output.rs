@@ -24,7 +24,7 @@ impl OutputFormat {
                 Ok(json) => println!("{}", json),
                 Err(err) => eprintln!("Failed to serialize JSON output: {}", err),
             },
-            OutputFormat::Yaml => match serde_yaml::to_string(value) {
+            OutputFormat::Yaml => match serde_saphyr::to_string(value) {
                 Ok(yaml) => println!("{}", yaml.trim_end()),
                 Err(err) => eprintln!("Failed to serialize YAML output: {}", err),
             },

@@ -690,7 +690,7 @@ impl Database {
         Ok(sqlx::query_scalar::<_, i64>(
             r#"
             SELECT COUNT(*) FROM room_messages
-            WHERE room_id = $1 AND session_id IS NOT NULL AND created_at >= $3
+            WHERE room_id = $1 AND hops > 0 AND created_at >= $3
               AND ($2::uuid IS NULL OR author_member_id = $2)
             "#,
         )

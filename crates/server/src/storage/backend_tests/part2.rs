@@ -1153,3 +1153,110 @@ async fn test_search_agents_case_insensitive() {
         .unwrap();
     assert_eq!(results.len(), 1);
 }
+
+/// Paging readers are bounded by stored bytes as well as rows (prod
+/// 2026-12-01: 500 rows of 300 KB `llm.generation` ran a server out of memory).
+#[tokio::test]
+async fn test_list_events_advanced_page_is_cut_by_bytes_and_says_more() {
+    use crate::storage::ListEventsParams;
+
+    let db = StorageBackend::test_database();
+    let session_id = create_session_with_events(&db).await;
+    for i in 0..5 {
+        db.create_event(CreateEventRow {
+            session_id,
+            event_type: "llm.generation".to_string(),
+            ts: Utc::now(),
+            context: serde_json::json!({}),
+            data: serde_json::json!({"request_body": format!("{i}{}", "x".repeat(200_000))}),
+            metadata: None,
+            tags: None,
+        })
+        .await
+        .unwrap();
+    }
+    let all = db
+        .list_events_advanced(&ListEventsParams {
+            session_id,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    // Unbounded bytes: the whole session, nothing more.
+    let (rows, more) = db
+        .list_events_advanced_page(
+            &ListEventsParams {
+                session_id,
+                ..Default::default()
+            },
+            i64::MAX,
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), all.len());
+    assert!(!more);
+
+    // A full row page says more even without a byte cut.
+    let (rows, more) = db
+        .list_events_advanced_page(
+            &ListEventsParams {
+                session_id,
+                limit: Some(all.len() as i32),
+                ..Default::default()
+            },
+            i64::MAX,
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), all.len());
+    assert!(more);
+
+    // A tiny budget still returns one row, says more, and paging visits
+    // every row once, in order, both directions.
+    for order_desc in [false, true] {
+        let mut params = ListEventsParams {
+            session_id,
+            order_desc,
+            ..Default::default()
+        };
+        let mut seen = Vec::new();
+        loop {
+            let (rows, more) = db.list_events_advanced_page(&params, 1).await.unwrap();
+            assert_eq!(rows.len(), 1);
+            let sequence = rows[0].sequence;
+            seen.push(sequence);
+            if order_desc {
+                params.before_sequence = Some(sequence);
+            } else {
+                params.after_sequence = Some(sequence);
+            }
+            if !more {
+                break;
+            }
+        }
+        let mut expected: Vec<i32> = all.iter().map(|row| row.sequence).collect();
+        if order_desc {
+            expected.reverse();
+        }
+        assert_eq!(seen, expected);
+    }
+
+    // A budget of one large row cuts the page right after the first large row.
+    let first_large = all
+        .iter()
+        .position(|row| row.event_type == "llm.generation")
+        .unwrap();
+    let (rows, more) = db
+        .list_events_advanced_page(
+            &ListEventsParams {
+                session_id,
+                ..Default::default()
+            },
+            1024,
+        )
+        .await
+        .unwrap();
+    assert!(more);
+    assert!(rows.len() <= first_large + 1, "{} rows", rows.len());
+}

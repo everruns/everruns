@@ -1,21 +1,18 @@
 # Shared steps of the self-hosted smokes (Docker Compose, everruns docker up,
-# Helm): pick the data plane the images support, run one agent turn on
-# LlmSim, and check which data plane ran it. Source it; the caller defines
+# Helm): check the tag ships data plane v2, run one agent turn on LlmSim, and
+# check the shard ran it. Source it; the caller defines
 # `fail` and `step`.
 
-# The data plane to smoke: DATA_PLANE when set, else v2 when the shard image
-# is published for $1 (it is from the release that made v2 the default), else
-# v1. Older tags have no shard image, so their smokes keep checking v1.
-smoke_data_plane() {
+# Installs run data plane v2 only, so a smoke needs the tag's shard image.
+# A tag published before it (every release up to the first one with
+# ghcr.io/everruns/agentd) has nothing to smoke: callers skip with a notice.
+smoke_has_data_plane() {
   local tag="$1"
-  if [ -n "${DATA_PLANE:-}" ]; then
-    echo "$DATA_PLANE"
-  elif docker manifest inspect "ghcr.io/everruns/agentd:$tag" >/dev/null 2>&1; then
-    echo v2
-  else
-    echo "::notice title=data plane::ghcr.io/everruns/agentd:$tag is not published; smoking v1" >&2
-    echo v1
+  if docker manifest inspect "ghcr.io/everruns/agentd:$tag" >/dev/null 2>&1; then
+    return 0
   fi
+  echo "::notice title=data plane::ghcr.io/everruns/agentd:$tag is not published; installs need it, skipping" >&2
+  return 1
 }
 
 # Published images may predate the Platform namespace. Probe only public
@@ -116,15 +113,8 @@ smoke_check_plane() {
   local placed sessions
   placed="$("$@" "SELECT count(*) FROM dp_orgs" | tr -d '[:space:]')" || fail "could not read dp_orgs"
   sessions="$("$@" "SELECT count(*) FROM sessions" | tr -d '[:space:]')" || fail "could not read sessions"
-  case "$plane" in
-    v2)
-      [ "${placed:-0}" -ge 1 ] || fail "v2: no organization was placed on the data plane"
-      [ "${sessions:-0}" = 0 ] || fail "v2: $sessions session(s) ran on the workers (v1), not on the shard"
-      ;;
-    v1)
-      [ "${placed:-0}" = 0 ] || fail "v1: $placed organization(s) were placed on a data plane"
-      [ "${sessions:-0}" -ge 1 ] || fail "v1: the session is not in the server's sessions table"
-      ;;
-  esac
+  [ "$plane" = v2 ] || fail "only data plane v2 is installed, not $plane"
+  [ "${placed:-0}" -ge 1 ] || fail "v2: no organization was placed on the data plane"
+  [ "${sessions:-0}" = 0 ] || fail "v2: $sessions session(s) ran on the workers (v1), not on the shard"
   echo "ok: the turn ran on $plane (placed orgs: $placed, server sessions: $sessions)"
 }

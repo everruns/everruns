@@ -157,7 +157,7 @@ const MCP_PROTOCOL_VERSION_2025_11: &str = "2025-11-25";
 const MCP_PROTOCOL_VERSION_LATEST: &str = "2026-07-28";
 // Newest first — negotiation and the "supported" error message both rely on
 // this ordering reading high-to-low.
-const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[
+pub(crate) const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[
     MCP_PROTOCOL_VERSION_LATEST,
     MCP_PROTOCOL_VERSION_2025_11,
     MCP_PROTOCOL_VERSION_2025_06,
@@ -194,7 +194,7 @@ fn find_tool_definition(
     tool_registry::tool_definition(tool_name, protocol_version, ORG_ID_DESCRIPTION)
 }
 
-fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
+pub(crate) fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
     let Some(requested) = requested else {
         return MCP_PROTOCOL_VERSION_FALLBACK;
     };
@@ -221,7 +221,7 @@ fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
     }
 }
 
-fn protocol_version_from_headers(headers: &HeaderMap) -> Result<&'static str, String> {
+pub(crate) fn protocol_version_from_headers(headers: &HeaderMap) -> Result<&'static str, String> {
     match headers.get("MCP-Protocol-Version") {
         None => Ok(MCP_PROTOCOL_VERSION_FALLBACK),
         Some(value) => {
@@ -286,7 +286,10 @@ fn single_routing_header<'a>(
         .map_err(|_| format!("Invalid {name} header"))
 }
 
-fn validate_routing_headers(headers: &HeaderMap, req: &JsonRpcRequest) -> Result<(), String> {
+pub(crate) fn validate_routing_headers(
+    headers: &HeaderMap,
+    req: &JsonRpcRequest,
+) -> Result<(), String> {
     if let Some(header_method) = single_routing_header(headers, "Mcp-Method")?
         && header_method != req.method
     {
@@ -1260,6 +1263,7 @@ async fn tool_session_get_status(
             "ts": e["ts"],
         })).collect::<Vec<_>>()
     });
+    session_status::add_needs_from_person(&mut result, session_id, org, state).await;
     link_builder(state).decorate_value_links(&mut result);
     pretty_json(&result)
 }

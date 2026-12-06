@@ -54,7 +54,7 @@ The pieces this builds on already exist:
 * **Embeddings**: `ServiceKind::Embeddings` + `EmbeddingsDriver`, resolved via
   `resolve_service(org, ServiceKind::Embeddings, binding)` (`knowledge/foundations/providers.md`).
 * **Source sync**: the background sync worker pattern from source-backed
-  Memory (`crates/server/src/domains/memory/source_sync.rs`): claim → snapshot →
+  Memory (`crates/server/src/domains/knowledge_indexes/source_sync/`): claim → snapshot →
   complete/fail with optimistic claim-timestamp concurrency, sanitized errors,
   byte/file limits, secret-free source config.
 * **Connections**: GitHub App with on-demand 1-hour installation tokens and the

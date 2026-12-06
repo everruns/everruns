@@ -82,14 +82,29 @@ impl ChannelHost {
                 warn!(session_id=%pending.session_id,"channel: legacy delivery requires reconciliation before checkpointed recovery");
                 continue;
             }
+            // Start at this turn's first stored event, not the session's: a
+            // long-lived channel session holds every earlier turn too.
+            let after = match self
+                .inner
+                .port
+                .turn_resume_after(
+                    &channel.config,
+                    &pending.session_id,
+                    &pending.input_message_id,
+                )
+                .await
+            {
+                Ok(Some(turn)) => turn.max(pending.after_sequence),
+                Ok(None) => pending.after_sequence,
+                Err(error) => {
+                    warn!(session_id = %pending.session_id, %error, "channel: turn start unknown, replaying from the recorded position");
+                    pending.after_sequence
+                }
+            };
             let events = self
                 .inner
                 .port
-                .events(
-                    &channel.config,
-                    &pending.session_id,
-                    Some(pending.after_sequence),
-                )
+                .delivery_events(&channel.config, &pending.session_id, Some(after))
                 .await?;
             self.spawn_delivery(
                 channel,

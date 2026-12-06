@@ -52,6 +52,9 @@ pub struct ShardFiles {
     /// a person's upload is not an executor's write, and must not fail
     /// because this node's own executor lost the session a moment ago.
     fenced: bool,
+    /// Captured for this activation, never looked up again after a newer
+    /// activation may have claimed the same session.
+    epoch: Option<(SessionId, u64)>,
 }
 
 impl RaftHosting {
@@ -61,6 +64,7 @@ impl RaftHosting {
         ShardFiles {
             inner: self.inner.clone(),
             fenced: true,
+            epoch: None,
         }
     }
 
@@ -70,7 +74,15 @@ impl RaftHosting {
         ShardFiles {
             inner: self.inner.clone(),
             fenced: false,
+            epoch: None,
         }
+    }
+}
+
+impl ShardFiles {
+    pub(super) fn for_epoch(mut self, session: SessionId, fence: u64) -> Self {
+        self.epoch = Some((session, fence));
+        self
     }
 }
 
@@ -197,10 +209,17 @@ impl ShardFiles {
         Ok(Content::Blob { sha256 })
     }
 
-    /// Commit `changes` under the epoch held here, if any.
+    /// Commit `changes` under this activation's epoch, or as an API write.
     pub(crate) async fn commit(&self, session: SessionId, changes: Vec<Change>) -> Result<Value> {
         let fence = if self.fenced {
-            self.inner.epochs.lock().get(&session).copied()
+            Some(
+                self.epoch
+                    .filter(|(bound, _)| *bound == session)
+                    .ok_or_else(|| {
+                        actor_lease_lost(session, "workspace write without an active epoch")
+                    })?
+                    .1,
+            )
         } else {
             None
         };
@@ -723,8 +742,21 @@ impl WorkspaceBackend for ShardFiles {
 #[async_trait]
 impl EnvironmentFactory for ShardFiles {
     async fn open(&self, session: SessionId) -> Result<Environment> {
+        self.environment(session, None).await
+    }
+
+    async fn open_for_epoch(&self, session: SessionId, fence: u64) -> Result<Environment> {
+        self.environment(session, Some(fence)).await
+    }
+}
+
+impl ShardFiles {
+    async fn environment(&self, session: SessionId, fence: Option<u64>) -> Result<Environment> {
         let workspace_error = |error: WorkspaceError| AgentLoopError::store(error.to_string());
-        let backend: Arc<dyn WorkspaceBackend> = Arc::new(self.clone());
+        let backend: Arc<dyn WorkspaceBackend> = Arc::new(match fence {
+            Some(fence) => self.clone().for_epoch(session, fence),
+            None => self.clone(),
+        });
         let head = Workspace::open(backend, &session.uuid().to_string())
             .await
             .map_err(workspace_error)?

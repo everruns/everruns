@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Cold-start latency benchmark with PostgreSQL backend
 //!
 //! Measures the time from task enqueue to task execution start when the worker

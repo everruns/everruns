@@ -25,7 +25,7 @@ Two audit domains cover complementary surfaces:
 
 ## Core Types
 
-See `crates/core/src/audit.rs` for full type definitions (`AuditDomain`, `AuditAction`, `AuditTarget`, `AuditEvent`, `AuditLogger` trait) and domain-specific builders.
+See `crates/server/src/auth/audit.rs` for full type definitions (`AuditDomain`, `AuditAction`, `AuditTarget`, `AuditEvent`, `AuditLogger` trait) and domain-specific builders.
 
 ## App-Channel Invocations
 

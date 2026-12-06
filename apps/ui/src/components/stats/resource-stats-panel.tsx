@@ -13,7 +13,7 @@ interface ResourceStatsPanelProps {
   error: unknown;
 }
 
-function formatDuration(ms: number | null | undefined): string {
+export function formatStatsDuration(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return "0s";
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
@@ -111,9 +111,9 @@ export function ResourceStatsPanel({ stats, isLoading, error }: ResourceStatsPan
           icon={Play}
         />
         <StatCard
-          title={ui("Session Time")}
-          value={formatDuration(stats.total_session_duration_ms)}
-          detail={`Avg ${formatDuration(stats.avg_session_duration_ms)}`}
+          title={ui("Session lifetime")}
+          value={formatStatsDuration(stats.total_session_duration_ms)}
+          detail={`${ui("Includes idle time")} · ${ui("Avg")} ${formatStatsDuration(stats.avg_session_duration_ms)}`}
           icon={Clock}
         />
         <StatCard
@@ -125,7 +125,7 @@ export function ResourceStatsPanel({ stats, isLoading, error }: ResourceStatsPan
           icon={Zap}
         />
         <StatCard
-          title={ui("Cost")}
+          title={ui("Model request cost")}
           value={formatCostUsd(stats.total_cost_usd)}
           detail={`${formatCostUsd(stats.total_actual_cost_usd)} actual / ${formatCostUsd(
             stats.total_estimated_cost_usd,

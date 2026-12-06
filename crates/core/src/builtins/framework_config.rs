@@ -40,7 +40,9 @@ pub struct CompactionConfig {
     strategy: CompactionStrategy,
     proactive: bool,
     budget_percent: f32,
-    context_budget_tokens: usize,
+    /// `None`: the runtime picks a budget from the model (see
+    /// `compaction_status::model_working_budget`).
+    context_budget_tokens: Option<usize>,
 }
 
 impl CompactionConfig {
@@ -63,7 +65,7 @@ impl CompactionConfig {
 
     /// Set the working history target independently of the provider's hard window.
     pub fn context_budget_tokens(mut self, tokens: usize) -> Self {
-        self.context_budget_tokens = tokens;
+        self.context_budget_tokens = Some(tokens);
         self
     }
 
@@ -82,20 +84,23 @@ impl Default for CompactionConfig {
             strategy: CompactionStrategy::Auto,
             proactive: true,
             budget_percent: 0.85,
-            context_budget_tokens: 64_000,
+            context_budget_tokens: None,
         }
     }
 }
 
 impl IntoCapability for CompactionConfig {
     fn into_capability(self) -> CapabilitySpec {
+        let mut config = serde_json::json!({
+            "strategy": self.strategy.as_str(),
+            "proactive": self.proactive,
+            "budget_percent": self.budget_percent,
+        });
+        if let Some(tokens) = self.context_budget_tokens {
+            config["context_budget_tokens"] = serde_json::json!(tokens);
+        }
         CapabilityRef::new(super::COMPACTION_CAPABILITY_ID)
-            .config(serde_json::json!({
-                "strategy": self.strategy.as_str(),
-                "proactive": self.proactive,
-                "budget_percent": self.budget_percent,
-                "context_budget_tokens": self.context_budget_tokens,
-            }))
+            .config(config)
             .into()
     }
 }

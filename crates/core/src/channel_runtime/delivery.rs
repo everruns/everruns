@@ -66,6 +66,30 @@ use everruns_contracts::runtime::events::{
     OUTPUT_MESSAGE_STARTED, SESSION_TITLE_UPDATED, TASK_CREATED, TASK_UPDATED, TOOL_COMPLETED,
     TOOL_STARTED, TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED, TURN_SEALED, TURN_STARTED,
 };
+
+/// Every event type [`TurnDelivery`] reads; it ignores all others. Stored
+/// replays for delivery ask for these only (see
+/// `ChannelSessionPort::delivery_events`), so keep this list and the imports
+/// above in step with `observe_event`.
+pub const DELIVERY_EVENT_TYPES: &[&str] = &[
+    CONVERSATION_MESSAGE,
+    MESSAGE_REACTION_ADDED,
+    MESSAGE_REACTION_REMOVED,
+    OUTPUT_MESSAGE_COMPLETED,
+    OUTPUT_MESSAGE_DELTA,
+    OUTPUT_MESSAGE_REPLACED,
+    OUTPUT_MESSAGE_STARTED,
+    SESSION_TITLE_UPDATED,
+    TASK_CREATED,
+    TASK_UPDATED,
+    TOOL_COMPLETED,
+    TOOL_STARTED,
+    TURN_CANCELLED,
+    TURN_COMPLETED,
+    TURN_FAILED,
+    TURN_SEALED,
+    TURN_STARTED,
+];
 use everruns_contracts::runtime::session_task::SessionTaskState;
 use everruns_contracts::typed_id::SessionId;
 
@@ -150,6 +174,8 @@ impl Default for DeliveryOptions {
 #[path = "delivery_checkpoint.rs"]
 mod checkpoint_state;
 
+#[path = "delivery_connection.rs"]
+mod connection_prompt;
 #[path = "delivery_events.rs"]
 mod events;
 use events::*;
@@ -500,6 +526,7 @@ impl TurnDelivery {
                     self.buffered_replies.clear();
                 }
                 self.prompt_approval(&event.data).await;
+                self.prompt_connection(&event.data).await;
                 self.show_app_view(&event.data).await;
                 self.set_status(self.current_status()).await;
             }

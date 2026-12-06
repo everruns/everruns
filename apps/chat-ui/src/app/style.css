@@ -1,6 +1,8 @@
+@import "@everruns/workspace-ui/styles.css";
+@import "@everruns/workspace-ui/markdown.css";
 @import "streamdown/styles.css";
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #fafaf8;
   --surface: #f1f1ed;
   --text: #232625;
@@ -69,7 +71,7 @@ a {
   text-decoration: none;
 }
 .primary:hover {
-  background: #346453;
+  filter: brightness(0.92);
 }
 .app {
   display: flex;
@@ -247,7 +249,8 @@ h1 {
   color: var(--muted);
   line-height: 1.7;
 }
-.message {
+.message,
+.conversation .er-chat-message {
   line-height: 1.8;
   margin: 22px 0;
   overflow-wrap: anywhere;
@@ -282,66 +285,8 @@ h1 {
   overflow: auto;
   max-width: 100%;
 }
-.activity {
-  margin: 20px 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-.activity summary {
-  cursor: pointer;
-  padding: 8px 0;
-}
-.activity > div {
-  padding: 6px 12px;
-  border-left: 1px solid var(--border);
-}
 .composer-area {
   padding: 14px max(24px, calc((100% - 800px)/2)) 26px;
-}
-.composer {
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 12px;
-  background: var(--bg);
-  box-shadow: 0 4px 20px #00000006;
-}
-.composer textarea {
-  width: 100%;
-  height: 66px;
-  resize: none;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: inherit;
-  padding: 6px;
-  font-size: 15px;
-}
-.composer-controls {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.composer-controls > span {
-  font-size: 10px;
-  color: var(--muted);
-  margin-right: auto;
-}
-.upload {
-  cursor: pointer;
-  font-size: 12px;
-  padding: 8px;
-}
-.upload input {
-  display: none;
-}
-.attachment {
-  font-size: 12px;
-  padding: 6px;
-  background: var(--surface);
-  border-radius: 6px;
-}
-.attachment button {
-  border: 0;
 }
 .error {
   padding: 12px;
@@ -459,26 +404,12 @@ h1 {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1e2220;
-    --surface: #252b27;
-    --text: #e8eae5;
-    --muted: #9ca79e;
-    --border: #3b433d;
-    --accent: #42755d;
-    --hover: #333f36;
-  }
-}
 @media (max-width: 1100px) {
   .sidebar {
     width: 210px;
   }
   .context {
     width: 310px;
-  }
-  .composer-controls > span {
-    display: none;
   }
 }
 @media (max-width: 760px) {
@@ -543,12 +474,6 @@ h1 {
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 12px;
-}
-.copy-message {
-  font-size: 11px;
-  border: 0;
-  color: var(--muted);
-  padding: 3px 0;
 }
 .conversation-menu {
   position: relative;
@@ -641,15 +566,6 @@ h1 {
   border: 1px solid var(--border);
   padding: 8px;
 }
-.composer-controls select {
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  max-width: 130px;
-  font-size: 11px;
-  padding: 5px;
-}
 .shared-chat {
   height: 100dvh;
   max-width: 1100px;
@@ -659,12 +575,6 @@ h1 {
   padding: 12px 24px;
 }
 @media (max-width: 760px) {
-  .composer-controls {
-    flex-wrap: wrap;
-  }
-  .composer-controls select {
-    max-width: 110px;
-  }
 }
 .request fieldset {
   border: 0;
@@ -1075,9 +985,6 @@ main[hidden] {
   font-size: 22px;
   color: var(--accent);
 }
-.application-shell .app {
-  height: calc(100dvh - 73px);
-}
 .application-loading {
   padding: 40px;
 }
@@ -1106,27 +1013,10 @@ main[hidden] {
   min-height: 220px;
   margin: 28px 0;
 }
-.application-message {
-  padding: 20px 0;
-  border-bottom: 1px solid var(--border);
-}
-.application-message header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.application-message time {
-  font-size: 12px;
-  color: var(--muted);
-}
-.application-message p,
 .application-thread p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.65;
-}
-.application-message button {
-  font-size: 12px;
 }
 .application-thread {
   border-left: 3px solid var(--accent);
@@ -1139,83 +1029,14 @@ main[hidden] {
   align-items: flex-start;
   gap: 10px;
 }
-.application-composer textarea {
+.application-composer > .er-composer {
   width: 100%;
-  padding: 14px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  resize: vertical;
 }
 .application-empty {
   color: var(--muted);
   padding: 32px 0;
 }
-.application-memory-browser {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  margin-top: 28px;
-  min-height: 450px;
-}
-.application-memory-browser aside {
-  padding: 16px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-}
-.application-memory-browser aside > button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: 0;
-  margin: 4px 0;
-  overflow-wrap: anywhere;
-}
-.application-memory-browser aside > button.selected {
-  background: var(--hover);
-}
-.application-memory-browser form {
-  display: grid;
-  gap: 8px;
-  margin-top: 24px;
-}
-.application-memory-browser input {
-  width: 100%;
-  padding: 8px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.application-path {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-.application-memory-editor {
-  padding: 20px;
-  min-width: 0;
-}
-.application-memory-editor h2 {
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.application-memory-editor textarea {
-  width: 100%;
-  min-height: 360px;
-  resize: vertical;
-  background: var(--bg);
-  color: var(--text);
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-family: ui-monospace, monospace;
-  line-height: 1.6;
-}
+
 .application-actions {
   display: flex;
   align-items: center;
@@ -1250,18 +1071,197 @@ main[hidden] {
   .application-welcome h1 {
     font-size: 32px;
   }
-  .application-memory-browser {
-    grid-template-columns: 1fr;
-  }
-  .application-memory-browser aside {
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
+
   .application-room,
   .application-memory {
     padding: 20px;
   }
-  .application-shell .app {
-    height: calc(100dvh - 135px);
+}
+
+/* Slate palette and square geometry: apps/ui/src/app/design-system.css. */
+:root[data-theme="everruns"] {
+  --bg: #fafafa;
+  --surface: #f2f2f2;
+  --text: #1a1a1a;
+  --muted: #6b6b6b;
+  --border: #e0e0e0;
+  --accent: #0d1b36;
+  --on-accent: #fafafa;
+  --hover: #e9e9e9;
+  --focus: #9b791f;
+}
+:root[data-theme="everruns"].dark {
+  --bg: #11151b;
+  --surface: #161b23;
+  --text: #f2f2f2;
+  --muted: #a6a6a6;
+  --border: #272e3a;
+  --accent: #d4a43a;
+  --on-accent: #11151b;
+  --hover: #252c38;
+  --focus: #d4a43a;
+}
+:root[data-theme="everruns"]
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    .user,
+    .signin,
+    .request,
+    .application-card,
+    .application-mark,
+    .plugin-rows,
+    .plugin-card,
+    .plugin-icon,
+    .widget-card,
+    .error
+  ) {
+  border-radius: 0;
+}
+:root[data-theme="everruns"] .selected {
+  box-shadow: inset 3px 0 #d4a43a;
+}
+:root[data-theme="everruns"] .application-eyebrow {
+  letter-spacing: 0.09em;
+}
+:root[data-theme="chatgpt"] {
+  --bg: #fff;
+  --surface: #f9f9f9;
+  --text: #0d0d0d;
+  --muted: #676767;
+  --border: #dedede;
+  --accent: #0d0d0d;
+  --on-accent: #fff;
+  --hover: #ececec;
+}
+:root[data-theme="chatgpt"].dark {
+  --bg: #212121;
+  --surface: #171717;
+  --text: #ececec;
+  --muted: #b4b4b4;
+  --border: #424242;
+  --accent: #ececec;
+  --on-accent: #171717;
+  --hover: #303030;
+}
+:root[data-theme="chatgpt"] :is(.signin, .application-card, .plugin-card) {
+  border-radius: 24px;
+}
+:root[data-theme="chatgpt"] .user {
+  background: var(--hover);
+  border-radius: 24px;
+}
+:root[data-theme="chatgpt"] .sidebar {
+  border-right: 0;
+}
+:root[data-theme="chatgpt"] :is(.primary, .row) {
+  border-radius: 20px;
+}
+:root[data-theme="chatgpt"] .application-mark {
+  border-radius: 50%;
+}
+:focus-visible {
+  outline-color: var(--focus, var(--accent));
+}
+input,
+textarea,
+select {
+  color-scheme: inherit;
+}
+.application-shell {
+  min-height: 100dvh;
+}
+.application-shell:has(> .app) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.application-header {
+  flex-shrink: 0;
+}
+.application-shell > .app {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+@media (max-width: 760px) {
+  .header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
+  .application-header {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+
+.mcp-app {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  overflow: hidden;
+}
+.mcp-app > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.mcp-app-fullscreen {
+  position: fixed;
+  inset: 1rem;
+  z-index: 80;
+  margin: 0;
+}
+.mcp-app-confirmation {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  z-index: 90;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  box-shadow: 0 1rem 3rem #0003;
+}
+
+.application-room-create {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  margin-bottom: 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.application-room-create h2,
+.application-room-create p {
+  margin: 0;
+}
+.application-room-create p {
+  color: var(--muted);
+}
+.application-room-create label {
+  display: grid;
+  gap: 6px;
+  max-width: 480px;
+}
+.application-room-create input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+.application-room-create button {
+  justify-self: start;
+}
+
+.application-author-kind {
+  color: var(--muted);
+  font-size: 12px;
 }

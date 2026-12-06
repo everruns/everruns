@@ -57,29 +57,39 @@ agents scripts delete	--agent-id! --context-revision --reason --script-id!
 agents scripts get	--agent-id! --context-revision --reason --script-id!
 agents scripts list	--agent-id --context-revision --include-archived --reason <agent_id>
 agents scripts update	--agent-id! --body --context-revision --description --input-schema --reason --script-id!
+agents setup get	--agent-id! --context-revision --reason
+agents setup save	--agent-id! --answers! --context-revision --finish --reason --revision!
+agents setup start	--agent-id! --confirm-unchecked --context-revision --reason --revision!
 agents source accounts list	--agent-id! --context-revision --reason
+agents source adopt	--agent-digest! --agent-id! --branch! --commit! --context-revision --expected-generation --github-account --mode --path --reason --repository!
 agents source connect	--agent-digest! --agent-id! --branch! --commit! --context-revision --expected-generation --github-account --mode --path --reason --repository!
 agents source disconnect	--agent-id! --context-revision --reason
 agents source get	--agent-id! --context-revision --reason
 agents source options get	--agent-id! --branch --context-revision --github-account --path --reason --repository!
 agents source preview	--agent-id! --branch! --context-revision --github-account --path --reason --repository!
 agents source sync	--agent-id! --context-revision --reason
-agents triggers create	--agent-id! --auth --context-revision --cron-expression --enabled --event-id-template --filter --github-events... --mcp-event --mcp-event-arguments --mcp-server --message! --rate-limit-per-minute --reason --repositories... --script --session-mode --subject-template --target-binding-key --target-channel-id --timezone --token --trigger-type
+agents triggers create	--agent-id! --auth --context-revision --cron-expression --enabled --event-id-template --filter --github-events... --mcp-event --mcp-event-arguments --mcp-server --message! --name --rate-limit-per-minute --reason --repositories... --script --session-mode --subject-template --target-binding-key --target-channel-id --timezone --token --trigger-type
 agents triggers delete	--agent-id! --context-revision --reason --trigger-id!
 agents triggers deliveries list	--agent-id! --before --context-revision --from --limit --reason --to --trigger-id!
 agents triggers get	--agent-id! --context-revision --reason --trigger-id!
 agents triggers list	--agent-id --context-revision --include-archived --reason <agent_id>
 agents triggers runs list	--agent-id! --before --context-revision --from --limit --reason --to --trigger-id!
 agents triggers trigger	--agent-id! --context-revision --event --reason --trigger-id!
-agents triggers update	--agent-id! --auth --context-revision --cron-expression --enabled --event-id-template --filter --github-events... --mcp-event --mcp-event-arguments --mcp-server --message --rate-limit-per-minute --reason --repositories... --script --session-mode --subject-template --target-binding-key --target-channel-id --timezone --token --trigger-id!
+agents triggers update	--agent-id! --auth --context-revision --cron-expression --enabled --event-id-template --filter --github-events... --mcp-event --mcp-event-arguments --mcp-server --message --name --rate-limit-per-minute --reason --repositories... --script --session-mode --subject-template --target-binding-key --target-channel-id --timezone --token --trigger-id!
 agents update	--description --file/-f --harness/-H --initial-files-dir --instructions --model --model-preset --model-role --name --reason --tag/-t... --writable <agent_id>
 agents upsert	--capabilities --communication --completion-check --context-revision --default-model-id --description --display-name --harness-id --harness/-H --id --initial-files --intro-markdown --localizations --max-iterations --max-output-tokens --mcpServers --model-preset --model-role --name! --network-access --owner-agent-id --parallel-tool-calls --reason --sandbox-policy --service-virtual-user-id --short-description --starters --system-prompt! --tags... --tools <id>
 agents validate	--remote <file>!
 agents view get	--agent-id! --context-revision --reason
 agents view replace	--agent-id! --context-revision --reason --revision! --view!
+applications agent-grants create	--application-id! --can-create --can-invite --can-post --context-revision --expires-in-days --handle! --name! --reason
+applications agent-grants list	--application-id! --context-revision --reason
+applications agent-grants revoke	--application-id! --context-revision --grant-id! --reason
 applications create	--config --context-revision --description --name! --reason --resources --slug!
 applications get	--application-id! --context-revision --reason
 applications list	--context-revision --include-archived --reason
+applications participants agent-grants create	--application-id! --context-revision --expires-in-days --participant-id! --reason
+applications participants list	--application-id! --context-revision --reason
+applications participants update	--active! --application-id! --can-create! --can-invite! --can-post --context-revision --participant-id! --reason
 applications resources create	--agent-id --application-id! --context-revision --kind! --name! --reason --slug! --version!
 applications status	--application-id! --context-revision --reason --status! --version!
 applications update	--application-id! --config --context-revision --description --name! --reason --resources --slug! --version!
@@ -301,7 +311,7 @@ orgs quality-monitoring scores list	--context-revision --org! --reason
 orgs quality-monitoring scores review	--agrees! --context-revision --note --org! --reason --score!
 orgs resolve	--context-revision --id! --reason
 orgs select
-orgs update	--agentid-agents-per-owner --background-limits --base-harness-id --chat-model-id --coding-model-id --context-revision --default-harness-id --default-harness-name --default-model-id --default-provider-per-service --monthly-agent-limit --monthly-session-limit --name --org! --quality-monitoring --reason --research-model-id --self-healing --small-model-id --system-decisions --tool-approval-policy --web-search-defaults
+orgs update	--agentid-agents-per-owner --background-limits --base-harness-id --chat-model-id --coding-model-id --coding-model-request-defaults --context-revision --default-harness-id --default-harness-name --default-model-id --default-model-request-defaults --default-provider-per-service --monthly-agent-limit --monthly-session-limit --name --org! --quality-monitoring --reason --research-model-id --research-model-request-defaults --self-healing --small-model-id --small-model-request-defaults --system-decisions --tool-approval-policy --web-search-defaults
 plugin-marketplaces create	--context-revision --name! --reason --source! --source-type!
 plugin-marketplaces delete	--context-revision --id --reason <id>
 plugin-marketplaces get	--context-revision --id --reason <id>
@@ -455,6 +465,7 @@ sessions tasks push-configs create	--context-revision --event-filter... --reason
 sessions tasks push-configs delete	--config-id! --context-revision --reason --session-id! --task-id!
 sessions tasks push-configs list	--context-revision --reason --session-id! --task-id!
 sessions tool-results submit	--context-revision --reason --session-id --tool-results! <session_id>
+sessions trace generations request get	--context-revision --reason --sequence! --session-id!
 sessions trace get	--buckets --context-revision --reason --session-id!
 sessions trace turns events list	--after-sequence --context-revision --limit --reason --session-id! --turn!
 sessions trace turns input get	--context-revision --reason --session-id! --turn!

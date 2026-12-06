@@ -73,6 +73,10 @@ struct Inner {
     /// When `committed` was last written to [`COMMITTED_FILE`].
     committed_saved: Option<std::time::Instant>,
     pending: Vec<Ack>,
+    /// Once disk persistence fails, no caller may read the speculative map.
+    failed: Option<String>,
+    #[cfg(test)]
+    fail_next_sync: bool,
     /// Size at which the active segment rolls ([`SEGMENT_BYTES`]).
     segment_bytes: u64,
     stats: WalStats,
@@ -172,8 +176,8 @@ impl Ack {
     }
 }
 
-/// The last committed index, written at most once a second and not
-/// fsynced (`Wal::save_committed`).
+/// The last committed index, written and fsynced at most once a second
+/// (`Wal::save_committed`).
 const COMMITTED_FILE: &str = "committed.json";
 
 const REWRITE_TMP: &str = "rewrite.tmp";
@@ -263,6 +267,7 @@ impl Wal {
         let mut entries = BTreeMap::new();
         let mut segments = Vec::new();
         let mut tail_len = 0;
+        let mut active_tail = None;
         for (i, first) in firsts.iter().enumerate() {
             let path = segment_path(&dir, *first);
             let (records, intact) = read_segment(&path)?;
@@ -277,16 +282,33 @@ impl Wal {
                 )));
             }
             if is_last {
-                // Drop a torn tail so new records follow intact ones.
-                let file = OpenOptions::new().write(true).open(&path)?;
-                file.set_len(intact)?;
-                file.sync_all()?;
+                // Validate the fsynced commit boundary before discarding a
+                // torn tail. A corrupt committed record cannot be recovered
+                // by treating it as an uncommitted append.
+                active_tail = Some((path.clone(), intact));
                 tail_len = intact;
             }
             segments.push(Segment {
                 first: *first,
                 path,
             });
+        }
+        if let Some(committed) = meta.committed
+            && meta
+                .purged
+                .is_none_or(|purged| purged.index < committed.index)
+            && entries.get(&committed.index).map(|entry| entry.log_id) != Some(committed)
+        {
+            return Err(io::Error::other(format!(
+                "committed log entry {} is missing or corrupt",
+                committed.index
+            )));
+        }
+        if let Some((path, intact)) = active_tail {
+            // Only the active segment may have an uncommitted torn suffix.
+            let file = OpenOptions::new().write(true).open(&path)?;
+            file.set_len(intact)?;
+            file.sync_all()?;
         }
         if let Some(purged) = meta.purged {
             entries.retain(|index, _| *index > purged.index);
@@ -326,6 +348,9 @@ impl Wal {
                 committed,
                 committed_saved: None,
                 pending: Vec::new(),
+                failed: None,
+                #[cfg(test)]
+                fail_next_sync: false,
                 segment_bytes: SEGMENT_BYTES,
                 stats: WalStats::default(),
             })),
@@ -337,8 +362,9 @@ impl Wal {
 
     /// Buffer `entries` and queue `ack` for the next group fsync.
     fn write_entries(&self, entries: impl IntoIterator<Item = Entry>, ack: Ack) -> io::Result<()> {
-        {
-            let mut inner = self.inner.lock();
+        let mut inner = self.inner.lock();
+        inner.ensure_healthy()?;
+        let result = (|| -> io::Result<()> {
             for entry in entries {
                 if inner.written >= inner.segment_bytes {
                     inner.roll(entry.log_id.index)?;
@@ -355,7 +381,13 @@ impl Wal {
             }
             inner.stats.appends += 1;
             inner.pending.push(ack);
+            Ok(())
+        })();
+        if let Err(error) = result {
+            inner.fence(&error);
+            return Err(error);
         }
+        drop(inner);
         self.flush.notify_one();
         Ok(())
     }
@@ -388,20 +420,31 @@ impl Wal {
             loop {
                 notify.notified().await;
                 let Some(inner) = inner.upgrade() else { return };
-                let (file, callbacks) = {
+                let (file, callbacks, fail_sync) = {
                     let mut guard = inner.lock();
                     if guard.pending.is_empty() {
+                        continue;
+                    }
+                    if let Err(error) = guard.ensure_healthy() {
+                        guard.fence(&error);
                         continue;
                     }
                     let flushed = guard.writer.flush();
                     let file = flushed.and_then(|_| guard.writer.get_ref().try_clone());
                     guard.stats.fsyncs += 1;
-                    (file, std::mem::take(&mut guard.pending))
+                    #[cfg(test)]
+                    let fail_sync = std::mem::take(&mut guard.fail_next_sync);
+                    #[cfg(not(test))]
+                    let fail_sync = false;
+                    (file, std::mem::take(&mut guard.pending), fail_sync)
                 };
                 let t = std::time::Instant::now();
                 let n = callbacks.len() as u64;
                 let result = match file {
                     Ok(file) => tokio::task::spawn_blocking(move || {
+                        if fail_sync {
+                            return Err(io::Error::other("injected WAL sync error"));
+                        }
                         let r = file.sync_data();
                         crate::prof::add("fsync", t, 1);
                         r
@@ -410,6 +453,9 @@ impl Wal {
                     .unwrap_or_else(|e| Err(io::Error::other(e))),
                     Err(error) => Err(error),
                 };
+                if let Err(error) = &result {
+                    inner.lock().fence(error);
+                }
                 crate::prof::add("fsync_callbacks", std::time::Instant::now(), n);
                 for callback in callbacks {
                     let result = match &result {
@@ -425,8 +471,11 @@ impl Wal {
 
 fn write_committed(dir: &Path, committed: LogId) -> io::Result<()> {
     let tmp = dir.join("committed.json.tmp");
-    fs::write(&tmp, serde_json::to_vec(&committed)?)?;
-    fs::rename(&tmp, dir.join(COMMITTED_FILE))
+    let mut file = File::create(&tmp)?;
+    file.write_all(&serde_json::to_vec(&committed)?)?;
+    file.sync_all()?;
+    fs::rename(&tmp, dir.join(COMMITTED_FILE))?;
+    sync_dir(dir)
 }
 
 /// The commit index to restart with: the newer of the fsynced meta's and
@@ -448,7 +497,7 @@ fn restart_committed(
     if Some(wanted) == meta {
         return meta;
     }
-    // The newer index came from the unsynced file: use it only as far as
+    // The newer index came from the best-effort hint: use it only as far as
     // this log reaches, with the term of the entry it names.
     let index = entries
         .keys()
@@ -461,6 +510,24 @@ fn restart_committed(
 }
 
 impl Inner {
+    fn ensure_healthy(&self) -> io::Result<()> {
+        match &self.failed {
+            Some(reason) => Err(io::Error::other(format!(
+                "WAL fenced after I/O failure: {reason}"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    fn fence(&mut self, error: &io::Error) {
+        let reason = self.failed.get_or_insert_with(|| error.to_string()).clone();
+        for callback in std::mem::take(&mut self.pending) {
+            callback.done(Err(io::Error::other(format!(
+                "WAL fenced after I/O failure: {reason}"
+            ))));
+        }
+    }
+
     fn save_meta(&self) -> io::Result<()> {
         let meta = Meta {
             purged: self.purged,
@@ -546,6 +613,7 @@ impl RaftLogReader<TypeConfig> for Wal {
         range: RB,
     ) -> Result<Vec<Entry>, StorageError> {
         let inner = self.inner.lock();
+        inner.ensure_healthy().map_err(io_err)?;
         Ok(inner
             .entries
             .range(range)
@@ -559,6 +627,7 @@ impl RaftLogStorage<TypeConfig> for Wal {
 
     async fn get_log_state(&mut self) -> Result<LogState<TypeConfig>, StorageError> {
         let inner = self.inner.lock();
+        inner.ensure_healthy().map_err(io_err)?;
         let last = inner
             .entries
             .iter()
@@ -577,24 +646,30 @@ impl RaftLogStorage<TypeConfig> for Wal {
 
     async fn save_vote(&mut self, vote: &Vote) -> Result<(), StorageError> {
         let mut inner = self.inner.lock();
+        inner.ensure_healthy().map_err(io_err)?;
         inner.vote = Some(*vote);
-        inner.save_meta().map_err(|e| {
-            StorageError::from(StorageIOError::write_vote(openraft::AnyError::new(&e)))
-        })
+        if let Err(error) = inner.save_meta() {
+            inner.fence(&error);
+            return Err(StorageIOError::write_vote(openraft::AnyError::new(&error)).into());
+        }
+        Ok(())
     }
 
     async fn read_vote(&mut self) -> Result<Option<Vote>, StorageError> {
-        Ok(self.inner.lock().vote)
+        let inner = self.inner.lock();
+        inner.ensure_healthy().map_err(io_err)?;
+        Ok(inner.vote)
     }
 
     async fn save_committed(&mut self, committed: Option<LogId>) -> Result<(), StorageError> {
-        // Not fsynced on every commit: the state machine rebuilds from the
+        // Not written on every commit: the state machine rebuilds from the
         // snapshot plus the log, and Raft re-learns the commit index.
         //
         // Decision: but it is written down, at most once a second and
-        // without fsync. A node that restarts with a stale commit index
-        // applies its own log only when its leader's commit reaches it, and
-        // Raft then reads and applies the whole range in one batch. On EKS
+        // with a file and directory sync. A node that restarts with a stale
+        // commit index applies its own log only when its leader's commit
+        // reaches it, and Raft then reads and applies the whole range in one
+        // batch. On EKS
         // (runs 43747035567 and 43942107229) that was some 18 000 entries
         // on top of the restored state, and the node was killed out of
         // memory five times before it caught up. With the index on disk,
@@ -602,6 +677,7 @@ impl RaftLogStorage<TypeConfig> for Wal {
         // write only makes the index older, which is the old behaviour.
         let write = {
             let mut inner = self.inner.lock();
+            inner.ensure_healthy().map_err(io_err)?;
             inner.committed = committed;
             let due = inner
                 .committed_saved
@@ -613,13 +689,16 @@ impl RaftLogStorage<TypeConfig> for Wal {
         };
         if let (Some(dir), Some(committed)) = (write, committed) {
             // Best effort: the index is a hint, so a failed write is not an error.
-            let _ = write_committed(&dir, committed);
+            // File and directory syncs must not block the Raft runtime thread.
+            let _ = tokio::task::spawn_blocking(move || write_committed(&dir, committed)).await;
         }
         Ok(())
     }
 
     async fn read_committed(&mut self) -> Result<Option<LogId>, StorageError> {
-        Ok(self.inner.lock().committed)
+        let inner = self.inner.lock();
+        inner.ensure_healthy().map_err(io_err)?;
+        Ok(inner.committed)
     }
 
     async fn append<I>(
@@ -637,27 +716,40 @@ impl RaftLogStorage<TypeConfig> for Wal {
 
     async fn truncate(&mut self, log_id: LogId) -> Result<(), StorageError> {
         let mut inner = self.inner.lock();
+        inner.ensure_healthy().map_err(io_err)?;
         inner.entries.split_off(&log_id.index);
         let dropped: u64 = inner.sizes.split_off(&log_id.index).values().sum();
         inner.held -= dropped;
-        inner.rewrite_all().map_err(io_err)
+        if let Err(error) = inner.rewrite_all() {
+            inner.fence(&error);
+            return Err(io_err(error));
+        }
+        Ok(())
     }
 
     async fn purge(&mut self, log_id: LogId) -> Result<(), StorageError> {
         let mut inner = self.inner.lock();
-        inner.sync_now().map_err(io_err)?;
-        inner.purged = Some(log_id);
-        inner.save_meta().map_err(io_err)?;
-        crash_point("purge:meta-saved").map_err(io_err)?;
-        inner.entries.retain(|index, _| *index > log_id.index);
-        let kept = inner.sizes.split_off(&(log_id.index + 1));
-        let dropped: u64 = std::mem::replace(&mut inner.sizes, kept).values().sum();
-        inner.held -= dropped;
-        // A segment is wholly purged when the next one starts at or before
-        // the first entry we keep.
-        while inner.segments.len() > 1 && inner.segments[1].first <= log_id.index + 1 {
-            let segment = inner.segments.remove(0);
-            let _ = fs::remove_file(&segment.path);
+        inner.ensure_healthy().map_err(io_err)?;
+        let result = (|| -> io::Result<()> {
+            inner.sync_now()?;
+            inner.purged = Some(log_id);
+            inner.save_meta()?;
+            crash_point("purge:meta-saved")?;
+            inner.entries.retain(|index, _| *index > log_id.index);
+            let kept = inner.sizes.split_off(&(log_id.index + 1));
+            let dropped: u64 = std::mem::replace(&mut inner.sizes, kept).values().sum();
+            inner.held -= dropped;
+            // A segment is wholly purged when the next one starts at or before
+            // the first entry we keep.
+            while inner.segments.len() > 1 && inner.segments[1].first <= log_id.index + 1 {
+                let segment = inner.segments.remove(0);
+                let _ = fs::remove_file(&segment.path);
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            inner.fence(&error);
+            return Err(io_err(error));
         }
         Ok(())
     }

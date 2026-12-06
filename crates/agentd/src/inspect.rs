@@ -45,6 +45,14 @@ pub struct ShardReport {
     pub shard: ShardId,
     pub node: NodeId,
     pub leader: Option<NodeId>,
+    /// Reader and writer range supported by this node's binary.
+    #[serde(default = "crate::protocol::version_one")]
+    pub min_protocol_version: u32,
+    #[serde(default = "crate::protocol::version_one")]
+    pub max_protocol_version: u32,
+    /// Version committed by this shard. Absent in older inspect responses.
+    #[serde(default = "crate::protocol::version_one")]
+    pub active_protocol_version: u32,
     pub incarnation: u64,
     pub applied: u64,
     /// Highest index this node shipped, if it leads and has shipped.
@@ -156,6 +164,9 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
         shard: node.cfg.shard,
         node: node.cfg.node_id,
         leader: node.leader(),
+        min_protocol_version: crate::protocol::MIN_PROTOCOL_VERSION,
+        max_protocol_version: crate::protocol::MAX_PROTOCOL_VERSION,
+        active_protocol_version: state.active_protocol_version(),
         incarnation: state.incarnation,
         applied: *node.shared.applied.borrow(),
         shipped: node.shipper.shipped(),
@@ -300,16 +311,20 @@ pub(crate) async fn session(
 
 /// What the inspector reads from the fleet.
 pub struct Inspector {
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     topology: Topology,
 }
 
 impl Inspector {
     pub fn new(topology: Topology) -> anyhow::Result<Self> {
         Ok(Self {
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(5))
-                .build()?,
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .timeout(Duration::from_secs(5))
+                    .build()?,
+                crate::node_control::link_token().map(Arc::from),
+            ),
             topology,
         })
     }
@@ -453,6 +468,10 @@ pub fn render_shards(reports: &BTreeMap<ShardId, Vec<(NodeId, Option<ShardReport
                 r.unshipped_ms
                     .map_or(String::new(), |ms| format!(" (oldest unshipped {ms} ms)")),
                 r.last_snapshot_s,
+            ));
+            out.push_str(&format!(
+                "  protocol active {}, leader supports {}..={}\n",
+                r.active_protocol_version, r.min_protocol_version, r.max_protocol_version,
             ));
             out.push_str(&format!(
                 "  {} sessions, {} turns running, {} inputs queued, {} feed records unacknowledged\n",

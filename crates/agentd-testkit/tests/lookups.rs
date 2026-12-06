@@ -159,6 +159,57 @@ async fn a_tools_lookup_reaches_the_control_plane_and_comes_back_for_its_org() {
     assert_eq!(cp.lookups().len(), 3);
 }
 
+/// A session made, or moved here, before the control plane served the
+/// credentials server (its create named only the others, as Housekeeping's
+/// did on prod, 2026-12-03), or with an address the control plane has since
+/// moved from (its public URL), reaches the server at the linked control
+/// plane's well-known address. Before, its lookups answered nothing for
+/// good: no GitHub token, no connection, no MCP sign-in, read as "not
+/// connected".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_with_missing_or_stale_server_addresses_reaches_the_linked_control_plane() {
+    use everruns_contracts::runtime::capabilities::injected::CREDENTIALS;
+    let (fleet, cp) = org_fleet(&[]).await;
+    cp.set_lookup(
+        "worker_get_connection_token",
+        Answer::Value(json!("gh-token-old")),
+    );
+    let mut missing = cp.servers();
+    missing.as_object_mut().unwrap().remove(CREDENTIALS);
+    let mut stale = cp.servers();
+    stale[CREDENTIALS] = json!("http://127.0.0.1:9/api/v1/injected/credentials/mcp");
+    let material: Arc<dyn OrgMaterial> = org_executor(&fleet);
+    for (case, servers) in [("missing", missing), ("stale", stale)] {
+        let id = SessionId::new();
+        let (status, created) = cp
+            .call(
+                &fleet.base(),
+                reqwest::Method::POST,
+                &format!("/dp/v1/orgs/{ORG}/sessions"),
+                &json!({ "id": id, "agent_ref": "helper", "servers": servers }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, reqwest::StatusCode::CREATED, "{created}");
+        fleet.say(&id.to_string(), "ping").await;
+        fleet.turns(&id.to_string(), 1).await;
+        let token = everruns_agentd::lookups::connections(
+            Arc::new(NoKeys),
+            Some(&Arc::downgrade(&material)),
+            id,
+        )
+        .get_connection_token(id, "github")
+        .await
+        .unwrap();
+        assert_eq!(token.as_deref(), Some("gh-token-old"), "{case}");
+        let asked = cp.lookups();
+        let last = asked.last().unwrap();
+        assert_eq!(last.1, "worker_get_connection_token", "{case}");
+        assert_eq!(last.2["session_id"], json!(id.to_string()), "{case}");
+    }
+    assert_eq!(cp.lookups().len(), 2);
+}
+
 /// Admit `text` as `id` on `session` with `sender`, as a trusted admission
 /// path does (the gateway from a verified org token, or the control plane),
 /// on whichever node holds the session.
@@ -661,11 +712,14 @@ async fn a_client_side_tool_parks_until_the_client_answers() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sessions_dream_is_kept_in_its_shard_and_reaches_its_memory() {
     let (fleet, cp) = org_fleet(&[]).await;
-    cp.set_lookup(MEMORY_FILE, Answer::Value(json!({ "ok": true })));
+    cp.set_lookup(MEMORY_FILE, Answer::Value(json!(null)));
     let mut definition = everruns_agentd_testkit::definition("files").unwrap();
     definition["capabilities"] = json!([{ "ref": "dreaming", "config": {
         "destinations": [{ "mount": "/memory/user", "path": "/notes.md" }],
         "trigger": { "mode": "idle", "idle_after_seconds": 1, "min_new_turns": 1 },
+        // The stand-in model has no price; a dream under a spending
+        // limit needs one.
+        "budget": { "max_cost_usd_per_day": null },
     }}]);
     let session = SessionId::new().to_string();
     let (status, created) = cp
@@ -698,6 +752,31 @@ async fn a_sessions_dream_is_kept_in_its_shard_and_reaches_its_memory() {
         assert!(
             std::time::Instant::now() < deadline,
             "the dream never reached the session's Memory: {asked:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    // The dream reports itself in the session's history once it runs, past
+    // the `queued` its turn recorded. It runs after the turn, outside any
+    // execution epoch (the turn's timer, whose epoch has ended, or the
+    // executor's sweep on reader ports), so its metadata-only events must
+    // append without one (`EventRequest::is_dreaming_metadata`). The
+    // stand-in model answers no dream, so it ends `retrying`, not done.
+    loop {
+        let events = fleet.events(&session).await;
+        let ran = events.iter().any(|e| {
+            e["type"] == "dreaming.activity" && e["data"]["status"].as_str() != Some("queued")
+        });
+        if ran {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the dream recorded nothing after its turn: {:#?}",
+            events
+                .iter()
+                .filter(|e| e["type"] == "dreaming.activity")
+                .collect::<Vec<_>>()
         );
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }

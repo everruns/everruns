@@ -318,6 +318,9 @@ pub struct HelperCatalog {
     /// The organization default for each job (the Defaults tab), by job.
     #[serde(default)]
     pub defaults: std::collections::BTreeMap<String, String>,
+    /// Request defaults for each organization job, independent of explicit presets.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub default_request_defaults: std::collections::BTreeMap<String, crate::ModelRequestDefaults>,
 }
 
 /// One organization model in a [`HelperCatalog`].
@@ -397,7 +400,36 @@ pub fn resolve_helper_model<'a>(
             .find_map(|preset| preset.jobs.get(job.as_str()).or(preset.jobs.get("default")))?,
         _ => return None,
     };
-    catalog.model(id)
+    catalog.model(id).filter(|model| model.usable)
+}
+
+/// Defaults follow the selected job, never another job with the same model id.
+pub fn resolve_helper_binding(
+    catalog: &HelperCatalog,
+    target: &HelperModelTarget,
+    agent_preset: Option<&str>,
+    parent_provider_type: Option<&str>,
+) -> Option<crate::ModelBinding> {
+    let model = resolve_helper_model(catalog, target, agent_preset, parent_provider_type)?;
+    let defaults = match target {
+        HelperModelTarget::Job { job }
+            if agent_preset
+                .and_then(|preset| catalog.preset_job(preset, job))
+                .is_none()
+                && catalog.defaults.get(job).is_some_and(|id| *id == model.id) =>
+        {
+            catalog
+                .default_request_defaults
+                .get(job)
+                .copied()
+                .unwrap_or_default()
+        }
+        _ => crate::ModelRequestDefaults::default(),
+    };
+    Some(
+        crate::ModelBinding::from(crate::ModelSpec::on(model.provider.as_str(), &model.model))
+            .with_request_defaults(defaults),
+    )
 }
 
 #[cfg(test)]
@@ -443,7 +475,55 @@ mod tests {
                 },
             ],
             defaults: jobs(&[("coding", "m-openai"), ("small", "m-openai")]),
+            default_request_defaults: Default::default(),
         }
+    }
+
+    #[test]
+    fn request_defaults_follow_jobs_and_do_not_leak_into_explicit_presets() {
+        use crate::{ModelRequestDefaults, ReasoningEffort};
+        let mut catalog = catalog();
+        catalog.default_request_defaults.insert(
+            "coding".into(),
+            ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::High),
+        );
+        catalog.default_request_defaults.insert(
+            "small".into(),
+            ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::Low),
+        );
+        for (job, effort) in [
+            ("coding", ReasoningEffort::High),
+            ("small", ReasoningEffort::Low),
+        ] {
+            let target = HelperModelTarget::Job { job: job.into() };
+            let binding = resolve_helper_binding(&catalog, &target, None, None).unwrap();
+            assert_eq!(binding.request_defaults.reasoning_effort, Some(effort));
+        }
+        let explicit = HelperModelTarget::Preset {
+            preset: "provider:openai".into(),
+            job: "default".into(),
+        };
+        assert!(
+            resolve_helper_binding(&catalog, &explicit, None, None)
+                .unwrap()
+                .request_defaults
+                .is_empty()
+        );
+        catalog.defaults.insert("small".into(), "m-off".into());
+        assert!(
+            resolve_helper_binding(
+                &catalog,
+                &HelperModelTarget::Job {
+                    job: "small".into()
+                },
+                None,
+                None
+            )
+            .is_none()
+        );
+        let roundtrip: HelperCatalog =
+            serde_json::from_value(serde_json::to_value(&catalog).unwrap()).unwrap();
+        assert_eq!(catalog, roundtrip);
     }
 
     #[test]

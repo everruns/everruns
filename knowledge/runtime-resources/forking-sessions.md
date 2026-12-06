@@ -288,7 +288,7 @@ best-effort posture of `create_session`'s post-commit side effects.
 - Session row + create row: `crates/server/src/storage/repositories/sessions/rows.rs`
   (`SessionRow`, `CreateSessionRow`).
 - Create flow + `row_to_session`:
-  `crates/server/src/domains/sessions/service.rs`.
+  `crates/server/src/domains/sessions/service/`.
 - Session repo (transaction + workspace auto-create):
   `crates/server/src/storage/repositories/sessions/mod.rs`.
 - Events repo: `crates/server/src/storage/repositories/events/mod.rs`

@@ -207,7 +207,7 @@ pub(crate) async fn read_barrier(node: &Node) -> anyhow::Result<()> {
         let leader = node
             .leader_addr()
             .ok_or_else(|| anyhow::anyhow!("no leader for shard {}", node.cfg.shard))?;
-        node.http
+        node.shard_http
             .get(format!("http://{leader}/shard/read-index"))
             .timeout(Duration::from_secs(5))
             .send()
@@ -277,8 +277,11 @@ fn status_of(message: &str) -> StatusCode {
     }
 }
 
+/// The API's path parameter comes without its leading slash
+/// (`fs/workspace/a.md`): rooted first, so the `/workspace` alias is the
+/// root as on the control plane's file API.
 fn path_of(input: &str) -> String {
-    everruns_core::session_path::to_session_path(input)
+    everruns_core::session_path::to_session_path(&format!("/{}", input.trim_start_matches('/')))
 }
 
 /// Only `/_` and below is reserved, for the API's actions.

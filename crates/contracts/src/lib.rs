@@ -43,6 +43,9 @@ pub use serde_json;
 pub mod background_call;
 /// Provider-native offline model request contracts.
 pub mod batch;
+pub mod call_ledger;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod call_ledger_jsonl;
 pub mod compact;
 pub mod completion_outcome;
 pub use completion_outcome::CompletionOutcome;
@@ -61,6 +64,11 @@ pub mod execution_api;
 pub mod execution_phase;
 pub mod form_elicitation_types;
 pub mod hosted_mcp;
+/// Bounded reads of HTTP response bodies.
+#[cfg(feature = "http-body")]
+pub mod http_body;
+pub mod idempotency;
+pub use idempotency::{IdempotencyKey, InvalidIdempotencyKey};
 #[cfg(feature = "http")]
 pub mod http_transport;
 mod llm_call_config_builder;
@@ -75,6 +83,7 @@ pub mod message;
 pub mod message_origin;
 pub mod message_reactions;
 pub mod model;
+pub mod model_binding;
 pub mod model_discovery;
 pub mod model_profiles;
 pub mod model_spec;
@@ -162,12 +171,11 @@ pub use execution_phase::{ExecutionPhase, PhaseSource};
 pub use llm_error::RejectedProviderCapability;
 pub use llm_retry::{LlmRetryConfig, RateLimitInfo, RateLimitType, RetryMetadata};
 pub use message::ProviderOpaqueContent;
-#[allow(deprecated)]
-pub use message::{LlmMessage, LlmMessageContent, LlmMessageRole};
 pub use model::{
     CostTier, Modality, ModelCost, ModelLimits, ModelModalities, ModelProfile, ModelVendor,
     ReasoningEffort, ReasoningEffortConfig, ReasoningEffortValue,
 };
+pub use model_binding::{ModelBinding, ModelRequestDefaults};
 pub use model_discovery::{
     DiscoveredProviderModel, ModelSearchMatch, ModelSearchResult, RankedDiscoveredModels,
     discover_provider_models, enrich_with_profiles, match_models, normalize_and_enrich,

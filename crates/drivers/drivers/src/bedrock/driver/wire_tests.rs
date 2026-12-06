@@ -160,3 +160,153 @@ async fn tool_use_stop_withholds_only_unparseable_input() {
     assert_eq!(metadata.tool_calls_dropped, 1);
     assert_eq!(metadata.tool_calls_truncated_executed, 0);
 }
+
+/// One real SDK request/response per transport: Ergo effort, cache placement,
+/// reasoning replay and disjoint usage must agree on both paths.
+#[tokio::test]
+async fn ergo_wire_preserves_reasoning_tools_cache_and_limits_on_both_transports() {
+    use everruns_contracts::ToolDefinition;
+    use everruns_contracts::driver_registry::PromptCacheConfig;
+    use everruns_contracts::model::ReasoningEffort;
+    use everruns_contracts::reasoning::{ReasoningContentPart, ReasoningText};
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{method, path},
+    };
+    let encrypted = "b3BhcXVlLWVyZ28="; // synthetic opaque-ergo bytes
+    let frames = [
+        event(
+            "contentBlockDelta",
+            json!({"contentBlockIndex":0,"delta":{"reasoningContent":{"redactedContent":encrypted}}}),
+        ),
+        block_stop(0),
+        tool_start(1, "call-ergo", "lookup"),
+        tool_input(1, r#"{"id":7}"#),
+        block_stop(1),
+        message_stop("tool_use"),
+        event(
+            "metadata",
+            json!({"usage":{"inputTokens":10,"outputTokens":20,"totalTokens":160,"cacheReadInputTokens":100,"cacheWriteInputTokens":30},"metrics":{"latencyMs":1}}),
+        ),
+    ];
+    let whole = json!({
+        "output":{"message":{"role":"assistant","content":[
+            {"reasoningContent":{"redactedContent":encrypted}},
+            {"toolUse":{"toolUseId":"call-ergo","name":"lookup","input":{"id":7}}}
+        ]}},"stopReason":"tool_use",
+        "usage":{"inputTokens":10,"outputTokens":20,"totalTokens":160,"cacheReadInputTokens":100,"cacheWriteInputTokens":30},"metrics":{"latencyMs":1}
+    });
+    for native in [false, true] {
+        let server = MockServer::start().await;
+        let suffix = if native {
+            "converse"
+        } else {
+            "converse-stream"
+        };
+        let response = if native {
+            ResponseTemplate::new(200).set_body_json(&whole)
+        } else {
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "application/vnd.amazon.eventstream")
+                .set_body_bytes(frames.concat())
+        };
+        Mock::given(method("POST"))
+            .and(path(format!("/model/global.amazon.ergo-1.0/{suffix}")))
+            .respond_with(response)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::from_conf(
+            BedrockConfigBuilder::new()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new("us-east-1"))
+                .credentials_provider(Credentials::new("a", "s", None, None, "test"))
+                .endpoint_url(server.uri())
+                .build(),
+        );
+        let provider = everruns_contracts::Provider::new("bedrock", BedrockChatDriver::new())
+            .auth(BedrockAuth { client });
+        let mut config = LlmCallConfig::new("global.amazon.ergo-1.0");
+        config.prefer_non_streaming = native;
+        config.reasoning_effort = Some(ReasoningEffort::Xhigh);
+        let schema = json!({"type":"object","properties":{"answer":{"type":"integer"}},"required":["answer"],"additionalProperties":false});
+        config.response_format = Some(
+            everruns_contracts::structured_output::ResponseFormat::json_schema(
+                "answer",
+                schema.clone(),
+            ),
+        );
+        config.temperature = Some(0.7);
+        config.prompt_cache = Some(PromptCacheConfig {
+            enabled: true,
+            ..Default::default()
+        });
+        config.tools = vec![ToolDefinition::function(
+            "lookup",
+            "Look up a value",
+            json!({"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}),
+        )];
+        let mut prior = Message::text(MessageRole::Assistant, "Earlier answer");
+        prior.reasoning = vec![
+            ReasoningContentPart::opaque("bedrock")
+                .with_encrypted(encrypted)
+                .with_text(ReasoningText::Redacted),
+        ];
+        let mut stream = provider
+            .chat_completion_stream(
+                vec![
+                    Message::text(MessageRole::System, "System"),
+                    prior,
+                    Message::text(MessageRole::User, "Look up 7"),
+                ],
+                &config,
+            )
+            .await
+            .unwrap();
+        let (mut parts, mut calls, mut metadata, mut text) =
+            (Vec::new(), Vec::new(), None, String::new());
+        while let Some(event) = stream.next().await {
+            match event.unwrap() {
+                LlmStreamEvent::ReasoningItem(part) => parts.push(part),
+                LlmStreamEvent::TextDelta(delta) => text.push_str(&delta),
+                LlmStreamEvent::ToolCalls(value) => calls = value,
+                LlmStreamEvent::Done(value) => metadata = Some(value),
+                _ => {}
+            }
+        }
+        assert!(text.is_empty());
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].encrypted.as_deref(), Some(encrypted));
+        assert_eq!(parts[0].text, Some(ReasoningText::Redacted));
+        assert_eq!(calls[0].arguments, json!({"id":7}));
+        let metadata = metadata.unwrap();
+        assert_eq!(
+            (
+                metadata.prompt_tokens,
+                metadata.completion_tokens,
+                metadata.cache_read_tokens,
+                metadata.cache_creation_tokens,
+                metadata.total_tokens
+            ),
+            (Some(10), Some(20), Some(100), Some(30), Some(160))
+        );
+        let requests = server.received_requests().await.unwrap();
+        let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
+        assert_eq!(
+            body["outputConfig"],
+            json!({"effort":"xhigh","textFormat":{"type":"json_schema","structure":{"jsonSchema":{"name":"answer","schema":schema.to_string()}}}})
+        );
+        assert_eq!(body["inferenceConfig"], json!({"maxTokens":8192}));
+        assert_eq!(
+            body["system"],
+            json!([{"text":"System"},{"cachePoint":{"type":"default"}}])
+        );
+        assert_eq!(body["toolConfig"]["tools"].as_array().unwrap().len(), 1);
+        assert!(!body["toolConfig"].to_string().contains("cachePoint"));
+        assert_eq!(
+            body["messages"][0]["content"][0],
+            json!({"reasoningContent":{"redactedContent":encrypted}})
+        );
+        assert!(!body["messages"].to_string().contains("cachePoint"));
+    }
+}

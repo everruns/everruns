@@ -81,6 +81,7 @@ pub(super) fn mint_access_token(
     state: &McpOAuthState,
     user: &UserRow,
     grant: &OAuthGrantRow,
+    resource: &str,
 ) -> Result<String, OAuthErrorResponse> {
     let roles: Vec<String> = serde_json::from_value(user.roles.clone()).unwrap_or_default();
     state
@@ -90,7 +91,7 @@ pub(super) fn mint_access_token(
             &user.email,
             &user.name,
             &roles,
-            &state.mcp_resource(),
+            resource,
             McpTokenGrant {
                 client_id: &grant.client_id,
                 grant_id: grant.id,

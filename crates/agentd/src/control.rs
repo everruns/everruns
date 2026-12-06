@@ -382,10 +382,25 @@ impl Orgs {
         }
         match command {
             AdminCommand::Enable(enable) => {
-                config.data_key = Some(WrappedKey {
-                    data_key_id: enable.data_key_id,
-                    wrapped: enable.wrapped_data_key,
-                });
+                // Command history is bounded. A re-enable after eviction must
+                // not rotate the key while existing secrets still use it.
+                if config
+                    .data_key
+                    .as_ref()
+                    .is_some_and(|key| key.data_key_id != enable.data_key_id)
+                {
+                    return CommandAck {
+                        command_id: id,
+                        accepted: false,
+                        error: Some("the org already has a different data key".into()),
+                    };
+                }
+                if config.data_key.is_none() {
+                    config.data_key = Some(WrappedKey {
+                        data_key_id: enable.data_key_id,
+                        wrapped: enable.wrapped_data_key,
+                    });
+                }
                 config.policy = enable.policy;
                 config.state.get_or_insert(OrgState::Active);
                 config.record(done(&id));
@@ -706,10 +721,12 @@ impl Feed {
                 EventData::TurnCompleted(_)
                     | EventData::TurnFailed(_)
                     | EventData::TurnCancelled(_)
+                    | EventData::TurnSealed(_)
             )
         });
         let (status, last_turn) = match last.map(|e| &e.data) {
             Some(EventData::TurnFailed(_)) => ("failed", "failed"),
+            Some(EventData::TurnSealed(_)) => ("failed", "failed"),
             Some(EventData::TurnCancelled(_)) => ("idle", "cancelled"),
             Some(_) => ("idle", "completed"),
             None => ("idle", ""),
@@ -737,6 +754,41 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_sealed_turn_reports_a_failed_session_to_the_control_plane() {
+        use everruns_contracts::typed_id::{SessionId, TurnId};
+        use everruns_core::events::{EventContext, TurnSealedData};
+
+        let session = SessionId::new();
+        let mut event = Event::new(
+            session,
+            EventContext::default(),
+            TurnSealedData {
+                turn_id: TurnId::new(),
+                reason: "budget".into(),
+                detail: None,
+                iterations: None,
+                usage: None,
+            },
+        );
+        event.sequence = Some(1);
+        let state = SessionState {
+            tenant: Some("org".into()),
+            events: vec![event],
+            ..Default::default()
+        };
+        let mut feed = Feed::default();
+        feed.turn_finished(5, &session.to_string(), &state);
+        let Record::Session {
+            status, last_turn, ..
+        } = &feed.records[0].record
+        else {
+            panic!("expected session feed record");
+        };
+        assert_eq!(status, "failed");
+        assert_eq!(last_turn, "failed");
+    }
 
     fn agent(id: &str, revision: u64) -> serde_json::Value {
         json!({ "kind": "Agent", "agent_id": id, "revision": revision,
@@ -929,6 +981,38 @@ mod tests {
             ConfigAck::StaleEpoch { .. }
         ));
         assert!(orgs.orgs["o"].agents.is_empty());
+    }
+
+    #[test]
+    fn reenabling_after_command_history_eviction_preserves_the_data_key() {
+        let mut orgs = Orgs::default();
+        let enable = |wrapped: &str| {
+            AdminCommand::Enable(OrgEnable {
+                command_id: "enable-o".into(),
+                wrapped_data_key: wrapped.into(),
+                data_key_id: "key-o".into(),
+                policy: TenantPolicy::default(),
+            })
+        };
+        assert!(orgs.admin("o", enable("original")).accepted);
+        let original = orgs.orgs["o"].data_key.clone();
+        for i in 0..=COMMANDS_KEPT {
+            assert!(
+                orgs.admin("o", state(&format!("state-{i}"), OrgState::Active))
+                    .accepted
+            );
+        }
+        assert!(orgs.orgs["o"].command("enable-o").is_none());
+        assert!(orgs.admin("o", enable("replacement")).accepted);
+        assert_eq!(orgs.orgs["o"].data_key, original);
+        let different_id = AdminCommand::Enable(OrgEnable {
+            command_id: "different-enable".into(),
+            wrapped_data_key: "replacement".into(),
+            data_key_id: "other-key".into(),
+            policy: TenantPolicy::default(),
+        });
+        assert!(!orgs.admin("o", different_id).accepted);
+        assert_eq!(orgs.orgs["o"].data_key, original);
     }
 
     #[test]

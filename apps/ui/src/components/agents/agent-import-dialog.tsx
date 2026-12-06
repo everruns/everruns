@@ -10,7 +10,11 @@ import {
 import { useLocale, useUiTranslations } from "@/providers/locale-provider";
 import { getDisplayName } from "@/lib/entity-lifecycle";
 import { useEffect, useState } from "react";
-import { inspectAgentPackage, type AgentPackagePreview } from "@/lib/api/agents";
+import {
+  inspectAgentPackage,
+  type AgentPackagePreview,
+  type PackageRequirement,
+} from "@/lib/api/agents";
 import { AgentPackageReview, PackageChangeReview } from "./agent-package-review";
 import { useImportAgent } from "@/hooks/use-agents";
 import type { Agent, Capability } from "@/lib/api/types";
@@ -46,6 +50,7 @@ export function AgentImportDialog({
   const [valid, setValid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<AgentPackagePreview | null>(null);
+  const [requirements, setRequirements] = useState<PackageRequirement[]>([]);
   const [changes, setChanges] = useState<
     { path: string; before: unknown; after: unknown }[] | null
   >(null);
@@ -60,11 +65,17 @@ export function AgentImportDialog({
     setError(null);
     setPreview(null);
     setChanges(null);
+    setRequirements([]);
     void (async () => {
       try {
         const validation = await inspectAgentPackage(file, "validate", target);
         if (!current) return;
         setPreview(validation.preview ?? null);
+        setRequirements(validation.requirements ?? []);
+        if (validation.preview?.setup && target) {
+          setError(ui("Templates must be adopted as new agents."));
+          return;
+        }
         if (!validation.valid) {
           setError(
             validation.diagnostics?.map((d) => `${d.path}: ${d.message}`).join("\n") ||
@@ -157,7 +168,20 @@ export function AgentImportDialog({
               </p>
             )}
             {valid && !busy && (
-              <p className="text-sm">{ui("Package and destination dependencies are valid.")}</p>
+              <p className="text-sm">
+                {preview?.setup
+                  ? ui("This template will open guided setup and remain paused.")
+                  : ui("Package validation passed. Review any remaining setup requirements.")}
+              </p>
+            )}
+            {requirements.length > 0 && (
+              <ul className="text-sm">
+                {requirements.map((item) => (
+                  <li key={`${item.kind}:${item.name}`}>
+                    {item.name}: {item.status}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
           {preview && !busy && (
@@ -179,7 +203,7 @@ export function AgentImportDialog({
             {ui("Cancel")}
           </Button>
           <Button disabled={!valid || busy} onClick={apply}>
-            {target ? ui("Apply changes") : ui("Import")}
+            {target ? ui("Apply changes") : preview?.setup ? ui("Adopt template") : ui("Import")}
           </Button>
         </DialogFooter>
       </DialogContent>

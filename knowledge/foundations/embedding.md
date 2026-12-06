@@ -495,7 +495,6 @@ Those may be added later, but they are outside the current embedding contract.
 - `crates/core/src/host/composition.rs`
 - `crates/contracts/src/connector.rs`
 - `crates/core/src/error_reporter.rs`
-- `apps/ui/src/providers/error-reporter-provider.tsx`
 - `crates/server/src/auth/cli_auth.rs`
 - `crates/server/src/api/organizations/mod.rs`
 - `crates/server/src/app_builder/mod.rs`

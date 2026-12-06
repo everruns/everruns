@@ -54,7 +54,7 @@ live-tests = []
 [dependencies]
 channelkit.workspace = true
 channelkit-slack.workspace = true
-everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "browserless"] }
+everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "discord-channel", "browserless"] }
 
 mimalloc.workspace = true
 axum.workspace = true
@@ -62,7 +62,7 @@ axum-extra.workspace = true
 tokio.workspace = true
 httparse.workspace = true
 tokio-stream.workspace = true
-tokio-util = { version = "0.7", default-features = false }
+tokio-util.workspace = true
 futures.workspace = true
 tower.workspace = true
 tower-http.workspace = true
@@ -70,7 +70,7 @@ hyper.workspace = true
 hyper-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
+serde-saphyr.workspace = true
 uuid.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
@@ -109,15 +109,15 @@ metrics.workspace = true
 cron = "0.17"
 inventory.workspace = true
 everruns-server-macros = { path = "../server-macros" }
-libc = "0.2"
+libc.workspace = true
 postgresql_embedded = { version = "0.22", default-features = false, features = ["tokio", "zonky", "tls-rustls-aws-lc-rs"] }
 moka.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
-urlencoding = "2"
+urlencoding.workspace = true
 git2.workspace = true
 tempfile.workspace = true
 mime_guess = "2"
-markkit = { version = "=0.3.3", default-features = false, features = ["html", "docx", "spreadsheet", "email-body"] }
+markkit = { version = "=0.3.4", default-features = false, features = ["html", "docx", "spreadsheet", "email-body"] }
 channelkit-agentmail = "=0.1.0-alpha.8"
 ammonia = "4"
 tokio-tungstenite.workspace = true
@@ -132,8 +132,8 @@ aws-lc-rs = "1"
 
 # `default-features = false` drops bashkit's default `ring`; the rest of its
 # default set is restored explicitly so only the crypto backend changes (EVE-924).
-bashkit = { version = "0.22.0", default-features = false, features = ["jq", "tzdata", "aws-lc-rs"] }
-bashkit-scripted-tool = { version = "0.22.0", default-features = false, features = ["jq"] }
+bashkit = { version = "0.23.0", default-features = false, features = ["jq", "tzdata", "aws-lc-rs"] }
+bashkit-scripted-tool = { version = "0.23.0", default-features = false, features = ["jq"] }
 
 everruns-contracts = { workspace = true, default-features = false, features = ["http", "sqlx", "dataplane-seal"] }
 # sqlx Postgres encode/decode for TypedId lives on everruns-contracts (EVE-888).
@@ -155,8 +155,8 @@ image.workspace = true  # For image thumbnail generation
 tonic.workspace = true
 prost.workspace = true
 prost-types.workspace = true
-serde_urlencoded = "0.7.1"
-url = "2"
+serde_urlencoded.workspace = true
+url.workspace = true
 
 everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "observability", "openapi", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice"], default-features = false }
 everruns = { workspace = true, default-features = false, features = ["utility-llm", "sql-database"] }
@@ -172,7 +172,7 @@ serde_html_form = "0.4"  # Same deserializer axum-extra::extract::Query uses
 everruns-sdk.workspace = true
 everruns-test-support = { path = "../test-support", default-features = false }
 # Template tests check the `github` capability enforces template settings.
-wiremock = "0.6"
+wiremock.workspace = true
 flate2.workspace = true
 tar.workspace = true
 # Mints ES256 personal-agent keys for the PACT tests (already linked via rustls).
@@ -206,4 +206,9 @@ harness = false
 # Single-message retrieval scaling; isolated database, explicit benchmark runs.
 [[bench]]
 name = "message_lookup"
+harness = false
+
+# Paid live qualification; explicit invocation only, never cargo test.
+[[bench]]
+name = "email_policy"
 harness = false

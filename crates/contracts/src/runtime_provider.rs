@@ -756,6 +756,17 @@ impl crate::driver_registry::EmbeddingsDriver for ProviderBoundEmbeddingsDriver 
 
 #[async_trait]
 impl ChatDriver for ProviderBoundDriver {
+    fn history_summary_config(
+        &self,
+        _endpoint: &ProviderEndpoint,
+        source: &crate::driver_registry::LlmCallConfig,
+        model: &str,
+    ) -> Result<crate::driver_registry::LlmCallConfig> {
+        self.0
+            .driver()?
+            .history_summary_config(self.0.endpoint(), source, model)
+    }
+
     fn tool_request_projection(
         &self,
         _endpoint: &ProviderEndpoint,

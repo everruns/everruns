@@ -3,6 +3,132 @@
 use super::*;
 
 #[test]
+fn definition_snapshot_preserves_distinct_values_and_reads_legacy_keys() {
+    let first = SessionId::new();
+    let second = SessionId::new();
+    let mut state = ShardState::default();
+    for (session, name) in [(first, "a"), (second, "b")] {
+        let record = SessionState {
+            definition: definitions::intern(serde_json::json!({"name": name})),
+            ..Default::default()
+        };
+        state.sessions.insert(session, record);
+    }
+    state.share_definitions();
+    assert_eq!(state.definitions.len(), 2);
+    let previous_key = state.sessions[&first].definition_ref.clone().unwrap();
+    let value = state.definitions.remove(&previous_key).unwrap();
+    let json = serde_json::to_vec(&value).unwrap();
+    let hash = json.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let legacy_key = format!("{hash:016x}-{}", json.len());
+    state.definitions.insert(legacy_key.clone(), value);
+    state.sessions.get_mut(&first).unwrap().definition_ref = Some(legacy_key);
+
+    let mut restored: ShardState =
+        serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+    restored.resolve_definitions();
+    assert_eq!(
+        *restored.sessions[&first].definition,
+        serde_json::json!({"name": "a"})
+    );
+    assert_eq!(
+        *restored.sessions[&second].definition,
+        serde_json::json!({"name": "b"})
+    );
+}
+
+#[test]
+fn forgiving_a_lost_epoch_wakes_the_session() {
+    let session = SessionId::new();
+    let mut state = ShardState::default();
+    let mut entry = SessionState::default();
+    entry.authority.fence = 1;
+    entry.authority.attempts = 1;
+    entry.authority.holder = Some(crate::authority::Holder {
+        name: "exec".into(),
+        node: 1,
+        fence: 1,
+        expires_ms: 10,
+    });
+    state.sessions.insert(session, entry);
+    let command = Command::Progress {
+        session,
+        holder: "exec".into(),
+        fence: 1,
+        now_ms: 11,
+        forgive: true,
+    };
+    let mut changes = Vec::new();
+    assert!(matches!(
+        state.apply(command.clone(), &mut changes),
+        Response::Ok
+    ));
+    assert!(matches!(changes.as_slice(), [Change::Session(id)] if *id == session));
+    assert!(state.sessions[&session].authority.runnable);
+    assert!(state.sessions[&session].authority.holder.is_none());
+
+    changes.clear();
+    assert!(matches!(
+        state.apply(command, &mut changes),
+        Response::Fenced
+    ));
+    assert!(
+        changes.is_empty(),
+        "a duplicate forgiveness does not wake again"
+    );
+}
+
+#[test]
+fn a_part_carries_its_proposal_time() {
+    let part = Command::Part {
+        id: uuid::Uuid::new_v4(),
+        seq: 0,
+        total: 1,
+        at_ms: 42,
+        data: String::new(),
+    };
+    assert_eq!(part.time(), Some(42));
+}
+
+#[test]
+fn platform_state_with_only_push_charging_or_servers_survives_json() {
+    let roundtrip = |session: SessionState| {
+        let json = serde_json::to_value(&session).unwrap();
+        assert!(json.get("platform").is_some(), "{json}");
+        serde_json::from_value::<SessionState>(json).unwrap()
+    };
+    let mut push = SessionState::default();
+    push.platform
+        .task_push_configs
+        .insert("task".into(), Vec::new());
+    assert!(
+        roundtrip(push)
+            .platform
+            .task_push_configs
+            .contains_key("task")
+    );
+
+    let mut charging = SessionState::default();
+    charging
+        .platform
+        .charging
+        .insert("message".into(), "schedule".into());
+    assert_eq!(roundtrip(charging).platform.charging["message"], "schedule");
+
+    let mut servers = SessionState::default();
+    servers
+        .platform
+        .servers
+        .insert("files".into(), "https://control.example".into());
+    assert_eq!(
+        roundtrip(servers).platform.servers["files"],
+        "https://control.example"
+    );
+}
+
+#[test]
 fn a_command_in_pieces_applies_once_whole() {
     let create = Command::RegisterShard {
         shard: 9,

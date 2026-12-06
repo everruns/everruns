@@ -111,7 +111,7 @@ pub fn format_messages_for_summarization(messages: &[Message]) -> String {
             && !is_summary
             && content.len() > 2000
         {
-            let safe_prefix = truncate_at_char_boundary(&content, 2000);
+            let safe_prefix = &content[..content.floor_char_boundary(2000)];
             format!(
                 "{}... [truncated, {} chars total]",
                 safe_prefix,
@@ -133,23 +133,6 @@ pub fn format_messages_for_summarization(messages: &[Message]) -> String {
         parts.push(record.to_string());
     }
     parts.join("\n")
-}
-
-fn truncate_at_char_boundary(content: &str, max_bytes: usize) -> &str {
-    if content.len() <= max_bytes {
-        return content;
-    }
-
-    if content.is_char_boundary(max_bytes) {
-        return &content[..max_bytes];
-    }
-
-    let mut end = max_bytes;
-    while end > 0 && !content.is_char_boundary(end) {
-        end -= 1;
-    }
-
-    &content[..end]
 }
 
 /// Build a summary system message that replaces compacted messages in context.

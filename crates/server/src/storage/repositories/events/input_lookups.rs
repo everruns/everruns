@@ -5,10 +5,30 @@ use super::rows::EventRow;
 use crate::storage::repositories::Database;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use everruns_contracts::typed_id::{MessageId, SessionId};
+use everruns_contracts::typed_id::{EventId, MessageId, SessionId};
 use everruns_server_macros::sql;
 
 impl Database {
+    /// Initial input for one completed MCP widget. Scope both sides to the
+    /// session and turn; retries resolve to the nearest preceding start. The
+    /// session/type/sequence index bounds lookup without a history cutoff.
+    pub async fn mcp_app_tool_input(
+        &self,
+        session_id: SessionId,
+        event_id: EventId,
+    ) -> sqlx::Result<Option<serde_json::Value>> {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT COALESCE(s.data->'tool_call'->'arguments', s.data->'data'->'tool_call'->'arguments') \
+             FROM events s JOIN events c ON s.session_id = c.session_id \
+             WHERE c.session_id = $1 AND c.id = $2 AND c.event_type = 'tool.completed' \
+             AND s.event_type = 'tool.started' AND s.sequence < c.sequence \
+             AND COALESCE(s.data->'tool_call'->>'id', s.data->'data'->'tool_call'->>'id') = COALESCE(c.data->>'tool_call_id', c.data->'data'->>'tool_call_id') \
+             AND s.context->>'turn_id' IS NOT DISTINCT FROM c.context->>'turn_id' \
+             AND jsonb_typeof(COALESCE(s.data->'tool_call'->'arguments', s.data->'data'->'tool_call'->'arguments')) = 'object' \
+             ORDER BY s.sequence DESC LIMIT 1"
+        ).bind(session_id.uuid()).bind(event_id.uuid()).fetch_optional(&self.pool).await
+    }
+
     /// Last main model request, excluding separately billed continuity work.
     /// The session/type/sequence index bounds the backwards lookup; no history
     /// window or summary payload is used as a model-context measurement.

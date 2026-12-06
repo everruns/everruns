@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! A cancelled workflow reaches the worker that still owns its task (EVE-1134).
 //!
 //! The heartbeat used to report `should_cancel` only when the claim was lost,

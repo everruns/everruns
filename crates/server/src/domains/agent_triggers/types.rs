@@ -49,6 +49,11 @@ pub struct AgentTriggerRun {
 /// Request to create a trigger on an agent.
 #[derive(Debug, Clone, Deserialize, ToSchema, serde::Serialize)]
 pub struct CreateAgentTriggerRequest {
+    /// Name within the agent's package (lowercase letters, digits and
+    /// hyphens). GitHub source sync uses it as the trigger's key.
+    #[serde(default)]
+    #[schema(example = "daily-report")]
+    pub name: Option<String>,
     /// Trigger kind. Omitted values retain the schedule API default.
     #[serde(default)]
     pub trigger_type: AgentTriggerType,
@@ -136,6 +141,10 @@ pub struct CreateAgentTriggerRequest {
 /// preserved from the stored config.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema, serde::Serialize)]
 pub struct UpdateAgentTriggerRequest {
+    /// Replacement name within the agent's package.
+    #[serde(default)]
+    #[schema(example = "daily-report")]
+    pub name: Option<String>,
     /// Replacement cron expression.
     #[serde(default)]
     #[schema(example = "0 9 * * 1-5")]

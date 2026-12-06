@@ -20,6 +20,7 @@ pub use act_hooks::{
     ToolApprovalPauseHook, has_pending_tool_approval,
 };
 pub use input::{InputAtom, InputAtomInput, InputAtomResult};
+pub use reason::send_reminder::answer_continues_turn;
 pub use reason::{
     NativeExecutionCounts, ReasonAtom, ReasonInput, ReasonResult, capability_usage_records,
 };

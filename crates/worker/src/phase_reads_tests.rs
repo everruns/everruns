@@ -618,6 +618,7 @@ async fn turn_context_cells_are_org_session_input_scoped_and_invalidated_on_writ
             session: session.clone(),
             messages: vec![],
             model: None,
+            model_binding: None,
             mcp_tool_definitions: vec![],
         })
     };

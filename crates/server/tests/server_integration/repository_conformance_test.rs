@@ -47,6 +47,7 @@ pub(crate) async fn create_test_principal(repo: &StorageBackend, label: &str) ->
 
 pub(crate) fn session_input(owner_principal_id: PrincipalId, label: &str) -> CreateSessionRow {
     CreateSessionRow {
+        helper_model_binding: None,
         mcp_creator: None,
         playground_user_id: None,
         source: everruns_server::domains::sessions::record::SessionSource::Api,

@@ -161,6 +161,28 @@ impl InjectedCapabilityService for HostedService {
 
 /// Poppy calls made here, with the session owner's keys and Session Tokens
 /// that never leave the control plane. Same answers as a shard's.
+/// A v1 command's `acting_user` and `input_message_id` from a session
+/// token: the turn's person when one opened it, and the turn itself either
+/// way.
+///
+/// Decision (2026-12-03): the turn is bound even when no person opened it
+/// (a channel message, a trigger). A v1 worker names its invocation for
+/// every turn, and the lookups that act as the agent (an MCP server acting
+/// as the service, the agent's GitHub token) find the responder through
+/// it; without it Housekeeping's GitHub server on v2 got no token at all.
+fn bind_turn(
+    params: &mut Value,
+    actor: Option<&everruns_contracts::runtime::capabilities::injected::SessionActor>,
+    turn: Option<&str>,
+) {
+    if let Some(actor) = actor {
+        params["acting_user"] = Value::String(actor.sub.clone());
+    }
+    if let Some(turn) = turn {
+        params["input_message_id"] = Value::String(turn.to_owned());
+    }
+}
+
 pub mod poppy {
     use super::*;
     use crate::domains::data_plane::calls::POPPY_CALL;
@@ -285,6 +307,121 @@ pub mod plugins {
                 }))))
             }),
         )
+    }
+}
+
+/// Knowledge's tools (`search_knowledge`, `browse_knowledge`) over the
+/// collections attached to the session, answered here as a v1 worker's
+/// `worker_knowledge` command answers them. Its read-only `/knowledge`
+/// files reach the data plane through the Memory files server
+/// (`data_plane::memory`).
+///
+/// Decision: automatic context (evidence added to a turn's input) stays
+/// off on a data plane: the control plane records each retrieval against
+/// the turn's input message, which lives in the shard.
+pub mod knowledge {
+    use super::*;
+    use crate::domains::data_plane::calls::KNOWLEDGE;
+    use everruns_capabilities::capabilities::{KNOWLEDGE_PROMPT, KnowledgeCapability};
+    use everruns_contracts::knowledge::{
+        KnowledgeCatalog, KnowledgeCatalogQuery, KnowledgeQuery, KnowledgeResults,
+        KnowledgeRuntime, KnowledgeRuntimeExt,
+    };
+
+    struct Runtime {
+        calls: Calls,
+        org: OrgId,
+    }
+
+    impl Runtime {
+        async fn call<T: serde::de::DeserializeOwned>(
+            &self,
+            what: &str,
+            params: Value,
+        ) -> everruns_contracts::error::Result<T> {
+            let failed = |message: String| {
+                tracing::warn!(%message, "{what} failed");
+                everruns_contracts::error::AgentLoopError::tool(format!(
+                    "{what} is unavailable right now"
+                ))
+            };
+            match self.calls.answer(self.org, KNOWLEDGE, params).await {
+                Ok(Answer::Value(value)) => {
+                    serde_json::from_value(value).map_err(|e| failed(e.to_string()))
+                }
+                Ok(Answer::Error { message, .. }) => Err(failed(message)),
+                Err(error) => Err(failed(error.to_string())),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl KnowledgeRuntime for Runtime {
+        async fn search(
+            &self,
+            session: SessionId,
+            query: KnowledgeQuery,
+        ) -> everruns_contracts::error::Result<KnowledgeResults> {
+            self.call(
+                "Knowledge search",
+                serde_json::json!({"session_id": session, "operation": "search", "query": query}),
+            )
+            .await
+        }
+
+        async fn files(
+            &self,
+            session: SessionId,
+            query: KnowledgeCatalogQuery,
+        ) -> everruns_contracts::error::Result<KnowledgeCatalog> {
+            self.call(
+                "Knowledge browsing",
+                serde_json::json!({"session_id": session, "operation": "files", "catalog": query}),
+            )
+            .await
+        }
+
+        async fn automatic_context(
+            &self,
+            session: SessionId,
+            input: everruns_contracts::typed_id::MessageId,
+            query: String,
+        ) -> everruns_contracts::error::Result<Option<String>> {
+            self.call(
+                "Knowledge context",
+                serde_json::json!({"session_id": session, "operation": "automatic", "input_id": input, "query": {"query": query}}),
+            )
+            .await
+        }
+    }
+
+    pub fn service(
+        base_url: &str,
+        configs: Arc<dyn SessionCapabilityConfig>,
+        calls: Calls,
+    ) -> HostedService {
+        let capability: Arc<dyn Capability> = Arc::new(KnowledgeCapability);
+        let mut service = HostedService::new(
+            capability.clone(),
+            base_url,
+            configs,
+            Arc::new(move |context, _, org, _| {
+                context.with_extension(Arc::new(KnowledgeRuntimeExt(Arc::new(Runtime {
+                    calls: calls.clone(),
+                    org,
+                }))))
+            }),
+        );
+        // Its prompt comes with the session's config on v1; the files it
+        // names need the session's file tools.
+        let definition = &mut service.definition.capability;
+        definition.system_prompt = Some(KNOWLEDGE_PROMPT.to_string());
+        definition.dependencies = capability
+            .dependencies()
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        service
     }
 }
 
@@ -478,11 +615,17 @@ pub mod slack {
 ///   subagents spent, for `get_session_info`, priced here) and `scripts`
 ///   (its agent's saved scripts), which act for no one and need no
 ///   `platform`, and `save_script`, which saves as the token's person and
-///   turn under the agent's own checks (`data_plane::agent_scripts`).
+///   turn under the agent's own checks (`data_plane::agent_scripts`), and
+///   `subagent_sandbox`, which records a child the shard is about to start
+///   and answers its pinned sandbox (`data_plane::subagents::sandbox`), and
+///   `knowledge`, a search or browse for the shell's `knowledge` builtin,
+///   and `authorize_session_creation`, whether the token's person may start
+///   a detached peer of the session (`data_plane::subagents`).
 pub mod platform {
     use super::*;
     use crate::domains::data_plane::calls::{
-        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, PLATFORM_COMMAND, SESSION_SPEND,
+        AGENT_SCRIPT_SAVE, AGENT_SCRIPTS, KNOWLEDGE, PLATFORM_COMMAND, SESSION_CREATION,
+        SESSION_SPEND, SUBAGENT_SANDBOX,
     };
     use everruns_contracts::runtime::capabilities::injected::SessionActor;
     use everruns_contracts::tools::ToolExecutionResult;
@@ -494,13 +637,21 @@ pub mod platform {
     /// The platform commands, which act as the turn's person.
     const OPERATIONS: [&str; 4] = ["discover", "query", "execute", "run"];
     /// The session's own answers (see the module's decisions).
-    const SESSION_OPERATIONS: [&str; 3] = ["spend", "scripts", "save_script"];
+    const SESSION_OPERATIONS: [&str; 6] = [
+        "spend",
+        "scripts",
+        "save_script",
+        "subagent_sandbox",
+        "knowledge",
+        "authorize_session_creation",
+    ];
 
     struct Command {
         calls: Calls,
         org: OrgId,
         session: SessionId,
         actor: Option<SessionActor>,
+        turn: Option<String>,
     }
 
     impl Command {
@@ -520,6 +671,50 @@ pub mod platform {
                     }),
                 ),
                 "scripts" => (AGENT_SCRIPTS, serde_json::json!({ "session_id": session })),
+                // The shell's `knowledge` builtin: a search or a browse of
+                // the session's knowledge, as the Knowledge tools ask it.
+                // Automatic context stays off on a data plane (`knowledge`).
+                "knowledge" => {
+                    let operation = arguments["operation"].as_str().unwrap_or_default();
+                    if !matches!(operation, "search" | "files") {
+                        return None;
+                    }
+                    (
+                        KNOWLEDGE,
+                        serde_json::json!({
+                            "session_id": session,
+                            "operation": operation,
+                            "query": arguments.get("query").cloned().unwrap_or(Value::Null),
+                            "catalog": arguments.get("catalog").cloned().unwrap_or(Value::Null),
+                        }),
+                    )
+                }
+                // A child of this session, about to start on a shard.
+                "subagent_sandbox" => {
+                    let mut params = serde_json::json!({ "session_id": session });
+                    for key in [
+                        "child_id",
+                        "agent_id",
+                        "harness_id",
+                        "title",
+                        "locale",
+                        "detached",
+                    ] {
+                        params[key] = arguments.get(key).cloned().unwrap_or(Value::Null);
+                    }
+                    (SUBAGENT_SANDBOX, params)
+                }
+                // May the session start a detached peer: decided for the
+                // token's person and turn, never for anyone the shard names.
+                "authorize_session_creation" => {
+                    let mut params = serde_json::json!({
+                        "session_id": session,
+                        "acting_user": Value::Null,
+                        "input_message_id": Value::Null,
+                    });
+                    bind_turn(&mut params, self.actor.as_ref(), self.turn.as_deref());
+                    (SESSION_CREATION, params)
+                }
                 "save_script" => {
                     let mut params = serde_json::json!({
                         "session_id": session,
@@ -529,12 +724,7 @@ pub mod platform {
                     for key in ["name", "description", "input_schema", "body"] {
                         params[key] = arguments.get(key).cloned().unwrap_or(Value::Null);
                     }
-                    if let Some(actor) = &self.actor {
-                        params["acting_user"] = Value::String(actor.sub.clone());
-                        if let Some(turn) = &actor.turn {
-                            params["input_message_id"] = Value::String(turn.clone());
-                        }
-                    }
+                    bind_turn(&mut params, self.actor.as_ref(), self.turn.as_deref());
                     (AGENT_SCRIPT_SAVE, params)
                 }
                 _ => return None,
@@ -657,6 +847,7 @@ pub mod platform {
                 org: HostedService::org(session)?,
                 session: SessionId::from_uuid(session.session_id),
                 actor: session.claims.act.clone(),
+                turn: session.claims.turn().map(str::to_owned),
             })])
         }
 
@@ -971,6 +1162,7 @@ pub mod credentials {
         org: OrgId,
         session: SessionId,
         actor: Option<SessionActor>,
+        turn: Option<String>,
     }
 
     fn text(answer: Value) -> ToolExecutionResult {
@@ -1010,12 +1202,7 @@ pub mod credentials {
             params["session_id"] = Value::String(self.session.to_string());
             params["acting_user"] = Value::Null;
             params["input_message_id"] = Value::Null;
-            if let Some(actor) = &self.actor {
-                params["acting_user"] = Value::String(actor.sub.clone());
-                if let Some(turn) = &actor.turn {
-                    params["input_message_id"] = Value::String(turn.clone());
-                }
-            }
+            bind_turn(&mut params, self.actor.as_ref(), self.turn.as_deref());
             match self.calls.answer(self.org, call, params).await {
                 Ok(Answer::Value(value)) => text(serde_json::json!({ "ok": value })),
                 Ok(Answer::Error { kind, message }) => {
@@ -1067,6 +1254,7 @@ pub mod credentials {
                 org: HostedService::org(session)?,
                 session: SessionId::from_uuid(session.session_id),
                 actor: session.claims.act.clone(),
+                turn: session.claims.turn().map(str::to_owned),
             })])
         }
 

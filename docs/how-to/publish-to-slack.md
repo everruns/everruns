@@ -63,6 +63,14 @@ sends with `send_message`. See [Explicit communication](/features/explicit-commu
 Response policy controls whether that turn starts. Select **All messages** to have the agent
 answer everything it sees.
 
+## Edit a message
+
+Editing a Slack message sends the revised text to the agent in the same conversation,
+subject to the channel's response policy. If the agent is running, the edit steers it;
+otherwise it starts a new turn. The agent sees the revision as a correction to the earlier
+message. Editing does not undo actions the agent already completed. Link previews and
+other display-only updates do not trigger a turn.
+
 ## Publish and Connect
 
 Your organization must have a Slack workspace connected in **Settings** > **Slack workspaces** first; an administrator does this once. See [Connect a Slack Workspace](/capabilities/slack/#connect-a-slack-workspace).

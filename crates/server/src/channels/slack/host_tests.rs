@@ -744,3 +744,91 @@ async fn a_slack_reaction_reaches_the_message_it_is_on() {
     assert_eq!(events[0].data["source"], "slack");
     assert_eq!(events[1].event_type, "message.reaction.removed");
 }
+
+// Edits are new inputs in the original conversation, with their own retry key.
+#[tokio::test]
+async fn edited_slack_messages_continue_the_session_and_deduplicate_each_revision() {
+    let slack = Slack::new(slack_config(SessionBinding::Thread)).await;
+    let first = session_of(&slack.send(message("C1", "1.0", None)).await.unwrap());
+    let edit = |id: &str, text: &str| {
+        json!({
+            "type": "event_callback", "event_id": id, "team_id": "T1",
+            "event": {"type": "message", "subtype": "message_changed", "channel": "C1",
+                "message": {"type": "message", "user": "U1", "ts": "1.0", "text": text},
+                "previous_message": {"type": "message", "user": "U1", "ts": "1.0", "text": "Plan my trip"}}
+        })
+    };
+    let changed = edit("EvEdit1", "Actually, book a train");
+    assert_eq!(
+        session_of(&slack.send(changed.clone()).await.unwrap()),
+        first
+    );
+    let input = slack
+        .db
+        .latest_input_message_event_since(first.parse().unwrap(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(input.data["message"]["metadata"]["slack_edited"], true);
+    assert!(input.data.to_string().contains("Actually, book a train"));
+    assert_eq!(slack.send(changed).await.unwrap().body["duplicate"], true);
+    assert_eq!(
+        session_of(
+            &slack
+                .send(edit("EvEdit2", "Take the evening train"))
+                .await
+                .unwrap()
+        ),
+        first
+    );
+    assert_eq!(slack.bindings().await, 1);
+
+    let mut bot = edit("EvBot", "A bot's edit");
+    bot["event"]["message"]["bot_id"] = json!("B1");
+    slack.send(bot).await.unwrap();
+    let input = slack
+        .db
+        .latest_input_message_event_since(first.parse().unwrap(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!input.data.to_string().contains("A bot's edit"));
+}
+
+#[tokio::test]
+async fn slack_display_updates_do_not_start_a_session() {
+    let slack = Slack::new(slack_config(SessionBinding::Thread)).await;
+    slack.send(json!({
+        "type": "event_callback", "event_id": "EvUnfurl", "team_id": "T1",
+        "event": {"type": "message", "subtype": "message_changed", "channel": "C1",
+            "message": {"type": "message", "user": "U1", "ts": "1.0", "text": "https://example.com",
+                "attachments": [{"text": "Link preview"}]},
+            "previous_message": {"type": "message", "user": "U1", "ts": "1.0", "text": "https://example.com"}}
+    })).await.unwrap();
+    assert_eq!(slack.bindings().await, 0);
+    assert!(slack.runner.started.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_thread_reply_edit_keeps_its_original_routing_and_timestamp() {
+    let slack = Slack::new(slack_config(SessionBinding::Thread)).await;
+    let session = session_of(&slack.send(message("C1", "1.0", None)).await.unwrap());
+    slack.send(message("C1", "2.0", Some("1.0"))).await.unwrap();
+    let response = slack.send(json!({
+        "type": "event_callback", "event_id": "EvReplyEdit", "team_id": "T1",
+        "event": {"type": "message", "subtype": "message_changed", "channel": "C1", "ts": "3.0",
+            "message": {"type": "message", "user": "U1", "ts": "2.0", "thread_ts": "1.0", "text": "New instruction"}}
+    })).await.unwrap();
+    assert_eq!(session_of(&response), session);
+    let input = slack
+        .db
+        .latest_input_message_event_since(session.parse().unwrap(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    let metadata = &input.data["message"]["metadata"];
+    assert_eq!(metadata["slack_ts"], "2.0");
+    assert_eq!(metadata["slack_thread_ts"], "1.0");
+    assert_eq!(metadata["slack_edited"], true);
+    assert_eq!(slack.bindings().await, 1);
+}

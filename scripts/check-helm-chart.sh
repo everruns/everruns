@@ -60,7 +60,7 @@ one="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adm
 grep -q 'type: Recreate' <<<"$one" || fail "a single server must be replaced with Recreate"
 if grep -q 'kind: NetworkPolicy' <<<"$one"; then fail "network policies render when off"; fi
 
-echo "==> data plane v2 by default, v1 one setting away"
+echo "==> data plane v2 always runs"
 grep -q 'name: check-everruns-agentd$' <<<"$one" || fail "v2 is the default but no shard renders"
 grep -q 'EVERRUNS_DEFAULT_DATA_PLANE_URL, value: "http://check-everruns-agentd-gateway:7000"' <<<"$one" \
   || fail "the server does not reach the shard through the gateway Service over its ready nodes"
@@ -72,15 +72,10 @@ grep -q 'reverse_proxy check-everruns-edge:7100 check-everruns-server:9000' <<<"
   || fail "the proxy does not send session calls to the edge router"
 grep -q 'AGENTD_STORE, value: "file:///store"' <<<"$one" || fail "without S3 the shards do not share a store volume"
 grep -q 'AGENTD_STORE, value: "s3://files/shards"' <<<"$out" || fail "with S3 the shards do not keep history there"
-v1="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
-  --set dataPlane.version=v1)"
-if grep -q 'everruns-agentd' <<<"$v1"; then fail "v1 renders the data plane"; fi
-if grep -q 'check-everruns-edge' <<<"$v1"; then fail "v1 routes to an edge router that does not run"; fi
-grep -q 'EVERRUNS_DATA_PLANE, value: "v1"' <<<"$v1" || fail "v1 does not tell the server"
-kept="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
-  --set dataPlane.version=v1 --set dataPlane.keepRunning=true)"
-grep -q 'name: check-everruns-agentd$' <<<"$kept" || fail "keepRunning does not keep the shard"
-if grep -q 'EVERRUNS_DEFAULT_DATA_PLANE_URL' <<<"$kept"; then fail "v1 still places new organizations on v2"; fi
+old_v2="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
+  --set dataPlane.version=v2)"
+grep -q 'name: check-everruns-agentd$' <<<"$old_v2" || fail "a release that recorded dataPlane.version=v2 no longer upgrades"
+grep -q 'EVERRUNS_DATA_PLANE, value: v2' <<<"$one" || fail "the server is not told new organizations go to v2"
 three="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
   --set dataPlane.shard.nodes=3)"
 grep -q 'check-everruns-agentd-2.check-everruns-agentd:7000' <<<"$three" || fail "three nodes are not in the topology"
@@ -89,14 +84,8 @@ echo "==> Ingress defaults to direct routing"
 direct=(--set postgresql.enabled=true --set auth.adminEmail=admin@example.com
   --set ingress.enabled=true --set ingress.host=everruns.example.com --set networkPolicy.enabled=true
   --set 'networkPolicy.ingressFrom[0].namespaceSelector.matchLabels.kubernetes\.io/metadata\.name=ingress-system')
-for mode in v1 v2 keepRunning; do
-  data_plane=(--set "dataPlane.version=$mode")
-  if [[ "$mode" == keepRunning ]]; then
-    data_plane=(--set dataPlane.version=v1 --set dataPlane.keepRunning=true)
-  fi
-  helm template check "$CHART" "${direct[@]}" "${data_plane[@]}" | python3 -c '
+helm template check "$CHART" "${direct[@]}" | python3 -c '
 import re, sys
-mode = sys.argv[1]
 docs = sys.stdin.read().split("\n---")
 assert not any("component: proxy\n" in doc for doc in docs), "Caddy still renders"
 assert not any("name: check-everruns-proxy\n" in doc for doc in docs), "Caddy ConfigMap still renders"
@@ -109,8 +98,7 @@ routes = dict((path, (path_type, service)) for path, path_type, service in re.fi
 expected = {"/": ("Prefix", "ui")}
 expected.update({path: ("Prefix", "server") for path in ("/api", "/oauth", "/.well-known", "/api-doc")})
 expected.update({path: ("Exact", "server") for path in ("/mcp", "/health", "/llms.txt", "/auth.md", "/robots.txt", "/sitemap.xml")})
-if mode != "v1":
-    expected.update({prefix + route: ("Prefix", "edge") for prefix in ("/api/v1/platform/", "/api/v1/") for route in ("sessions", "commands", "workspaces")})
+expected.update({prefix + route: ("Prefix", "edge") for prefix in ("/api/v1/platform/", "/api/v1/") for route in ("sessions", "commands", "workspaces")})
 assert routes == expected, routes
 for service in {backend for _, backend in expected.values()}:
     name = f"check-everruns-{service}"
@@ -119,8 +107,7 @@ for service in {backend for _, backend in expected.values()}:
     assert "kubernetes.io/metadata.name: ingress-system" in policy, name
 ui, = (doc for doc in docs if "\nkind: Deployment\n" in doc and "component: ui\n" in doc)
 assert "UI_HOMEPAGE_MARKDOWN_URL" in ui
-' "$mode"
-done
+'
 if grep -q 'UI_HOMEPAGE_MARKDOWN_URL' <<<"$one"; then fail "the UI takes over discovery with Caddy enabled"; fi
 legacy="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
   --set ingress.enabled=true --set proxy.enabled=true)"
@@ -178,8 +165,8 @@ refuses "must be proxy, direct or none" --set postgresql.enabled=true --set auth
 refuses "must differ from the release namespace" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
   --set sandboxes.kubernetes.enabled=true --set sandboxes.kubernetes.egress=none --set sandboxes.kubernetes.namespace=default
 refuses "needs storage.s3.bucket" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com --set storage.s3.enabled=true
-refuses "must be v1 or v2" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
-  --set dataPlane.version=v3
+refuses "installs run data plane v2 only" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
+  --set dataPlane.version=v1
 refuses "must be 1, 3 or 5" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
   --set dataPlane.shard.nodes=2
 refuses "needs ingress.enabled=true" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
@@ -205,6 +192,20 @@ grep -q 'args: \["serve"' <<<"$out" || fail "agentd chart does not run serve"
 grep -q 'value: /etc/agentd/client-ca/ca.crt' <<<"$out" || fail "agentd chart drops the client CA"
 helm template check "$AGENTD" --set apiKeys.existingSecret=keys >/dev/null
 if helm template check "$AGENTD" >/dev/null 2>&1; then fail "agentd chart renders with no credentials"; fi
+ha=(--set ha.enabled=true --set dpKey.existingSecret=dp --set storeEnvSecret=s3)
+out="$(helm template check "$AGENTD" "${key[@]}" "${ha[@]}" --set store=s3://bucket/agentd)"
+grep -q 'args: \["node", "--shard", "0"' <<<"$out" || fail "agentd HA renders no shard"
+grep -q 'args: \["gateway", "--install"' <<<"$out" || fail "agentd HA renders no gateway"
+grep -q 'check-agentd-shard-2.check-agentd-shard.default.svc.cluster.local:7000' <<<"$out" \
+  || fail "agentd HA topology misses the third node"
+grep -q 'args: \["serve"' <<<"$out" && fail "agentd HA still renders serve"
+grep -q 'app.kubernetes.io/component: gateway' <<<"$out" || fail "agentd HA Service does not pick gateways"
+for missing in "--set store=" "--set store=file:///data" "--set dpKey.existingSecret="; do
+  # shellcheck disable=SC2086
+  if helm template check "$AGENTD" "${key[@]}" "${ha[@]}" --set store=s3://b/a $missing >/dev/null 2>&1; then
+    fail "agentd HA renders with $missing"
+  fi
+done
 helm package "$AGENTD" --version 1.2.3 --app-version 1.2.3 -d "$tmp" >/dev/null
 helm template check "$tmp/agentd-1.2.3.tgz" "${key[@]}" | grep -q "ghcr.io/everruns/agentd:v1.2.3" \
   || fail "packaged agentd chart does not use the v1.2.3 image"

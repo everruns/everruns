@@ -43,6 +43,7 @@ use crate::engine::{
 use everruns_contracts::durable_retry;
 use everruns_contracts::reasoning::{ReasoningContentPart, ReasoningText};
 
+mod active_workers;
 mod background_call;
 mod builder;
 mod causal;
@@ -62,8 +63,11 @@ mod partial_recovery;
 mod phase;
 mod provider_managed_compaction;
 mod reasoning_updates;
+mod request_config;
 mod request_controls;
+mod request_messages;
 mod restore_history;
+pub(super) mod send_reminder;
 mod stream_state;
 mod summary_outcome;
 mod tool_changes;
@@ -84,7 +88,7 @@ use observability::capability_usage_snapshot_records;
 pub use observability::capability_usage_snapshot_records as capability_usage_records;
 use observability::emit_capability_usage_snapshot;
 use output_hooks::{client_visible_guardrail_text, collect_output_hooks};
-use request_controls::resolve_request_controls;
+use request_controls::controls_for_model;
 use stream_state::{
     StreamReplayState, StreamTermination, advances_stall_deadline, append_guarded_thinking_delta,
     batch_due, inspect_guarded_reasoning_item, merge_retry_metadata,
@@ -151,6 +155,8 @@ pub struct ReasonAtom {
     schedule_store: Option<Arc<dyn crate::engine::session_services::SessionScheduleStore>>,
     /// Optional durable store for replacement context checkpoints.
     compaction_checkpoint_store: Option<Arc<dyn crate::engine::CompactionCheckpointStore>>,
+    /// Existing durable registry used to rebuild current worker identity.
+    session_task_registry: Option<Arc<dyn crate::engine::session_task::SessionTaskRegistry>>,
     /// Durable re-attach journal and turn-cancel signal for background calls.
     background_call: everruns_contracts::background_call::BackgroundCallContext,
 }
@@ -173,18 +179,8 @@ impl ReasonAtom {
         prior: partial_recovery::PriorStream,
     ) -> Result<ReasonResult> {
         let prior_usage = assembled.cumulative_usage();
-        // Transport demand is resolved from host/session defaults and the
-        // triggering input, never inferred from whether an SSE socket is open.
-        let output_streaming = assembled
-            .messages
-            .iter()
-            .find(|message| message.id == context.input_message_id)
-            .and_then(|message| message.controls.as_ref())
-            .and_then(|controls| controls.hints.as_ref())
-            .and_then(|hints| hints.get("output_streaming"))
-            .and_then(serde_json::Value::as_bool)
-            .or(assembled.snapshot.output_streaming)
-            .unwrap_or(!assembled.turn_agent.communication.is_explicit());
+        let output_streaming =
+            request_controls::output_streaming(&assembled, context.input_message_id);
         let mut messages = transcript::order_native_results(assembled.messages);
         let mut message_source_sequence = assembled.message_source_sequence;
         let assembled_message_floor = assembled.message_floor;
@@ -201,8 +197,16 @@ impl ReasonAtom {
         let compaction_policy = assembled.compaction_policy;
         let resolved_capability_configs = assembled.resolved_capability_configs;
         let truncation_gate = truncation_gate::Gate::new(&resolved_capability_configs, &messages);
+        let reminder = send_reminder::Gate::new(&messages);
         let mut reduction_telemetry = assembled.reduction_telemetry;
-        let turn_agent = assembled.turn_agent;
+        let mut turn_agent = assembled.turn_agent;
+        if let Some(registry) = self.session_task_registry.as_deref() {
+            turn_agent
+                .system_prompt
+                .push_str(&active_workers::load(registry, session_id).await?);
+        }
+        let base_llm_config =
+            crate::engine::llm_conversions::llm_call_config_from_agent(&turn_agent);
         let embedder_metadata = assembled.embedder_metadata;
 
         emit_capability_usage_snapshot(
@@ -319,6 +323,7 @@ impl ReasonAtom {
                     provider: model_with_provider.provider_type.as_str(),
                     provider_id: model_with_provider.provider.as_str(),
                     model: &model_with_provider.model,
+                    source_config: &base_llm_config,
                     reason: crate::events::CompactionReason::ProactiveBudget,
                     source_sequence,
                     budget,
@@ -365,11 +370,10 @@ impl ReasonAtom {
             stateful_response_continuation = false;
         }
 
-        let controls = resolve_request_controls(
+        let controls = controls_for_model(
             &messages,
             self.reasoning_effort_handle.as_ref(),
-            &model_with_provider.provider_type,
-            &model_with_provider.model,
+            &model_with_provider,
         );
         let reasoning_effort = controls.reasoning_effort;
         let speed = controls.speed;
@@ -465,7 +469,8 @@ impl ReasonAtom {
                         )
                     }),
             );
-        context_messages = truncation_gate::insert_notes(context_messages);
+        context_messages =
+            send_reminder::insert_notes(truncation_gate::insert_notes(context_messages));
 
         // 9c. Dynamic facts after each answered input, then the turn-limit notice (see `facts`).
         let render_facts = |at| {
@@ -488,88 +493,42 @@ impl ReasonAtom {
         let context_updates =
             context_updates::apply(&mut context_messages, &turn_agent, volatile_suffix_len);
 
-        // 10. Resolve images from image_file references (if any)
-        //
-        // Image resolution converts image_file content parts (which only contain UUIDs)
-        // into actual base64-encoded image data that can be sent to LLMs.
-        let resolved_images = self.resolve_images(&context_messages).await;
-        let resolved_files = self.resolve_files(&context_messages).await;
-
-        // 11. Build LLM messages
-        let (mut llm_messages, mut input_wire) = (Vec::new(), None);
-
-        let has_system_prompt = !turn_agent.system_prompt.is_empty();
-        if has_system_prompt {
-            llm_messages.push(Message::text(
-                MessageRole::System,
-                turn_agent.system_prompt.clone(),
-            ));
-        }
-
-        // Build messages for llm.generation event (includes system message)
-        let messages_for_event: Vec<RuntimeMessage> = if has_system_prompt {
-            std::iter::once(RuntimeMessage::system(&turn_agent.system_prompt))
-                .chain(context_messages.iter().cloned())
-                .collect()
-        } else {
-            context_messages.clone()
-        };
-
-        // Add conversation messages with resolved images.
-        // For user messages with an external_actor, prefix the first text part
-        // with the actor's display label so the LLM knows who is speaking.
-        // Skip error placeholder messages from prior failed turns — they add
-        // no conversational value and inflate the request.
-        let mut stripped_error_count = 0u32;
-        for msg in &context_messages {
-            if is_error_placeholder_message(msg) {
-                stripped_error_count += 1;
-                continue;
-            }
-            let mut llm_msg =
-                crate::engine::llm_conversions::llm_message_from_message_with_attachments(
-                    msg,
-                    &resolved_images,
-                    &resolved_files,
-                );
-            llm_msg.configuration_update = reasoning_replay
-                .as_ref()
-                .and_then(|replay| replay.transitions.get(&msg.id).copied());
-            llm_msg.tool_changes = tool_changes.transitions.get(&msg.id).cloned();
-            transcript::prepare_replay(&mut llm_msg, msg, &model_with_provider);
-            facts::mark_turn_scoped(&mut llm_msg, msg, supports_clear_at);
-            if msg.id == context.input_message_id {
-                input_wire = Some(llm_msg.clone());
-            }
-            llm_messages.push(llm_msg);
-        }
-        if stripped_error_count > 0 {
-            tracing::info!(
-                session_id = %session_id,
-                stripped_error_count,
-                "ReasonAtom: stripped error placeholder messages from LLM input"
-            );
-        }
-
-        // Context reducers operate on prompt-facing copies and may select only
-        // one side of a tool exchange at a window boundary. Stateless requests
-        // must be self-contained; stateful Responses requests may retain
-        // result-only deltas whose calls live behind `previous_response_id`.
-        llm_messages =
-            crate::engine::tool_call_integrity::retain_complete_llm_tool_exchanges_for_request(
-                llm_messages,
-                stateful_response_continuation
+        // Materialize the current input before any request-local reduction.
+        let request_messages::Prepared {
+            llm_messages,
+            input_wire,
+            has_system_prompt,
+            messages_for_event,
+        } = request_messages::prepare(
+            self,
+            request_messages::View {
+                context,
+                history: &context_messages,
+                system_prompt: &turn_agent.system_prompt,
+                model: &model_with_provider,
+                reasoning: reasoning_replay.as_ref(),
+                tools: &tool_changes,
+                external_results: stateful_response_continuation
                     || restored_checkpoint.as_ref().is_some_and(|c| {
                         matches!(
                             c.payload,
                             crate::CompactionCheckpointPayload::ProviderOpaque { .. }
                         )
                     }),
-            );
+                supports_clear_at,
+            },
+        )
+        .await;
 
         // 12. Build LLM call config with reasoning effort and metadata
-        let mut llm_config_builder =
-            crate::engine::llm_conversions::llm_call_config_builder_from_agent(&turn_agent);
+        let mut llm_config_builder = request_config::builder(
+            base_llm_config,
+            &embedder_metadata,
+            session_id,
+            harness_id,
+            org_id,
+            context,
+        );
         if let Some(effort) = reasoning_effort {
             llm_config_builder = llm_config_builder.reasoning_effort(effort);
         }
@@ -580,19 +539,6 @@ impl ReasonAtom {
             llm_config_builder = llm_config_builder.verbosity(verbosity);
         }
 
-        // Inject embedder metadata first; system keys added below take precedence
-        for (k, v) in &embedder_metadata {
-            llm_config_builder = llm_config_builder.with_metadata(k, v.clone());
-        }
-
-        // Correlation ids, stamped after embedder metadata (RESERVED_COMPLETION_METADATA_KEYS)
-        // TypedId::to_string() produces prefixed format (e.g., "session_abc123")
-        llm_config_builder = llm_config_builder
-            .with_metadata("session_id", session_id.to_string())
-            .with_metadata("harness_id", harness_id.to_string())
-            .with_metadata("turn_id", context.turn_id.to_string())
-            .with_metadata("exec_id", context.exec_id.to_string())
-            .with_metadata("org_id", format!("org_{:032x}", org_id));
         if let Some(agent_id) = agent_id {
             llm_config_builder = llm_config_builder.with_metadata("agent_id", agent_id.to_string());
         }
@@ -729,7 +675,7 @@ impl ReasonAtom {
 
         let thinking_enabled = reasoning_effort.is_some();
         if thinking_enabled {
-            tracing::info!(
+            tracing::debug!(
                 session_id = %session_id,
                 turn_id = %context.turn_id,
                 "ReasonAtom: emitting reason.thinking.started event"
@@ -752,7 +698,7 @@ impl ReasonAtom {
                     "ReasonAtom: failed to emit reason.thinking.started event"
                 );
             } else {
-                tracing::info!(
+                tracing::debug!(
                     session_id = %session_id,
                     "ReasonAtom: reason.thinking.started event emitted successfully"
                 );
@@ -822,6 +768,26 @@ impl ReasonAtom {
         }
 
         keep_input(&mut llm_messages_for_call, input_wire.as_ref(), &llm_config);
+        if let Some(policy) = compaction_policy.as_deref() {
+            let projection = chat_driver.tool_request_projection(
+                &crate::engine::ProviderEndpoint::default(),
+                &llm_messages_for_call,
+                &llm_config,
+            );
+            failed_generation
+                .result(
+                    compaction::check_fixed_input(
+                        policy,
+                        &llm_messages_for_call,
+                        &llm_config,
+                        input_wire.as_ref(),
+                        projection,
+                        model_with_provider.context_window(),
+                    ),
+                    &RetryMetadata::default(),
+                )
+                .await?;
+        }
         // 14. Process stream, batching output.message.delta every 100ms.
         const DELTA_BATCH_INTERVAL_MS: u64 = 100;
         let has_provider_executed_tools =
@@ -942,6 +908,24 @@ impl ReasonAtom {
                         compaction_info = outcome.generation_info;
                     }
                     keep_input(&mut llm_messages_for_call, input_wire.as_ref(), &llm_config);
+                    let projection = chat_driver.tool_request_projection(
+                        &crate::engine::ProviderEndpoint::default(),
+                        &llm_messages_for_call,
+                        &llm_config,
+                    );
+                    failed_generation
+                        .result(
+                            compaction::check_fixed_input(
+                                policy,
+                                &llm_messages_for_call,
+                                &llm_config,
+                                input_wire.as_ref(),
+                                projection,
+                                model_with_provider.context_window(),
+                            ),
+                            &stream_retry_metadata,
+                        )
+                        .await?;
                     let stream = chat_driver
                         .chat_completion_stream(
                             &crate::engine::ProviderEndpoint::default(),
@@ -1177,7 +1161,7 @@ impl ReasonAtom {
                         if time_to_first_token_ms.is_none() && !llm_config.prefer_non_streaming {
                             let ttft = llm_start.elapsed().as_millis() as u64;
                             time_to_first_token_ms = Some(ttft);
-                            tracing::info!(
+                            tracing::debug!(
                                 session_id = %session_id,
                                 time_to_first_token_ms = ttft,
                                 "ReasonAtom: received first token from LLM"
@@ -1921,6 +1905,8 @@ impl ReasonAtom {
             response_id.as_deref(),
         );
         truncation.stamp(&mut metadata);
+        let send_reminder =
+            reminder.due(explicit_communication, &finalized_tool_calls, &mut metadata);
         if had_tool_baseline && llm_config.tool_baseline.is_none() {
             tool_changes.restart_epoch(&llm_config.tools, &turn_agent.system_prompt);
         }
@@ -2039,10 +2025,11 @@ impl ReasonAtom {
             usage,
             output_message_id: Some(output_message_id),
             time_to_first_token_ms,
-            // A retry must not chain onto a response that ended mid-call.
-            response_id: response_id.filter(|_| !truncation.retries()),
+            // A retry must not chain onto a cut-off response or skip the reminder note.
+            response_id: response_id.filter(|_| !truncation.retries() && !send_reminder),
             finish_reason,
             truncation_retry: truncation.retries(),
+            send_reminder,
             locale: resolved_locale,
             network_access: turn_agent.network_access.clone(),
             parallel_tool_calls: turn_agent.parallel_tool_calls,

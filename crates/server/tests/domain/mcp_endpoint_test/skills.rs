@@ -148,7 +148,7 @@ async fn public_skills_round_trip_with_complete_verified_manifests() {
                     .split_once("\n---")
                     .unwrap()
                     .0;
-                let parsed: Value = serde_yaml::from_str(frontmatter).unwrap();
+                let parsed: Value = serde_saphyr::from_str(frontmatter).unwrap();
                 assert_eq!(parsed, skill["frontmatter"]);
             }
         }

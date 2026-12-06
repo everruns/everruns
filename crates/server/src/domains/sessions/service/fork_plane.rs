@@ -2,7 +2,8 @@
 //!
 //! Decisions:
 //! - The parent's history is in its shard, so the fork reads it from there
-//!   (the `log` read) and seeds the child, which runs on the same org's
+//!   (its messages and turn ends only, a byte-bounded page at a time: the
+//!   whole log of a long session is hundreds of MB) and seeds the child, which runs on the same org's
 //!   data plane, with the conversation up to the cut: the people's and the
 //!   agent's messages with their text and media. Tool calls and their
 //!   results stay behind: a seeded call without its result would be
@@ -16,9 +17,9 @@
 //! - Branching from a message stops where v1 stops: at the end of the turn
 //!   the message started, or at the message itself.
 
+use everruns_contracts::dataplane::SessionEventRow;
 use everruns_contracts::session_commands;
 use everruns_contracts::typed_id::SessionId;
-use everruns_core::events::Event;
 use everruns_core::message::RuntimeMessage;
 
 use crate::domains::data_plane::ControlPlane;
@@ -37,23 +38,35 @@ pub(crate) async fn plane_of(
     SessionPlane::with(&ControlPlane::from_env(db.clone()), org_id, session).await
 }
 
-fn message_id(event: &Event) -> Option<String> {
-    let data = serde_json::to_value(&event.data).ok()?;
-    data["message"]["id"].as_str().map(str::to_owned)
+/// The parent's messages and turn ends, in sequence order: all a fork
+/// reads, a byte-bounded page at a time.
+async fn fork_rows(parent: &SessionPlane) -> anyhow::Result<Vec<SessionEventRow>> {
+    let types: Vec<&str> = MESSAGES.iter().chain(TURN_ENDS).copied().collect();
+    let mut rows = Vec::new();
+    let mut from = 1;
+    loop {
+        let page = parent.events_page(from, i32::MAX, &types, None).await?;
+        let next = page.events.last().map(|r| r.sequence.saturating_add(1));
+        rows.extend(page.events);
+        match next {
+            Some(next) if page.more && next > from => from = next,
+            _ => return Ok(rows),
+        }
+    }
 }
 
 /// Where a fork from `message_id` stops in `events` (sequence order).
-pub(crate) fn cut_sequence(events: &[Event], message_id_wanted: &str) -> Option<i32> {
+pub(crate) fn cut_sequence(events: &[SessionEventRow], message_id_wanted: &str) -> Option<i32> {
     let at = events.iter().find(|e| {
         MESSAGES.contains(&e.event_type.as_str())
-            && message_id(e).as_deref() == Some(message_id_wanted)
+            && e.data["message"]["id"].as_str() == Some(message_id_wanted)
     })?;
-    let from = at.sequence?;
+    let from = at.sequence;
     Some(
         events
             .iter()
             .filter(|e| TURN_ENDS.contains(&e.event_type.as_str()))
-            .filter_map(|e| e.sequence)
+            .map(|e| e.sequence)
             .find(|sequence| *sequence >= from)
             .unwrap_or(from),
     )
@@ -61,13 +74,12 @@ pub(crate) fn cut_sequence(events: &[Event], message_id_wanted: &str) -> Option<
 
 /// The conversation `events` hold up to `cut`: messages with their text
 /// and media only.
-pub(crate) fn conversation(events: &[Event], cut: Option<i32>) -> Vec<RuntimeMessage> {
+pub(crate) fn conversation(events: &[SessionEventRow], cut: Option<i32>) -> Vec<RuntimeMessage> {
     events
         .iter()
-        .filter(|e| cut.is_none_or(|cut| e.sequence.is_some_and(|s| s <= cut)))
+        .filter(|e| cut.is_none_or(|cut| e.sequence <= cut))
         .filter_map(|e| {
-            let data = serde_json::to_value(&e.data).ok()?;
-            crate::domains::data_plane::session_plane::conversation_message(&e.event_type, &data)
+            crate::domains::data_plane::session_plane::conversation_message(&e.event_type, &e.data)
         })
         .collect()
 }
@@ -77,7 +89,7 @@ pub(crate) async fn cut_on_plane(
     parent: &SessionPlane,
     message_id: &str,
 ) -> anyhow::Result<Option<i32>> {
-    Ok(cut_sequence(&parent.log().await?, message_id))
+    Ok(cut_sequence(&fork_rows(parent).await?, message_id))
 }
 
 /// Seed `child` with `parent`'s conversation up to `cut` and copy its
@@ -89,12 +101,17 @@ pub(crate) async fn seed_fork(
     child: SessionId,
     cut: Option<i32>,
 ) -> anyhow::Result<Option<i32>> {
-    let events = parent.log().await?;
-    let fork_sequence = events
-        .iter()
-        .filter_map(|e| e.sequence)
-        .filter(|s| cut.is_none_or(|cut| *s <= cut))
-        .max();
+    let events = fork_rows(parent).await?;
+    // The last event copied from: the cut (a message or turn end), or the
+    // parent's newest event.
+    let fork_sequence = match cut {
+        Some(cut) => Some(cut),
+        None => parent
+            .events(1, i32::MAX, &[], Some(1))
+            .await?
+            .last()
+            .map(|r| r.sequence),
+    };
     let messages = conversation(&events, cut);
     let Some(child_plane) = plane_of(db, org_id, child).await? else {
         anyhow::bail!("the fork {child} does not run on the data plane");
@@ -142,16 +159,26 @@ pub(crate) async fn seed_fork(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use everruns_core::events::Event;
     use everruns_core::events::{
         EventContext, InputMessageData, OutputMessageCompletedData, TurnCompletedData,
     };
     use everruns_core::message::ContentPart;
 
-    fn at(mut event: Event, sequence: i32) -> Event {
-        event.sequence = Some(sequence);
-        event
+    /// `event` at `sequence`, as the shard's `events` read serves it.
+    fn at(event: Event, sequence: i32) -> SessionEventRow {
+        let public = serde_json::to_value(event.clone().into_public()).unwrap();
+        SessionEventRow {
+            id: event.id.to_string(),
+            sequence,
+            event_type: event.event_type.clone(),
+            ts: event.ts,
+            context: public["context"].clone(),
+            data: public["data"].clone(),
+        }
     }
 
     #[test]

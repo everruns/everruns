@@ -312,7 +312,9 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
             &SessionTokenRequest {
                 session_id: fixture.session.uuid(),
                 capability_id: "injected:knowledge_base".into(),
-                audience: fixture.definition.server.url.clone(),
+                audience:
+                    everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+                        .into(),
             },
             Some(fixture.org.to_string()),
         )
@@ -333,7 +335,9 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
             &SessionTokenRequest {
                 session_id: fixture.session.uuid(),
                 capability_id: "injected:knowledge_base".into(),
-                audience: fixture.definition.server.url.clone(),
+                audience:
+                    everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+                        .into(),
             },
             Some(fixture.org.to_string()),
         )
@@ -365,6 +369,49 @@ async fn refuses_missing_foreign_and_misaddressed_tokens() {
         post(&fixture.router, "/v1/injected/poppy/mcp", Some(&good)).await,
         StatusCode::NOT_FOUND
     );
+}
+
+/// A token names the control plane, never an address: one naming this
+/// server's own URL, or any other, is refused.
+#[tokio::test]
+async fn only_tokens_naming_the_control_plane_are_answered() {
+    let fixture = fixture();
+    let path = "/v1/injected/knowledge_base/mcp";
+    let token = |audience: &str| {
+        fixture
+            .signer
+            .sign(
+                &SessionTokenRequest {
+                    session_id: fixture.session.uuid(),
+                    capability_id: "injected:knowledge_base".into(),
+                    audience: audience.into(),
+                },
+                Some(fixture.org.to_string()),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        post(
+            &fixture.router,
+            path,
+            Some(&token(
+                everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+            ))
+        )
+        .await,
+        StatusCode::OK
+    );
+    for audience in [
+        fixture.definition.server.url.clone(),
+        "https://public.example/api/v1/injected/knowledge_base/mcp".to_string(),
+        "https://evil.example/api/v1/injected/knowledge_base/mcp".to_string(),
+    ] {
+        assert_eq!(
+            post(&fixture.router, path, Some(&token(&audience))).await,
+            StatusCode::UNAUTHORIZED,
+            "{audience}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -399,13 +446,13 @@ async fn the_linked_data_planes_tokens_are_trusted_from_its_key_alone() {
     ));
     let verifier = super::linked_data_plane_verifier(&dp_key).unwrap();
     let capabilities = InjectedCapabilities::new(BASE_URL, Some(verifier)).register(service);
-    let url = capabilities.definitions().remove(0).server.url;
     let router = routes(Arc::new(capabilities), "/v1");
     let path = "/v1/injected/knowledge_base/mcp";
     let request = SessionTokenRequest {
         session_id: session.uuid(),
         capability_id: "injected:knowledge_base".into(),
-        audience: url,
+        audience: everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE
+            .into(),
     };
     // What a shard's executor signs with (`mcp.rs` in everruns-agentd).
     let executor =
@@ -659,13 +706,24 @@ struct Acting {
     signer: Arc<SessionTokenSigner>,
     org: OrgId,
     actor: Option<everruns_contracts::runtime::capabilities::injected::SessionActor>,
+    /// The turn when no person opened it.
+    turn: Option<String>,
 }
 
 #[async_trait]
 impl everruns_core::mcp::session_token::SessionTokenMinter for Acting {
     async fn mint(&self, request: &SessionTokenRequest) -> anyhow::Result<String> {
-        self.signer
-            .sign_as(request, Some(self.org.to_string()), self.actor.clone())
+        let turn = self
+            .actor
+            .as_ref()
+            .and_then(|actor| actor.turn.clone())
+            .or_else(|| self.turn.clone());
+        self.signer.sign_for_turn(
+            request,
+            Some(self.org.to_string()),
+            self.actor.clone(),
+            turn,
+        )
     }
 }
 
@@ -701,6 +759,7 @@ async fn platform_commands_run_as_the_person_who_opened_the_turn() {
                             turn: None,
                         }
                     }),
+                    turn: None,
                 }),
             )),
         )
@@ -789,6 +848,7 @@ async fn the_persons_mcp_servers_are_asked_for_as_the_tokens_person_and_turn() {
                     signer: signer.clone(),
                     org,
                     actor,
+                    turn: None,
                 }),
             )),
         )
@@ -916,7 +976,7 @@ async fn credentials_are_looked_up_as_the_tokens_person_and_turn_only() {
     let definition = capabilities.definitions().remove(0);
     assert_eq!(definition.name(), hosted::credentials::NAME);
     let router = routes(Arc::new(capabilities), "/v1");
-    let call = |actor: Option<SessionActor>, arguments: Value| {
+    let call = |actor: Option<SessionActor>, turn: Option<String>, arguments: Value| {
         let client = McpClient::new(
             Arc::new(RouterEgress {
                 router: router.clone(),
@@ -927,6 +987,7 @@ async fn credentials_are_looked_up_as_the_tokens_person_and_turn_only() {
                     signer: signer.clone(),
                     org,
                     actor,
+                    turn,
                 }),
             )),
         )
@@ -951,6 +1012,7 @@ async fn credentials_are_looked_up_as_the_tokens_person_and_turn_only() {
 
     let found = call(
         Some(person),
+        None,
         json!({ "call": "connection_token", "params": {
             "provider": "github",
             "session_id": SessionId::new().to_string(),
@@ -974,7 +1036,7 @@ async fn credentials_are_looked_up_as_the_tokens_person_and_turn_only() {
     }
 
     // No person: the agent's own; a refusal keeps its kind.
-    let refused = call(None, json!({ "call": "github_token", "params": {} })).await;
+    let refused = call(None, None, json!({ "call": "github_token", "params": {} })).await;
     assert_eq!(
         serde_json::from_str::<Value>(&text(&refused)).unwrap(),
         json!({ "error": { "kind": 3, "message": "no GitHub connection" } })
@@ -982,8 +1044,31 @@ async fn credentials_are_looked_up_as_the_tokens_person_and_turn_only() {
     assert!(runner.asked.lock()[1].1["acting_user"].is_null());
     assert!(runner.asked.lock()[1].1["input_message_id"].is_null());
 
+    // A turn no person opened (a channel message, a trigger) still names
+    // its invocation, which agent-acting grants resolve through, as a v1
+    // worker's lookups do; no person is named.
+    let unattended = uuid::Uuid::new_v4().to_string();
+    call(
+        None,
+        Some(unattended.clone()),
+        json!({ "call": "mcp_connection_token", "params": {
+            "server_prefix": "github", "provider": "mcp_oauth_x", "acts_as": "service",
+        } }),
+    )
+    .await;
+    {
+        let asked = runner.asked.lock();
+        let (name, params) = &asked[2];
+        assert_eq!(
+            *name,
+            crate::domains::data_plane::calls::MCP_CONNECTION_TOKEN
+        );
+        assert!(params["acting_user"].is_null());
+        assert_eq!(params["input_message_id"], unattended.as_str());
+    }
+
     // Only the credential lookups.
-    let other = call(None, json!({ "call": "knowledge", "params": {} })).await;
+    let other = call(None, None, json!({ "call": "knowledge", "params": {} })).await;
     assert!(other.is_error);
-    assert_eq!(runner.asked.lock().len(), 2);
+    assert_eq!(runner.asked.lock().len(), 3);
 }

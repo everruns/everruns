@@ -8,6 +8,7 @@ use super::*;
 /// `backends` with the shard's allowance as the turn's budget authority: the
 /// Engine's budget gate asks it before every provider call, and the shard
 /// reserves the call's maximum from the session's tenant (see `allowance`).
+/// Also the deployment's utility model, when one is configured.
 pub(super) fn with_allowance(
     inner: Arc<Inner>,
     session: SessionId,
@@ -16,7 +17,32 @@ pub(super) fn with_allowance(
     let checker: Arc<dyn everruns_contracts::runtime::tool_execution::BudgetChecker> =
         Arc::new(ShardBudget { inner, session });
     backends.extensions.authorities.budget = Some(Arc::new(move |_| Some(checker.clone())));
+    if backends.extensions.composition.utility_llm.is_none() {
+        backends.extensions.composition.utility_llm = utility_llm();
+    }
     backends
+}
+
+/// The deployment's utility model (`UTILITY_OPENROUTER_API_KEY` or
+/// `UTILITY_OPENAI_API_KEY`), read once.
+///
+/// Decision: an executor runs the same native capabilities as a v1 worker,
+/// so it takes the utility model from its environment as the worker does
+/// (`worker/src/platform.rs`): auto approval review, guardrail checks and
+/// titles need it, and without one auto review asks a person every time.
+/// It is the deployment's own key, not an org's, as on v1.
+fn utility_llm() -> Option<Arc<dyn everruns_core::UtilityLlmService>> {
+    static SERVICE: std::sync::OnceLock<Option<Arc<dyn everruns_core::UtilityLlmService>>> =
+        std::sync::OnceLock::new();
+    SERVICE
+        .get_or_init(|| {
+            use everruns::utility_llm::SystemUtilityLlmConfig;
+            match SystemUtilityLlmConfig::from_env() {
+                SystemUtilityLlmConfig::Disabled => None,
+                config => Some(config.into_service()),
+            }
+        })
+        .clone()
 }
 
 struct ShardBudget {
@@ -65,9 +91,8 @@ impl everruns_contracts::runtime::tool_execution::BudgetChecker for ShardBudget 
             };
             match self.inner.propose(self.session, command).await {
                 Ok(Response::Value { value }) => {
-                    if value["status"] == "exhausted" && self.expired_grant_pending_refresh().await
-                    {
-                        return self.wait_for_grant_refresh(value).await;
+                    if value[crate::allowance::AWAITING] == true {
+                        return self.wait_for_grant(value).await;
                     }
                     return serde_json::from_value(value).map_err(store_err);
                 }
@@ -82,77 +107,50 @@ impl everruns_contracts::runtime::tool_execution::BudgetChecker for ShardBudget 
 }
 
 impl ShardBudget {
-    /// A grant may expire between provider calls in one running turn. The
-    /// control loop asks for a replacement, so let that answer arrive before
-    /// treating the expired grant as an org budget limit.
-    async fn expired_grant_pending_refresh(&self) -> bool {
-        let Ok(shared) = self.inner.caught_up(self.session).await else {
-            return false;
-        };
-        let state = shared.state.read();
-        let Some(tenant) = state
-            .sessions
-            .get(&self.session)
-            .and_then(|s| s.tenant.as_deref())
-        else {
-            return false;
-        };
-        state
-            .allowances
-            .tenants
-            .get(tenant)
-            .is_some_and(|allowance| {
-                allowance.refused.is_none()
-                    && allowance
-                        .grants
-                        .values()
-                        .any(|grant| grant.spend_until_ms <= now_ms())
-            })
-    }
-
-    async fn wait_for_grant_refresh(
+    /// Wait for the grant the shard says is on its way: the control loop
+    /// asks whenever a busy tenant is low, and each answer can take
+    /// seconds. Ends when a reservation is taken, or the shard stops
+    /// expecting money (the control plane refused it).
+    ///
+    /// Decision (2026-12-03): the shard says whether money is coming, not
+    /// the executor's mirror, which holds no allowances. Reading the mirror,
+    /// the gate never waited on an executor: a grant that expired between
+    /// calls ended the turn as if an org budget ran out ("0.03 usd spent
+    /// reached the 1.00 usd limit" on an org with no usage policy).
+    async fn wait_for_grant(
         &self,
-        exhausted: serde_json::Value,
+        mut reading: serde_json::Value,
     ) -> Result<everruns_contracts::runtime::budget::BudgetToolResponse> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(6);
+        let deadline = std::time::Instant::now() + GRANT_WAIT;
         while std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(250)).await;
             let command = Command::Reserve {
                 session: self.session,
                 now_ms: now_ms(),
             };
-            if let Ok(Response::Value { value }) = self.inner.propose(self.session, command).await
-                && (value["status"] != "exhausted" || self.allowance_refused().await)
-            {
-                return serde_json::from_value(value).map_err(store_err);
+            if let Ok(Response::Value { value }) = self.inner.propose(self.session, command).await {
+                let waiting = value[crate::allowance::AWAITING] == true;
+                reading = value;
+                if !waiting {
+                    break;
+                }
             }
         }
-        // The control plane did not replenish the grant: fail closed.
-        serde_json::from_value(exhausted).map_err(store_err)
-    }
-
-    async fn allowance_refused(&self) -> bool {
-        let Ok(shared) = self.inner.caught_up(self.session).await else {
-            return false;
-        };
-        let state = shared.state.read();
-        let Some(tenant) = state
-            .sessions
-            .get(&self.session)
-            .and_then(|s| s.tenant.as_deref())
-        else {
-            return false;
-        };
-        state
-            .allowances
-            .tenants
-            .get(tenant)
-            .is_some_and(|allowance| allowance.refused.is_some())
+        // No grant in time: fail closed.
+        if let Some(fields) = reading.as_object_mut() {
+            fields.remove(crate::allowance::AWAITING);
+        }
+        serde_json::from_value(reading).map_err(store_err)
     }
 }
 
 /// Reservation attempts before a call is refused (about 5 s with backoff).
 const RESERVE_TRIES: usize = 9;
+
+/// How long a call waits for a grant the control plane has not refused:
+/// several slow answers (2 s each on prod's rate-limit timeouts), well
+/// under a lease.
+const GRANT_WAIT: Duration = Duration::from_secs(30);
 
 /// What a running epoch last saw of its inbox, so a change that moves it
 /// (new input, a cancel, a resume) pokes the renewer and one that doesn't

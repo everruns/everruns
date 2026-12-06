@@ -27,7 +27,7 @@
 //!   (`ResolvedExecutionSnapshot::project`). Data plane v2 parity gap 4.
 
 use everruns::hosting::RuntimeAgent;
-use everruns_contracts::model_spec::ModelSpec;
+use everruns_contracts::ModelBinding;
 use everruns_contracts::runtime::agent_definition::AgentDefinition;
 use everruns_contracts::runtime::config_layer::AgentConfigOverlay;
 use everruns_contracts::runtime::harness_definition::HarnessDefinition;
@@ -49,7 +49,7 @@ pub struct PlatformLayers {
     /// not carry (sandbox policy).
     pub sandbox_policy: Option<Value>,
     /// The resolved model, by provider and model name.
-    pub model: Option<ModelSpec>,
+    pub model: Option<ModelBinding>,
     /// The session's own settings, folded over the agent; `None` for an
     /// agent's shared declaration.
     pub session: Option<AgentConfigOverlay>,
@@ -109,10 +109,22 @@ pub fn compile(layers: &PlatformLayers) -> anyhow::Result<RuntimeAgent> {
         );
     }
     if !merged.initial_files.is_empty() {
-        manifest.insert(
-            "initial_files".into(),
-            serde_json::to_value(&merged.initial_files)?,
-        );
+        // The package takes `text` or `base64`. Stored files may say
+        // otherwise (prod held `utf-8`), and the platform has always written
+        // anything but `base64` as text, so that is what they compile to;
+        // refusing them kept their sessions off the data plane.
+        let files: Vec<_> = merged
+            .initial_files
+            .iter()
+            .cloned()
+            .map(|mut file| {
+                if file.encoding != "base64" {
+                    file.encoding = "text".into();
+                }
+                file
+            })
+            .collect();
+        manifest.insert("initial_files".into(), serde_json::to_value(&files)?);
     }
     if !merged.tools.is_empty() {
         manifest.insert("tools".into(), serde_json::to_value(&merged.tools)?);
@@ -171,6 +183,20 @@ pub async fn resolve(
     harness_id: HarnessId,
     agent_id: Option<AgentId>,
 ) -> anyhow::Result<PlatformLayers> {
+    resolve_with_model(db, org_id, harness_id, agent_id, None).await
+}
+
+/// [`resolve`] for one session that chose its own model (`session_model`,
+/// the session record's `model_id`): that model wins over the agent's, the
+/// harness's and the org's, as a v1 turn picks it
+/// (`research_model::turn_model_selection`).
+pub async fn resolve_with_model(
+    db: &StorageBackend,
+    org_id: i64,
+    harness_id: HarnessId,
+    agent_id: Option<AgentId>,
+    session_model: Option<everruns_contracts::typed_id::ModelId>,
+) -> anyhow::Result<PlatformLayers> {
     let mut agent = match agent_id {
         Some(agent_id) => Some(
             crate::domains::agents::queries::get_for_execution(db, org_id, &agent_id.to_string())
@@ -198,18 +224,19 @@ pub async fn resolve(
         .capabilities
         .retain(|capability| flags.is_capability_enabled(capability.capability_id()));
     let harness_definition = harness.definition();
-    let model_id = crate::domains::organizations::research_model::turn_model_id(
+    let selection = crate::domains::organizations::research_model::turn_model_selection(
         db,
         org_id,
-        None,
+        session_model,
         agent.as_ref(),
         Some(harness_definition.name.as_str()),
         harness_definition.default_model_id,
     )
     .await?;
-    let model_row = match model_id {
-        Some(id) => db.get_model_with_provider(org_id, id.uuid()).await?,
-        None => db.get_default_model(org_id).await?,
+    let bound = selection.binding(db, org_id).await?;
+    let model_row = match bound.as_ref() {
+        Some((id, _)) => db.get_model_with_provider(org_id, id.uuid()).await?,
+        None => None,
     };
     // The declaration names its provider by name, so the name must pick one
     // provider (the runtime resolves it the same way).
@@ -229,6 +256,10 @@ pub async fn resolve(
             row.provider_name
         );
     }
+    let mut definition = agent.as_ref().map(|agent| agent.definition());
+    if let Some(definition) = definition.as_mut() {
+        installed_mcp_as_presets(db, org_id, definition).await?;
+    }
     Ok(PlatformLayers {
         harness: harness_definition,
         sandbox_policy: agent
@@ -236,10 +267,53 @@ pub async fn resolve(
             .and_then(|agent| agent.sandbox_policy.as_ref())
             .map(serde_json::to_value)
             .transpose()?,
-        agent: agent.as_ref().map(|agent| agent.definition()),
-        model: model_row.map(|row| ModelSpec::on(row.provider_name, row.model_id)),
+        agent: definition,
+        model: bound.map(|(_, binding)| binding),
         session: None,
     })
+}
+
+/// An org MCP server the agent attaches by id (`mcp:<uuid>`, the console's
+/// MCP picker) as the declaration names it: the catalog preset of that
+/// server, by name, as a package export writes it (`agents::packages`).
+/// A v1 turn resolves the id itself; a declaration carries no ids, so the
+/// package refused it and the agent never reached the data plane (org 3's
+/// coding agent with the github server, 2026-12-03). An id the org no
+/// longer has is left out, as a v1 turn skips it. A server the agent
+/// already declares by that name keeps its own settings.
+async fn installed_mcp_as_presets(
+    db: &StorageBackend,
+    org_id: i64,
+    definition: &mut AgentDefinition,
+) -> anyhow::Result<()> {
+    let mut kept = Vec::with_capacity(definition.capabilities.len());
+    for capability in std::mem::take(&mut definition.capabilities) {
+        let Some(id) = everruns_core::mcp::parse_mcp_capability_id(capability.capability_id())
+        else {
+            kept.push(capability);
+            continue;
+        };
+        let Some(server) = db
+            .get_mcp_server(org_id, id)
+            .await?
+            .filter(|server| server.status != "deleted")
+        else {
+            tracing::warn!(org_id, server = %id, "an agent's MCP server is gone; left out");
+            continue;
+        };
+        let preset = format!("catalog:{}", server.name)
+            .parse::<everruns_core::McpServerPresetRef>()
+            .map_err(|error| anyhow::anyhow!("MCP server {}: {error}", server.name))?;
+        definition
+            .mcp_servers
+            .entry(server.name)
+            .or_insert_with(|| everruns_core::ScopedMcpServer {
+                preset: Some(preset),
+                ..Default::default()
+            });
+    }
+    definition.capabilities = kept;
+    Ok(())
 }
 
 /// A platform name as a package name: lowercase letters, digits and single

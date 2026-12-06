@@ -484,7 +484,7 @@ fn session_get_status_tool(
         protocol_version,
         "session_get_status",
         "Get Session Status",
-        "Get the current status of a session and its recent events. Returns the session status (started/active/idle), the latest agent message if available, and recent events. Use this to poll for agent responses after sending a message. Call session_open separately when the user needs to inspect or interact with the session UI.",
+        "Get the current status of a session and its recent events. Returns the session status (started/active/idle), the latest agent message if available, and recent events. Use this to poll for agent responses after sending a message. When the agent's last turn needed a person, it also returns sign_in_needed (an MCP server or connection to sign in to, with a link to show the person) or secret_needed (call session_set_secret). Call session_open separately when the user needs to inspect or interact with the session UI.",
         object_schema(
             vec![
                 id_property("session_id", "Session ID (format: session_{32-hex})."),

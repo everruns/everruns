@@ -72,23 +72,64 @@ pub const MCP_CONNECTION_TOKEN: &str = "mcp_connection_token";
 pub const GITHUB_TOKEN: &str = "github_token";
 /// The responding agent's service API key.
 pub const SERVICE_API_KEY: &str = "service_api_key";
+/// One operation of the session's scoped credentials (`list`, `resolve`,
+/// `prepare`, `commit`): what web_fetch and MCP sign-ins with an org's
+/// credential bindings use, as the turn's person.
+pub const CREDENTIAL_SERVICE: &str = "credential_service";
+/// One lookup of the org's model accounts for tools that call a provider
+/// themselves (image generation, OpenRouter, model scout, Jev and the org's
+/// decision default): `default_credentials`, `image_model`,
+/// `decision_model` or `system_decision_model`. What a v1 worker's provider
+/// credential store asks over its link.
+pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
 /// The credential lookups [`CREDENTIALS`] serves.
-pub const CREDENTIAL_CALLS: [&str; 4] = [
+pub const CREDENTIAL_CALLS: [&str; 6] = [
     CONNECTION_TOKEN,
     MCP_CONNECTION_TOKEN,
     GITHUB_TOKEN,
     SERVICE_API_KEY,
+    CREDENTIAL_SERVICE,
+    PROVIDER_CREDENTIALS,
 ];
 pub const CONTROLLER_SERVERS: [&str; 4] =
     [MEMORY_FILES, PLATFORM_COMMANDS, PERSON_MCP, CREDENTIALS];
 
 pub const SESSION_TOKEN_TYP: &str = "everruns-session+jwt";
+/// The audience of every session token: the control plane, not one of its
+/// server URLs.
+///
+/// Decision (user, 2026-12-04: tokens scoped to what the session can do,
+/// checked on the control plane): a token names the session, its org, the
+/// person and turn it acts for, and the one capability it calls (`cap`);
+/// the control plane checks those. Its address carries no meaning, so a
+/// control plane that moves its servers (a public address to the
+/// cluster's own) or a data plane that calls them at another address never
+/// invalidates a token. Before, the audience was the server's URL.
+pub const SESSION_TOKEN_AUDIENCE: &str = "everruns-control-plane";
 /// How long a minted session token stays valid. Short, like the host-call
 /// receipts it replaces: a token is minted per call, never stored.
 pub const SESSION_TOKEN_TTL_SECS: u64 = 300;
 /// Well-known path where a data plane publishes the keys that verify its
 /// session tokens.
 pub const SESSION_TOKEN_JWKS_PATH: &str = "/.well-known/jwks.json";
+
+/// The well-known address of a control plane's injected server `name`,
+/// under its API root (`.../api`, or one already ending in `/v1`): the
+/// one schema both sides build it with, and the audience of its session
+/// tokens.
+///
+/// Decision: a data plane builds these from its own linked control plane
+/// (`AGENTD_CONTROL_PLANE`) rather than from addresses a session's create
+/// carried. An address is a fact of how the control plane is deployed
+/// (inside the cluster or behind the public edge), not of a session: a
+/// copy in every session went stale for good, as when the credentials
+/// server was added (sessions made before had none) and when the public
+/// URL sent internal calls out through the internet and back.
+pub fn injected_server_url(api_root: &str, name: &str) -> String {
+    let base = api_root.trim_end_matches('/');
+    let version = if base.ends_with("/v1") { "" } else { "/v1" };
+    format!("{base}{version}/injected/{name}/mcp")
+}
 
 pub fn injected_capability_id(name: &str) -> String {
     format!("{INJECTED_CAPABILITY_PREFIX}{name}")
@@ -310,10 +351,28 @@ pub struct SessionTokenClaims {
     /// that they are a member of `grp`, and refuses without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub act: Option<SessionActor>,
+    /// The input message of the turn the token was minted for, from the
+    /// data plane's own record, whether or not a person opened it (a channel
+    /// message, a trigger). A server that acts for the turn's invocation
+    /// names it from [`SessionTokenClaims::turn`], never from a tool's
+    /// arguments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
     pub iat: u64,
     pub exp: u64,
     /// Unique token id, for audit.
     pub jti: String,
+}
+
+impl SessionTokenClaims {
+    /// The token's turn: the person's (`act.turn`), else the turn no person
+    /// opened (`turn`).
+    pub fn turn(&self) -> Option<&str> {
+        self.act
+            .as_ref()
+            .and_then(|actor| actor.turn.as_deref())
+            .or(self.turn.as_deref())
+    }
 }
 
 /// The `act` claim of a session token.
@@ -459,6 +518,7 @@ mod tests {
             cap: "injected:knowledge".into(),
             grp: None,
             act: None,
+            turn: None,
             iat: 1,
             exp: 2,
             jti: "j".into(),
@@ -480,5 +540,23 @@ mod tests {
         };
         let wire = serde_json::to_value(&acted).unwrap();
         assert_eq!(wire["act"], json!({ "sub": "usr_1" }));
+        assert!(wire.get("turn").is_none());
+        assert_eq!(acted.turn(), None);
+        // A turn no person opened still names its message.
+        let unacted = SessionTokenClaims {
+            act: None,
+            turn: Some("m1".into()),
+            ..acted.clone()
+        };
+        assert_eq!(serde_json::to_value(&unacted).unwrap()["turn"], "m1");
+        assert_eq!(unacted.turn(), Some("m1"));
+        let both = SessionTokenClaims {
+            act: Some(SessionActor {
+                sub: "usr_1".into(),
+                turn: Some("m2".into()),
+            }),
+            ..unacted
+        };
+        assert_eq!(both.turn(), Some("m2"));
     }
 }

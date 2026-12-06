@@ -14,7 +14,7 @@
 
 use everruns_contracts::driver_registry::{LlmCallConfig, Message, MessageRole};
 use everruns_contracts::model::ReasoningEffort;
-use everruns_contracts::{BearerAuth, Provider};
+use everruns_contracts::{BearerAuth, ChatDriver, Provider, ProviderEndpoint};
 use everruns_drivers::openrouter::OpenRouterChatDriver;
 use everruns_drivers::openrouter::options::{
     OpenRouterDataCollection, OpenRouterMaxPrice, OpenRouterPluginConfig,
@@ -29,6 +29,82 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn base_config(model: &str) -> LlmCallConfig {
     LlmCallConfig::new(model)
+}
+
+#[tokio::test]
+async fn summary_policy_resolves_presets_but_excludes_tools_and_model_fallbacks() {
+    let mut source = base_config("anthropic/claude-sonnet-5.5");
+    source.driver_options.insert(
+        "openrouter/routing".into(),
+        json!({
+            "models":[source.model, "backup-model"], "route":"fallback",
+            "provider":{"only":["private"], "order":["private"], "ignore":["public"],
+                "data_collection":"deny", "zdr":false, "require_parameters":true,
+                "sort":"price", "max_price":{"prompt":2.0}, "quantizations":["fp8"],
+                "enforce_distillable_text":true, "future_field":"do-not-copy"},
+            "capacity_strategy":"byok_only",
+            "presets":[{"kind":"zdr_only"}],
+            "plugins":{"web":{}}, "server_tools":[{"kind":"datetime"}]
+        }),
+    );
+    source
+        .driver_options
+        .insert("unknown/options".into(), json!({"token":"fixture-secret"}));
+    source
+        .extra_headers
+        .push(("x-private".into(), "fixture-secret".into()));
+    let driver = provider("https://configured.example/v1".into()).into_boxed_driver();
+    let summary = driver
+        .history_summary_config(&ProviderEndpoint::default(), &source, &source.model)
+        .unwrap();
+    assert_eq!(summary.driver_options.len(), 1);
+    assert!(summary.extra_headers.is_empty());
+    let body = capture_request_body(&summary).await;
+    assert_eq!(
+        body["provider"],
+        json!({"only":["private"], "order":["private"],
+        "ignore":["public"], "data_collection":"deny", "zdr":false, "allow_fallbacks":false})
+    );
+    for field in ["models", "route", "plugins", "tools"] {
+        assert!(
+            body.get(field).is_none(),
+            "{field} must not reach a summary"
+        );
+    }
+
+    source.driver_options.insert(
+        "openrouter/routing".into(),
+        json!({
+            "presets":[{"kind":"zdr_only"}, {"kind":"no_data_collection"}]
+        }),
+    );
+    let summary = driver
+        .history_summary_config(&ProviderEndpoint::default(), &source, &source.model)
+        .unwrap();
+    assert_eq!(
+        capture_request_body(&summary).await["provider"],
+        json!({"zdr":true, "data_collection":"deny"})
+    );
+}
+
+#[test]
+fn malformed_summary_policy_fails_before_dispatch_instead_of_dropping_the_policy() {
+    let driver = OpenRouterChatDriver::new();
+    let mut source = base_config("primary");
+    for routing in [
+        json!({"provider":{"data_collection":"invalid"}}),
+        json!({"capacity_strategy":"byok_only"}),
+        json!({"models":["different-primary"], "provider":{"zdr":true}}),
+    ] {
+        source
+            .driver_options
+            .insert("openrouter/routing".into(), routing);
+        assert!(
+            driver
+                .history_summary_config(&ProviderEndpoint::default(), &source, &source.model)
+                .is_err()
+        );
+    }
 }
 
 #[tokio::test]

@@ -47,6 +47,12 @@ Efficiency includes maintenance and diagnosis as well as execution time. Prefer
 small fixtures, deterministic clocks, local transports, and a precise failure
 signal. Fewer tests or lines alone are not a success measure.
 
+Provider fixtures must own their network identity when clients cache by origin.
+Slack's local HTTP fixtures use an unpooled server: reusing an address across
+independent test runtimes can reuse connections whose runtime has stopped. Keep
+the real protocol assertions and delivery counts; do not mask transport failures
+with retries. See the [shared Slack fixture](../../crates/server/src/channels/slack/events/tests_support.rs).
+
 ## Inventory boundary
 
 The source inventory includes Rust test-attributed functions and JavaScript /

@@ -13,7 +13,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
 };
 use chrono::{DateTime, Utc};
 use everruns_contracts::tool_approval_policy::{
@@ -81,6 +81,10 @@ pub fn routes(state: ApiState) -> Router {
             get(get_preference)
                 .put(set_preference)
                 .delete(delete_preference),
+        )
+        .route(
+            "/v1/platform/user/client-errors",
+            post(super::client_errors::report_client_error),
         )
         .with_state(state.clone())
         // Other `/v1/platform/user/*` routes ride along here: app_builder sits at the

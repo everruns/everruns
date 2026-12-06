@@ -11,6 +11,18 @@ Internal summary calls use the model's default sampling settings, including on
 reasoning models that do not accept a temperature parameter. Summaries can vary
 between runs; verify consequential details against the original journal.
 
+Local summaries on the same model and configured provider retain explicit
+prompt-cache enablement, strategy and retention. OpenRouter summaries also
+retain data-collection/ZDR policy and upstream provider selection, including
+policy presets and BYOK restrictions. Gemini retains its explicit Interactions
+conversation-storage preference (`gemini_stateless` sets `store: false`); this
+does not control provider logging or training. A different `summarization.model` starts
+with independent request settings. Summary output limits still take precedence;
+tools, plugins, model fallbacks, arbitrary driver options, per-call headers and
+conversation/cache resource identifiers are never inherited. Provider-native
+compaction keeps its existing behavior. These controls describe the request;
+they do not independently verify a provider's retention practices.
+
 Everruns provides multiple compaction strategies that can be combined. The default `auto` strategy selects provider-native compaction when supported and portable continuity on local paths, with cheap masking and overflow recovery where appropriate.
 
 ![Context Window](../images/advanced/context-window.svg)
@@ -25,8 +37,7 @@ Enable `compaction` as the single capability for managed long-session context:
     {
       "ref": "compaction",
       "config": {
-        "strategy": "auto",
-        "context_budget_tokens": 64000
+        "strategy": "auto"
       }
     }
   ]
@@ -54,7 +65,7 @@ reserves output capacity and applies the provider's hard limit.
 On local `auto` or `summarization` paths with checkpoint storage, proactive
 compaction folds contiguous journal pages into an encrypted, durable portable
 summary and keeps a recent tail of complete tool exchanges. A successful summary
-replaces an exact prefix. Later turns and restarted workers restore that summary
+replaces an exact prefix. Later turns, and a turn resumed on another executor, restore that summary
 plus messages after its boundary. Compaction never treats an omitted loading
 window as summarized history.
 
@@ -105,7 +116,14 @@ distinguish managed providers from customer-owned keys.
 
 Compaction operates at two points:
 
-1. **Proactively**: local continuity follows `context_budget_tokens` (default 64,000 history tokens), with room reserved for output. The final request check also considers tools and instructions against the provider window. Native compaction uses `budget_percent` (default 85%) and current-history pressure. This can avoid a failed request.
+1. **Proactively**: local continuity follows `context_budget_tokens` (by default set from the model, see below), with room reserved for output. The final request check also considers tools and instructions against the provider window. Native compaction uses `budget_percent` (default 85%) and current-history pressure. This can avoid a failed request.
+
+   When `context_budget_tokens` is unset, the runtime sets it from the turn's
+   model: the lower of the context the model uses reliably in published 2026
+   long-context results and 85% of its window. DeepSeek V4 models get 256,000
+   tokens out of a 1M window; a model without results gets 85% of its window,
+   and an unknown window counts as 128,000. Set the field to pin a budget, for
+   example to keep summaries small or costs down.
 
 2. **Reactively**: if the LLM still returns a `RequestTooLarge` error (estimation can undercount), the compaction cascade runs and the request is retried automatically.
 
@@ -186,6 +204,17 @@ You can configure:
 ### Aggressive Trim
 
 Legacy and request-local recovery paths can drop the oldest messages to fit a token budget while preserving system instructions and recent messages. This is lossy for the active prompt. It does not establish a portable continuity checkpoint or delete journal events. Managed portable recovery advances a validated summary boundary instead; if it cannot safely advance, the original overflow remains an error.
+
+Active worker IDs come from the session's task registry on every reason step,
+including interrupted-turn recovery. This bounded view carries up to 16 active
+workers and their linked child-session IDs. Use `list_tasks` for the complete
+current list. Task names, instructions and results are not promoted into runtime
+instructions. Terminal tasks and tasks owned by other sessions are excluded.
+Emergency trimming keeps system context and the latest user input even when no
+ordinary carryover remains; this fixed input still counts against the provider's
+hard window. Keeping IDs available helps coordinators continue existing work,
+but does not guarantee a model's next tool choice or grant approval to act.
+
 
 ## Worker Harness Defaults
 
@@ -320,7 +349,7 @@ Compaction is a capability configured per agent or harness via `AgentCapabilityC
 |---|---|---|---|
 | `strategy` | string | `"auto"` | Compaction strategy: `auto`, `native`, `observation_masking`, or `summarization` |
 | `proactive` | boolean | `true` | Compact before hitting context limits (recommended) |
-| `context_budget_tokens` | integer | `64000` | Working-history target, minimum 4096; hard provider limits still apply |
+| `context_budget_tokens` | integer | from the model | Working-history target, minimum 4096; hard provider limits still apply. Unset: the lower of the model's reliable context and 85% of its window |
 | `budget_percent` | float | `0.85` | Trigger proactive compaction at this fraction of the context window |
 
 For `auto` and `native`, proactive pressure invokes provider-native compaction

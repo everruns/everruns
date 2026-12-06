@@ -1,0 +1,45 @@
+{
+  "name": "@everruns/workspace-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Everruns React components for agent chats, rooms and shared files",
+  "license": "MIT",
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./markdown": "./src/markdown.tsx",
+    "./styles.css": "./src/styles.css",
+    "./markdown.css": "./src/markdown.css",
+    "./chat": "./src/chat.ts",
+    "./files": "./src/files.tsx",
+    "./rooms": "./src/rooms.tsx"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:boundary": "node --test tests/boundary.test.mjs",
+    "test:package": "node --test tests/package.test.mjs"
+  },
+  "dependencies": {
+    "@pierre/highlights": "0.5.2",
+    "@pierre/words": "0.3.0",
+    "pele": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "lucide-react": ">=1.60.0 <2",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

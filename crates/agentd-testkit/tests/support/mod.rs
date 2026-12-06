@@ -154,10 +154,24 @@ impl Fleet {
         Self::start_opts(None, 1).await
     }
 
+    /// An isolated Raft listener with the same fleet token as its node API.
+    pub async fn start_isolated_with_token(token: &str) -> Self {
+        let mut cp = everruns_agentd::node_control::ControlPlane::new("http://127.0.0.1:9");
+        cp.token = Some(token.into());
+        Self::start_opts(Some(cp), 1).await
+    }
+
     async fn start_opts(
         control_plane: Option<everruns_agentd::node_control::ControlPlane>,
         raft_port_offset: u16,
     ) -> Self {
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(token) = control_plane.as_ref().and_then(|cp| cp.token.as_deref()) {
+            headers.insert(
+                reqwest::header::AUTHORIZATION,
+                reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+            );
+        }
         let dir = tempfile::tempdir().unwrap();
         let mut topology = Topology {
             directory_shard: 0,
@@ -182,7 +196,11 @@ impl Fleet {
             topology: source.clone(),
             nodes: BTreeMap::new(),
             executors: BTreeMap::new(),
-            http: reqwest::Client::builder().no_proxy().build().unwrap(),
+            http: reqwest::Client::builder()
+                .no_proxy()
+                .default_headers(headers)
+                .build()
+                .unwrap(),
             configs: BTreeMap::new(),
             ports,
             raft_ports,
@@ -204,7 +222,6 @@ impl Fleet {
                     memory_limit: 1 << 40,
                     raft_port_offset,
                     unload_idle: None,
-                    claim_ttl: Duration::from_secs(2),
                     max_turns_per_node: 64,
                     pressure_turns: 1024,
                     snapshot_every: 100_000,
@@ -348,6 +365,14 @@ impl Fleet {
             pull_wait: Duration::from_secs(2),
             dream_sweep: Duration::from_millis(500),
             memory_limit: limit,
+            control_plane: self
+                .configs
+                .values()
+                .find_map(|cfg| cfg.control_plane.as_ref().map(|cp| cp.url.clone())),
+            link_token: self
+                .configs
+                .values()
+                .find_map(|cfg| cfg.control_plane.as_ref().and_then(|cp| cp.token.clone())),
         };
         let executor = {
             let _guard = rt.enter();

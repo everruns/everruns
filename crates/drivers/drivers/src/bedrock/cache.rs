@@ -2,8 +2,8 @@
 //
 // Converse caches nothing unless the request carries `cachePoint` blocks, and
 // rejects them on models without caching, so cache points go only to the
-// families that support them: Claude (system, tools, messages) and Nova
-// (system and messages; Nova does not cache tool definitions).
+// families that support them: Claude (system, tools, messages), Nova
+// (system and messages), and Ergo (system only on the current Converse service).
 //
 // Placement mirrors the Anthropic driver: one point after the system prompt,
 // one after the tools, and two on the conversation, four in all, Converse's
@@ -11,7 +11,8 @@
 // a cache point finds an earlier entry only within about 20 content blocks, so
 // the point behind the newest one sits where the previous request wrote. The
 // explicit strategy drops the conversation points. A 1 hour retention goes
-// only to qualified Claude models; other models keep the 5 minute default.
+// only to qualified Claude models; other models keep their native default
+// (30 minutes for Ergo, 5 minutes for Claude/Nova).
 
 use aws_sdk_bedrockruntime::types::{
     CachePointBlock, CachePointType, CacheTtl, ContentBlock, Message as BedrockMessage,
@@ -36,12 +37,17 @@ impl CachePlan {
         let cache = config.prompt_cache.as_ref().filter(|cache| cache.enabled)?;
         let model = config.model.to_ascii_lowercase();
         let claude = model.contains("anthropic.claude");
-        if !claude && !model.contains("amazon.nova") {
+        let ergo = super::ergo::is_ergo(&model);
+        if !claude && !ergo && !model.contains("amazon.nova") {
             return None;
         }
         Some(Self {
+            // AWS's Ergo table lists tool caching, but both live Converse
+            // transports reject toolConfig cachePoint with ValidationException
+            // (2026-12-01). Its system checkpoint works with tools present.
             tools: claude,
-            messages: if cache.strategy == PromptCacheStrategy::Explicit {
+            // Ergo's supported checkpoint uses its model-native 30m TTL.
+            messages: if ergo || cache.strategy == PromptCacheStrategy::Explicit {
                 0
             } else {
                 MESSAGE_CACHE_POINTS

@@ -12,6 +12,15 @@ fn redact_channel_config(channel_type: &ChannelType, config: &mut Value) {
         return;
     };
     match channel_type {
+        ChannelType::Discord => {
+            if map
+                .remove("bot_token")
+                .and_then(|v| v.as_str().map(|s| !s.is_empty()))
+                .unwrap_or(false)
+            {
+                map.insert("bot_token_configured".into(), Value::Bool(true));
+            }
+        }
         ChannelType::Slack => {
             // The whole object, not selected keys inside it. It carries the
             // OAuth client secret *and* the single-use install nonce, and
@@ -158,6 +167,15 @@ pub(crate) fn redact_channel_for_response(mut channel: AgentChannel) -> AgentCha
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn discord_tokens_are_write_only() {
+        let mut config = json!({"bot_token":"test-private", "application_id":"1"});
+        redact_channel_config(&ChannelType::Discord, &mut config);
+        assert_eq!(config["bot_token_configured"], true);
+        assert!(config.get("bot_token").is_none());
+        assert!(!config.to_string().contains("test-private"));
+        assert_eq!(config["application_id"], "1");
+    }
 
     /// The one-click install fields are nested, and `redact_channel_config`
     /// only walks keys at the top level — so a nested secret is not covered by

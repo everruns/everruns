@@ -50,6 +50,15 @@ impl AgentBuilder {
         self
     }
 
+    /// Build with no instructions of its own, for a host running agents a
+    /// platform compiled from its records (a session on a harness with no
+    /// prompt and no agent), which run with only their capabilities'
+    /// instructions. An agent written in code still needs instructions.
+    pub fn allow_blank_instructions(mut self) -> Self {
+        self.blank_instructions_allowed = true;
+        self
+    }
+
     /// Select the model the agent talks to. Required.
     ///
     /// Live models use their provider-visible string id. [`Model::new`] can
@@ -58,6 +67,20 @@ impl AgentBuilder {
     /// provider.
     pub fn model(mut self, model: impl Into<Model>) -> Self {
         self.model = Some(model.into());
+        self
+    }
+
+    /// Set a low-precedence reasoning effort for this agent's selected model.
+    ///
+    /// Message and live session controls override this value. Passing `None`
+    /// leaves the provider default untouched, including when importing a package
+    /// with another default. Unknown custom providers validate their own models.
+    pub fn reasoning_effort(mut self, effort: impl Into<Option<crate::ReasoningEffort>>) -> Self {
+        let mut defaults = everruns_contracts::ModelRequestDefaults::default();
+        if let Some(effort) = effort.into() {
+            defaults = defaults.with_reasoning_effort(effort);
+        }
+        self.request_defaults = Some(defaults);
         self
     }
 
@@ -584,7 +607,7 @@ impl AgentBuilder {
             ));
         }
         let instructions = self.instructions.unwrap_or_default();
-        if instructions.trim().is_empty() {
+        if instructions.trim().is_empty() && !self.blank_instructions_allowed {
             return Err(BuildError::BlankInstructions);
         }
         let model = self.model.ok_or(BuildError::MissingModel)?;
@@ -634,6 +657,16 @@ impl AgentBuilder {
                 Some(provider),
             )
         };
+        let request_defaults = self
+            .request_defaults
+            .or_else(|| {
+                self.package_manifest
+                    .as_ref()?
+                    .model
+                    .as_ref()?
+                    .defaults_for(&model)
+            })
+            .unwrap_or_default();
         let name = self.name.unwrap_or_else(|| "agent".to_string());
 
         // Function tools retain their own public entrypoint. Privately they are
@@ -883,6 +916,7 @@ impl AgentBuilder {
             name,
             instructions,
             model,
+            request_defaults,
             provider,
             capabilities,
             capability_implementations,

@@ -96,5 +96,9 @@ pub async fn answer(
             per_call_micros: None,
         })
         .await?;
-    Ok(serde_json::from_value(answer)?)
+    let grant = serde_json::from_value(answer)?;
+    // Backstop for out-of-band budget changes. A shard has only five seconds
+    // to receive its grant, so held-session DB and shard calls run afterward.
+    super::spend_holds::queue_refresh_org(cp, org_id);
+    Ok(grant)
 }

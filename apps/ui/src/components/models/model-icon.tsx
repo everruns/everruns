@@ -1,5 +1,5 @@
 import type { ModelWithProvider, ModelVendor } from "@/lib/api/types";
-import { ProviderIcon } from "@/components/providers/provider-icon";
+import { AwsBedrockIcon, ProviderIcon } from "@/components/providers/provider-icon";
 import { cn } from "@/lib/utils";
 
 // Per-model vendor icons.
@@ -123,6 +123,7 @@ interface VendorIcon {
 // vendors (openai, anthropic, google, llmsim) intentionally fall through to the
 // provider icon, which already renders their brand.
 const VENDOR_ICONS: Partial<Record<ModelVendor, VendorIcon>> = {
+  amazon: { label: "Amazon", Component: AwsBedrockIcon },
   nvidia: { label: "NVIDIA", Component: NvidiaIcon },
   qwen: { label: "Qwen", Component: QwenIcon },
   microsoft: { label: "Microsoft", Component: MicrosoftIcon },

@@ -18,6 +18,8 @@ export const queryKeys = {
     list: (includeArchived = false) => ["agents", { includeArchived }] as const,
     detail: (agentId: string) => ["agent", agentId] as const,
     stats: (org?: string, agentId?: string) => ["agent", org, agentId, "stats"] as const,
+    statsBreakdown: (org?: string, agentId?: string, period?: string, timeZone?: string) =>
+      ["agent", org, agentId, "stats", "breakdown", period, timeZone] as const,
     activity: () => ["agents", "activity"] as const,
     mcpAttachments: (agentId?: string) => ["agent", agentId, "mcp-attachments"] as const,
     viewSettings: (agentId: string) => ["agent", agentId, "view-settings"] as const,

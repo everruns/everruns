@@ -131,7 +131,18 @@ pub async fn read_range(
         return Ok(Vec::new());
     };
     let types: Vec<&str> = types.iter().map(String::as_str).collect();
-    let rows = plane.events(from, to, &types, None).await?;
+    // Pages are bounded by bytes; the pointer names the whole range.
+    let mut rows = Vec::new();
+    let mut next = from;
+    loop {
+        let page = plane.events_page(next, to, &types, None).await?;
+        let last = page.events.last().map(|r| r.sequence.saturating_add(1));
+        rows.extend(page.events);
+        match last {
+            Some(last) if page.more && last > next && last <= to => next = last,
+            _ => break,
+        }
+    }
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -157,11 +168,12 @@ pub async fn deliver_range(
     from: i32,
     to: i32,
     types: &[String],
-) -> anyhow::Result<()> {
-    for event in read_range(cp, org_id, session_id, from, to, types).await? {
-        deliver(cp, listeners, org_id, session_id, &event).await?;
+) -> anyhow::Result<Vec<Value>> {
+    let events = read_range(cp, org_id, session_id, from, to, types).await?;
+    for event in &events {
+        deliver(cp, listeners, org_id, session_id, event).await?;
     }
-    Ok(())
+    Ok(events)
 }
 
 /// Hand one tapped event of `org_id` to the listeners that take its type.
@@ -191,6 +203,7 @@ pub async fn deliver(
         return Ok(());
     }
     let kind = event.event_type.as_str();
+    crate::domains::rooms::dispatch::queue_event(&cp.db, &event).await?;
     // Persist system matching before handing the record to best-effort user
     // listeners. A storage failure retries this feed position, idempotently.
     crate::domains::observers::system::enqueue_event(&cp.db, &event).await?;

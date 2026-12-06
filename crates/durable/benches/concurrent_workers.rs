@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Concurrent workers load test
 //!
 //! Tests the durable execution engine under realistic load with multiple workers.

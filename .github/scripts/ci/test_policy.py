@@ -164,6 +164,12 @@ class Policy(unittest.TestCase):
         self.assertEqual(focused.affected(packages,['Cargo.lock'],Path('/repo')),{'contract','driver','server','other'})
         self.assertEqual(focused.affected(packages,['crates/driver/src/deleted.rs'],Path('/repo')),{'driver','server'})
 
+    def test_discord_bridge_runs_offline_without_live_fixture_features(self):
+        command = next(focused.commands({'packages': ['everruns-integrations']}))
+        features = command[command.index('--features') + 1].split(',')
+        self.assertIn('everruns-integrations/discord-channel', features)
+        self.assertNotIn('everruns-integrations/discord-live-tests', features)
+
     def test_security_and_migration_changes_add_contracts(self):
         self.assertIn('auth_integration_test::',focused.risk_filters(['crates/server/src/auth/api_keys.rs']))
         self.assertIn('org_isolation_test::',focused.risk_filters(['crates/server/src/storage/runtime_identity/mod.rs']))
@@ -865,6 +871,26 @@ fn case(name: &str) {
             unknown=subprocess.run(command,env=dict(env,FREE_KIB='unknown'),capture_output=True)
             self.assertNotEqual(unknown.returncode,0)
             self.assertFalse(log.exists())
+
+
+    def test_ci_success_gates_all_non_advisory_jobs_and_repo_guards_runs_isolation_checks(self):
+        # Advisory/non-blocking jobs intentionally excluded from Build Check.
+        non_blocking = {'ci-success', 'slack-live-test'}
+        needs = set(self.jobs['ci-success']['needs'])
+        missing = sorted(set(self.jobs) - needs - non_blocking)
+        self.assertEqual(missing, [], f'ci.yml jobs missing from ci-success.needs: {missing}')
+        repo_guard_runs = '\n'.join(step.get('run', '') for step in self.jobs['repo-guards']['steps'])
+        for script in [
+            'scripts/lib/check-test-support-isolation.sh',
+            'scripts/lib/check-observability-isolation.sh',
+            'scripts/lib/check-environment-capability-isolation.sh',
+            'scripts/lib/check-portable-builtins-isolation.sh',
+            'scripts/lib/check-agent-record-isolation.sh',
+            'scripts/lib/check-provider-isolation.sh',
+            'scripts/lib/check-core-kernel-dependencies.sh',
+            'scripts/lib/check-hosted-capability-isolation.sh',
+        ]:
+            self.assertIn(script, repo_guard_runs)
 
 
 if __name__=='__main__':

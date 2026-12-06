@@ -133,6 +133,7 @@ fs2 = "0.4"
 mimalloc = "0.1"
 tikv-jemallocator = "0.7"
 tikv-jemalloc-ctl = { version = "0.7", features = ["stats"] }
+tikv-jemalloc-sys = "0.7"
 
 # HTTP framework
 axum = { version = "0.8", features = ["macros"] }
@@ -241,7 +242,6 @@ httparse = "1.10"
 git2 = { version = "0.21", default-features = false }
 reqwest = { version = "0.13.2", default-features = false, features = ["json", "stream", "rustls", "blocking", "form"] }
 clap = { version = "4", features = ["derive", "env"] }
-serde_yaml = "0.9"
 serde-saphyr = { version = "2.0.0", default-features = false, features = ["serialize", "deserialize"] }
 eventsource-stream = "0.2"
 regex = "1.11"
@@ -269,6 +269,7 @@ everruns-ard = { path = "crates/ard", version = "0.53.1" }
 everruns-drivers = { path = "crates/drivers/drivers", version = "0.53.1", default-features = false }
 channelkit = "=0.1.0-alpha.8"
 channelkit-slack = "=0.1.0-alpha.8"
+channelkit-discord = "=0.1.0-alpha.8"
 everruns-integrations = { path = "crates/integrations", version = "0.53.1", default-features = false }
 everruns-coding = { path = "crates/coding", version = "0.53.1", default-features = false }
 everruns-integrations-experimental = { path = "crates/integrations-experimental", version = "0.53.1", default-features = false }
@@ -312,10 +313,19 @@ metrics = "0.24"
 # In-process caching
 moka = { version = "0.12", features = ["future", "sync"] }
 
-# Fault injection testing
+# Fault injection & HTTP testing
 fail = "0.5"
 rstest = "0.29"
 tempfile = "3"
+wiremock = "0.6"
+
+# URL, form encoding, TOML, OS & async utilities
+url = "2"
+urlencoding = "2.1"
+serde_urlencoded = "0.7"
+toml = "1.1"
+libc = "0.2"
+tokio-util = { version = "0.7", default-features = false }
 
 # File watching and gitignore
 notify = { version = "9.0", default-features = false, features = ["macos_kqueue"] }

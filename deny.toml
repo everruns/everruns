@@ -3,7 +3,7 @@
 [advisories]
 # RustSec advisory database (https://github.com/rustsec/advisory-db).
 # THREAT[TM-CI-012]: reject vulnerable build scripts before caching their output.
-# Security vulnerabilities always fail `cargo deny check advisories`; this is the
+# Security vulnerabilities fail unless qualified in `ignore` below; this is the
 # supply-chain gate that was previously missing (EVE-624). Yanked crates are
 # denied too. Unmaintained advisories are surfaced but do not fail the build yet
 # — tighten to "workspace"/"all" once the dependency tree is triaged.
@@ -14,14 +14,12 @@ unmaintained = "none"
 # affected crate over ignoring; only ignore when no upstream fix path exists and
 # the advisory is not reachable in our usage.
 ignore = [
-    # curve25519-dalek AVX-512 backend scalar multiplication bug. The 5.x copy is
-    # on 5.1.0 (fixed). The 4.1.3 copy comes in through async-nats -> nkeys ->
-    # ed25519-dalek 2.x, which requires curve25519-dalek ^4, so it has no fix
-    # path yet. Not reachable: 4.x enables that backend only with
-    # `--cfg curve25519_dalek_backend="unstable_avx512"` on nightly, which no
-    # build here sets. Maintainer approved 2026-11-29. Drop this once nkeys
-    # moves to ed25519-dalek 3.
-    { id = "RUSTSEC-2026-0620", reason = "4.1.3 via nkeys has no fix path; AVX-512 backend not enabled in any build" },
+    # nkeys still requires curve25519-dalek 4.1.3, with no patched 4.x release.
+    # Its affected AVX-512 backend is nightly-only; production builds use the
+    # pinned stable toolchain. The 5.x lockfiles use the fixed 5.1.0 release.
+    # scripts/test-nonworkspace-advisories.sh rejects older versions elsewhere
+    # and a nightly production toolchain while this exception is present.
+    { id = "RUSTSEC-2026-0620", reason = "Unreachable on stable for the unpatched nkeys 4.1.3 dependency; all 5.x locks upgraded to 5.1.0" },
 ]
 
 [licenses]

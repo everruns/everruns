@@ -280,6 +280,9 @@ separate small catalog; authored arguments are appended only after translation.
 
 ### Catalog structure
 
+- Build the interface locale map through its typed catalog constructor. Message
+  chunks belong inside their language catalog, never beside locale keys; registry
+  and chunk coverage tests guard both the map shape and translated content.
 - Keep a typed UI string catalog keyed by stable message IDs
 - Keep a backend string catalog keyed by stable message IDs or semantic helpers
 - Use the same fallback rule everywhere:

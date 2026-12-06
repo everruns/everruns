@@ -11,20 +11,16 @@
 # file instead.
 apps/ui/src/lib/api/legacy-api-types.ts
 crates/capabilities/src/capabilities/a2a_delegation/mod.rs
-crates/capabilities/src/capabilities/subagents.rs
 crates/core/src/builtins/compaction.rs
 crates/core/src/builtins/guardrails.rs
 crates/core/src/builtins/skills.rs
 crates/core/src/engine/execution/act.rs
 crates/core/src/engine/execution/reason.rs
 crates/core/src/guardrail_checks.rs
-crates/core/src/host/observability/braintrust.rs
 crates/drivers/drivers/src/anthropic/driver.rs
 crates/durable/tests/postgres_integration_test.rs
 crates/everruns/tests/host/integration/runtime_host_test.rs
-crates/server/src/api/durable/mod.rs
 crates/server/src/atif/mod.rs
-crates/server/src/auth/routes/mod.rs
 crates/server/src/worker_link/direct_worker_adapters/mod.rs
 crates/server/src/domains/budgets/tests.rs
 crates/server/src/domains/evals/service.rs
@@ -37,7 +33,3 @@ crates/server/tests/server_integration/repository_integration_test.rs
 crates/test-support/src/capabilities/fake_aws.rs
 crates/test-support/tests/integration/reason_atom_test.rs
 crates/worker/src/grpc_adapters.rs
-crates/integrations/src/bashkit/mod.rs
-crates/integrations/src/daytona/tools.rs
-crates/integrations/src/filesystem/mod.rs
-crates/integrations/src/lua/mod.rs

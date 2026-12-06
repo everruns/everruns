@@ -591,6 +591,7 @@ impl WorkerAdapters for GrpcWorkerAdapters {
             session: ctx.session,
             messages: ctx.messages,
             model: ctx.model,
+            model_binding: ctx.model_binding,
             mcp_tool_definitions: ctx.mcp_tool_definitions,
         })
     }
@@ -613,6 +614,7 @@ impl WorkerAdapters for GrpcWorkerAdapters {
             session: ctx.session,
             messages: ctx.messages,
             model: ctx.model,
+            model_binding: ctx.model_binding,
             mcp_tool_definitions: ctx.mcp_tool_definitions,
         })
     }

@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           have() {
-            for image in everruns-server everruns-worker everruns-ui agentd; do
+            for image in everruns-server everruns-worker everruns-ui everruns-admin agentd; do
               docker manifest inspect "ghcr.io/everruns/$image:$1" >/dev/null 2>&1 || return 1
             done
           }
@@ -107,20 +107,18 @@ jobs:
         with:
           node-version: 22
 
+      # The console row drives Chromium through apps/ui's Playwright. pnpm
+      # comes through Node's corepack (no third-party action upstream of the
+      # vault token), and no package install script runs.
+      - name: Install the Console row's browser
+        working-directory: apps/ui
+        timeout-minutes: 20
+        run: |
+          corepack pnpm@10.33.0 install --frozen-lockfile --ignore-scripts
+          corepack pnpm@10.33.0 exec playwright install --with-deps chromium
+
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
 
       # The provider key reaches the suite only through `doppler run`.
       - name: Run the workflows

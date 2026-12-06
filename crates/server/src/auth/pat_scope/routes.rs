@@ -29,6 +29,21 @@ pub use super::route_auxiliary::{NEVER_PREFIXES, REVIEWED_NON_GET_READ, UNDOCUME
 /// sorted by path.
 pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
     ("GET", "/v1/application-hosts/{slug}", Read),
+    (
+        "POST",
+        "/v1/applications/{application_id}/agent-token",
+        Never,
+    ),
+    // Participant dispatch requires its own Application credential; PATs never
+    // inherit the internal authority used after participant admission.
+    (
+        "POST",
+        "/v1/applications/{application_id}/collaboration",
+        Never,
+    ),
+    ("POST", "/v1/applications/{application_id}/mcp", Never),
+    ("GET", "/v1/applications/{application_id}/rooms", Read),
+    ("POST", "/v1/applications/{application_id}/rooms", Write),
     ("GET", "/v1/applications/{application_id}/config", Read),
     ("GET", "/v1/applications/{application_id}/manifest", Read),
     (
@@ -72,6 +87,26 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         "/v1/applications/{application_id}/runtime-auth",
         Never,
     ),
+    (
+        "POST",
+        "/v1/platform/applications/{application_id}/agent-grants",
+        Never,
+    ),
+    (
+        "DELETE",
+        "/v1/platform/applications/{application_id}/agent-grants/{grant_id}",
+        Never,
+    ),
+    (
+        "PATCH",
+        "/v1/platform/applications/{application_id}/participants/{participant_id}",
+        Never,
+    ),
+    (
+        "POST",
+        "/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",
+        Never,
+    ),
     ("GET", "/v1/platform/application-launchers", Read),
     ("GET", "/v1/channels/{channel_id}/chat/shared/{token}", Read),
     (
@@ -89,6 +124,13 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         "/v1/channels/{channel_id}/sessions/{session_id}/share",
         Never,
     ),
+    // Channel ingress like question-answers; the handler itself admits only a Work
+    // Chat runtime token, so no personal token ever stores a secret (TM-AGENT-016).
+    (
+        "POST",
+        "/v1/channels/{channel_id}/sessions/{session_id}/secret-answer",
+        Write,
+    ),
     ("GET", "/v1/e/{channel_id}/chat/shared/{token}", Read),
     (
         "POST",
@@ -104,6 +146,13 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         "DELETE",
         "/v1/e/{channel_id}/sessions/{session_id}/share",
         Never,
+    ),
+    // Channel ingress like question-answers; the handler itself admits only a Work
+    // Chat runtime token, so no personal token ever stores a secret (TM-AGENT-016).
+    (
+        "POST",
+        "/v1/e/{channel_id}/sessions/{session_id}/secret-answer",
+        Write,
     ),
     (
         "GET",
@@ -363,6 +412,11 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         Write,
     ),
     ("GET", "/v1/platform/agents/{agent_id}/stats", Read),
+    (
+        "GET",
+        "/v1/platform/agents/{agent_id}/stats/breakdown",
+        Read,
+    ),
     ("GET", "/v1/platform/agents/{agent_id}/triggers", Read),
     ("POST", "/v1/platform/agents/{agent_id}/triggers", Write),
     (

@@ -12,7 +12,7 @@ fn layers(agent: bool) -> PlatformLayers {
             agent
         }),
         sandbox_policy: None,
-        model: Some(ModelSpec::on("OpenRouter", "muse-1.3-contributor")),
+        model: Some(everruns_contracts::ModelSpec::on("OpenRouter", "muse-1.3-contributor").into()),
         session: None,
     }
 }
@@ -30,8 +30,8 @@ fn an_agent_compiles_with_its_harness_and_without_ids() {
     let capabilities: Vec<_> = manifest.capabilities.iter().map(|c| c.id()).collect();
     assert_eq!(capabilities, ["current_time", "web_fetch"]);
     let model = manifest.model.as_ref().unwrap();
-    assert_eq!(model.provider.as_str(), "openrouter");
-    assert_eq!(model.model, "muse-1.3-contributor");
+    assert_eq!(model.spec.provider.as_str(), "openrouter");
+    assert_eq!(model.spec.model, "muse-1.3-contributor");
     let text = serde_json::to_string(&declaration).unwrap();
     let agent_id = layers.agent.as_ref().unwrap().id.to_string();
     assert!(!text.contains(&agent_id), "{text}");
@@ -46,6 +46,32 @@ fn a_harness_only_session_compiles() {
     assert_eq!(package.manifest().instructions, "Base rules.");
 }
 
+/// A session with no agent on a harness with no prompt compiles with no
+/// instructions, and runs as it does on the platform's workers: a v2 org
+/// refused it ("instructions: required") and so refused the session.
+#[test]
+fn a_harness_only_session_without_a_prompt_compiles() {
+    let mut layers = layers(false);
+    layers.harness.system_prompt = None;
+    let declaration = compile(&layers).unwrap();
+    let package = declaration.package().unwrap();
+    assert_eq!(package.manifest().name, "generic");
+    assert_eq!(package.manifest().instructions, "");
+}
+
+/// An imported or uploaded package still needs instructions: only the
+/// platform's own compiled declarations may go without.
+#[test]
+fn an_imported_package_without_instructions_is_still_refused() {
+    let error = everruns_core::agent_package::AgentPackage::parse(
+        r#"{"schema_version":1,"name":"empty","instructions":""}"#,
+        everruns_core::agent_package::Format::Json,
+    )
+    .and_then(|package| package.files())
+    .unwrap_err();
+    assert!(error.to_string().contains("instructions"), "{error}");
+}
+
 /// Equal layers compile to equal declarations, and any edit changes it:
 /// what the publisher hashes to skip no-ops.
 #[test]
@@ -55,6 +81,38 @@ fn compilation_is_deterministic() {
     let mut edited = layers(true);
     edited.harness.system_prompt = Some("Other rules.".into());
     assert_ne!(first, compile(&edited).unwrap());
+}
+
+/// Files stored with another encoding name compile as text, as the platform
+/// always wrote them; base64 stays base64. Prod held `utf-8` on an agent,
+/// and its sessions could not move to a data plane.
+#[test]
+fn files_with_another_encoding_name_compile_as_text() {
+    use everruns_core::InitialFile;
+    let file = |path: &str, content: &str, encoding: &str| InitialFile {
+        path: path.into(),
+        content: content.into(),
+        encoding: encoding.into(),
+        is_readonly: false,
+    };
+    let mut layers = layers(true);
+    layers.agent.as_mut().unwrap().initial_files = vec![
+        file("/notes.md", "hello", "utf-8"),
+        file("/blob.bin", "aGk=", "base64"),
+    ];
+    let declaration = compile(&layers).unwrap();
+    let package = declaration.package().unwrap();
+    let files = &package.manifest().initial_files;
+    let encodings: Vec<_> = files
+        .iter()
+        .map(|file| match file {
+            everruns_core::agent_package::File::Inline(file) => {
+                (file.path.as_str(), file.encoding.as_str())
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(encodings, [("notes.md", "text"), ("blob.bin", "base64")]);
 }
 
 /// Free-text platform names become package names; the original is shown.
@@ -125,4 +183,81 @@ fn a_session_layer_folds_over_its_agent() {
     let access = manifest.network_access.as_ref().unwrap();
     assert!(access.is_url_allowed("https://api.example.com"));
     assert!(!access.is_url_allowed("https://outside.net"));
+}
+
+#[test]
+fn reasoning_defaults_survive_compilation_and_change_the_definition_revision() {
+    use everruns_contracts::{ModelRequestDefaults, ReasoningEffort};
+    let mut selected = layers(true);
+    let original = compile(&selected).unwrap();
+    selected.model.as_mut().unwrap().request_defaults =
+        ModelRequestDefaults::default().with_reasoning_effort(ReasoningEffort::Low);
+    let tuned = compile(&selected).unwrap();
+    assert_ne!(original, tuned);
+    assert_eq!(
+        tuned
+            .package()
+            .unwrap()
+            .manifest()
+            .model
+            .as_ref()
+            .unwrap()
+            .request_defaults
+            .reasoning_effort,
+        Some(ReasoningEffort::Low)
+    );
+}
+
+/// An org MCP server the agent picked by id compiles as its catalog preset,
+/// so the agent reaches the data plane; an id the org no longer has is left
+/// out (org 3's coding agent never compiled on v2, 2026-12-03).
+#[tokio::test]
+async fn an_installed_mcp_server_compiles_as_its_catalog_preset() {
+    let db = StorageBackend::test_database();
+    let org = everruns_core::DEFAULT_ORG_ID;
+    let github = db
+        .create_mcp_server(
+            org,
+            crate::storage::CreateMcpServerRow {
+                name: "github".into(),
+                description: None,
+                url: "https://api.githubcopilot.com/mcp/".into(),
+                transport_type: "http".into(),
+                api_key_encrypted: None,
+                headers: None,
+                settings: None,
+            },
+        )
+        .await
+        .unwrap();
+    let mut layers = layers(true);
+    let agent = layers.agent.as_mut().unwrap();
+    agent.capabilities.push(AgentCapabilityConfig::new(
+        everruns_core::mcp::mcp_capability_id(github.id.uuid()),
+    ));
+    agent.capabilities.push(AgentCapabilityConfig::new(
+        everruns_core::mcp::mcp_capability_id(uuid::Uuid::now_v7()),
+    ));
+    // The installed ids are what the package refuses.
+    assert!(compile(&layers).is_err());
+
+    installed_mcp_as_presets(&db, org, layers.agent.as_mut().unwrap())
+        .await
+        .unwrap();
+    let agent = layers.agent.as_ref().unwrap();
+    let ids: Vec<_> = agent
+        .capabilities
+        .iter()
+        .map(|c| c.capability_id().to_owned())
+        .collect();
+    assert_eq!(ids, vec!["web_fetch".to_owned()]);
+    assert_eq!(agent.mcp_servers.len(), 1);
+    assert_eq!(
+        agent.mcp_servers["github"]
+            .preset
+            .as_ref()
+            .map(ToString::to_string),
+        Some("catalog:github".to_owned())
+    );
+    compile(&layers).unwrap();
 }

@@ -49,27 +49,26 @@ impl TaskQueue for InMemoryWorkflowEventStore {
         let mut tasks = self.tasks.write();
         let mut claimed = vec![];
         for task_id in tasks.claimable(queue, activity_types, now, max_tasks) {
-            let task = tasks
-                .update(task_id, |task| {
-                    task.status = TaskStatus::Claimed;
-                    task.claimed_by = Some(worker_id.to_string());
-                    task.claimed_at = Some(now);
-                    task.heartbeat_at = Some(now);
-                    task.attempt += 1;
-                    ClaimedTask {
-                        id: task_id,
-                        workflow_id: task.definition.workflow_id,
-                        activity_id: task.definition.activity_id.clone(),
-                        activity_type: task.definition.activity_type.clone(),
-                        input: task.definition.input.clone(),
-                        options: task.definition.options.clone(),
-                        attempt: task.attempt,
-                        max_attempts: task.definition.options.retry_policy.max_attempts,
-                        workflow_status: None,
-                    }
-                })
-                .expect("claimable ids come from the table");
-            claimed.push(task);
+            if let Some(task) = tasks.update(task_id, |task| {
+                task.status = TaskStatus::Claimed;
+                task.claimed_by = Some(worker_id.to_string());
+                task.claimed_at = Some(now);
+                task.heartbeat_at = Some(now);
+                task.attempt += 1;
+                ClaimedTask {
+                    id: task_id,
+                    workflow_id: task.definition.workflow_id,
+                    activity_id: task.definition.activity_id.clone(),
+                    activity_type: task.definition.activity_type.clone(),
+                    input: task.definition.input.clone(),
+                    options: task.definition.options.clone(),
+                    attempt: task.attempt,
+                    max_attempts: task.definition.options.retry_policy.max_attempts,
+                    workflow_status: None,
+                }
+            }) {
+                claimed.push(task);
+            }
         }
         drop(tasks);
 
@@ -184,7 +183,7 @@ impl TaskQueue for InMemoryWorkflowEventStore {
                 TaskFailureOutcome::MovedToDlq
             }
         });
-        Ok(outcome.expect("task exists"))
+        outcome.ok_or(StoreError::TaskNotFound(task_id))
     }
 
     async fn cancel_pending_tasks_for_workflow(

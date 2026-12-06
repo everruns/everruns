@@ -47,7 +47,7 @@ const NEW_MESSAGES: usize = 50;
 /// Characters of a request message preview.
 const MESSAGE_PREVIEW_CHARS: usize = 300;
 
-async fn session_uuid<'a>(
+pub(super) async fn session_uuid<'a>(
     ctx: &'a Ctx,
     raw: &str,
 ) -> Result<(Uuid, TraceSource<'a>), CommandError> {
@@ -71,7 +71,7 @@ async fn session_uuid<'a>(
     )
     .await?
     {
-        let trace = DataPlaneTrace::read(plane).await?;
+        let trace = DataPlaneTrace::read(plane, ctx.db.database(), id).await?;
         return Ok((id, TraceSource::DataPlane(Box::new(trace))));
     }
     ctx.db.database().catch_up_session_trace_fully(id).await?;
@@ -732,7 +732,7 @@ impl Command for GetSessionTraceStep {
     }
 }
 
-fn messages(data: &Value) -> &[Value] {
+pub(super) fn messages(data: &Value) -> &[Value] {
     data.get("messages")
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
@@ -791,7 +791,7 @@ fn message_out(
 /// signatures, encrypted reasoning, opaque provider content) dropped, as every
 /// other API boundary does. A message that does not parse is left out rather
 /// than returned raw.
-fn public_message(message: &Value) -> Option<Value> {
+pub(super) fn public_message(message: &Value) -> Option<Value> {
     serde_json::from_value::<everruns_core::message::RuntimeMessage>(message.clone())
         .ok()
         .and_then(|m| serde_json::to_value(m.into_public()).ok())

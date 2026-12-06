@@ -13,7 +13,7 @@ tags:
 Every place the console shows Markdown written by agents or people (chat replies while they
 stream and after, descriptions, prompts, file previews, traces) goes through one component,
 [`MarkdownMessage`](../../apps/ui/src/components/markdown/markdown-message.tsx). It renders
-with Words (`@pierre/words`, Apache-2.0), a streaming GFM renderer written in WebAssembly.
+with the shared workspace package’s `MarkdownRenderer`, backed by Words (`@pierre/words`, Apache-2.0), a streaming GFM renderer written in WebAssembly. Published Chats, Room messages and Memory previews use that same renderer. The console adapter retains citation and link decorations; published adapters supply publication-scoped artifact actions. See [Shared Workspace UI](shared-workspace-ui.md).
 
 ## Requirements
 

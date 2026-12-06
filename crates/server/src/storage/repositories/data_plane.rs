@@ -113,6 +113,18 @@ pub struct DpSessionSummary<'a> {
     pub last_activity_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// A feed record the control plane failed to store (`dp_feed_failures`).
+pub struct DpFeedFailure<'a> {
+    pub source: &'a str,
+    pub incarnation: i64,
+    pub index: i64,
+    pub ordinal: i64,
+    pub org_id: Option<i64>,
+    pub kind: &'a str,
+    pub session_id: Option<&'a str>,
+    pub error: &'a str,
+}
+
 /// The channel the dispatcher listens on; the payload is the org id.
 pub const DP_CONFIG_CHANNEL: &str = "dp_config";
 
@@ -204,6 +216,58 @@ impl Database {
             .execute(&self.pool)
             .await?;
         Ok(done.rows_affected())
+    }
+
+    /// Rename data plane `from` to `to`, in one transaction: `to` is
+    /// registered at `from`'s addresses (unless it already is), and every org
+    /// and session summary on `from` moves to it. `from`'s row stays (records
+    /// are never purged); nothing points at it any more. Running it again
+    /// moves what was written for `from` since, such as summaries a fleet
+    /// still reporting `from` stored. Returns the orgs and summaries moved.
+    ///
+    /// Decision: the ids are labels, not keys into the fleet's storage (a
+    /// shard's log does not hold its plane id), so renaming needs no fleet
+    /// downtime. The fleet accepts both ids while it is renamed
+    /// (`AGENTD_DATA_PLANE=new,old` in everruns-agentd), since org tokens name
+    /// the new one from this commit on.
+    pub async fn dp_rename_data_plane(&self, from: &str, to: &str) -> Result<(u64, u64)> {
+        anyhow::ensure!(from != to, "the data plane is already named {to}");
+        let mut tx = self.pool.begin().await?;
+        let row: Option<DataPlaneRow> = sqlx::query_as(
+            "SELECT data_plane_id, url, admin_url FROM data_planes WHERE data_plane_id = $1",
+        )
+        .bind(from)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let row = row.ok_or_else(|| anyhow::anyhow!("data plane {from} is not registered"))?;
+        sqlx::query(
+            "INSERT INTO data_planes (data_plane_id, url, admin_url) VALUES ($1, $2, $3)
+             ON CONFLICT (data_plane_id) DO NOTHING",
+        )
+        .bind(to)
+        .bind(&row.url)
+        .bind(&row.admin_url)
+        .execute(&mut *tx)
+        .await?;
+        let orgs = sqlx::query(
+            "UPDATE dp_orgs SET data_plane_id = $2, updated_at = now() WHERE data_plane_id = $1",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let summaries = sqlx::query(
+            "UPDATE dp_session_summaries SET data_plane_id = $2, updated_at = now()
+              WHERE data_plane_id = $1",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok((orgs, summaries))
     }
 
     pub async fn dp_org(&self, org_id: i64) -> Result<Option<DpOrgRow>> {
@@ -444,6 +508,106 @@ impl Database {
         )
     }
 
+    /// Count one failure to store a feed record (`dp_feed_failures`); whether
+    /// it is parked now, so the feed moves past it. It parks once it has
+    /// failed `park_after_attempts` times over at least `park_after_secs`.
+    pub async fn dp_feed_record_failed(
+        &self,
+        failure: DpFeedFailure<'_>,
+        park_after_attempts: i32,
+        park_after_secs: f64,
+    ) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "INSERT INTO dp_feed_failures
+                (source, incarnation, record_index, record_ordinal, org_id, kind, session_id, error)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (source, incarnation, record_index, record_ordinal) DO UPDATE
+               SET attempts = dp_feed_failures.attempts + 1,
+                   error = excluded.error,
+                   last_failed_at = now(),
+                   parked_at = CASE
+                     WHEN dp_feed_failures.parked_at IS NULL
+                      AND dp_feed_failures.attempts + 1 >= $9
+                      AND now() - dp_feed_failures.first_failed_at >= make_interval(secs => $10)
+                     THEN now()
+                     ELSE dp_feed_failures.parked_at
+                   END
+             RETURNING parked_at IS NOT NULL",
+        )
+        .bind(failure.source)
+        .bind(failure.incarnation)
+        .bind(failure.index)
+        .bind(failure.ordinal)
+        .bind(failure.org_id)
+        .bind(failure.kind)
+        .bind(failure.session_id)
+        .bind(failure.error)
+        .bind(park_after_attempts)
+        .bind(park_after_secs)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// `session_id`'s active spend hold (`dp_spend_holds`): the budget
+    /// reading its shard holds it with.
+    pub async fn dp_spend_hold(&self, session_id: &str) -> Result<Option<serde_json::Value>> {
+        Ok(sqlx::query_scalar(
+            "SELECT reading FROM dp_spend_holds WHERE session_id = $1 AND released_at IS NULL",
+        )
+        .bind(session_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Record `session_id`'s spend hold, or its release (`None`). Rows stay.
+    pub async fn dp_set_spend_hold(
+        &self,
+        org_id: i64,
+        session_id: &str,
+        reading: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        match reading {
+            Some(reading) => sqlx::query(
+                "INSERT INTO dp_spend_holds (session_id, org_id, reading) VALUES ($1, $2, $3)
+                 ON CONFLICT (session_id) DO UPDATE
+                   SET reading = excluded.reading, held_at = now(), released_at = NULL",
+            )
+            .bind(session_id)
+            .bind(org_id)
+            .bind(reading),
+            None => sqlx::query(
+                "UPDATE dp_spend_holds SET released_at = now()
+                 WHERE session_id = $1 AND released_at IS NULL",
+            )
+            .bind(session_id),
+        }
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Whether `org_id` has a live budget on anything but the org itself (a
+    /// session, an agent, a person...): the ones a shard cannot enforce.
+    pub async fn dp_has_own_budgets(&self, org_id: i64) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM budgets
+              WHERE org_id = $1 AND status != 'disabled' AND subject_type != 'org')",
+        )
+        .bind(org_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// The sessions of `org_id` held for their budgets now.
+    pub async fn dp_held_sessions(&self, org_id: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT session_id FROM dp_spend_holds WHERE org_id = $1 AND released_at IS NULL",
+        )
+        .bind(org_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn dp_set_feed_position(
         &self,
         source: &str,
@@ -463,6 +627,19 @@ impl Database {
         .bind(incarnation)
         .bind(through.0)
         .bind(through.1)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// A session marked as being created on its data plane that the data
+    /// plane refused: the mark stays (records are never purged), saying so.
+    pub async fn dp_mark_session_not_created(&self, session_id: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE dp_session_summaries SET status = 'not_created', updated_at = now()
+              WHERE session_id = $1 AND session_version < 0",
+        )
+        .bind(session_id)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -552,6 +729,19 @@ impl Database {
         )
     }
 
+    /// The public ids of `org_id`'s v2 sessions that run agent key
+    /// `agent_key`, most recently active first.
+    pub async fn dp_agent_sessions(&self, org_id: i64, agent_key: &str) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT session_id FROM dp_session_summaries
+              WHERE org_id = $1 AND agent_id = $2 ORDER BY last_activity_at DESC",
+        )
+        .bind(org_id)
+        .bind(agent_key)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// v2 sessions of `org_id`, most recently active first.
     pub async fn dp_session_summaries(
         &self,
@@ -607,8 +797,12 @@ impl Database {
             return Ok(ReturnToV1::NotOnDataPlane);
         };
         let sessions: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM dp_session_summaries WHERE org_id = $1")
-                .bind(org_id)
+            // A session the data plane refused to create never ran there.
+            sqlx::query_scalar(
+                "SELECT count(*) FROM dp_session_summaries
+                  WHERE org_id = $1 AND status <> 'not_created'",
+            )
+            .bind(org_id)
                 .fetch_one(&mut *tx)
                 .await?;
         if sessions > 0 {

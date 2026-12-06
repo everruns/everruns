@@ -529,6 +529,12 @@ Dismissing review markers does not remove that conflict.
 - **Model choice:** Chat beside the page hides the model chip when a model resolves; retain
   the recovery picker when none is configured. It uses the existing managed
   session/model resolution instead of creating another model setting.
+- **Render failures stay in Chat:** Chat renders in the shared `(main)` layout, beside a page
+  and in full screen, so a conversation that throws while rendering would otherwise reach the
+  app's top-level error page and blank the console. Chat has its own error boundary that keeps
+  the page working, resets when another chat or thread opens, and sends the error and its
+  component stack to the server log (`everruns_server::client_error`), as the page-level error
+  pages also do. No crash data is stored in the database.
 
 ## Verification
 

@@ -5,6 +5,7 @@ pub mod classifiers;
 pub mod commands;
 pub mod fixers;
 pub mod fixes;
+pub mod github_access;
 pub mod inspector;
 pub mod mcp_grants;
 pub mod model_health;

@@ -3,6 +3,7 @@
     "agents/[agentId]/channels/[channelId]/page.tsx",
     "agents/[agentId]/channels/new/page.tsx",
     "agents/[agentId]/page.tsx",
+    "agents/[agentId]/setup/page.tsx",
     "agents/[agentId]/triggers/[triggerId]/page.tsx",
     "agents/new/page.tsx",
     "applications/[applicationId]/page.tsx",
@@ -111,7 +112,6 @@
     "chats/page.tsx"
   ],
   "manual": [
-    "agents/[agentId]/setup/page.tsx",
     "email/page.tsx",
     "orgs/[orgId]/setup/page.tsx",
     "settings/ai-clients/page.tsx",

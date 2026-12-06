@@ -1,0 +1,228 @@
+{
+  "_comment": [
+    "The session and agent shapes production holds, by name only: no counts, no",
+    "definitions, no org data (this repository is public). Built from a read-only count",
+    "of production on 2026-12-03. A shape with stage \"turn\" is resolved when a turn",
+    "runs, not when the definition compiles: S1 leaves it to the differential (D1).",
+    "crates/server/src/domains/data_plane/tests/shapes.rs compiles every other shape",
+    "into shapes/v2.json; agentd-testkit tests/shapes.rs runs those on agentd."
+  ],
+  "shapes": [
+    {
+      "id": "harness_only"
+    },
+    {
+      "id": "tool:client_side"
+    },
+    {
+      "id": "capability:a2ui"
+    },
+    {
+      "id": "capability:agent_instructions"
+    },
+    {
+      "id": "capability:agent_memory"
+    },
+    {
+      "id": "capability:ask_user"
+    },
+    {
+      "id": "capability:ast_edit"
+    },
+    {
+      "id": "capability:ast_grep"
+    },
+    {
+      "id": "capability:auto_tool_search"
+    },
+    {
+      "id": "capability:bashkit_shell"
+    },
+    {
+      "id": "capability:browser_use"
+    },
+    {
+      "id": "capability:browserless"
+    },
+    {
+      "id": "capability:btw"
+    },
+    {
+      "id": "capability:budgeting"
+    },
+    {
+      "id": "capability:channel_context"
+    },
+    {
+      "id": "capability:citation_retrieval"
+    },
+    {
+      "id": "capability:citation_verification"
+    },
+    {
+      "id": "capability:citation_web"
+    },
+    {
+      "id": "capability:compaction"
+    },
+    {
+      "id": "capability:coordinator"
+    },
+    {
+      "id": "capability:current_time"
+    },
+    {
+      "id": "capability:data_knowledge"
+    },
+    {
+      "id": "capability:dreaming"
+    },
+    {
+      "id": "capability:error_disclosure"
+    },
+    {
+      "id": "capability:github"
+    },
+    {
+      "id": "capability:github_scout"
+    },
+    {
+      "id": "capability:human_intent"
+    },
+    {
+      "id": "capability:image_generation"
+    },
+    {
+      "id": "capability:jev"
+    },
+    {
+      "id": "capability:knowledge"
+    },
+    {
+      "id": "capability:loop_detection"
+    },
+    {
+      "id": "capability:lsp"
+    },
+    {
+      "id": "capability:message_metadata"
+    },
+    {
+      "id": "capability:openui"
+    },
+    {
+      "id": "capability:parallel_tool_calls"
+    },
+    {
+      "id": "capability:platform"
+    },
+    {
+      "id": "capability:poppy_client"
+    },
+    {
+      "id": "capability:prompt_caching"
+    },
+    {
+      "id": "capability:reactions"
+    },
+    {
+      "id": "capability:repo_map"
+    },
+    {
+      "id": "capability:repositories"
+    },
+    {
+      "id": "capability:self_budget"
+    },
+    {
+      "id": "capability:session"
+    },
+    {
+      "id": "capability:session_file_system"
+    },
+    {
+      "id": "capability:session_schedule"
+    },
+    {
+      "id": "capability:session_sql_database"
+    },
+    {
+      "id": "capability:session_storage"
+    },
+    {
+      "id": "capability:session_tasks"
+    },
+    {
+      "id": "capability:slack"
+    },
+    {
+      "id": "capability:soft_approval"
+    },
+    {
+      "id": "capability:spawn_agents"
+    },
+    {
+      "id": "capability:stateless_todo_list"
+    },
+    {
+      "id": "capability:threads"
+    },
+    {
+      "id": "capability:tool_approval"
+    },
+    {
+      "id": "capability:tool_call_repair"
+    },
+    {
+      "id": "capability:tool_output_distillation"
+    },
+    {
+      "id": "capability:tool_output_persistence"
+    },
+    {
+      "id": "capability:tool_search"
+    },
+    {
+      "id": "capability:user_mcp"
+    },
+    {
+      "id": "capability:web_fetch"
+    },
+    {
+      "id": "capability:web_search"
+    },
+    {
+      "id": "mcp:declared_catalog_service"
+    },
+    {
+      "id": "mcp:declared_inline"
+    },
+    {
+      "id": "mcp:record_oauth",
+      "stage": "turn"
+    },
+    {
+      "id": "mcp:record_none",
+      "stage": "turn"
+    },
+    {
+      "id": "mcp:record_catalog_none",
+      "stage": "turn"
+    },
+    {
+      "id": "override:model_id"
+    },
+    {
+      "id": "override:system_prompt"
+    },
+    {
+      "id": "override:capabilities"
+    },
+    {
+      "id": "override:hints"
+    },
+    {
+      "id": "override:max_iterations"
+    }
+  ]
+}

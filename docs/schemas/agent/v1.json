@@ -238,7 +238,7 @@
           "items": {
             "$ref": "#/definitions/Manifest"
           },
-          "description": "Agents bundled with this one, each a complete definition. Folders and\narchives keep them in `.agents/agents/<name>/`; text formats inline them."
+          "description": "Agents bundled with this one, each a complete definition. Folders and\narchives keep them in `team/<name>/`; text formats inline them."
         },
         "avatar": {
           "oneOf": [
@@ -379,7 +379,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Other agents, by name, that this agent can hand work to. Agents bundled\nunder `.agents/agents/` are found without listing them here; an explicit\nempty list turns that discovery off."
+          "description": "Other agents, by name, that this agent can hand work to. Agents bundled\nunder `team/` are found without listing them here; an explicit\nempty list turns that discovery off."
         },
         "model": {
           "oneOf": [
@@ -431,6 +431,10 @@
           ],
           "description": "Whether independent tool calls may run concurrently. Omission keeps the host default."
         },
+        "requires": {
+          "$ref": "#/definitions/Requirements",
+          "description": "What the destination organization must provide."
+        },
         "sandbox_policy": {
           "description": "Platform-specific Sandbox policy. Other hosts must explicitly bind or\nreject it rather than silently discarding execution requirements."
         },
@@ -443,6 +447,17 @@
             1
           ],
           "default": 1
+        },
+        "setup": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/Setup",
+              "description": "Guided adoption contract. Hosts must resolve it before executing this template."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "short_description": {
           "type": [
@@ -478,6 +493,16 @@
             "$ref": "#/definitions/ToolDefinition"
           },
           "description": "Tool schemas whose executable implementations must be bound by the host."
+        },
+        "triggers": {
+          "type": "object",
+          "description": "Named triggers: schedules and events that start the agent's work.",
+          "additionalProperties": {
+            "$ref": "#/definitions/Trigger"
+          },
+          "propertyNames": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,
@@ -577,6 +602,23 @@
         "changes"
       ]
     },
+    "ModelRequestDefaults": {
+      "type": "object",
+      "description": "Low-precedence request values, resolved by the application or host.\n\nOrganization roles, presets and inheritance policy stay outside this value.\nAn absent effort leaves the provider's default untouched; it never means\n[`ReasoningEffort::None`], which explicitly requests reasoning be disabled.",
+      "properties": {
+        "reasoning_effort": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "NetworkAccessList": {
       "type": "object",
       "description": "Network access list controlling which hosts/URLs an agent session can reach.\n\n- `allowed`: if non-empty, only URLs matching these patterns are permitted.\n- `blocked`: URLs matching these patterns are always denied (takes precedence over allowed).\n\nPattern format:\n- `example.com` — exact domain match (any port, any path)\n- `*.example.com` — domain and all subdomains\n- `https://example.com/api/` — exact URL prefix (scheme + host + path)",
@@ -652,6 +694,118 @@
         "provider": {
           "type": "string",
           "description": "Stable provider name, such as openai or anthropic."
+        },
+        "request_defaults": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/ModelRequestDefaults",
+              "description": "Low-precedence request values for this exact model and provider account."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReasoningEffort": {
+      "type": "string",
+      "description": "Reasoning effort level for models that support it",
+      "enum": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "RequiredConnection": {
+      "type": "object",
+      "description": "An organization connection, matched by provider and name.",
+      "required": [
+        "provider",
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Account name in the organization."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Connector, such as `daytona`."
+        }
+      },
+      "additionalProperties": false
+    },
+    "RequiredGitHub": {
+      "type": "object",
+      "description": "GitHub App access, as permission name to level (`read` or `write`).",
+      "properties": {
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Requirements": {
+      "type": "object",
+      "description": "What the destination organization must provide for the agent to run.\nHosts report each item as met or still to set up; nothing here is a\ncredential.",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Channels, by package name, that need credentials at the destination."
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RequiredConnection"
+          },
+          "description": "Organization connections (accounts) the agent uses, such as a Sandbox provider."
+        },
+        "github": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/RequiredGitHub",
+              "description": "The GitHub App permissions the agent's capabilities need."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Model providers, by name, that the agent and its team use."
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Secret names the agent's MCP servers reference."
+        },
+        "service_connections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Connection providers required on the agent's service identity."
         }
       },
       "additionalProperties": false
@@ -773,6 +927,96 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Setup": {
+      "type": "object",
+      "description": "Declarative inputs and bindings that configure a portable agent package.",
+      "required": [
+        "version",
+        "inputs"
+      ],
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupBinding"
+          },
+          "description": "Explicit JSON pointers into authored configuration; never credentials or host bindings."
+        },
+        "conversations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupConversation"
+          },
+          "description": "Local Slack conversation bindings. They are applied by the host, never exported as credentials."
+        },
+        "guidance": {
+          "type": "string",
+          "description": "Optional author guidance displayed as text, never executed.",
+          "example": "Choose the owner and review connections before starting."
+        },
+        "inputs": {
+          "description": "Object JSON Schema. Remote references and executable form widgets are forbidden."
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "example": 1,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "SetupBinding": {
+      "type": "object",
+      "description": "Copy one validated setup answer into an authored package destination.",
+      "required": [
+        "input",
+        "path"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "example": "agent_name"
+        },
+        "path": {
+          "type": "string",
+          "example": "/name"
+        },
+        "repository_access": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Map repository names to repository capability entries with the stated access."
+        }
+      },
+      "additionalProperties": false
+    },
+    "SetupConversation": {
+      "type": "object",
+      "description": "Route a declared schedule to a destination Slack conversation.",
+      "required": [
+        "input",
+        "channel"
+      ],
+      "properties": {
+        "channel": {
+          "type": "string",
+          "example": "housekeeping"
+        },
+        "input": {
+          "type": "string",
+          "example": "slack_channel"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -965,6 +1209,34 @@
           "description": "Tool supports detached background execution via `spawn_background`.\nWhen true, the tool may be executed asynchronously outside the current\nforeground tool call and report status back later."
         }
       }
+    },
+    "Trigger": {
+      "type": "object",
+      "description": "Portable trigger intent: when the agent starts work on its own. Webhook\ntokens, auth and the exact conversation a trigger posts to are host\nbindings, like channel credentials.",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Package name of the channel the trigger runs in, when it posts to one."
+        },
+        "config": {
+          "description": "Declarative trigger settings (cron, timezone, message, filters),\nexcluding credentials, resource IDs and destination addresses."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the trigger fires. True by default."
+        },
+        "type": {
+          "type": "string",
+          "description": "Trigger type: schedule, webhook, github or mcp_event."
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

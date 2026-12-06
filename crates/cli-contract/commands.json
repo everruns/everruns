@@ -212,6 +212,7 @@
         "help": "Supported channel types for app distribution.",
         "choices": [
           "email",
+          "discord",
           "slack",
           "ag_ui",
           "schedule",
@@ -2311,6 +2312,113 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "get_agent_setup",
+    "path": [
+      "agents",
+      "setup"
+    ],
+    "verb": "get",
+    "description": "Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.",
+    "method": "GET",
+    "http_path": "/v1/platform/agents/{agent_id}/setup",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Review the answers and missing dependencies before starting a template",
+        "command": "everruns agents setup get --agent-id agent_01h9"
+      }
+    ]
+  },
+  {
+    "wire_name": "save_agent_setup",
+    "path": [
+      "agents",
+      "setup"
+    ],
+    "verb": "save",
+    "description": "Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; Start later to publish channels and enable schedules.",
+    "method": "PUT",
+    "http_path": "/v1/platform/agents/{agent_id}/setup",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      },
+      {
+        "field": "answers",
+        "long": "answers",
+        "kind": "json",
+        "required": true
+      },
+      {
+        "field": "finish",
+        "long": "finish",
+        "kind": "boolean",
+        "required": false,
+        "help": "Validate and install configured behavior."
+      },
+      {
+        "field": "revision",
+        "long": "revision",
+        "kind": "integer",
+        "required": true
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Save a draft answer before finishing an adopted template",
+        "command": "everruns agents setup save --agent-id agent_01h9 --revision 1 --answers '{\"name\":\"housekeeping\"}' --reason 'Configure housekeeping'"
+      }
+    ]
+  },
+  {
+    "wire_name": "start_agent_setup",
+    "path": [
+      "agents",
+      "setup"
+    ],
+    "verb": "start",
+    "description": "Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.",
+    "method": "POST",
+    "http_path": "/v1/platform/agents/{agent_id}/setup/start",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      },
+      {
+        "field": "confirm_unchecked",
+        "long": "confirm-unchecked",
+        "kind": "boolean",
+        "required": false,
+        "help": "Acknowledge secure secret setup without ever reading or submitting a secret value."
+      },
+      {
+        "field": "revision",
+        "long": "revision",
+        "kind": "integer",
+        "required": true
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Activate a finished installation at the revision shown by setup get",
+        "command": "everruns agents setup start --agent-id agent_01h9 --revision 2 --reason 'Activate the reviewed installation'"
+      }
+    ]
+  },
+  {
     "wire_name": "list_agent_source_accounts",
     "path": [
       "agents",
@@ -2338,13 +2446,98 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "adopt_agent_source",
+    "path": [
+      "agents",
+      "source"
+    ],
+    "verb": "adopt",
+    "description": "Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",
+    "method": "POST",
+    "http_path": "/v1/platform/agents/{agent_id}/source/adopt",
+    "args": [
+      {
+        "field": "agent_digest",
+        "long": "agent-digest",
+        "kind": "string",
+        "required": true,
+        "help": "Agent package digest returned by preview, protecting concurrent local edits."
+      },
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true
+      },
+      {
+        "field": "branch",
+        "long": "branch",
+        "kind": "string",
+        "required": true,
+        "help": "Branch whose future commits the Agent follows."
+      },
+      {
+        "field": "commit",
+        "long": "commit",
+        "kind": "string",
+        "required": true,
+        "help": "Exact source commit returned by preview; a changed branch requires another preview."
+      },
+      {
+        "field": "expected_generation",
+        "long": "expected-generation",
+        "kind": "string",
+        "required": false,
+        "help": "Current binding generation when replacing a source; omit for an unbound Agent."
+      },
+      {
+        "field": "github_account",
+        "long": "github-account",
+        "kind": "string",
+        "required": false
+      },
+      {
+        "field": "mode",
+        "long": "mode",
+        "kind": "string",
+        "required": false,
+        "help": "Source direction.",
+        "choices": [
+          "pull",
+          "two_way"
+        ]
+      },
+      {
+        "field": "path",
+        "long": "path",
+        "kind": "string",
+        "required": false,
+        "help": "Repository-relative package folder or manifest; empty selects the repository root."
+      },
+      {
+        "field": "repository",
+        "long": "repository",
+        "kind": "string",
+        "required": true,
+        "help": "GitHub repository in owner/name form."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Adopt a GitHub template at the commit and digest returned by preview",
+        "command": "everruns agents source adopt --agent-id agent_01h9 --repository acme/agents --branch main --path agents/housekeeping --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason 'Adopt the reviewed template'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
     "wire_name": "connect_agent_source",
     "path": [
       "agents",
       "source"
     ],
     "verb": "connect",
-    "description": "Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.",
+    "description": "Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.",
     "method": "PUT",
     "http_path": "/v1/platform/agents/{agent_id}/source",
     "args": [
@@ -2532,7 +2725,7 @@
       "source"
     ],
     "verb": "preview",
-    "description": "Validate and compare a GitHub Agent package without changing the Agent.",
+    "description": "Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.",
     "method": "POST",
     "http_path": "/v1/platform/agents/{agent_id}/source/preview",
     "args": [
@@ -2689,6 +2882,13 @@
         "kind": "string",
         "required": true,
         "help": "Message content or `{{template}}` sent when the trigger fires."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": false,
+        "help": "Name within the agent's package (lowercase letters, digits and hyphens)."
       },
       {
         "field": "rate_limit_per_minute",
@@ -3135,6 +3335,13 @@
         "kind": "string",
         "required": false,
         "help": "Replacement message sent when the trigger fires."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": false,
+        "help": "Replacement name within the agent's package."
       },
       {
         "field": "rate_limit_per_minute",
@@ -3766,12 +3973,141 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "create_application_agent_grant",
+    "path": [
+      "applications",
+      "agent-grants"
+    ],
+    "verb": "create",
+    "description": "Enroll an external agent in one Application and return its installation secret once.",
+    "method": "POST",
+    "http_path": "/v1/platform/applications/{application_id}/agent-grants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "can_create",
+        "long": "can-create",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow room creation within publisher policy."
+      },
+      {
+        "field": "can_invite",
+        "long": "can-invite",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow invitations of existing Application participants."
+      },
+      {
+        "field": "can_post",
+        "long": "can-post",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow this participant to post and edit shared content."
+      },
+      {
+        "field": "expires_in_days",
+        "long": "expires-in-days",
+        "kind": "integer",
+        "required": false,
+        "help": "Installation grant lifetime, at most 90 days."
+      },
+      {
+        "field": "handle",
+        "long": "handle",
+        "kind": "string",
+        "required": true,
+        "help": "Stable mention handle within this Application."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": true,
+        "help": "Human-readable display name."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Enroll an incident reviewer that can create rooms",
+        "command": "everruns applications agent-grants create --application-id application_01940000000070008000000000000001 --name 'Incident reviewer' --handle reviewer --can-create --expires-in-days 30"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "list_application_agent_grants",
+    "path": [
+      "applications",
+      "agent-grants"
+    ],
+    "verb": "list",
+    "description": "List agent installation metadata without secrets or secret hashes.",
+    "method": "GET",
+    "http_path": "/v1/platform/applications/{application_id}/agent-grants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Find active installations before rotating an agent secret",
+        "command": "everruns applications agent-grants list --application-id application_01940000000070008000000000000001"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "revoke_application_agent_grant",
+    "path": [
+      "applications",
+      "agent-grants"
+    ],
+    "verb": "revoke",
+    "description": "Revoke an agent installation and all access tokens naming it.",
+    "method": "DELETE",
+    "http_path": "/v1/platform/applications/{application_id}/agent-grants/{grant_id}",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "grant_id",
+        "long": "grant-id",
+        "kind": "string",
+        "required": true,
+        "help": "Installation grant identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Invalidate a compromised installation and its access tokens",
+        "command": "everruns applications agent-grants revoke --application-id application_01940000000070008000000000000001 --grant-id 01940000-0000-7000-8000-000000000003"
+      }
+    ]
+  },
+  {
     "wire_name": "create_application",
     "path": [
       "applications"
     ],
     "verb": "create",
-    "description": "Create an Application with a permanently reserved stable name.",
+    "description": "Create an Application with an organization-scoped URL slug and a generated stable address.",
     "method": "POST",
     "http_path": "/v1/platform/applications",
     "args": [
@@ -3808,12 +4144,12 @@
         "long": "slug",
         "kind": "string",
         "required": true,
-        "help": "Permanent hostname label, globally unique and reserved after archival."
+        "help": "Immutable URL slug, unique within the organization, independent of the generated address."
       }
     ],
     "examples": [
       {
-        "intent": "Reserve a workspace name for organization users",
+        "intent": "Create a workspace for organization users",
         "command": "everruns applications create --name 'Content Studio' --slug content-studio --config '{\"membership\":\"org_users\"}' --reason 'Create the editorial workspace'"
       }
     ],
@@ -3870,6 +4206,137 @@
       }
     ],
     "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "create_application_participant_grant",
+    "path": [
+      "applications",
+      "participants",
+      "agent-grants"
+    ],
+    "verb": "create",
+    "description": "Issue a new installation for an existing agent participant, preserving its identity and authority. Revoke the previous installation after switching clients.",
+    "method": "POST",
+    "http_path": "/v1/platform/applications/{application_id}/participants/{participant_id}/agent-grants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "expires_in_days",
+        "long": "expires-in-days",
+        "kind": "integer",
+        "required": false,
+        "help": "Lifetime in days, between 1 and 90; defaults to 30."
+      },
+      {
+        "field": "participant_id",
+        "long": "participant-id",
+        "kind": "string",
+        "required": true,
+        "help": "Existing external agent participant."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Rotate an installation while keeping the agent identity and rooms",
+        "command": "everruns applications participants agent-grants create --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --expires-in-days 30"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "list_application_participants",
+    "path": [
+      "applications",
+      "participants"
+    ],
+    "verb": "list",
+    "description": "List the Application's enrolled participants.",
+    "method": "GET",
+    "http_path": "/v1/platform/applications/{application_id}/participants",
+    "args": [
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Inspect the agents and people enrolled in the workspace",
+        "command": "everruns applications participants list --application-id application_01940000000070008000000000000001"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "update_application_participant",
+    "path": [
+      "applications",
+      "participants"
+    ],
+    "verb": "update",
+    "description": "Suspend a participant or change its bounded collaboration permissions.",
+    "method": "PATCH",
+    "http_path": "/v1/platform/applications/{application_id}/participants/{participant_id}",
+    "args": [
+      {
+        "field": "active",
+        "long": "active",
+        "kind": "boolean",
+        "required": true,
+        "help": "Whether this participant may currently authenticate."
+      },
+      {
+        "field": "application_id",
+        "long": "application-id",
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed identifier with 'application' prefix"
+      },
+      {
+        "field": "can_create",
+        "long": "can-create",
+        "kind": "boolean",
+        "required": true,
+        "help": "Allow room creation within publisher policy."
+      },
+      {
+        "field": "can_invite",
+        "long": "can-invite",
+        "kind": "boolean",
+        "required": true,
+        "help": "Allow invitations of existing Application participants."
+      },
+      {
+        "field": "can_post",
+        "long": "can-post",
+        "kind": "boolean",
+        "required": false,
+        "help": "Allow this participant to post and edit shared content."
+      },
+      {
+        "field": "participant_id",
+        "long": "participant-id",
+        "kind": "string",
+        "required": true,
+        "help": "Stable enrolled participant identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Suspend an enrolled agent while preserving its rooms",
+        "command": "everruns applications participants update --application-id application_01940000000070008000000000000001 --participant-id 01940000-0000-7000-8000-000000000002 --active false --can-create false --can-invite false"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
     "wire_name": "create_application_resource",
@@ -3944,7 +4411,7 @@
       "applications"
     ],
     "verb": "status",
-    "description": "Publish, unpublish or archive an Application. Archiving retains its stable name.",
+    "description": "Publish, unpublish or archive an Application. Archiving retains its addresses.",
     "method": "POST",
     "http_path": "/v1/platform/applications/{application_id}/status",
     "args": [
@@ -4032,7 +4499,7 @@
         "long": "slug",
         "kind": "string",
         "required": true,
-        "help": "Permanent hostname label, globally unique and reserved after archival."
+        "help": "Immutable URL slug, unique within the organization, independent of the generated address."
       },
       {
         "field": "version",
@@ -11557,6 +12024,12 @@
         "help": "Default model for coding work (coding-harness agents and `coding` helpers). Omit to preserve;..."
       },
       {
+        "field": "coding_model_request_defaults",
+        "long": "coding-model-request-defaults",
+        "kind": "json",
+        "required": false
+      },
+      {
         "field": "default_harness_id",
         "long": "default-harness-id",
         "kind": "string",
@@ -11576,6 +12049,12 @@
         "kind": "string",
         "required": false,
         "help": "Default LLM model for this organization."
+      },
+      {
+        "field": "default_model_request_defaults",
+        "long": "default-model-request-defaults",
+        "kind": "json",
+        "required": false
       },
       {
         "field": "default_provider_per_service",
@@ -11625,6 +12104,12 @@
         "help": "Research model for agents set to \"Organization research model\"."
       },
       {
+        "field": "research_model_request_defaults",
+        "long": "research-model-request-defaults",
+        "kind": "json",
+        "required": false
+      },
+      {
         "field": "self_healing",
         "long": "self-healing",
         "kind": "json",
@@ -11636,6 +12121,12 @@
         "kind": "string",
         "required": false,
         "help": "Shared small chat model for lightweight work."
+      },
+      {
+        "field": "small_model_request_defaults",
+        "long": "small-model-request-defaults",
+        "kind": "json",
+        "required": false
       },
       {
         "field": "system_decisions",
@@ -18077,6 +18568,42 @@
       {
         "intent": "Return the result of a client-side tool call to a waiting session",
         "command": "everruns sessions tool-results submit session_01h9 --tool-results '[{\"tool_call_id\":\"toolu_01\",\"result\":{\"url\":\"https://example.com/orders/42\"}}]' --reason 'Deliver the tool output'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "get_session_generation_request",
+    "path": [
+      "sessions",
+      "trace",
+      "generations",
+      "request"
+    ],
+    "verb": "get",
+    "description": "Get what one model call was sent: its messages, tools and provider request body, from the session's request store.",
+    "method": "GET",
+    "http_path": "/v1/platform/sessions/{session_id}/trace/generations/{sequence}/request",
+    "args": [
+      {
+        "field": "sequence",
+        "long": "sequence",
+        "kind": "integer",
+        "required": true,
+        "help": "Sequence of the `llm.generation` event (a path parameter)."
+      },
+      {
+        "field": "session_id",
+        "long": "session-id",
+        "kind": "string",
+        "required": true,
+        "help": "Session's prefixed public identifier (a path parameter)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "See the prompt an llm.generation event points to",
+        "command": "everruns sessions trace generations request get --session-id session_01h9 --sequence 42"
       }
     ],
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."

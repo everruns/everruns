@@ -45,7 +45,7 @@ pub struct SnapshotChunk {
 /// Creates one HTTP client per peer.
 #[derive(Clone)]
 pub struct Network {
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     /// Peers serve Raft on their address's port plus this (0: the same
     /// listener as everything else). See [`Isolation`].
     port_offset: u16,
@@ -56,14 +56,17 @@ impl Network {
         clippy::expect_used,
         reason = "a client with no TLS config only fails to build when the TLS backend cannot start, and a node is useless without one"
     )]
-    pub fn new(port_offset: u16) -> Self {
+    pub fn new(port_offset: u16, token: crate::node_control::LinkToken) -> Self {
         Self {
-            http: reqwest::Client::builder()
-                .no_proxy() // fleet traffic is direct, whatever the system proxy says
-                .pool_max_idle_per_host(64)
-                .tcp_nodelay(true)
-                .build()
-                .expect("http client"),
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy() // fleet traffic is direct, whatever the system proxy says
+                    .pool_max_idle_per_host(64)
+                    .tcp_nodelay(true)
+                    .build()
+                    .expect("http client"),
+                token,
+            ),
             port_offset,
         }
     }
@@ -84,7 +87,7 @@ pub fn raft_addr(addr: &str, offset: u16) -> String {
 }
 
 pub struct Peer {
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     target: NodeId,
     addr: String,
 }
@@ -119,6 +122,7 @@ impl Peer {
         let response = self
             .http
             .post(url)
+            .header(crate::protocol::HEADER, crate::protocol::supported_range())
             .json(body)
             .timeout(ttl)
             .send()
@@ -131,6 +135,8 @@ impl Peer {
                 }
             })?;
         let result: Result<Resp, RaftError<NodeId, E>> = response
+            .error_for_status()
+            .map_err(|error| RPCError::Network(NetworkError::new(&error)))?
             .json()
             .await
             .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
@@ -193,6 +199,7 @@ impl RaftNetwork<TypeConfig> for Peer {
         let response = self
             .http
             .post(format!("http://{}/raft/snapshot", self.addr))
+            .header(crate::protocol::HEADER, crate::protocol::supported_range())
             .header(SNAPSHOT_HEADER, header)
             .body(rpc.data)
             .timeout(option.hard_ttl().max(Duration::from_secs(30)))
@@ -209,6 +216,8 @@ impl RaftNetwork<TypeConfig> for Peer {
             InstallSnapshotResponse<NodeId>,
             RaftError<NodeId, InstallSnapshotError>,
         > = response
+            .error_for_status()
+            .map_err(|error| RPCError::Network(NetworkError::new(&error)))?
             .json()
             .await
             .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
@@ -281,6 +290,7 @@ impl Isolation {
         listener: std::net::TcpListener,
         raft: Raft,
         catchup: Arc<CatchUp>,
+        token: crate::node_control::LinkToken,
     ) -> anyhow::Result<()> {
         let Some(runtime) = &self.runtime else {
             anyhow::bail!("raft shares the node's listener");
@@ -289,7 +299,7 @@ impl Isolation {
         let listener = tokio::net::TcpListener::from_std(listener)?;
         runtime.spawn(async move {
             if let Err(error) =
-                axum::serve(listener, router(raft, catchup).into_make_service()).await
+                axum::serve(listener, router(raft, catchup, token).into_make_service()).await
             {
                 tracing::error!(%error, "raft listener stopped");
             }
@@ -309,7 +319,11 @@ impl Drop for Isolation {
 /// Raft's routes. Their state is the Raft handle and what this node heard
 /// from its leader (`catchup.rs`), so a listener on Raft's own threads holds
 /// nothing that keeps the node alive.
-pub fn router(raft: Raft, catchup: Arc<CatchUp>) -> axum::Router {
+pub fn router(
+    raft: Raft,
+    catchup: Arc<CatchUp>,
+    token: crate::node_control::LinkToken,
+) -> axum::Router {
     use axum::routing::post;
     axum::Router::new()
         .route("/raft/append", post(append))
@@ -324,6 +338,25 @@ pub fn router(raft: Raft, catchup: Arc<CatchUp>) -> axum::Router {
         // The shard's network is trusted.
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state((raft, catchup))
+        .layer(axum::middleware::from_fn(protocol_header))
+        // THREAT[TM-AUTH-043]: Raft RPC is protected on either listener.
+        .layer(axum::middleware::from_fn_with_state(
+            token,
+            crate::node_control::require_peer_token,
+        ))
+}
+
+async fn protocol_header(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut response = next.run(request).await;
+    if let Ok(value) = crate::protocol::supported_range().parse() {
+        response
+            .headers_mut()
+            .insert(crate::protocol::HEADER, value);
+    }
+    response
 }
 
 type RaftState = axum::extract::State<(Raft, Arc<CatchUp>)>;
@@ -375,7 +408,78 @@ async fn snapshot(
 
 #[cfg(test)]
 mod tests {
-    use super::raft_addr;
+    use super::*;
+
+    #[derive(Debug, serde::Deserialize)]
+    struct TestError;
+
+    impl std::fmt::Display for TestError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("remote error")
+        }
+    }
+
+    impl std::error::Error for TestError {}
+
+    #[tokio::test]
+    async fn raft_http_failure_is_a_network_error_with_its_status() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new().route(
+            "/raft/test",
+            axum::routing::post(|headers: axum::http::HeaderMap| async move {
+                let supported = crate::protocol::supported_range();
+                assert_eq!(
+                    headers
+                        .get(crate::protocol::HEADER)
+                        .and_then(|value| value.to_str().ok()),
+                    Some(supported.as_str())
+                );
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let peer = Peer {
+            http: crate::shard_http::ShardHttp::new(reqwest::Client::new(), None),
+            target: 1,
+            addr: addr.to_string(),
+        };
+        let error = peer
+            .call::<_, serde_json::Value, TestError>(
+                "test",
+                &serde_json::json!({}),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, RPCError::Network(_)), "{error}");
+        assert!(error.to_string().contains("503"), "{error}");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn raft_responses_advertise_the_readable_protocol_range() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route("/raft/test", axum::routing::get(|| async { "ok" }))
+            .layer(axum::middleware::from_fn(protocol_header));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/raft/test"))
+            .send()
+            .await
+            .unwrap();
+        let supported = crate::protocol::supported_range();
+        assert_eq!(
+            response
+                .headers()
+                .get(crate::protocol::HEADER)
+                .and_then(|value| value.to_str().ok()),
+            Some(supported.as_str())
+        );
+        server.abort();
+    }
 
     #[test]
     fn raft_listens_at_an_offset_from_the_node_port() {

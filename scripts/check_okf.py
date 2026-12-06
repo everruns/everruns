@@ -14,6 +14,16 @@ DATE_HEADING = re.compile(r"^## \d{4}-\d{2}-\d{2}\s*$")
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 EXTERNAL = re.compile(r"\A(?:[a-z][a-z0-9+.-]*:|//|#)")
 CODE = re.compile(r"^```.*?^```|``.*?``|`[^`\n]*`", re.DOTALL | re.MULTILINE)
+FENCED_CODE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
+BACKTICK_REPO_PATH = re.compile(r"`((?:crates|apps)/[A-Za-z0-9_./-]+)`")
+# Retired or external-repo paths intentionally cited in historical design notes.
+HISTORICAL_REPO_PATHS = frozenset(
+    {
+        "apps/ui/design-reference.json",
+        "crates/durable-engine/src/turn_driver.rs",
+        "crates/funout/src/hosting.rs",
+    }
+)
 TEST_CASE_FILENAME = re.compile(r"^(TC\d{3})_.+\.md$")
 TEST_CASE_HEADING = re.compile(r"^(TC\d{3}): ")
 
@@ -216,9 +226,27 @@ def check_no_crate_specs(root: pathlib.Path, errors: list[str]) -> None:
         errors.append(f"{rel}: specs belong in knowledge/, not in a crate")
 
 
+def check_repo_paths(
+    path: pathlib.Path, rel: str, repo_root: pathlib.Path, errors: list[str]
+) -> None:
+    _, body = split_frontmatter(path.read_text())
+    prose = FENCED_CODE.sub(lambda match: "\n" * match.group(0).count("\n"), body)
+    for match in BACKTICK_REPO_PATH.finditer(prose):
+        candidate = match.group(1).rstrip(".,:)")
+        if (
+            "..." in candidate
+            or candidate in HISTORICAL_REPO_PATHS
+            or (repo_root / candidate).exists()
+        ):
+            continue
+        errors.append(f"{rel}: referenced repo path does not exist: {candidate}")
+
+
 def check_bundle(root: pathlib.Path) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     counts = {"concepts": 0, "indexes": 0, "logs": 0}
+    repo_root = root.resolve().parent
+    validate_repo_paths = (repo_root / "crates").is_dir()
     check_no_crate_specs(root, errors)
     if not (root / "index.md").exists():
         errors.append("index.md: bundle root index is missing")
@@ -251,6 +279,8 @@ def check_bundle(root: pathlib.Path) -> tuple[list[str], dict[str, int]]:
             else:
                 counts["concepts"] += 1
                 check_concept(path, rel, errors)
+                if validate_repo_paths:
+                    check_repo_paths(path, rel, repo_root, errors)
             check_links(path, rel, errors)
         except ValueError as error:
             errors.append(f"{rel}: {error}")

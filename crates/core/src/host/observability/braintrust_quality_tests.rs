@@ -53,6 +53,7 @@ fn failed_generation_without_usage_retains_duration_and_error_status() {
         messages: vec![],
         tools: vec![],
         request_body: None,
+        request: None,
         output: LlmGenerationOutput {
             text: None,
             tool_calls: vec![],
@@ -179,6 +180,7 @@ fn known_costs_preserve_actual_estimated_and_effective_provenance() {
         messages: vec![],
         tools: vec![],
         request_body: None,
+        request: None,
         output: LlmGenerationOutput {
             text: None,
             tool_calls: vec![],
@@ -238,6 +240,7 @@ async fn exec_only_thinking_events_merge_and_link_to_the_actual_generation() {
             messages: vec![],
             tools: vec![],
             request_body: None,
+            request: None,
             output: LlmGenerationOutput {
                 text: None,
                 tool_calls: vec![],

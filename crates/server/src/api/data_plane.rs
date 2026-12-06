@@ -1,6 +1,8 @@
 //! The control plane's `/dp/v1` routes (the data plane calls them, with
 //! the link's token), the org token keys, and the org token exchange.
 
+use std::sync::Arc;
+
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -11,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::api::state::ApiState;
 use crate::auth::middleware::{AuthUser, ResolvedOrg};
-use crate::domains::data_plane::{self as dp_domain, ControlPlane, Link, org_internal};
+use crate::domains::data_plane::{self as dp_domain, ControlPlane, org_internal};
 
 type Reply<T> = Result<Json<T>, (StatusCode, String)>;
 
@@ -24,13 +26,8 @@ pub fn routes(state: ApiState) -> Router {
         .with_state(state)
 }
 
-fn control_plane(state: &ApiState) -> Result<ControlPlane, (StatusCode, String)> {
-    let link = Link::from_env().map_err(internal)?;
-    Ok(ControlPlane::new(
-        state.db.clone(),
-        state.encryption.clone(),
-        link,
-    ))
+fn control_plane(state: &ApiState) -> Result<Arc<ControlPlane>, (StatusCode, String)> {
+    state.data_plane().map_err(internal)
 }
 
 fn internal(error: impl std::fmt::Display) -> (StatusCode, String) {
@@ -84,10 +81,7 @@ async fn feed(
     headers: HeaderMap,
     Json(batch): Json<FeedBatch>,
 ) -> Reply<FeedAck> {
-    let mut cp = control_plane(&state)?;
-    if let Some(egress) = state.egress_service() {
-        cp = cp.with_egress(egress);
-    }
+    let cp = control_plane(&state)?;
     require_link(&cp, &headers)?;
     let budgets = crate::domains::budgets::BudgetService::new(state.db.clone());
     dp_domain::feed::ingest(&cp, &budgets, state.event_listeners(), batch)

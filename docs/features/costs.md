@@ -31,6 +31,18 @@ agent, by source (built-in models, each provider on your own keys, sandboxes)
 and by who started the work, with unattended work (schedules and triggers) on
 its own line. An agent's integrations panel shows its own month so far.
 
+## An agent's Stats tab
+
+An agent's **Stats** tab shows its sessions, executions, session time, tokens and
+cost for the last 7 days, 30 days or all time. When the agent hands work to
+other agents (through [Threads](/capabilities/threads/) or
+[Spawn agents](/capabilities/spawn-agents/)), the tab opens on **Whole runs**:
+the agent plus every agent that worked in a run it started, each session counted
+once. A bar under each number and a table show which agent spent what, and a
+daily chart splits the activity by agent. **This agent only** shows its own
+sessions. An agent that takes work from others shows **Started by**: which
+agents started its sessions, and which runs were its own.
+
 ## Price list
 
 The **Price list** tab holds your own internal rates. A rate covers model

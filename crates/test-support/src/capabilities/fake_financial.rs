@@ -207,7 +207,8 @@ impl Tool for FinanceListTransactionsTool {
                     account: "operating".to_string(),
                 }];
 
-                let content = serde_json::to_string_pretty(&initial).unwrap();
+                let content =
+                    serde_json::to_string_pretty(&initial).unwrap_or_else(|_| "[]".to_string());
                 let _ = file_store
                     .write_file(
                         context.session_id,
@@ -355,7 +356,8 @@ impl Tool for FinanceCreateTransactionTool {
         transactions.push(transaction.clone());
 
         // Save transactions
-        let content = serde_json::to_string_pretty(&transactions).unwrap();
+        let content =
+            serde_json::to_string_pretty(&transactions).unwrap_or_else(|_| "[]".to_string());
         match file_store
             .write_file(
                 context.session_id,

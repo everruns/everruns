@@ -1,4 +1,5 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 
 import { apiPath } from "./api-path";
 
@@ -13,6 +14,7 @@ export const PublishedView = dynamic(
 );
 
 export function useWorkChatView(enabled: boolean, session?: string | null) {
+  const { t } = usePresentation();
   const url = session
     ? apiPath("chat/view?session=" + encodeURIComponent(session))
     : apiPath("chat/view");
@@ -54,7 +56,7 @@ export function useWorkChatView(enabled: boolean, session?: string | null) {
       if (!response.ok) {
         const problem = await response.json().catch(() => null);
         throw new Error(
-          typeof problem?.detail === "string" ? problem.detail : "Could not save your layout.",
+          typeof problem?.detail === "string" ? problem.detail : t("Could not save your layout."),
         );
       }
       const view = (await response.json()) as PublishedAgentView;
@@ -64,23 +66,30 @@ export function useWorkChatView(enabled: boolean, session?: string | null) {
 }
 
 export function PublishedLanding({ name }: { name: string }) {
+  const { t, locale } = usePresentation();
   const { view, status, save } = useWorkChatView(true);
   return (
     <main className="published-landing">
       <header>
         <strong>{name}</strong>
-        <a href="/?surface=chat">Chat</a>
+        <a href="/?surface=chat">{t("Chat")}</a>
       </header>
       {view ? (
-        <PublishedView key={view.revision} view={view} saveLayout={save} />
+        <PublishedView
+          key={view.revision}
+          view={view}
+          saveLayout={save}
+          translate={t}
+          locale={locale}
+        />
       ) : (
         <div className="published-empty">
           {status === 401 ? (
-            <a href="/auth/start">Sign in to view</a>
+            <a href="/auth/start">{t("Sign in to view")}</a>
           ) : status === undefined ? (
-            <p role="status">Loading view…</p>
+            <p role="status">{t("Loading view…")}</p>
           ) : (
-            <p>This view is unavailable.</p>
+            <p>{t("This view is unavailable.")}</p>
           )}
         </div>
       )}

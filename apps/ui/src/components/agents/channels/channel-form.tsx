@@ -80,8 +80,16 @@ import {
 import { FoldedSettings, FormSection } from "./form-section";
 
 import { EmailFields, type EmailConfig } from "./email-fields";
+import {
+  DiscordFields,
+  emptyDiscordConfig,
+  buildDiscordConfig,
+  isDiscordConfigValid,
+  type DiscordConfig,
+} from "./discord-fields";
 
 export const CHANNEL_FORM_KINDS: ChannelType[] = [
+  "discord",
   "email",
   "schedule",
   "api",
@@ -113,6 +121,7 @@ export function getDefaultChannelFormState(
 ): ChannelFormState {
   const base: ChannelFormState = {
     kind,
+    discord: { ...emptyDiscordConfig },
     email: { inbox_id: "", purpose: "", auto_dispatch: false, auto_reply: false },
     enabled: channel?.enabled ?? true,
     slackConnection: SocketMode.defaultSlackConnection(),
@@ -169,6 +178,7 @@ export function getDefaultChannelFormState(
     publicChatAgentIdClientId: "",
     voice: voiceFormStateFromConfig(),
     api: apiFormStateFromConfig(),
+    chatAppearance: { theme: "current", color_mode: "system" },
     chatInterface: "multi_chat",
     chatMembership: "open",
     chatViewPlacement: "none",
@@ -178,6 +188,16 @@ export function getDefaultChannelFormState(
   };
 
   if (!channel) return base;
+  if (channel.channel_type === "discord") {
+    return {
+      ...base,
+      discord: {
+        ...emptyDiscordConfig,
+        ...(channel.channel_config as DiscordConfig),
+        bot_token: "",
+      },
+    };
+  }
   if (channel.channel_type === "email")
     return { ...base, email: { ...base.email, ...(channel.channel_config as EmailConfig) } };
 
@@ -286,6 +306,7 @@ export function getDefaultChannelFormState(
   }
   if (channel.channel_type === "work_chat") {
     const config = channel.channel_config as {
+      appearance?: ChannelFormState["chatAppearance"];
       interface_mode?: "single_with_threads" | "multi_chat";
       membership?: WorkChatMembership;
       view_placement?: ChannelFormState["chatViewPlacement"];
@@ -297,6 +318,7 @@ export function getDefaultChannelFormState(
     return {
       ...base,
       kind: "work_chat",
+      chatAppearance: { ...base.chatAppearance, ...config.appearance },
       chatInterface: config.interface_mode ?? "multi_chat",
       chatMembership: config.membership ?? "open",
       chatViewPlacement: config.view_placement ?? "none",
@@ -341,6 +363,8 @@ export function getDefaultChannelFormState(
 
 export function buildChannelConfig(state: ChannelFormState) {
   switch (state.kind) {
+    case "discord":
+      return buildDiscordConfig(state.discord);
     case "email":
       return state.email;
     case "schedule":
@@ -459,6 +483,7 @@ export function buildChannelConfig(state: ChannelFormState) {
         (email) => email !== state.chatMemberEmail.trim().toLowerCase(),
       );
       return {
+        appearance: state.chatAppearance,
         interface_mode: state.chatInterface,
         membership: state.chatMembership,
         ...(state.chatViewPlacement !== "none" ? { view_placement: state.chatViewPlacement } : {}),
@@ -485,6 +510,7 @@ export function buildChannelConfig(state: ChannelFormState) {
 }
 
 export function isChannelFormValid(state: ChannelFormState): boolean {
+  if (state.kind === "discord") return isDiscordConfigValid(state.discord);
   if (!CHANNEL_FORM_KINDS.includes(state.kind)) return false;
   if (state.kind === "email") return !!state.email.inbox_id && !!state.email.purpose.trim();
   if (state.kind === "schedule") {
@@ -1196,6 +1222,12 @@ export function ChannelForm({
       )}
       {state.kind === "email" && (
         <EmailFields value={state.email} onChange={(email) => onChange({ ...state, email })} />
+      )}
+      {state.kind === "discord" && (
+        <DiscordFields
+          value={state.discord}
+          onChange={(discord) => onChange({ ...state, discord })}
+        />
       )}
       {state.kind === "work_chat" && <WorkChatSection state={state} onChange={onChange} />}
       {state.kind === "api" && (

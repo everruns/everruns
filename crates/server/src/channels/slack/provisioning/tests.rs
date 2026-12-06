@@ -372,7 +372,7 @@ async fn app_creation_encodes_the_generated_yaml_as_json_for_slack() {
         true,
         &[],
     );
-    let expected: serde_json::Value = serde_yaml::from_str(&manifest).unwrap();
+    let expected: serde_json::Value = serde_saphyr::from_str(&manifest).unwrap();
     Mock::given(method("POST"))
         .and(path("/apps.manifest.create"))
         .and(wiremock::matchers::body_json(serde_json::json!({

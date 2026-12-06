@@ -679,6 +679,18 @@ static REGISTRY: &[ModelDescriptor] = &[
         ModelVendor::XAi,
         OPENAI_COMPAT,
     ),
+    // AWS model card + models.dev, verified against Bedrock and OpenRouter.
+    md(
+        &[
+            "ergo-1.0",
+            "amazon/ergo-1.0",
+            "amazon.ergo-1.0",
+            "global.amazon.ergo-1.0",
+            "us.amazon.ergo-1.0",
+        ],
+        ModelVendor::Amazon,
+        &["bedrock", "openrouter", "openai_completions"],
+    ),
     // Test simulator
     md(&["llmsim-default", "llmsim"], ModelVendor::LlmSim, LLMSIM),
 ];
@@ -724,6 +736,18 @@ fn resolve_descriptor(provider_type: &str, model_id: &str) -> Option<&'static Mo
 pub fn get_model_profile(provider_type: &str, model_id: &str) -> Option<ModelProfile> {
     let descriptor = resolve_descriptor(provider_type, model_id)?;
     let mut profile = profile_data(descriptor.ids[0])?;
+    if descriptor.ids[0] == "ergo-1.0" {
+        // US cross-region inference carries a 10% premium on every token bucket.
+        if provider_type == "bedrock" {
+            if model_id.eq_ignore_ascii_case("us.amazon.ergo-1.0") {
+                profile.cost = Some(amazon_profiles::ergo_us_cost());
+            }
+        } else if provider_type == "openrouter"
+            && let Some(cost) = profile.cost.as_mut()
+        {
+            cost.cache_write = None;
+        }
+    }
     // Native execution phases are implemented by the first-party OpenAI and
     // Meta Responses surfaces. Gateways keep the base model profile while
     // masking provider-native request options.
@@ -921,6 +945,10 @@ pub fn get_model_profile_key(provider_type: &str, model_id: &str) -> Option<Stri
 /// vendor-qualified one, and a first-party provider the bare one. `None` when
 /// the provider does not offer the model under any registered spelling.
 pub fn provider_model_id(provider_type: &str, key: &str) -> Option<&'static str> {
+    if provider_type == "bedrock" && key.eq_ignore_ascii_case("amazon/ergo-1.0") {
+        // The base model cannot be invoked in-region.
+        return Some("global.amazon.ergo-1.0");
+    }
     let (vendor_slug, canonical) = key.split_once('/')?;
     let descriptor = REGISTRY.iter().find(|descriptor| {
         descriptor.vendor.slug().eq_ignore_ascii_case(vendor_slug)
@@ -982,7 +1010,8 @@ fn profile_data(canonical: &str) -> Option<ModelProfile> {
 }
 
 fn authored_profile_data(canonical: &str) -> Option<ModelProfile> {
-    jev_profile_data(canonical)
+    amazon_profiles::amazon_profile_data(canonical)
+        .or_else(|| jev_profile_data(canonical))
         .or_else(|| openai_profile_data(canonical))
         .or_else(|| anthropic_profile_data(canonical))
         .or_else(|| gemini_profile_data(canonical))
@@ -992,6 +1021,7 @@ fn authored_profile_data(canonical: &str) -> Option<ModelProfile> {
         .or_else(|| image_profiles::image_profile_data(canonical))
 }
 
+mod amazon_profiles;
 mod meta_profiles;
 use meta_profiles::meta_profile_data;
 

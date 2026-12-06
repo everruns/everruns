@@ -26,6 +26,9 @@ categories = ["asynchronous", "database", "development-tools"]
 # manifest's [[bench]] targets resolve.
 exclude = ["benches/checkpoints/", "benches/baseline.jsonl"]
 
+[lints]
+workspace = true
+
 [dependencies]
 # Decision: no `everruns-*` normal dependencies. This crate is a generic
 # durable-execution engine; agent/turn semantics live in the worker and server.
@@ -33,7 +36,7 @@ exclude = ["benches/checkpoints/", "benches/baseline.jsonl"]
 
 # Async runtime
 tokio = { workspace = true }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { workspace = true, features = ["rt"] }
 async-trait.workspace = true
 
 # Database

@@ -49,9 +49,13 @@ pub(super) fn routes() -> Router<ChannelApiState> {
                     .delete(delete_work_chat_file),
             );
     }
-    router.merge(experience::routes()).merge(views::routes())
+    router
+        .merge(experience::routes())
+        .merge(views::routes())
+        .merge(mcp_apps::routes())
 }
 
+mod mcp_apps;
 pub(crate) mod views;
 
 /// This channel's agent avatar, as a public circle preset, or nothing.
@@ -103,17 +107,36 @@ async fn work_chat_bootstrap(state: &ChannelApiState, id: &str) -> ApiResponse<R
         .work_chat_host(&channel.public_id.to_string())
         .await
         .map_err(internal_error)?;
+    let mcp_url = if state
+        .db
+        .application_for_channel(channel.internal_id)
+        .await
+        .map_err(internal_error)?
+        .is_none()
+    {
+        state.runtime_auth.as_ref().map(|auth| {
+            format!(
+                "{}/mcp/work-chats/{}",
+                crate::auth::builtin::root_url_from_api_base(&auth.config.base_url),
+                channel.public_id
+            )
+        })
+    } else {
+        None
+    };
     Ok(Json(json!({
         "channel_id": channel.public_id,
         "name": context.name,
         "description": context.description,
         "experience": "work_chat",
         "interface_mode": cfg.interface_mode,
+        "appearance": cfg.appearance,
         "membership": cfg.membership,
         "features": features,
         "view_placement": views::placement(state, &context, &cfg).await,
         "org_members": cfg.execution.org_members,
         "logo": agent_logo(state, &context).await,
+        "mcp_url": mcp_url,
         "public_url": host.as_deref().and_then(public_url)
     }))
     .into_response())
@@ -652,6 +675,35 @@ pub(super) fn project(
             "data": { "message_id": event["data"]["message_id"], "text": text }
         }));
     }
+    if kind == "tool.completed" {
+        // App data is explicitly authored for the viewer. Never pass the rest
+        // of a tool's result/details across the consumer boundary.
+        if let Ok(app) = serde_json::from_value::<
+            everruns_contracts::runtime::mcp_apps::McpAppCallDetails,
+        >(event["data"]["details"]["mcp_app"].clone())
+            && everruns_contracts::runtime::mcp_apps::is_view_uri(&app.resource_uri)
+        {
+            let content: Vec<Value> = event["data"]["result"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|part| part["type"] == "text")
+                .filter_map(|part| part["text"].as_str())
+                .map(|text| json!({"type":"text","text":text}))
+                .collect();
+            let mut result = json!({"content":content,"isError":event["data"]["success"]==false});
+            if let Some(data) = &app.structured_content {
+                result["structuredContent"] = data.clone();
+            }
+            if let Some(meta) = &app.meta {
+                result["_meta"] = meta.clone();
+            }
+            return Some(json!({"id":event["id"], "type":kind, "ts":event["ts"],
+                "session_id":event["session_id"], "sequence":event["sequence"],
+                "data":{"tool_call_id":event["data"]["tool_call_id"], "success":event["data"]["success"],
+                    "details":{"mcp_app":app},"mcp_app_result":result}}));
+        }
+    }
     if matches!(kind, "tool.started" | "tool.completed") && communication_tool(&event) {
         return None;
     }
@@ -704,6 +756,34 @@ pub(super) fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mcp_app_projection_is_visible_without_exposing_tool_internals() {
+        use crate::domains::agent_channels::record::api::{AgentApiChannelConfig, ApiVisibility};
+        let event = json!({"type":"tool.completed","data":{
+            "tool_call_id":"call1", "success":true, "tool_name":"private_name",
+            "result":{"text":"CANARY"}, "details":{"secret":"CANARY","mcp_app":{
+                "server":"charts", "tool":"chart", "resource_uri":"ui://chart",
+                "structured_content":{"values":[1,2]}, "unknown":"CANARY"
+            }}
+        }});
+        for visibility in [
+            ApiVisibility::Messages,
+            ApiVisibility::Activity,
+            ApiVisibility::Full,
+        ] {
+            let config = AgentApiChannelConfig {
+                visibility,
+                ..Default::default()
+            };
+            let projected = project(event.clone(), &config).expect("app at every visibility");
+            assert_eq!(
+                projected["data"]["details"]["mcp_app"]["structured_content"]["values"],
+                json!([1, 2])
+            );
+            assert!(!projected.to_string().contains("CANARY"));
+        }
+    }
+
     #[test]
     fn rejects_private_mounts_and_traversal() {
         for path in [

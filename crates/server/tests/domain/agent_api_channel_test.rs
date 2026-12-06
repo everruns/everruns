@@ -992,3 +992,125 @@ async fn the_session_read_carries_a_work_report_shaped_by_visibility() {
         }
     }
 }
+
+fn secret_question_call() -> Value {
+    json!({
+        "id": "toolu_secret",
+        "name": "ask_user",
+        "arguments": {
+            "questions": [{
+                "kind": "secret",
+                "id": "stripe",
+                "header": "Stripe key",
+                "question": "Paste your Stripe API key",
+                "secret_name": "STRIPE_API_KEY",
+                "purpose": "To list this month's invoices"
+            }],
+            "timeout_seconds": 300
+        }
+    })
+}
+
+/// A person in a published Work Chat types a credential into a password
+/// field: it is stored as a session secret and the agent gets only its name.
+/// A program holding an agent key never may (TM-AGENT-016).
+#[tokio::test]
+async fn only_a_person_in_work_chat_enters_a_secret_and_the_agent_gets_its_name() {
+    let server = parked_server().await;
+
+    // An agent key on an API channel is refused, whatever it asks.
+    let api = api_channel(&server, json!({ "visibility": "messages" }), true).await;
+    let key = create_key(&server, &api, "k").await;
+    let key_secret = key["secret"].as_str().unwrap();
+    let api_base = format!("/v1/channels/{}", api.channel_id);
+    let api_session = parked_api_session(
+        &server,
+        &api_base,
+        key_secret,
+        json!([secret_question_call()]),
+    )
+    .await;
+    call(
+        &server,
+        Method::POST,
+        &format!("{api_base}/sessions/{api_session}/secret-answer"),
+        Some(key_secret),
+        Some(
+            json!({"tool_call_id": "toolu_secret", "question_id": "stripe", "value": "sk_live_x"}),
+        ),
+    )
+    .await
+    .assert_status(StatusCode::FORBIDDEN);
+
+    // The person in a Work Chat.
+    let chat = crate::work_chat_test::setup(&server, json!([]), "multi_chat").await;
+    crate::work_chat_test::publish(&server, &chat)
+        .await
+        .assert_success();
+    let alice = crate::work_chat_test::consumer_token(&server, &chat, "alice").await;
+    let base = format!("/v1/channels/{}", chat.channel_id);
+    let session_id =
+        parked_api_session(&server, &base, &alice, json!([secret_question_call()])).await;
+    let answer = format!("{base}/sessions/{session_id}/secret-answer");
+
+    let session: Value = call(
+        &server,
+        Method::GET,
+        &format!("{base}/sessions/{session_id}"),
+        Some(&alice),
+        None,
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .json();
+    assert_eq!(
+        session["pending_questions"][0]["questions"][0]["kind"],
+        "secret"
+    );
+
+    // Only the waiting question, and never an empty value.
+    call(
+        &server,
+        Method::POST,
+        &answer,
+        Some(&alice),
+        Some(json!({"tool_call_id": "toolu_secret", "question_id": "other", "value": "x"})),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND);
+    call(
+        &server,
+        Method::POST,
+        &answer,
+        Some(&alice),
+        Some(json!({"tool_call_id": "toolu_secret", "question_id": "stripe", "value": ""})),
+    )
+    .await
+    .assert_status(StatusCode::BAD_REQUEST);
+
+    let resolved: Value = call(
+        &server,
+        Method::POST,
+        &answer,
+        Some(&alice),
+        Some(
+            json!({"tool_call_id": "toolu_secret", "question_id": "stripe", "value": "sk_live_x"}),
+        ),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .json();
+    assert!(
+        !resolved.to_string().contains("sk_live_x"),
+        "the value never comes back: {resolved}"
+    );
+    let session_uuid = session_id
+        .parse::<everruns_contracts::typed_id::SessionId>()
+        .unwrap()
+        .uuid();
+    let stored = server.db.list_session_secrets(session_uuid).await.unwrap();
+    assert!(
+        stored.iter().any(|secret| secret.name == "STRIPE_API_KEY"),
+        "stored under the question's name"
+    );
+}

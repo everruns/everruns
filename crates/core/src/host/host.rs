@@ -1144,6 +1144,9 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
     if let Some(store) = adapter.durable_tool_result_store() {
         atom = atom.with_durable_tool_result_store(store);
     }
+    if let Some(registry) = adapter.session_task_registry(org_id) {
+        atom = atom.with_session_task_registry(registry);
+    }
     if let Some(store) = adapter.compaction_checkpoint_store() {
         atom = atom.with_compaction_checkpoint_store(store);
     }

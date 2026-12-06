@@ -12,6 +12,7 @@ pub struct ApplicationRow {
     pub id: Uuid,
     pub org_id: i64,
     pub slug: String,
+    pub default_host_label: String,
     pub name: String,
     pub description: String,
     pub status: String,
@@ -34,10 +35,15 @@ impl Database {
                 .await?,
         )
     }
-    pub async fn application_by_slug(&self, slug: &str) -> anyhow::Result<Option<ApplicationRow>> {
+    pub async fn application_by_host(
+        &self,
+        host_label: &str,
+    ) -> anyhow::Result<Option<ApplicationRow>> {
+        // THREAT[TM-WEB-022]: organization-local slugs never select a runtime
+        // tenant. Defaults and aliases share one globally unique host registry.
         Ok(
-            sqlx::query_as("SELECT * FROM applications WHERE slug=$1 AND status='published'")
-                .bind(slug)
+            sqlx::query_as("SELECT a.* FROM applications a JOIN application_host_bindings h ON h.application_id=a.id WHERE h.host_label=$1 AND a.status='published'")
+                .bind(host_label)
                 .fetch_optional(&self.pool)
                 .await?,
         )
@@ -45,8 +51,9 @@ impl Database {
     pub async fn application_for_channel(
         &self,
         channel: Uuid,
-    ) -> anyhow::Result<Option<ApplicationRow>> {
-        Ok(sqlx::query_as("SELECT a.* FROM applications a JOIN application_resources r ON r.application_id=a.id WHERE r.channel_id=$1").bind(channel).fetch_optional(&self.pool).await?)
+    ) -> anyhow::Result<Option<(Uuid, i64)>> {
+        // Stable projection: these audience checks also run during schema cutovers.
+        Ok(sqlx::query_as("SELECT a.id,a.org_id FROM applications a JOIN application_resources r ON r.application_id=a.id WHERE r.channel_id=$1").bind(channel).fetch_optional(&self.pool).await?)
     }
     pub async fn application_resources(
         &self,
@@ -90,14 +97,22 @@ impl Database {
             .collect()
     }
     pub async fn application_view(&self, row: ApplicationRow) -> anyhow::Result<Application> {
+        let config: ApplicationConfig = serde_json::from_value(row.config)?;
+        let aliases: Vec<String> = sqlx::query_scalar("SELECT host_label FROM application_host_bindings WHERE application_id=$1 AND host_label<>$2 ORDER BY host_label")
+            .bind(row.id).bind(&row.default_host_label).fetch_all(&self.pool).await?;
         Ok(Application {
             id: ApplicationId::from_uuid(row.id),
-            public_url: public_url(&row.slug),
+            public_url: if config.api_only {
+                None
+            } else {
+                public_url(&row.default_host_label)
+            },
+            url_aliases: aliases.iter().filter_map(|host| public_url(host)).collect(),
             slug: row.slug,
             name: row.name,
             description: row.description,
             status: row.status,
-            config: serde_json::from_value(row.config)?,
+            config,
             resources: self.application_resources(row.id).await?,
             version: row.version,
             created_at: row.created_at,
@@ -152,7 +167,7 @@ impl Database {
             (Some(row), Some(v)) if row.version == v && row.status != "archived" => {
                 if row.slug != input.slug {
                     return Err(CommandError::bad_request(
-                        "An Application's stable name cannot be changed",
+                        "An Application's URL slug cannot be changed",
                     ));
                 }
             }
@@ -164,14 +179,33 @@ impl Database {
                 ));
             }
         }
-        if published && input.resources.is_empty() {
+        if published && input.resources.is_empty() && !input.config.api_only {
             return Err(CommandError::bad_request(
                 "A published Application needs at least one resource",
             ));
         }
         let row: ApplicationRow = if expected.is_none() {
-            sqlx::query_as("INSERT INTO applications (id,org_id,slug,name,description,config) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
-                .bind(id.uuid()).bind(org).bind(&input.slug).bind(&input.name).bind(&input.description).bind(serde_json::to_value(&input.config).map_err(anyhow::Error::from)?).fetch_one(&mut *tx).await.map_err(application_conflict)?
+            // A random suffix is per Application, never an org ID or a shared
+            // org namespace. Reserve against both defaults and retained aliases.
+            let mut host = None;
+            for _ in 0..8 {
+                let candidate = format!(
+                    "{}-{}",
+                    input.slug,
+                    &Uuid::new_v4().simple().to_string()[..12]
+                );
+                let inserted = sqlx::query("INSERT INTO application_host_bindings(host_label,application_id) VALUES($1,$2) ON CONFLICT(host_label) DO NOTHING")
+                    .bind(&candidate).bind(id.uuid()).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
+                if inserted.rows_affected() == 1 {
+                    host = Some(candidate);
+                    break;
+                }
+            }
+            let host = host.ok_or_else(|| {
+                CommandError::conflict("Could not assign an Application address; retry creation")
+            })?;
+            sqlx::query_as("INSERT INTO applications (id,org_id,slug,name,description,config,default_host_label) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *")
+                .bind(id.uuid()).bind(org).bind(&input.slug).bind(&input.name).bind(&input.description).bind(serde_json::to_value(&input.config).map_err(anyhow::Error::from)?).bind(host).fetch_one(&mut *tx).await.map_err(application_conflict)?
         } else {
             sqlx::query_as("UPDATE applications SET name=$3,description=$4,config=$5,version=version+1,updated_at=now() WHERE org_id=$1 AND id=$2 RETURNING *")
                 .bind(org).bind(id.uuid()).bind(&input.name).bind(&input.description).bind(serde_json::to_value(&input.config).map_err(anyhow::Error::from)?).fetch_one(&mut *tx).await.map_err(anyhow::Error::from)?
@@ -247,7 +281,14 @@ fn application_conflict(error: sqlx::Error) -> CommandError {
         .as_database_error()
         .is_some_and(|e| e.is_unique_violation())
     {
-        CommandError::conflict("This stable name or resource is already assigned to an Application")
+        CommandError::conflict(
+            "This URL slug or resource is already assigned to an Application in this organization",
+        )
+    } else if error
+        .as_database_error()
+        .is_some_and(|e| e.is_check_violation())
+    {
+        CommandError::bad_request("Use the runtime Room canonical slug")
     } else {
         anyhow::Error::from(error).into()
     }
@@ -264,6 +305,33 @@ impl Database {
         room: RoomId,
         name: &str,
     ) -> anyhow::Result<everruns_contracts::typed_id::RoomMemberId> {
+        self.application_room_membership(org, application, user, room, name, false)
+            .await
+    }
+
+    /// Only an authorized room manager may explicitly renew a departed membership.
+    /// Preserve the historical member row and start a new membership interval.
+    pub async fn invite_application_room_member(
+        &self,
+        org: i64,
+        application: ApplicationId,
+        user: everruns_contracts::typed_id::VirtualUserId,
+        room: RoomId,
+        name: &str,
+    ) -> anyhow::Result<everruns_contracts::typed_id::RoomMemberId> {
+        self.application_room_membership(org, application, user, room, name, true)
+            .await
+    }
+
+    async fn application_room_membership(
+        &self,
+        org: i64,
+        application: ApplicationId,
+        user: everruns_contracts::typed_id::VirtualUserId,
+        room: RoomId,
+        name: &str,
+        renew: bool,
+    ) -> anyhow::Result<everruns_contracts::typed_id::RoomMemberId> {
         let mut tx = self.pool.begin().await.map_err(anyhow::Error::from)?;
         sqlx::query("SELECT id FROM applications WHERE id=$1 AND org_id=$2 FOR UPDATE")
             .bind(application.uuid())
@@ -274,14 +342,37 @@ impl Database {
         let existing:Option<(Uuid,Option<DateTime<Utc>>)>=sqlx::query_as("SELECT m.id,m.left_at FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.virtual_user_id=$2 AND b.room_id=$3")
             .bind(application.uuid()).bind(user.uuid()).bind(room.uuid()).fetch_optional(&mut *tx).await.map_err(anyhow::Error::from)?;
         if let Some((id, left)) = existing {
-            if left.is_some() {
+            if left.is_none() {
+                return Ok(everruns_contracts::typed_id::RoomMemberId::from_uuid(id));
+            }
+            if !renew {
                 anyhow::bail!("Room membership revoked");
             }
-            return Ok(everruns_contracts::typed_id::RoomMemberId::from_uuid(id));
+            sqlx::query("DELETE FROM application_room_members WHERE application_id=$1 AND virtual_user_id=$2 AND room_id=$3")
+                .bind(application.uuid()).bind(user.uuid()).bind(room.uuid()).execute(&mut *tx).await?;
         }
         let member = Uuid::now_v7();
-        sqlx::query("INSERT INTO room_members(id,room_id,org_id,kind,handle,display_name,role,wake) VALUES($1,$2,$3,'guest',$4,$5,'member','never')")
-            .bind(member).bind(room.uuid()).bind(org).bind(format!("u{}",user.uuid().simple())).bind(name.chars().take(120).collect::<String>()).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
+        let participant: Option<(String,String,String)> = sqlx::query_as("SELECT kind,handle,name FROM application_participants WHERE application_id=$1 AND virtual_user_id=$2 AND active")
+            .bind(application.uuid()).bind(user.uuid()).fetch_optional(&mut *tx).await?;
+        let (kind, handle, name) = participant
+            .map(|(kind, handle, name)| {
+                (
+                    if kind == "agent" {
+                        "outside_agent"
+                    } else {
+                        "guest"
+                    },
+                    handle,
+                    name,
+                )
+            })
+            .unwrap_or((
+                "guest",
+                format!("u{}", user.uuid().simple()),
+                name.chars().take(120).collect::<String>(),
+            ));
+        sqlx::query("INSERT INTO room_members(id,room_id,org_id,kind,handle,display_name,role,wake) VALUES($1,$2,$3,$4,$5,$6,'member','never')")
+            .bind(member).bind(room.uuid()).bind(org).bind(kind).bind(handle).bind(name).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
         sqlx::query("INSERT INTO application_room_members(application_id,virtual_user_id,room_id,member_id) VALUES($1,$2,$3,$4)")
             .bind(application.uuid()).bind(user.uuid()).bind(room.uuid()).bind(member).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
         tx.commit().await.map_err(anyhow::Error::from)?;
@@ -296,8 +387,10 @@ impl Database {
         &self,
         org: i64,
         session: everruns_contracts::typed_id::SessionId,
-    ) -> anyhow::Result<Option<ApplicationRow>> {
-        Ok(sqlx::query_as("WITH RECURSIVE ancestors AS (SELECT id,channel_id,parent_session_id,0 AS depth FROM sessions WHERE org_id=$1 AND id=$2 UNION ALL SELECT s.id,s.channel_id,s.parent_session_id,p.depth+1 FROM sessions s JOIN ancestors p ON s.id=p.parent_session_id WHERE s.org_id=$1 AND p.depth<32) SELECT a.* FROM applications a JOIN application_resources r ON r.application_id=a.id WHERE a.org_id=$1 AND (r.channel_id IN (SELECT channel_id FROM ancestors) OR r.room_id IN (SELECT room_id FROM room_agent_sessions WHERE session_id IN (SELECT id FROM ancestors))) LIMIT 1")
+    ) -> anyhow::Result<Option<(Uuid, String)>> {
+        // Workers survive API cutovers. SELECT * would cache the old row shape
+        // and fail after an Application column is added on the same connection.
+        Ok(sqlx::query_as("WITH RECURSIVE ancestors AS (SELECT id,channel_id,parent_session_id,0 AS depth FROM sessions WHERE org_id=$1 AND id=$2 UNION ALL SELECT s.id,s.channel_id,s.parent_session_id,p.depth+1 FROM sessions s JOIN ancestors p ON s.id=p.parent_session_id WHERE s.org_id=$1 AND p.depth<32) SELECT a.id,a.status FROM applications a WHERE a.org_id=$1 AND (EXISTS(SELECT 1 FROM application_resources r WHERE r.application_id=a.id AND r.channel_id IN (SELECT channel_id FROM ancestors)) OR EXISTS(SELECT 1 FROM application_rooms r WHERE r.application_id=a.id AND r.room_id IN (SELECT room_id FROM room_agent_sessions WHERE session_id IN (SELECT id FROM ancestors)))) LIMIT 1")
             .bind(org).bind(session.uuid()).fetch_optional(&self.pool).await?)
     }
 }

@@ -849,10 +849,31 @@ impl MessageService {
     }
 
     pub async fn list_limited(&self, session_id: Uuid, limit: Option<i32>) -> Result<Vec<Message>> {
-        let events = self
-            .db
-            .list_message_events_limited(SessionId::from_uuid(session_id), limit)
-            .await?;
+        let session = SessionId::from_uuid(session_id);
+        // A v2 session's messages are events in its shard, which the
+        // platform's table does not have: read them through the events port,
+        // newest `limit` (or the table's safety cap), oldest first, as the
+        // table query does.
+        let port = crate::domains::sessions::events::SessionEvents::of(&self.db, session).await?;
+        let events = if matches!(
+            port,
+            crate::domains::sessions::events::SessionEvents::DataPlane(_)
+        ) {
+            if limit.is_some_and(|limit| limit <= 0) {
+                Vec::new()
+            } else {
+                let types = [
+                    "input.message",
+                    "output.message.completed",
+                    "tool.completed",
+                ]
+                .map(str::to_owned);
+                let cap = limit.unwrap_or(crate::storage::repository::MESSAGE_SAFETY_LIMIT as i32);
+                port.list(None, None, &types, &[], None, Some(cap)).await?
+            }
+        } else {
+            self.db.list_message_events_limited(session, limit).await?
+        };
         let mut messages = Vec::with_capacity(events.len());
 
         for event_row in events {

@@ -77,7 +77,7 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     ),
     (
         "agents source",
-        "Continuous GitHub source sync, status, and local editing ownership.",
+        "Adopt a GitHub template or manage continuous source sync.",
     ),
     (
         "agents source accounts",
@@ -86,6 +86,10 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     (
         "agents source options",
         "GitHub branches and package paths available for Agent source sync.",
+    ),
+    (
+        "agents setup",
+        "Answer template inputs, check dependencies, and start an adopted agent.",
     ),
     (
         "agents triggers",
@@ -103,6 +107,18 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     (
         "applications",
         "Published workspaces with Chats, Rooms, shared Memory and one audience.",
+    ),
+    (
+        "applications agent-grants",
+        "Enroll external agents and inspect or revoke their installations.",
+    ),
+    (
+        "applications participants",
+        "Participants enrolled in an Application and their collaboration permissions.",
+    ),
+    (
+        "applications participants agent-grants",
+        "Replace an enrolled agent's installation while keeping its identity and rooms.",
     ),
     (
         "applications resources",
@@ -483,6 +499,14 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     (
         "sessions trace",
         "A session's trace: turns, steps and failures, for debugging a run.",
+    ),
+    (
+        "sessions trace generations",
+        "Model calls recorded in a session's trace, by event sequence.",
+    ),
+    (
+        "sessions trace generations request",
+        "The prompt one model call was sent: messages, tools and request body.",
     ),
     (
         "sessions trace turns",

@@ -40,7 +40,7 @@ pub const QUOTA: u64 = 256 * 1024 * 1024;
 /// Commits whose replies are kept for retries.
 const KEPT_OPS: usize = 256;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Files {
     /// Bumped by every commit that changed something.
     #[serde(default)]
@@ -50,14 +50,66 @@ pub struct Files {
     /// Bytes held, inline and in blobs, against [`QUOTA`].
     #[serde(default)]
     pub bytes: u64,
+    /// In-memory ledger of inline content. Rebuilt after snapshot decode.
+    #[serde(skip)]
+    inline_bytes: Option<u64>,
     /// Recent commits' replies by operation id, oldest first.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     pub ops: VecDeque<(String, Value)>,
 }
 
+impl PartialEq for Files {
+    fn eq(&self, other: &Self) -> bool {
+        self.version == other.version
+            && self.entries == other.entries
+            && self.bytes == other.bytes
+            && self.ops == other.ops
+    }
+}
+
+/// Which copy of a workspace a reader holds: its version and its latest
+/// commit (a commit that changed nothing still records its reply).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub version: u64,
+    #[serde(default)]
+    pub last_op: Option<String>,
+}
+
 impl Files {
+    pub fn mark(&self) -> Mark {
+        Mark {
+            version: self.version,
+            last_op: self.ops.back().map(|(op, _)| op.clone()),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty() && self.ops.is_empty() && self.version == 0
+    }
+
+    /// String bytes retained by inline workspace entries (not blob sizes).
+    pub fn inline_bytes(&self) -> u64 {
+        self.inline_bytes
+            .unwrap_or_else(|| self.count_inline_bytes())
+    }
+
+    pub(crate) fn recount_inline_bytes(&mut self) {
+        self.inline_bytes = Some(self.count_inline_bytes());
+    }
+
+    fn count_inline_bytes(&self) -> u64 {
+        self.entries
+            .values()
+            .map(|entry| inline_len(&entry.content))
+            .fold(0, u64::saturating_add)
+    }
+}
+
+fn inline_len(content: &Content) -> u64 {
+    match content {
+        Content::Inline { data } => data.len() as u64,
+        Content::None | Content::Blob { .. } => 0,
     }
 }
 
@@ -222,6 +274,9 @@ impl Files {
             return reply;
         }
         let mut next = self.clone();
+        if next.inline_bytes.is_none() {
+            next.recount_inline_bytes();
+        }
         next.version += 1;
         let version = next.version;
         let mut results = Vec::with_capacity(changes.len());
@@ -347,6 +402,13 @@ impl Files {
                     return Err(Refusal::Quota);
                 }
                 self.bytes = bytes;
+                let freed_inline = existing.as_ref().map_or(0, |e| inline_len(&e.content));
+                self.inline_bytes = Some(
+                    self.inline_bytes
+                        .unwrap_or_default()
+                        .saturating_sub(freed_inline)
+                        .saturating_add(inline_len(&content)),
+                );
                 let created_ms = existing.as_ref().map_or(now_ms, |e| e.created_ms);
                 self.entries.insert(
                     path.clone(),
@@ -435,6 +497,11 @@ impl Files {
                     return Err(Refusal::Quota);
                 }
                 self.bytes = bytes;
+                self.inline_bytes = Some(
+                    self.inline_bytes
+                        .unwrap_or_default()
+                        .saturating_add(inline_len(&source.content)),
+                );
                 self.entries.insert(
                     to.clone(),
                     Entry {
@@ -471,6 +538,11 @@ impl Files {
                 for p in below.iter().chain(std::iter::once(&path)) {
                     if let Some(gone) = self.entries.remove(p) {
                         self.bytes -= gone.size;
+                        self.inline_bytes = Some(
+                            self.inline_bytes
+                                .unwrap_or_default()
+                                .saturating_sub(inline_len(&gone.content)),
+                        );
                     }
                 }
                 Ok(json!({ "path": path, "changed": true }))
@@ -684,6 +756,76 @@ mod tests {
         assert_eq!(
             files.entries["/c.md"].content,
             files.entries["/x/b.md"].content
+        );
+    }
+
+    #[test]
+    fn inline_memory_ledger_survives_restore_and_file_changes() {
+        let mut files = Files::default();
+        files.commit(
+            "1".into(),
+            vec![
+                put("/a", "abc"),
+                Change::Put {
+                    path: "/blob".into(),
+                    encoding: "text".into(),
+                    content: Content::Blob { sha256: "x".into() },
+                    size: 100,
+                    readonly: false,
+                    if_absent: false,
+                    expected: None,
+                },
+            ],
+            1,
+        );
+        assert_eq!(files.inline_bytes(), 3);
+        assert_eq!(files.bytes, 103);
+        let saved = serde_json::to_value(&files).unwrap();
+        assert!(saved.get("inline_bytes").is_none());
+        let mut restored: Files = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.inline_bytes(), 3);
+
+        restored.commit("2".into(), vec![put("/a", "xy")], 2);
+        assert_eq!(restored.inline_bytes(), 2);
+        restored.commit(
+            "3".into(),
+            vec![Change::Copy {
+                from: "/a".into(),
+                to: "/c".into(),
+            }],
+            3,
+        );
+        assert_eq!(restored.inline_bytes(), 4);
+        restored.commit(
+            "4".into(),
+            vec![Change::Move {
+                from: "/c".into(),
+                to: "/d".into(),
+            }],
+            4,
+        );
+        assert_eq!(restored.inline_bytes(), 4);
+        restored.commit(
+            "5".into(),
+            vec![Change::Delete {
+                path: "/a".into(),
+                recursive: false,
+            }],
+            5,
+        );
+        assert_eq!(restored.inline_bytes(), 2);
+        restored.commit(
+            "6".into(),
+            vec![Change::Delete {
+                path: "/d".into(),
+                recursive: false,
+            }],
+            6,
+        );
+        assert_eq!(restored.inline_bytes(), 0);
+        assert_eq!(
+            restored.bytes, 100,
+            "blob sizes are not resident inline bytes"
         );
     }
 

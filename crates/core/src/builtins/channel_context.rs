@@ -150,7 +150,10 @@ mod tests {
             .await
             .expect("context should be contributed");
 
-        assert!(out.contains("Thread participants: Alice, Bob"), "{out}");
+        assert!(
+            out.contains("Thread participants: Alice (slack:U1), Bob (slack:U2)"),
+            "{out}"
+        );
         assert!(out.contains("C123"), "{out}");
         assert!(out.contains("have not been given access"), "{out}");
     }

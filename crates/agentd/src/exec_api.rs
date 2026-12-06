@@ -11,7 +11,7 @@ use axum::{Json, Router};
 
 use crate::node::Node;
 use crate::remote::{
-    ExecPropose, ExecProposed, PullReply, PullRequest, SessionDelta, ViewRequest, delta,
+    ExecPropose, ExecProposed, PullReply, PullRequest, SessionDelta, ViewRequest, delta_held,
 };
 
 type ApiError = (StatusCode, String);
@@ -21,9 +21,18 @@ const MAX_WAIT: Duration = Duration::from_secs(30);
 /// How long a pull that got some sessions waits for more before replying.
 const LINGER: Duration = Duration::from_millis(2);
 
+/// The largest command an executor proposes: what the gateway takes for a
+/// session command (a whole file or database). Without it axum's 2 MiB
+/// default applied, below what a gateway write may carry, and a large
+/// workspace commit from an executor came back 413 (prod, 2026-12-05).
+pub const PROPOSE_MAX: usize = crate::gateway_dp::COMMAND_MAX;
+
 pub fn router(node: Arc<Node>) -> Router {
     Router::new()
-        .route("/shard/exec/propose", post(propose))
+        .route(
+            "/shard/exec/propose",
+            post(propose).layer(axum::extract::DefaultBodyLimit::max(PROPOSE_MAX)),
+        )
         .route("/shard/exec/view", post(view))
         .route("/shard/exec/pull", post(pull))
         .with_state(node)
@@ -38,6 +47,7 @@ async fn delta_at(
     node: &Node,
     session: everruns_contracts::typed_id::SessionId,
     since: Option<i32>,
+    files: Option<&crate::files::Mark>,
     index: u64,
 ) -> Result<SessionDelta, ApiError> {
     tokio::time::timeout(Duration::from_secs(10), node.shared.wait_applied(index))
@@ -45,7 +55,7 @@ async fn delta_at(
         .map_err(|_| unavailable("replica did not catch up"))?;
     let state = node.shared.state.read();
     let applied = *node.shared.applied.borrow();
-    Ok(delta(&state, applied, session, since))
+    Ok(delta_held(&state, applied, session, since, files))
 }
 
 async fn propose(
@@ -53,7 +63,7 @@ async fn propose(
     Json(body): Json<ExecPropose>,
 ) -> Result<Json<ExecProposed>, ApiError> {
     let (response, index) = node.propose(body.command).await.map_err(unavailable)?;
-    let delta = delta_at(&node, body.session, body.since, index).await?;
+    let delta = delta_at(&node, body.session, body.since, body.files.as_ref(), index).await?;
     Ok(Json(ExecProposed {
         response,
         index,
@@ -81,7 +91,7 @@ async fn view(
     }
     let index = body.min_index.max(node.shared.changed_at(body.session));
     Ok(Json(
-        delta_at(&node, body.session, body.since, index).await?,
+        delta_at(&node, body.session, body.since, body.files.as_ref(), index).await?,
     ))
 }
 

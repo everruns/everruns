@@ -27,11 +27,13 @@ mod fs;
 pub use assets::{ALLOWED_DOT_ENTRIES, DENIED_DOT_ENTRIES};
 mod diff;
 pub use diff::Change;
+mod setup;
+pub use setup::{Setup, SetupBinding, SetupConversation};
 
 use crate::{InitialFile, ScopedMcpServers, network_access::NetworkAccessList};
 use everruns_contracts::{
+    ModelBinding,
     capability::CapabilityRef,
-    model_spec::ModelSpec,
     tool_types::ToolDefinition,
     typed_id::{AgentId, HarnessId, ModelId},
 };
@@ -48,11 +50,16 @@ pub const MAX_PACKAGE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 1024 * 1024;
 pub const MAX_FILES: usize = 100;
 pub const MAX_CHANNELS: usize = 32;
+pub const MAX_TRIGGERS: usize = 32;
+/// Entries per requirement list.
+pub const MAX_REQUIREMENTS: usize = 64;
 pub const MAX_INITIAL_BYTES: usize = 5 * 1024 * 1024;
 /// Bundled agents per package.
 pub const MAX_MEMBERS: usize = 32;
 /// Folder that holds bundled agents, one folder or Markdown file each.
-pub const MEMBERS_DIR: &str = ".agents/agents";
+/// Decision: a visible top-level `team/`, not a dot folder, so a synced
+/// repository shows the team next to the lead agent's files.
+pub const MEMBERS_DIR: &str = "team";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -135,6 +142,81 @@ fn empty_object() -> Value {
     serde_json::json!({})
 }
 
+/// Portable trigger intent: when the agent starts work on its own. Webhook
+/// tokens, auth and the exact conversation a trigger posts to are host
+/// bindings, like channel credentials.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Trigger {
+    /// Trigger type: schedule, webhook, github or mcp_event.
+    #[serde(rename = "type")]
+    pub trigger_type: String,
+    /// Whether the trigger fires. True by default.
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    /// Package name of the channel the trigger runs in, when it posts to one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    /// Declarative trigger settings (cron, timezone, message, filters),
+    /// excluding credentials, resource IDs and destination addresses.
+    #[serde(default = "empty_object")]
+    pub config: Value,
+}
+fn enabled_by_default() -> bool {
+    true
+}
+
+/// What the destination organization must provide for the agent to run.
+/// Hosts report each item as met or still to set up; nothing here is a
+/// credential.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Requirements {
+    /// Model providers, by name, that the agent and its team use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<String>,
+    /// Organization connections (accounts) the agent uses, such as a Sandbox provider.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<RequiredConnection>,
+    /// Connection providers required on the agent's service identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_connections: Vec<String>,
+    /// The GitHub App permissions the agent's capabilities need.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<RequiredGitHub>,
+    /// Channels, by package name, that need credentials at the destination.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<String>,
+    /// Secret names the agent's MCP servers reference.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
+}
+impl Requirements {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+/// An organization connection, matched by provider and name.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequiredConnection {
+    /// Connector, such as `daytona`.
+    pub provider: String,
+    /// Account name in the organization.
+    pub name: String,
+}
+/// GitHub App access, as permission name to level (`read` or `write`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequiredGitHub {
+    #[serde(default)]
+    pub permissions: BTreeMap<String, String>,
+}
+
 /// Embedded files and folder-relative sources share the same manifest field.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -170,6 +252,9 @@ fn version() -> u32 {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Manifest {
+    /// Guided adoption contract. Hosts must resolve it before executing this template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Setup>,
     /// Locale-keyed display overlays; identifiers and execution instructions are unchanged.
     #[serde(
         default,
@@ -202,7 +287,7 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "model")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<PackageModel>))]
-    pub model: Option<ModelSpec>,
+    pub model: Option<ModelBinding>,
     /// Organization model the agent follows instead of `model`, such as
     /// `research` for the host's research model. Hosts without model roles
     /// use their default model.
@@ -283,6 +368,12 @@ pub struct Manifest {
     /// Named channel descriptions, upserted without removing omitted destination channels.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub channels: BTreeMap<String, Channel>,
+    /// Named triggers: schedules and events that start the agent's work.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub triggers: BTreeMap<String, Trigger>,
+    /// What the destination organization must provide.
+    #[serde(default, skip_serializing_if = "Requirements::is_empty")]
+    pub requires: Requirements,
     /// Optional Markdown introduction shown before the conversation starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intro_markdown: Option<String>,
@@ -301,12 +392,12 @@ pub struct Manifest {
     )]
     pub sandbox_policy: Option<Value>,
     /// Other agents, by name, that this agent can hand work to. Agents bundled
-    /// under `.agents/agents/` are found without listing them here; an explicit
+    /// under `team/` are found without listing them here; an explicit
     /// empty list turns that discovery off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<String>>,
     /// Agents bundled with this one, each a complete definition. Folders and
-    /// archives keep them in `.agents/agents/<name>/`; text formats inline them.
+    /// archives keep them in `team/<name>/`; text formats inline them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(no_recursion))]
     pub agents: Vec<Manifest>,
@@ -323,10 +414,15 @@ fn strict_object(value: &Value, fields: &[&str], path: &str) -> std::result::Res
 }
 fn model<'de, D: serde::Deserializer<'de>>(
     d: D,
-) -> std::result::Result<Option<ModelSpec>, D::Error> {
+) -> std::result::Result<Option<ModelBinding>, D::Error> {
     let value = Option::<Value>::deserialize(d)?;
     if let Some(value) = &value {
-        strict_object(value, &["provider", "model"], "model").map_err(serde::de::Error::custom)?;
+        strict_object(value, &["provider", "model", "request_defaults"], "model")
+            .map_err(serde::de::Error::custom)?;
+        if let Some(defaults) = value.get("request_defaults") {
+            strict_object(defaults, &["reasoning_effort"], "model.request_defaults")
+                .map_err(serde::de::Error::custom)?;
+        }
     }
     serde_json::from_value(serde_json::json!(value)).map_err(serde::de::Error::custom)
 }
@@ -465,6 +561,8 @@ pub struct AgentPackage {
     pub legacy_harness_id: Option<HarnessId>,
     // Explicit selection (including []) suppresses legacy files/ discovery.
     pub(super) files_declared: bool,
+    /// See [`AgentPackage::allowing_empty_instructions`].
+    pub(super) empty_instructions_allowed: bool,
 }
 
 impl AgentPackage {
@@ -476,9 +574,20 @@ impl AgentPackage {
             legacy_model_id: None,
             legacy_harness_id: None,
             files_declared: true,
+            empty_instructions_allowed: false,
         };
         package.validate()?;
         Ok(package)
+    }
+
+    /// The package of a declaration the platform compiled from its own
+    /// records, which may carry no instructions: a session on a harness with
+    /// no prompt and no agent runs without one, as it does on the platform's
+    /// workers. Imports and uploads (`parse`, `load`, `from_zip`, `new`)
+    /// still require instructions.
+    pub fn allowing_empty_instructions(mut self) -> Self {
+        self.empty_instructions_allowed = true;
+        self
     }
 
     pub fn parse(content: &str, format: Format) -> Result<Self> {
@@ -598,6 +707,7 @@ impl AgentPackage {
             legacy_model_id,
             legacy_harness_id,
             files_declared,
+            empty_instructions_allowed: false,
         };
         package.validate()?;
         Ok(package)
@@ -612,6 +722,13 @@ impl AgentPackage {
             })
         };
         let m = &self.manifest;
+        if let Some(setup) = &m.setup
+            && let Err(error) = setup.validate()
+        {
+            for diagnostic in error.0 {
+                fail(diagnostic.path, &diagnostic.message);
+            }
+        }
         if let Err(message) = m.localizations.validate() {
             fail("localizations".into(), &message);
         }
@@ -657,7 +774,7 @@ impl AgentPackage {
             fail("harness".into(), "must be an addressable name, not an ID");
         }
         if let Some(model) = &m.model
-            && (model.model.trim().is_empty() || model.provider.as_str().is_empty())
+            && (model.spec.model.trim().is_empty() || model.spec.provider.as_str().is_empty())
         {
             fail("model".into(), "provider and model must be non-empty");
         }
@@ -752,6 +869,85 @@ impl AgentPackage {
                     path,
                     "channel config must not contain credentials or resource IDs",
                 );
+            }
+        }
+        // THREAT[TM-DOS-001]: imports may create a resource for each trigger.
+        if m.triggers.len() > MAX_TRIGGERS {
+            fail("triggers".into(), "at most 32 trigger declarations");
+        }
+        for (name, trigger) in &m.triggers {
+            let path = format!("triggers.{name}");
+            if !valid_name(name) {
+                fail(path.clone(), "trigger key must be an addressable name");
+            }
+            if !matches!(
+                trigger.trigger_type.as_str(),
+                "schedule" | "webhook" | "github" | "mcp_event"
+            ) {
+                fail(path.clone(), "unknown trigger type");
+            }
+            if trigger
+                .channel
+                .as_ref()
+                .is_some_and(|channel| !m.channels.contains_key(channel))
+            {
+                fail(
+                    format!("{path}.channel"),
+                    "must name a channel declared in this package",
+                );
+            }
+            if !trigger.config.is_object() {
+                fail(path.clone(), "config must be an object");
+            }
+            if contains_secret_or_id(&trigger.config)
+                || trigger.config.as_object().is_some_and(|config| {
+                    config.contains_key("auth") || config.contains_key("target")
+                })
+            {
+                fail(
+                    path,
+                    "trigger config must not contain credentials, resource IDs or a target conversation",
+                );
+            }
+        }
+        let requires = &m.requires;
+        if requires.providers.len()
+            + requires.connections.len()
+            + requires.service_connections.len()
+            + requires.channels.len()
+            + requires.secrets.len()
+            > MAX_REQUIREMENTS
+        {
+            fail("requires".into(), "at most 64 requirements");
+        }
+        for name in requires
+            .providers
+            .iter()
+            .chain(requires.service_connections.iter())
+            .chain(requires.secrets.iter())
+            .chain(requires.connections.iter().map(|c| &c.provider))
+            .chain(requires.connections.iter().map(|c| &c.name))
+        {
+            if name.trim().is_empty() || name.len() > 128 {
+                fail("requires".into(), "names must be 1 to 128 characters");
+            }
+        }
+        for name in &requires.channels {
+            if !m.channels.contains_key(name) {
+                fail(
+                    format!("requires.channels.{name}"),
+                    "is not a channel declared in this package",
+                );
+            }
+        }
+        if let Some(github) = &requires.github {
+            for (permission, level) in &github.permissions {
+                if !matches!(level.as_str(), "read" | "write") {
+                    fail(
+                        format!("requires.github.permissions.{permission}"),
+                        "must be read or write",
+                    );
+                }
             }
         }
         for (name, server) in &m.mcp_servers {
@@ -922,6 +1118,12 @@ impl AgentPackage {
         }
         for agent in &m.agents {
             let path = format!("agents.{}", agent.name);
+            if agent.setup.is_some() {
+                fail(
+                    path.clone(),
+                    "declare setup on the team lead, not a bundled agent",
+                );
+            }
             if agent.name == m.name {
                 fail(
                     path.clone(),
@@ -942,6 +1144,7 @@ impl AgentPackage {
                 legacy_model_id: None,
                 legacy_harness_id: None,
                 files_declared: true,
+                empty_instructions_allowed: false,
             };
             if let Err(PackageError(errors)) = member.files() {
                 for error in errors {
@@ -959,7 +1162,7 @@ impl AgentPackage {
     /// Require fully materialized assets before any execution or API import.
     pub fn files(&self) -> Result<Vec<InitialFile>> {
         self.validate()?;
-        if self.manifest.instructions.trim().is_empty() {
+        if !self.empty_instructions_allowed && self.manifest.instructions.trim().is_empty() {
             return Err(error(
                 "instructions",
                 "required; provide instructions or instructions.md",
@@ -1170,6 +1373,8 @@ struct PackageModel {
     provider: String,
     /// Provider-native model name, rather than a platform model ID.
     model: String,
+    /// Low-precedence request values for this exact model and provider account.
+    request_defaults: Option<everruns_contracts::ModelRequestDefaults>,
 }
 /// A named capability or a named capability with host-validated configuration.
 #[cfg(feature = "openapi")]

@@ -35,6 +35,12 @@ intent is upserted, with new channels disabled by default and opt-in draft enabl
 Live changes use the same publication permission preflight as channel updates.
 Existing activation and credential
 bindings remain destination-owned, and omitted channel bindings survive.
+Triggers follow the same split: schedule and event settings travel, while webhook
+tokens, auth and the conversation a trigger posts to stay with the destination.
+`requires` states what the destination must provide (providers, connections by
+provider and name, GitHub App permissions, credentialed channels, secret names);
+[validation](../../crates/server/src/domains/agents/package_requirements.rs)
+reports each as met or missing and never refuses a package for it.
 
 The canonical directory is a definition alongside its declared files. File paths
 stay relative to that directory through export, Agent Files and Session Files;
@@ -46,7 +52,7 @@ file discovery. Ambiguous automatic skill discovery requires an explicit choice.
 
 Disk loaders read declared roots and conventional companion assets. ZIP is the
 folder transport. Platform ZIP downloads bundle all direct team agents, including
-linked agents, under `.agents/agents/`. Import makes those snapshots created
+linked agents, under `team/`. Import makes those snapshots created
 children at the destination; it never copies service connections or grants. Text
 and continuous-source exports retain linked names. The existing one-level
 package limit still applies, and nested teams fail validation rather than being
@@ -120,3 +126,30 @@ changes before import. Invalid dependencies disable applying the candidate.
 [GitHub Agent sources](agent-sources.md) reconcile this same portable contract into
 a bound Agent. Source ownership is enforced by domain commands; the package stays
 independent of its deployment connection, branch and applied revision.
+
+## Guided template adoption
+
+A package may carry a versioned setup contract. The shared
+[setup compiler](../../crates/core/src/agent_package/setup.rs) validates bounded
+JSON Schema inputs and explicit configuration destinations, then produces a
+normal package. It performs no credential lookup or executable installation.
+Runtime builders refuse unresolved templates. Conversation targets remain host
+bindings; they never enter portable trigger configuration.
+
+The Platform stages a paused shell with draft channels and stores the original
+materialized package, saved answers, source provenance and a revision separately.
+[Setup commands](../../crates/server/src/domains/agents/package_setup.rs) expose
+inspection, partial save, configuration and activation through the ordinary
+command registry, so UI, CLI, MCP and Platform Chat share authorization and
+validation. Stale writes fail; configuration and its receipt commit together.
+Configuration creates disabled schedules and leaves the lead paused. The explicit
+Start action checks requirements, publishes declared enabled channels, binds schedule
+conversations and enables triggers under normal publication authority. Slack
+OAuth during adoption defers its ordinary publish-on-install behavior.
+
+A GitHub template is adopted from the reviewed immutable source snapshot without
+a continuous source binding. Continuous sync refuses unresolved templates:
+ordinary sync ownership would otherwise replace installation-specific values.
+Incomplete exports retain the original template; completed exports describe the
+configured agent with existing credential redaction. Public authoring guidance
+lives in the [template skill](../../skills/everruns/references/agent-templates.md).

@@ -1,4 +1,52 @@
 export const messages: Readonly<Record<string, string>> = {
+  "No participants available": "Немає доступних учасників",
+  "No matching participants": "Немає відповідних учасників",
+  "Copy failed": "Не вдалося скопіювати",
+  "Upload failed": "Не вдалося завантажити",
+  "Uploading…": "Завантаження…",
+  "No files in this folder.": "У цій папці немає файлів.",
+  "Create file": "Створити файл",
+  "Delete file": "Видалити файл",
+  "Select a file to read.": "Виберіть файл для читання.",
+  Appearance: "Вигляд",
+  Theme: "Тема",
+  Current: "Поточна",
+  "Color mode": "Колірний режим",
+  System: "Системний",
+  Light: "Світлий",
+  Dark: "Темний",
+  "Applies throughout this application, including its Chats. Visitors cannot change it.":
+    "Застосовується до всього застосунку, зокрема його чатів. Відвідувачі не можуть це змінити.",
+  "Applies to this standalone Work Chat. When used in an Application, the Application’s appearance applies.":
+    "Застосовується до окремого Work Chat. У складі застосунку використовується вигляд застосунку.",
+  "System follows each visitor’s device. Light and Dark use the same color mode for everyone.":
+    "Системний режим відповідає пристрою відвідувача. Світлий і темний режими однакові для всіх.",
+
+  "MCP App": "MCP-застосунок",
+  "Connect this address in an MCP Apps host. Access follows the published audience.":
+    "Підключіть цю адресу в хості MCP Apps. Доступ визначається аудиторією публікації.",
+  "Copy MCP address": "Скопіювати MCP-адресу",
+
+  "URL slug": "URL-ідентифікатор",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "Унікальний у цій організації. Задається один раз; до стандартної адреси додається випадковий суфікс.",
+  "Default address": "Стандартна адреса",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "Створюється один раз для цього застосунку. Перейменування застосунку не змінює його адресу.",
+  "Previous addresses": "Попередні адреси",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "Ці адреси й далі відкривають цей застосунок відповідно до поточних налаштувань аудиторії та публікації.",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "Припиняє публічний доступ і зберігає адреси зарезервованими. Ресурси та історія чатів зберігаються.",
+  "Search applications": "Пошук застосунків",
+  "Application status": "Статус застосунку",
+  "No applications match your filters.": "Жоден застосунок не відповідає вашим фільтрам.",
+  "{count} Chat": "Чати: {count}",
+  "{count} Chats": "Чати: {count}",
+  "{count} Room": "Кімнати: {count}",
+  "{count} Rooms": "Кімнати: {count}",
+  "{count} Memory": "Пам’ять: {count}",
+  "{count} Memories": "Пам’ять: {count}",
   "A separate application identity for anyone accepted by the identity provider.":
     "Окремий обліковий запис застосунку для кожного, кого приймає постачальник ідентифікації.",
   "Add a resource": "Додати ресурс",
@@ -67,4 +115,32 @@ export const messages: Readonly<Record<string, string>> = {
   "Wake mode": "Режим активації",
   "Remove this room member?": "Вилучити цього учасника кімнати?",
   "Add agent": "Додати агента",
+  "Agent collaboration": "Співпраця агентів",
+  "Save collaboration settings before enrolling an agent. Grants permit room access only.":
+    "Збережіть налаштування співпраці перед реєстрацією агента. Дозволи надають доступ лише до кімнат.",
+  "Allow external agents": "Дозволити зовнішніх агентів",
+  "Allow participant room creation": "Дозволити учасникам створювати кімнати",
+  "Allow participant invitations": "Дозволити запрошення учасників",
+  "Active rooms per application": "Активних кімнат на застосунок",
+  "Active rooms per participant": "Активних кімнат на учасника",
+  "Enroll an external agent": "Зареєструвати зовнішнього агента",
+  "Agent handle": "Псевдонім агента",
+  "May create rooms": "Може створювати кімнати",
+  "May invite existing participants": "Може запрошувати наявних учасників",
+  "Enroll agent": "Зареєструвати агента",
+  "Copy this installation secret now. It is shown once and expires in 30 days.":
+    "Скопіюйте цей секрет встановлення зараз. Він відображається лише раз і діє 30 днів.",
+  "Installation secret": "Секрет встановлення",
+  "Suspend participant": "Призупинити участь",
+  "Restore participant": "Відновити участь",
+  "Posts per participant per hour": "Повідомлень на учасника за годину",
+  "May post messages": "Може надсилати повідомлення",
+  "Allow rooms visible to the application audience":
+    "Дозволити кімнати, видимі для аудиторії застосунку",
+  "Allowed agents for new rooms": "Дозволені агенти для нових кімнат",
+  "Renew installation": "Поновити встановлення",
+  "Agent installations": "Встановлення агентів",
+  "Expires {date}": "Спливає {date}",
+  "Revoke installation": "Відкликати встановлення",
+  "API-only application": "Застосунок лише для API",
 };

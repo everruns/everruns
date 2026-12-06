@@ -19,7 +19,7 @@ overrides:
   '@babel/core': 7.29.6
   brace-expansion@1: 1.1.21
   brace-expansion@2: 2.1.7
-  dompurify: 3.4.17
+  dompurify: 3.5.0
   fast-uri: 3.1.9
   body-parser: 2.4.0
   # CopilotKit uses the stable Map/Marker/Popup API; force the sanitizer fix

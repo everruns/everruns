@@ -53,9 +53,9 @@ trap cleanup EXIT
 cd "$WORKDIR"
 cp "$COMPOSE_SRC" docker-compose.yaml
 
-DATA_PLANE="$(smoke_data_plane "${EVERRUNS_TAG:-latest}")"
+smoke_has_data_plane "${EVERRUNS_TAG:-latest}" || exit 0
 
-step "Generate secrets and write .env (guide steps 2-3, data plane $DATA_PLANE)"
+step "Generate secrets and write .env (guide steps 2-3)"
 {
   echo "SECRETS_ENCRYPTION_KEY=$(python3 -c "import os, base64; print('kek-v1:' + base64.b64encode(os.urandom(32)).decode())")"
   echo "AUTH_JWT_SECRET=$(openssl rand -hex 32)"
@@ -64,11 +64,6 @@ step "Generate secrets and write .env (guide steps 2-3, data plane $DATA_PLANE)"
   echo "AUTH_ADMIN_PASSWORD=$(openssl rand -hex 16)"
   echo "EVERRUNS_DP_TOKEN=$(openssl rand -hex 32)"
   echo "EVERRUNS_DP_KEY=$(openssl rand -base64 32)"
-  if [ "$DATA_PLANE" = v1 ]; then
-    echo "EVERRUNS_DATA_PLANE=v1"
-    echo "DATA_PLANE_REPLICAS=0"
-    echo "DATA_PLANE_PULL_POLICY=never"
-  fi
   echo "COMPOSE_PROFILES=${SMOKE_PROFILES-scale,metrics}"
 } > .env
 # shellcheck disable=SC1091
@@ -138,7 +133,7 @@ case "$EVERRUNS_TOKEN" in evr_pat_*) ;; *) fail "PAT does not start with evr_pat
 step "Run a turn on LlmSim (guide: Start a Session)"
 smoke_turn "$BASE" "$EVERRUNS_TOKEN" compose-smoke >/dev/null
 
-step "Check the data plane that ran it ($DATA_PLANE)"
-smoke_check_plane "$DATA_PLANE" docker compose exec -T postgres psql -U everruns -d everruns -tAc
+step "Check the turn ran on data plane v2"
+smoke_check_plane v2 docker compose exec -T postgres psql -U everruns -d everruns -tAc
 
 step "Compose quickstart smoke passed"

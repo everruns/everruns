@@ -111,8 +111,16 @@ struct Claim {
 
 fn chart_claims(manifest: &[u8]) -> Result<Vec<Claim>> {
     let mut result = Vec::new();
-    for doc in serde_yaml::Deserializer::from_slice(manifest) {
-        let resource = Value::deserialize(doc).context("Invalid Kubernetes manifest from Helm")?;
+    let docs: Vec<Value> = serde_saphyr::from_slice_multiple_with_options(
+        manifest,
+        serde_saphyr::options! {
+            strict_booleans: true,
+            merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+            with_snippet: false,
+        },
+    )
+    .context("Invalid Kubernetes manifest from Helm")?;
+    for resource in docs {
         let component = resource["metadata"]["labels"]["app.kubernetes.io/component"].as_str();
         let (volume, spec) = match (resource["kind"].as_str(), component) {
             (Some("StatefulSet"), Some("postgresql")) => (

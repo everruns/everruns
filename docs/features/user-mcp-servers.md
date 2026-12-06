@@ -102,6 +102,21 @@ conversations with several people. Platform Chat has `manage` on. Management
 adds no hard approval gate when Tool Approval is absent or set to `off`.
 Signing in through the Connect card remains a separate authorization step.
 
+### Where else you are asked to sign in
+
+Where a chat cannot pause on a Connect card, the agent says what is missing in
+plain words and the surface offers the step next to its reply:
+
+- **Published Work Chat and Applications** show **Connect** for your own
+  account, then **Try again**. For a server that acts as the agent they tell
+  you to ask whoever runs the chat.
+- **Slack** posts a button to the page where the sign-in is done: your
+  Connections, or the agent's MCP tab for its own login.
+- **MCP clients** (for example Claude driving Everruns) see `sign_in_needed`,
+  with a link, in `session_get_status`.
+
+This works the same on both data planes.
+
 ## API
 
 The same operations are available over the API, for yourself (`me`) or, with

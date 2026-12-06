@@ -1,7 +1,7 @@
 ---
 type: Specification
 title: "Agents That Use Other Agents"
-description: "How one agent hands work to other agents: the Agents capability as the opt-in, members that are linked agents or agents created as part of this one, what members share and do not share, the package format with bundled agents in .agents/agents/, and the planned costs, approvals and trace views."
+description: "How one agent hands work to other agents: the Agents capability as the opt-in, members that are linked agents or agents created as part of this one, what members share and do not share, the package format with bundled agents in team/, and the planned costs, approvals and trace views."
 tags:
   - everruns
   - runtime-resources
@@ -96,12 +96,12 @@ Members live in the file system next to the agent, the same way skills do:
 factory/
 ├── agent.toml            # members = ["everruns-review"]  (linked, by name)
 ├── instructions.md
-└── .agents/agents/
+└── team/
     ├── implement/        # a full agent folder: agent.toml, instructions.md, files
     └── triage.md         # a one-file agent: front matter + instructions
 ```
 
-- `.agents/agents/` is discovered in folders and archives. Bundled agents are
+- `team/` is discovered in folders and archives. Bundled agents are
   never the parent's starting files. Text formats (JSON, TOML, YAML, Markdown)
   inline them as `agents = [...]`.
 - `members = [...]` lists linked agents by name; they must exist at the
@@ -143,7 +143,7 @@ page stays a read-only debugging view and never asks.
 - Only a first session sees or routes them, and an agent can never approve
   (`TM-AGENT-039`).
 
-Source: `crates/server/src/domains/sessions/run_requests.rs`,
+Source: `crates/server/src/domains/sessions/run_requests/`,
 `crates/server/src/api/run_requests.rs`,
 `apps/ui/src/components/chat/run-request-cards.tsx`. Slack delivery of another
 agent's request is a follow-up.

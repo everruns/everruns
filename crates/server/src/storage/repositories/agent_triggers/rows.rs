@@ -29,6 +29,8 @@ pub struct AgentTriggerRow {
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
+    /// The trigger's name in its agent's package; None when never named.
+    pub package_name: Option<String>,
 }
 
 #[derive(Debug, Clone)]

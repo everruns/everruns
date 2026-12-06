@@ -934,7 +934,7 @@ fn escape_attr(s: &str) -> String {
 /// Minimal YAML-style frontmatter parser for `name` and `description` fields
 /// only. Returns `(name, description, body)`.
 ///
-/// We don't use the full `serde_yaml` parser here because plugin agent/command
+/// We don't use a full YAML parser here because plugin agent/command
 /// files may use different frontmatter schemas; we only need two fields.
 fn parse_simple_frontmatter(content: &str) -> (Option<String>, Option<String>, &str) {
     let trimmed = content.trim_start();

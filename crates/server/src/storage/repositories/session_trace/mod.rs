@@ -277,6 +277,20 @@ impl Database {
         Ok(rows)
     }
 
+    /// Every step of a session's trace index, in `(turn_no, step_no)` order.
+    /// For a moved session's v1 part (`session_trace::source`).
+    pub async fn list_session_trace_steps(&self, session_id: Uuid) -> Result<Vec<TraceStepRow>> {
+        let rows = sqlx::query_as::<_, TraceStepRow>(concat!(
+            "SELECT ",
+            step_columns!(),
+            " FROM session_trace_steps WHERE session_id = $1 ORDER BY turn_no, step_no"
+        ))
+        .bind(session_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
     /// Steps of one turn in step order, `from_step` to `to_step` inclusive.
     pub async fn list_trace_steps(
         &self,
@@ -411,8 +425,12 @@ async fn load_event_slices(
                         'duration_ms', data->'metadata'->'duration_ms',
                         'usage', data->'metadata'->'usage',
                         'retry', data->'metadata'->'retry'),
-                    'message_count', CASE jsonb_typeof(data->'messages')
-                        WHEN 'array' THEN jsonb_array_length(data->'messages') END)
+                    -- A prompt stored apart counts its message parts.
+                    'message_count', CASE
+                        WHEN jsonb_typeof(data->'request'->'messages') = 'array'
+                            THEN jsonb_array_length(data->'request'->'messages')
+                        WHEN jsonb_typeof(data->'messages') = 'array'
+                            THEN jsonb_array_length(data->'messages') END)
                 WHEN 'tool.started' THEN jsonb_build_object(
                     'tool_call', jsonb_build_object(
                         'id', data->'tool_call'->'id',

@@ -29,7 +29,7 @@
   <!-- LlmModel box -->
   <rect x="240" y="60" width="140" height="50" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
   <text x="310" y="81" class="label" text-anchor="middle">LlmModel</text>
-  <text x="310" y="97" class="sublabel" text-anchor="middle">gpt-4o, claude-sonnet-4</text>
+  <text x="310" y="97" class="sublabel" text-anchor="middle">gpt-6.2-sol, claude-sonnet-5-5</text>
 
   <!-- CONSUMERS column header -->
   <text x="510" y="45" class="header-text" text-anchor="middle">CONSUMERS</text>

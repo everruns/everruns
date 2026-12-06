@@ -1,4 +1,6 @@
-use super::super::agent_channels::record::work_chat::{WorkChatConfig, WorkChatMembership};
+use super::super::agent_channels::record::work_chat::{
+    PublicationAppearance, WorkChatConfig, WorkChatMembership,
+};
 use crate::domains::common::CommandError;
 use chrono::{DateTime, Utc};
 use everruns_contracts::typed_id::ApplicationId;
@@ -9,6 +11,16 @@ use utoipa::ToSchema;
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationConfig {
+    /// Presentation across the published workspace, including its embedded Chats.
+    #[serde(default)]
+    pub appearance: PublicationAppearance,
+    /// Publish an API/MCP-only Application without a browser hostname or initial navigation.
+    #[serde(default)]
+    #[schema(example = false)]
+    pub api_only: bool,
+    /// Bounded participant collaboration; disabled until explicitly configured.
+    #[serde(default)]
+    pub collaboration: CollaborationPolicy,
     /// Who may sign in: organization members by default, invited people, or anyone.
     #[serde(default = "default_membership")]
     pub membership: WorkChatMembership,
@@ -28,6 +40,9 @@ fn default_membership() -> WorkChatMembership {
 impl Default for ApplicationConfig {
     fn default() -> Self {
         Self {
+            appearance: PublicationAppearance::default(),
+            api_only: false,
+            collaboration: CollaborationPolicy::default(),
             membership: default_membership(),
             invites: Vec::new(),
             show_in_sidebar: false,
@@ -44,6 +59,7 @@ impl ApplicationConfig {
         config
     }
     pub fn prepare(&mut self) -> Result<(), CommandError> {
+        self.collaboration.validate()?;
         if self.automations {
             return Err(CommandError::bad_request(
                 "Automations are not available yet",
@@ -76,6 +92,90 @@ impl ApplicationConfig {
     }
 }
 
+/// Publisher-owned limits, independent of the runtime room collection.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+/// Publisher controls bounding participant collaboration.
+pub struct CollaborationPolicy {
+    /// Allow explicitly enrolled external agents to access rooms.
+    #[schema(example = false)]
+    pub external_agents: bool,
+    /// Allow participants with creation authority to create rooms.
+    #[schema(example = false)]
+    pub allow_room_creation: bool,
+    /// Allow authorized creators to invite existing participants.
+    #[schema(example = false)]
+    pub allow_participant_invites: bool,
+    /// Maximum unarchived rooms within this Application.
+    #[schema(example = 100)]
+    pub max_active_rooms: i64,
+    /// Maximum unarchived rooms created by one participant.
+    #[schema(example = 20)]
+    pub max_rooms_per_participant: i64,
+    /// Hourly posting limit for each participant.
+    #[schema(example = 200)]
+    pub max_posts_per_hour: i64,
+    /// Room templates available to authorized creators.
+    pub templates: Vec<RoomTemplate>,
+}
+impl Default for CollaborationPolicy {
+    fn default() -> Self {
+        Self {
+            external_agents: false,
+            allow_room_creation: false,
+            allow_participant_invites: false,
+            max_active_rooms: 100,
+            max_rooms_per_participant: 20,
+            max_posts_per_hour: 200,
+            templates: vec![RoomTemplate::default()],
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+/// Visibility, hosted agents and loop limits available for room creation.
+pub struct RoomTemplate {
+    /// Stable publisher-defined template name.
+    #[schema(example = "conversation")]
+    pub name: String,
+    /// Agent IDs that a creator may attach. Resolved in the Application's org.
+    pub agents: Vec<String>,
+    /// Permit rooms visible to the whole current Application audience.
+    #[schema(example = false)]
+    pub allow_application_visibility: bool,
+    /// Bound automated reply chains and hosted agent wakes.
+    pub loop_limits: crate::domains::rooms::rules::LoopLimits,
+}
+impl Default for RoomTemplate {
+    fn default() -> Self {
+        Self {
+            name: "conversation".into(),
+            agents: vec![],
+            allow_application_visibility: false,
+            loop_limits: Default::default(),
+        }
+    }
+}
+impl CollaborationPolicy {
+    fn validate(&self) -> Result<(), CommandError> {
+        let mut names = std::collections::HashSet::new();
+        if !(1..=1000).contains(&self.max_active_rooms)
+            || !(1..=100).contains(&self.max_rooms_per_participant)
+            || !(1..=1000).contains(&self.max_posts_per_hour)
+            || self.templates.len() > 20
+            || self
+                .templates
+                .iter()
+                .any(|t| !valid_slug(&t.name) || !names.insert(&t.name) || t.agents.len() > 20)
+        {
+            return Err(CommandError::bad_request(
+                "Invalid collaboration limits or templates",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Existing runtime resource exposed through the Application.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -89,8 +189,10 @@ pub enum ApplicationResourceKind {
 #[serde(deny_unknown_fields)]
 pub struct ApplicationResource {
     /// Unique navigation path within the Application.
+    #[schema(example = "incident-review")]
     pub slug: String,
     /// Display label shown to participants.
+    #[schema(example = "Incident reviewer")]
     pub name: String,
     /// The existing resource type exposed by this navigation entry.
     pub kind: ApplicationResourceKind,
@@ -105,8 +207,10 @@ pub struct ApplicationResource {
 #[serde(deny_unknown_fields)]
 pub struct ApplicationInput {
     /// Display name, between 1 and 120 characters after trimming.
+    #[schema(example = "Incident reviewer")]
     pub name: String,
-    /// Permanent hostname label, globally unique and reserved after archival.
+    /// Immutable URL slug, unique within the organization, independent of the generated address.
+    #[schema(example = "incident-review")]
     pub slug: String,
     /// Overview text for participants, up to 2000 characters.
     #[serde(default)]
@@ -129,9 +233,9 @@ impl ApplicationInput {
                 "A name of 1–120 characters and description of at most 2000 characters are required",
             ));
         }
-        if !valid_slug(&self.slug) || reserved_slug(&self.slug) {
+        if !valid_slug(&self.slug) {
             return Err(CommandError::bad_request(
-                "Choose an available name of 3–48 lowercase letters, digits or hyphens, starting with a letter",
+                "Choose a URL slug of 3–48 lowercase letters, digits or hyphens, starting with a letter",
             ));
         }
         self.config.prepare()?;
@@ -166,19 +270,16 @@ pub fn valid_slug(s: &str) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
-fn reserved_slug(s: &str) -> bool {
-    ["login","auth","api","admin","www","app","applications","support","status","mail","id","console","assets"].contains(&s)
-        // Random Work Chat hostnames keep their existing namespace.
-        || super::super::agent_channels::record::work_chat::host_label_ok(s)
-}
 /// An organization-owned publication with a permanent name and versioned configuration.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Application {
     /// Stable public Application identifier.
     pub id: ApplicationId,
     /// Display name shown in the editor and published workspace.
+    #[schema(example = "Incident reviewer")]
     pub name: String,
-    /// Permanently reserved hostname label.
+    /// Organization-scoped URL slug; the generated public address is separate.
+    #[schema(example = "incident-review")]
     pub slug: String,
     /// Participant-facing overview text.
     pub description: String,
@@ -192,12 +293,14 @@ pub struct Application {
     pub version: i64,
     /// Published hostname, or null when the deployment has no publication domain.
     pub public_url: Option<String>,
+    /// Previously assigned addresses retained for existing links.
+    pub url_aliases: Vec<String>,
     /// Time the Application and its stable name were created.
     pub created_at: DateTime<Utc>,
     /// Time of the latest configuration or publication change.
     pub updated_at: DateTime<Utc>,
 }
-pub fn public_url(slug: &str) -> Option<String> {
+pub fn public_url(host_label: &str) -> Option<String> {
     let domain = std::env::var("CHAT_DOMAIN").ok()?;
     if domain.is_empty()
         || domain.contains("..")
@@ -207,5 +310,5 @@ pub fn public_url(slug: &str) -> Option<String> {
     {
         return None;
     }
-    Some(format!("https://{slug}.{domain}"))
+    Some(format!("https://{host_label}.{domain}"))
 }

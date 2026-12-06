@@ -55,7 +55,7 @@ graph TB
 
 ### Event Delivery
 
-Events are delivered to SSE clients via the `EventDelivery` abstraction (`crates/server/src/live_updates/event_delivery.rs`), which picks a transport at startup:
+Events are delivered to SSE clients via the `EventDelivery` abstraction (`crates/server/src/live_updates/event_delivery/`), which picks a transport at startup:
 
 - **InMemory** (dev mode): Partitioned `broadcast::channel`, zero external dependencies
 - **NATS** (production): plain publish/subscribe on one subject per session, nothing retained
@@ -603,7 +603,7 @@ just start-dev
 ```
 
 **DEV_MODE behavior:**
-- Runs on an embedded PostgreSQL server (`crates/pg-embedded`) started by the process; DATABASE_URL is ignored and the database is deleted on exit (`crates/server/src/setup/storage_init.rs`)
+- Runs on an embedded PostgreSQL server (`crates/server/src/storage/embedded_postgres/`) started by the process; DATABASE_URL is ignored and the database is deleted on exit (`crates/server/src/setup/storage_init.rs`)
 - Execution happens in-process (no separate worker)
 - gRPC server disabled (not needed without workers)
 - Migrations run at startup against the embedded database

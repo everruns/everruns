@@ -1,0 +1,20 @@
+# Levels of certainty for the v2 parity goal (owner, 2026-12-03). There is no
+# staging level: L4 is the production plane, read-only.
+
+[L1]
+name = "code"
+certainty = 0.40
+what = "cargo tests: the v1 worker host and agentd fleets in process, simulated model"
+paid = false
+
+[L2]
+name = "local"
+certainty = 0.70
+what = "A local stack: v1 workers beside a three-node agentd, Compose or the Mac mini"
+paid = false
+
+[L4]
+name = "prod"
+certainty = 1.00
+what = "`everruns-dataplane check-orgs` against the production plane, read-only; its output imported"
+paid = false

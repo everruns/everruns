@@ -15,7 +15,6 @@ use axum::{Json, Router};
 use everruns::hosting::SessionHosting as _;
 use everruns_contracts::execution_api::ToolApprovalAnswer;
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
-use everruns_core::events::EventData;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -51,11 +50,14 @@ pub(crate) async fn prepare_initial_model(
         .agent_revision(&org, &agent_ref)
         .await
         .map_err(|(_, error)| reply_of(error))?;
-    let model: everruns_contracts::model_spec::ModelSpec =
+    let binding: everruns_contracts::ModelBinding =
         serde_json::from_value(definition.package["model"].clone())
             .map_err(|_| reply_of(crate::providers::MODEL_NOT_CONFIGURED))?;
     handle
-        .set_model(everruns::Model::on(model.provider.as_str(), model.model))
+        .set_model_with_defaults(
+            everruns::Model::on(binding.spec.provider.as_str(), binding.spec.model),
+            binding.request_defaults,
+        )
         .await
         .map_err(reply_of)?;
     Ok(())
@@ -81,8 +83,12 @@ pub fn router(node: Arc<Node>) -> Router {
             get(storage).post(change_storage),
         )
         .route("/shard/sessions/{session}/secrets", get(secrets))
+        .route("/shard/sessions/{session}/prompt-parts", get(prompt_parts))
         .route("/shard/sessions/{session}/sender", post(sender))
         .route("/shard/sessions/{session}/activate", post(activate))
+        .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
+        .route("/shard/sessions/{session}/model", post(set_model))
+        .route("/shard/sessions/{session}/definition", post(redefine))
         .with_state(node)
 }
 
@@ -202,27 +208,6 @@ struct CancelTurn {
     command: uuid::Uuid,
 }
 
-/// The input message of the turn still open in `events`, if any.
-fn running_input(events: &[everruns_core::events::Event]) -> Option<MessageId> {
-    let mut open: Option<(TurnId, MessageId)> = None;
-    for event in events {
-        match &event.data {
-            EventData::TurnStarted(data) => open = Some((data.turn_id, data.input_message_id)),
-            EventData::TurnCompleted(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            EventData::TurnFailed(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            EventData::TurnCancelled(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            _ => {}
-        }
-    }
-    open.map(|(_, input)| input)
-}
-
 /// Cancel whichever turn runs now (`POST /v1/sessions/{id}/cancel`): a
 /// no-op when none does.
 async fn cancel_turn(
@@ -231,17 +216,18 @@ async fn cancel_turn(
     Json(body): Json<CancelTurn>,
 ) -> Result<Json<ShardReply>, ApiError> {
     let id = parse(&session)?;
-    let events = match node.shared.read_events(id, 0).await {
-        Some(Ok(events)) => events,
-        Some(Err(error)) => return Err((StatusCode::SERVICE_UNAVAILABLE, error.to_string())),
-        None => {
-            return Ok(Json(match crate::api::lookup(&node, id, |_| ()) {
-                Lookup::Moved { shard } => ShardReply::Moved { shard },
-                _ => ShardReply::NotFound,
-            }));
-        }
-    };
-    let Some(input) = running_input(&events) else {
+    // The gateway can send this to any replica. A follower must see the
+    // admitted turn before deciding there is nothing to cancel.
+    crate::api_files::read_barrier(&node)
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    let input =
+        match crate::api::lookup(&node, id, |s| s.authority.open.and(s.authority.open_input)) {
+            Lookup::Here(input) => input,
+            Lookup::Moved { shard } => return Ok(Json(ShardReply::Moved { shard })),
+            Lookup::Missing => return Ok(Json(ShardReply::NotFound)),
+        };
+    let Some(input) = input else {
         return Ok(Json(ShardReply::Ok {
             value: json!({ "status": "no_op", "message": "No turn is running" }),
         }));
@@ -281,6 +267,70 @@ async fn seed(
     {
         Ok(seeded) => ShardReply::Ok {
             value: json!({ "seeded": seeded }),
+        },
+        Err(error) => reply_of(error),
+    };
+    Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+struct Redefine {
+    /// The package the gateway prepared, as a create's
+    /// (`gateway_dp::prepared`).
+    definition: Value,
+}
+
+/// The session's agent, harness or org defaults were edited: the control
+/// plane's new declaration, run from the session's next turn
+/// (`Command::Redefine`). `next_turn` is false when it is the one the
+/// session already runs.
+async fn redefine(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Json(body): Json<Redefine>,
+) -> Result<Json<ShardReply>, ApiError> {
+    let id = parse(&session)?;
+    let command = crate::state::Command::Redefine {
+        session: id,
+        definition: body.definition,
+    };
+    Ok(Json(proposed(&node, command).await?))
+}
+
+#[derive(Deserialize)]
+struct SetModel {
+    model: everruns_contracts::ModelBinding,
+}
+
+/// Select the model the control plane resolved after a person changed the
+/// session's model (`PATCH /v1/sessions/{id}`). The session's definition is
+/// fixed when it is created, so the change goes through Engine's live model
+/// setting, as a model picked in the chat does: the next model call uses
+/// it, and a provider the session cannot reach is refused, leaving the
+/// current model in place. Selecting the same model again changes nothing.
+async fn set_model(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Json(body): Json<SetModel>,
+) -> Result<Json<ShardReply>, ApiError> {
+    let id = parse(&session)?;
+    let handle = match resume(&node, id).await {
+        Ok(handle) => handle,
+        Err(reply) => return Ok(Json(reply)),
+    };
+    let binding = body.model;
+    // Engine checks the provider is one the session reaches and keeps the
+    // selection in the session's authority configuration, which the
+    // executor running the next turn reads.
+    let reply = match handle
+        .set_model_with_defaults(
+            everruns::Model::on(binding.spec.provider.as_str(), binding.spec.model),
+            binding.request_defaults,
+        )
+        .await
+    {
+        Ok(spec) => ShardReply::Ok {
+            value: json!({ "model": spec.model }),
         },
         Err(error) => reply_of(error),
     };
@@ -348,13 +398,19 @@ pub(crate) async fn platform(
     id: SessionId,
     action: crate::platform::Op,
 ) -> Result<ShardReply, ApiError> {
-    use crate::state::{Command, Response};
+    use crate::state::Command;
     let command = Command::Platform {
         session: id,
         action,
         now_ms: crate::node::now_ms(),
         seed: everruns_contracts::typed_id::EventId::new(),
     };
+    proposed(node, command).await
+}
+
+/// Propose `command`, its outcome as a [`ShardReply`].
+async fn proposed(node: &Node, command: crate::state::Command) -> Result<ShardReply, ApiError> {
+    use crate::state::Response;
     Ok(match node.propose(command).await {
         Ok((Response::Value { value }, _)) => ShardReply::Ok { value },
         Ok((Response::Ok, _)) => ShardReply::Ok {
@@ -447,6 +503,42 @@ async fn activate(
     }))
 }
 
+#[derive(Deserialize)]
+struct SpendHold {
+    /// The control plane's budget reading for the session (status
+    /// `exhausted` or `paused`); `null` releases it.
+    #[serde(default)]
+    hold: Option<Value>,
+}
+
+/// Hold the session's provider calls for its own budgets, or release them
+/// (`allowance.rs`, `Allowances::held`).
+async fn spend_hold(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Json(body): Json<SpendHold>,
+) -> Result<Json<ShardReply>, ApiError> {
+    let id = parse(&session)?;
+    let held = body.hold.is_some();
+    let (response, _) = node
+        .propose(crate::state::Command::SpendHold {
+            session: id,
+            hold: body.hold,
+        })
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    Ok(Json(match response {
+        crate::state::Response::Ok | crate::state::Response::Duplicate => ShardReply::Ok {
+            value: json!({ "held": held }),
+        },
+        crate::state::Response::Moved { shard } => ShardReply::Moved { shard },
+        crate::state::Response::NotFound => ShardReply::NotFound,
+        other => ShardReply::Refused {
+            reason: format!("{other:?}"),
+        },
+    }))
+}
+
 /// The session's values and secret names (`session_storage.rs`).
 async fn storage(
     State(node): State<Arc<Node>>,
@@ -472,6 +564,39 @@ async fn secrets(
         id,
         crate::session_storage::sealed_secrets,
     )))
+}
+
+#[derive(Deserialize)]
+struct PromptPartsQuery {
+    /// Comma-separated part digests.
+    #[serde(default)]
+    digests: String,
+}
+
+/// Stored parts of a session's model-call prompts, by digest
+/// (`prompt_parts.rs`), for a session this shard holds.
+async fn prompt_parts(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<PromptPartsQuery>,
+) -> Result<Json<Lookup<Value>>, ApiError> {
+    let id = parse(&session)?;
+    match crate::api::lookup(&node, id, |_| ()) {
+        Lookup::Here(()) => {}
+        Lookup::Moved { shard } => return Ok(Json(Lookup::Moved { shard })),
+        Lookup::Missing => return Ok(Json(Lookup::Missing)),
+    }
+    let digests: Vec<String> = query
+        .digests
+        .split(',')
+        .filter(|d| !d.is_empty())
+        .take(100)
+        .map(str::to_string)
+        .collect();
+    let parts = crate::prompt_parts::read(&node.shared.store, id, &digests).await;
+    Ok(Json(Lookup::Here(serde_json::to_value(parts).map_err(
+        |e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    )?)))
 }
 
 /// A person's change to the session's storage, through the control plane.
@@ -581,6 +706,11 @@ async fn push_configs(
     let id = parse(&session)?;
     let op = match call {
         PushConfigs::List { task } => {
+            // Linearizable, as schedule listings: a follower that has not
+            // applied a committed add would list the task without it.
+            crate::api_files::read_barrier(&node)
+                .await
+                .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
             let found = crate::api::lookup(&node, id, |s| {
                 if !s.platform.tasks.contains_key(&task) {
                     return Value::Null;
@@ -635,42 +765,68 @@ async fn push_configs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use everruns_core::events::{Event, EventContext, TurnCompletedData, TurnStartedData};
-
-    fn started(session: SessionId, turn: TurnId, input: MessageId) -> Event {
-        Event::new(
-            session,
-            EventContext::default(),
-            TurnStartedData {
-                turn_id: turn,
-                input_message_id: input,
-                input_content: None,
-                agent_id: None,
-                agent_name: None,
-                agent_description: None,
-                origin: None,
-            },
-        )
-    }
+    use everruns_core::events::{
+        EventContext, EventRequest, TurnCompletedData, TurnSealedData, TurnStartedData,
+    };
 
     #[test]
-    fn only_a_turn_with_no_end_is_running() {
+    fn authority_tracks_the_open_turn_input_through_terminal_events() {
         let session = SessionId::new();
         let (first, second) = (TurnId::new(), TurnId::new());
         let (a, b) = (MessageId::new(), MessageId::new());
-        let mut events = vec![started(session, first, a)];
-        assert_eq!(running_input(&events), Some(a));
-        events.push(Event::new(
-            session,
-            EventContext::default(),
-            TurnCompletedData {
-                turn_id: first,
-                ..Default::default()
-            },
-        ));
-        assert_eq!(running_input(&events), None);
-        events.push(started(session, second, b));
-        assert_eq!(running_input(&events), Some(b));
+        let mut state = crate::state::SessionState::default();
+        let started = |turn, input| TurnStartedData {
+            turn_id: turn,
+            input_message_id: input,
+            input_content: None,
+            agent_id: None,
+            agent_name: None,
+            agent_description: None,
+            origin: None,
+        };
+        state.journal(
+            EventRequest::new(session, EventContext::default(), started(first, a)),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(
+            state.authority.open.and(state.authority.open_input),
+            Some(a)
+        );
+        state.journal(
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnCompletedData {
+                    turn_id: first,
+                    ..Default::default()
+                },
+            ),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(state.authority.open.and(state.authority.open_input), None);
+        state.journal(
+            EventRequest::new(session, EventContext::default(), started(second, b)),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(
+            state.authority.open.and(state.authority.open_input),
+            Some(b)
+        );
+        state.journal(
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnSealedData {
+                    turn_id: second,
+                    reason: "no_progress".into(),
+                    detail: None,
+                    iterations: None,
+                    usage: None,
+                },
+            ),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(state.authority.open.and(state.authority.open_input), None);
     }
 }
 
@@ -692,9 +848,7 @@ async fn sender(
 ) -> Result<Json<ShardReply>, ApiError> {
     let id = parse(&session)?;
     let found = crate::api::lookup(&node, id, |s| {
-        let message = body
-            .message
-            .or_else(|| s.authority.open.and(s.authority.open_input));
+        let message = body.message.or_else(|| s.turn_input());
         let user = message.and_then(|m| s.platform.senders.of(m).map(str::to_owned));
         (message, user)
     });

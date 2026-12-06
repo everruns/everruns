@@ -230,6 +230,10 @@ async fn a_crash_anywhere_in_a_rewrite_keeps_every_entry_before_the_truncation()
             .truncate(openraft::LogId::new(CommittedLeaderId::new(1, 1), 30))
             .await;
         assert!(truncated.is_err(), "{point}: the crash point fired");
+        assert!(
+            store.try_get_log_entries(..).await.is_err(),
+            "{point}: a failed rewrite must fence speculative in-memory entries"
+        );
         drop(store);
         drop(wal);
         let after = held(&open(dir, 300)).await;
@@ -251,6 +255,23 @@ async fn a_crash_anywhere_in_a_rewrite_keeps_every_entry_before_the_truncation()
         assert_eq!(after.keys().next_back(), Some(&expected_last), "{point}");
         assert!(!dir.join(REWRITE_TMP).exists() && !dir.join(REWRITE_READY).exists());
     }
+}
+
+#[tokio::test]
+async fn a_failed_fsync_fences_speculative_entries_and_future_appends() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wal = open(dir.path(), SEGMENT_BYTES);
+    wal.inner.lock().fail_next_sync = true;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    wal.write_entries(vec![entry(1, 1)], Ack::Test(tx))
+        .expect("buffer append");
+    let error = rx.await.expect("flusher answers").expect_err("sync failed");
+    assert!(error.to_string().contains("injected WAL sync error"));
+    let mut reader = wal.clone();
+    assert!(reader.try_get_log_entries(..).await.is_err());
+    assert!(reader.get_log_state().await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(wal.write_entries(vec![entry(1, 2)], Ack::Test(tx)).is_err());
 }
 
 #[tokio::test]
@@ -436,4 +457,38 @@ async fn the_commit_index_survives_a_restart_and_never_passes_the_log() {
     drop(reopened);
     let mut reopened = open(dir.path(), 1 << 20);
     assert_eq!(reopened.read_committed().await.expect("read"), None);
+}
+
+#[tokio::test]
+async fn an_active_torn_tail_before_the_fsynced_commit_refuses_to_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, (1..=3).map(|index| entry(1, index)).collect()).await;
+    drop(wal);
+    let committed = entry(1, 3).log_id;
+    std::fs::write(
+        dir.path().join("meta.json"),
+        serde_json::to_vec(&Meta {
+            committed: Some(committed),
+            ..Meta::default()
+        })
+        .expect("meta"),
+    )
+    .expect("meta");
+    let active = segments(dir.path()).pop().expect("segment");
+    let truncated = std::fs::metadata(&active).expect("segment").len() - 3;
+    OpenOptions::new()
+        .write(true)
+        .open(&active)
+        .expect("segment")
+        .set_len(truncated)
+        .expect("tear");
+    let error = Wal::open(dir.path())
+        .err()
+        .expect("committed torn entry must stop recovery");
+    assert!(error.to_string().contains("committed"), "{error}");
+    assert_eq!(
+        std::fs::metadata(&active).expect("segment").len(),
+        truncated
+    );
 }

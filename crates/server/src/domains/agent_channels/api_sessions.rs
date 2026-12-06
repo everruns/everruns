@@ -330,6 +330,12 @@ pub struct AgentSessionView {
     /// and links, never step labels or approval prompts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<WorkReport>,
+    /// Sign-ins the latest turn stopped on: an MCP server or connection
+    /// nobody is signed in to. Only `GET …/sessions/{id}` reads it. A
+    /// published chat shows a Connect button for `subject: user`
+    /// (`POST /v1/virtual-users/me/connections/{provider}/authorize`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in_needed: Option<Vec<crate::domains::sessions::sign_in::SignInNeededView>>,
 }
 
 impl AgentSessionView {
@@ -355,6 +361,7 @@ impl From<&SessionRow> for AgentSessionView {
             pending_questions: None,
             pending_approvals: None,
             work: None,
+            sign_in_needed: None,
         }
     }
 }
@@ -412,7 +419,10 @@ pub async fn create_api_session(
                 mcp_servers: Default::default(),
                 system_prompt: None,
                 initial_files: vec![],
-                hints: None,
+                // Work Chat (standalone or in an Application) renders question
+                // cards. Without this hint the runtime silently uses defaults.
+                hints: (channel.channel_type == super::record::ChannelType::WorkChat)
+                    .then(|| std::collections::HashMap::from([("ask_user".into(), json!(true))])),
                 network_access: None,
                 max_iterations: None,
                 parallel_tool_calls: None,

@@ -13,6 +13,9 @@ readme = "README.md"
 keywords = ["agent", "agentic", "multitenancy", "identity", "everruns"]
 categories = ["development-tools", "asynchronous"]
 
+[lints]
+workspace = true
+
 [package.metadata.docs.rs]
 all-features = true
 
@@ -120,7 +123,7 @@ tracing.workspace = true
 jsonschema = { version = "0.63.1", default-features = false }
 
 # Outbound A2A delegation (optional).
-url = { version = "2", optional = true }
+url = { workspace = true, optional = true }
 
 # Outbound AG-UI delegation (optional).
 futures-util = { workspace = true, optional = true }
@@ -136,14 +139,14 @@ thiserror.workspace = true
 sha2.workspace = true
 hex = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
-urlencoding = { version = "2", optional = true }
+urlencoding = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 
 # Poppy personal agent protocol client (optional).
 aws-lc-rs = { version = "1", optional = true }
 jsonwebtoken = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
-serde_urlencoded = { version = "0.7", optional = true }
+serde_urlencoded = { workspace = true, optional = true }
 
 # OpenAPI schema generation (optional, enabled by everruns-server).
 utoipa = { workspace = true, optional = true }
@@ -163,5 +166,5 @@ a2a-server.workspace = true
 axum.workspace = true
 futures.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
-wiremock = "0.6"
+wiremock.workspace = true
 serde_json.workspace = true

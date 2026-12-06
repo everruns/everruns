@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
 const cfg = JSON.parse(readFileSync(process.argv[2], "utf8"));
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH,
+});
 try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -47,17 +50,17 @@ try {
   );
   await page.goto(cfg.origin + "/chats/writer");
   await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
-  await expect(page.getByRole("navigation", { name: "Conversations", exact: true })).toContainText(
+  await expect(page.getByRole("navigation", { name: "Chats", exact: true })).toContainText(
     "Editorial draft",
   );
   const reviewTab = await context.newPage();
   await reviewTab.goto(cfg.origin + "/chats/reviewer");
   await reviewTab.getByRole("textbox", { name: "Message", exact: true }).waitFor();
   await expect(
-    reviewTab.getByRole("navigation", { name: "Conversations", exact: true }),
+    reviewTab.getByRole("navigation", { name: "Chats", exact: true }),
   ).toContainText("Editorial review");
   await expect(
-    page.getByRole("navigation", { name: "Conversations", exact: true }),
+    page.getByRole("navigation", { name: "Chats", exact: true }),
   ).not.toContainText("Editorial review");
   await reviewTab.close();
   await page.goto(cfg.origin);

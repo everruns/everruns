@@ -28,18 +28,18 @@ bashkit = ["dep:everruns-cli-contract", "dep:async-trait", "dep:base64", "dep:ba
 brave-search = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:chrono", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime"]
 browserless = ["dep:reqwest", "reqwest/brotli", "reqwest/deflate", "reqwest/gzip", "reqwest/zstd", "dep:tokio-tungstenite", "dep:futures-util", "dep:rustls", "dep:rustls-native-certs", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:chrono", "dep:tracing", "dep:base64", "dep:flate2", "dep:url", "dep:everruns-contracts", "everruns-contracts/http", "everruns-contracts/runtime"]
 cursor = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
-daytona = ["dep:inventory", "dep:reqwest", "dep:futures", "dep:progenitor-client", "dep:progenitor", "dep:openapiv3", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:chrono", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox"]
+daytona = ["dep:inventory", "dep:reqwest", "dep:futures", "dep:progenitor-client", "dep:progenitor", "dep:openapiv3", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:chrono", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "everruns-contracts/http-body"]
 duckduckgo = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 e2b = ["dep:async-trait", "dep:base64", "dep:chrono", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tracing", "dep:urlencoding", "dep:http", "dep:http-body", "dep:futures", "dep:connectrpc", "dep:buffa", "dep:rustls", "dep:rustls-native-certs", "dep:tokio", "dep:inventory", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "dep:connectrpc-build", "dep:protox", "dep:prost"]
 filesystem = ["dep:anyhow", "dep:async-trait", "dep:base64", "dep:globset", "dep:serde_json", "dep:sha2", "dep:hex", "dep:similar", "dep:everruns-contracts", "everruns-contracts/runtime"]
-github = ["dep:reqwest", "dep:flate2", "dep:tar", "dep:futures", "dep:tokio", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tracing", "dep:base64", "dep:chrono", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime"]
+github = ["dep:reqwest", "dep:flate2", "dep:tar", "dep:futures", "dep:tokio", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tracing", "dep:base64", "dep:chrono", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime", "everruns-contracts/http-body"]
 image-generation = ["dep:everruns-drivers", "everruns-drivers/openai", "dep:image", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:futures", "dep:base64", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 monty-runtime-tests = ["monty", "bashkit", "web-fetch"]
 monty-isolation-tests = ["monty"]
 monty = ["dep:libc", "tokio/fs", "tokio/io-util", "tokio/macros","dep:monty-pool", "dep:monty-types", "dep:async-trait", "dep:base64", "dep:serde", "dep:serde_json", "dep:sha2", "dep:hex", "dep:uuid", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 lua = ["dep:async-trait", "dep:base64", "dep:mlua", "dep:serde_json", "dep:tokio", "dep:everruns-contracts", "everruns-contracts/runtime"]
 openai-decisions = ["dep:everruns-drivers", "everruns-drivers/openai", "dep:async-trait", "dep:futures", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
-openrouter = ["dep:everruns-drivers", "everruns-drivers/openrouter", "dep:async-trait", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime"]
+openrouter = ["dep:everruns-drivers", "everruns-drivers/openrouter", "dep:async-trait", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime", "everruns-contracts/http-body"]
 parallel = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:everruns-contracts", "everruns-contracts/runtime"]
 typesafe = ["dep:everruns-drivers", "everruns-drivers/typesafe", "everruns-drivers/openrouter", "everruns-drivers/openai", "everruns-drivers/mai", "everruns-drivers/gemini", "dep:async-trait", "dep:futures", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime"]
 web-search = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:futures", "dep:tokio", "tokio/time", "dep:tracing", "dep:uuid", "dep:everruns-contracts", "everruns-contracts/runtime"]
@@ -47,6 +47,8 @@ web-fetch = ["dep:chrono", "dep:async-trait", "dep:url", "dep:base64", "dep:byte
 webhook-channel = ["dep:reqwest", "dep:async-trait", "dep:serde_json", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 slack-channel = ["dep:channelkit", "dep:channelkit-slack", "dep:futures", "dep:tokio","dep:uuid", "dep:url", "dep:reqwest", "dep:async-trait", "dep:serde", "dep:serde_json", "dep:tracing", "dep:hmac", "dep:sha2", "dep:hex", "dep:everruns-contracts", "everruns-contracts/runtime"]
 slack-live-tests = ["slack-channel"]
+discord-live-tests = ["discord-channel"]
+discord-channel = ["dep:tracing", "dep:channelkit", "dep:channelkit-discord", "dep:futures", "dep:tokio", "dep:async-trait", "dep:serde", "dep:serde_json", "dep:everruns-contracts", "everruns-contracts/runtime"]
 modal = ["dep:inventory", "dep:async-trait", "dep:base64", "dep:chrono", "dep:futures", "dep:hyper-util", "dep:prost", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tonic", "dep:tonic-prost", "dep:tracing", "dep:uuid", "dep:everruns-contracts", "everruns-contracts/runtime", "dep:protox", "dep:tonic-prost-build"]
 boxd = ["dep:inventory", "dep:async-trait", "dep:chrono", "dep:futures", "dep:hyper-util", "dep:prost", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tonic", "dep:tonic-prost", "dep:tracing", "dep:uuid", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "dep:protox", "dep:tonic-prost-build"]
 brave-search-hosted = ["brave-search"]
@@ -75,6 +77,7 @@ boxd-test-util = ["boxd", "dep:prost-types"]
 
 
 [dependencies]
+channelkit-discord = { workspace = true, optional = true }
 channelkit = { workspace = true, optional = true }
 channelkit-slack = { workspace = true, optional = true }
 
@@ -84,10 +87,10 @@ anyhow = { workspace = true, optional = true }
 axum = { workspace = true, optional = true, features = ["http1", "json", "tokio"] }
 k8s-openapi = { version = "0.29", default-features = false, features = ["std", "v1_33"], optional = true }
 kube = { version = "5.1", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs"], optional = true }
-libc = { version = "0.2", optional = true }
+libc = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
-bashkit = { version = "0.22.0", default-features = false, features = ["aws-lc-rs", "bash_tool", "cpython", "http_client", "jq", "tzdata"], optional = true }
+bashkit = { version = "0.23.0", default-features = false, features = ["aws-lc-rs", "bash_tool", "cpython", "http_client", "jq", "tzdata"], optional = true }
 buffa = { version = "0.9", optional = true }
 bytes = { version = "1", optional = true }
 chrono = { workspace = true, optional = true }
@@ -128,8 +131,8 @@ tokio-tungstenite = { workspace = true, optional = true }
 tonic = { workspace = true, optional = true, features = ["tls-native-roots", "tls-webpki-roots"] }
 tonic-prost = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
-url = { version = "2", optional = true }
-urlencoding = { version = "2", optional = true }
+url = { workspace = true, optional = true }
+urlencoding = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 
 [build-dependencies]
@@ -153,7 +156,7 @@ futures.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 tokio-stream = { workspace = true, features = ["net"] }
 serde_json.workspace = true
-wiremock = "0.6"
+wiremock.workspace = true
 regex.workspace = true
 fancy-regex = "0.20"
 tempfile.workspace = true
@@ -163,6 +166,11 @@ everruns-core = { workspace = true, default-features = false, features = ["host"
 name = "slack_channel_live"
 path = "tests/slack_channel_live.rs"
 required-features = ["slack-live-tests"]
+
+[[test]]
+name = "discord_channel_live"
+path = "tests/discord_channel_live.rs"
+required-features = ["discord-live-tests"]
 
 [lints]
 workspace = true

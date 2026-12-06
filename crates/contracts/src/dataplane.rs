@@ -130,6 +130,25 @@ pub struct SealedSecret {
     /// Base64, 12 bytes.
     pub nonce: String,
     pub data_key_id: String,
+    /// How the executor obtains the value after opening the ciphertext.
+    /// Older sealed secrets are stored values, regardless of their bytes.
+    #[serde(default, skip_serializing_if = "SecretSource::is_stored")]
+    pub source: SecretSource,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretSource {
+    #[default]
+    Stored,
+    Env,
+    Resolve,
+}
+
+impl SecretSource {
+    pub fn is_stored(&self) -> bool {
+        *self == Self::Stored
+    }
 }
 
 /// Who refreshes a connection's token.
@@ -706,7 +725,13 @@ impl Record {
 /// started it and what it runs. Ids are the control plane's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubagentOrigin {
+    /// The session that started it: its parent, or for a detached peer the
+    /// session it was spawned from (its lineage, `forked_from_session_id`).
     pub parent_session_id: String,
+    /// A detached peer (`spawn_agents` with `lifetime: detached`): no
+    /// parent, its spend still counted against the spawner's root.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub detached: bool,
     pub harness_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
@@ -806,6 +831,28 @@ pub struct SessionEventRow {
     #[serde(default)]
     pub context: Value,
     pub data: Value,
+}
+
+/// Rows one `events` session read returns at most.
+pub const SESSION_EVENTS_MAX_ROWS: usize = 1_000;
+
+/// Bytes of rows one `events` session read returns at most, by their JSON
+/// size; one larger row still comes back alone.
+///
+/// Decision (user 2026-12-04, after a single events read ran a server pod
+/// out of memory): every event read is bounded by bytes as well as rows, on
+/// the gateway that gathers the rows and on the control plane that holds
+/// them. A row count alone is no bound when one model call writes 300 KB.
+pub const SESSION_EVENTS_MAX_BYTES: usize = 4 << 20;
+
+/// The `events` session read asked with `paged=1`: its rows, and whether
+/// rows in the range remain (the read stopped at a bound). Without
+/// `paged=1` the read answers the bare rows, as gateways before it did.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SessionEventPage {
+    pub events: Vec<SessionEventRow>,
+    #[serde(default)]
+    pub more: bool,
 }
 
 // ------------------------------------------------------------ org tokens

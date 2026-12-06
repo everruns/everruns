@@ -21,7 +21,24 @@ Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [d
 | **Feed** | data → control | Usage, session summaries, refreshed tokens, org events, health | Batched, at least once, deduplicated by cursor |
 | **Keys** | data ← control | Public keys that verify org tokens | The data plane pulls JWKS and caches it |
 
-**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per link: `EVERRUNS_DP_TOKEN` on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
+**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per link: `EVERRUNS_DP_TOKEN` on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
+
+A node started with `AGENTD_CONTROL_PLANE` refuses to start without
+`AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL`, and at least one nonempty
+`AGENTD_DATA_PLANE` id. An edge also requires a data-plane id; an install
+gateway requires its link token for outbound shard requests even when TLS
+requires client certificates on its inbound API.
+Standalone `serve` supplies its own internal token. Node-only `/shard/*`,
+`/raft/*`, and `/metrics` routes require that token in `Authorization: Bearer`; the shard
+nodes, gateways, executors, and inspector send it on fleet requests. `/health`
+remains open. Hosted nodes still require a private network because the shard
+routes share the gateway listener; moving them to a separate internal listener
+is a further isolation step.
+
+The control plane builds its link context once in API state, including the
+parsed link settings and pooled HTTP client. Its `/dp/v1` requests and injected
+calls share that context; an invalid link configuration remains unavailable
+until the server restarts with corrected settings.
 
 **Session traffic is not part of this protocol.** Messages, SSE and webhooks go from the edge router straight to the data plane. If the control plane is down, running sessions continue; edits and new orgs wait until it is back.
 
@@ -46,13 +63,17 @@ Served by the data plane, called by the control plane:
 | `DELETE /dp/v1/orgs/{org}` | `{ command_id }` → `CommandAck` | Tombstone now; bytes removed by the explicit deletion job |
 | `GET /dp/v1/orgs/{org}/commands/{command_id}` | → `CommandStatus` | Progress of long commands |
 
+For config push and session creation, a non-success response includes the
+data plane's bounded error body in the control plane error so operators can
+distinguish a rejected command from a transport failure.
+
 Served by the control plane, called by the data plane:
 
 | Method and path | Body → reply | Notes |
 | --- | --- | --- |
 | `POST /dp/v1/feed` | `FeedBatch` → `FeedAck` | At least once; deduplicated by `(source, incarnation, index, ordinal)` |
 | `POST /dp/v1/tenants/{org}/allowances` | `AllowanceRequest` → `AllowanceGrant` | A shard asks for spend allowance when low and settles earlier grants; idempotent by `request_id` |
-| `POST /injected/{name}/mcp` (the URLs a session create names in `servers`) | MCP JSON-RPC with a session token → MCP reply | What a session's tools ask the control plane at call time: its injected servers (`injected::CONTROLLER_SERVERS`: credentials, platform commands, the person's MCP servers, Memory files). The executor signs the token; it names the session's org and, from the session's own record, the person who sent the turn the call acts for. The control plane runs the v1 worker command behind each call (`domains/data_plane/calls.rs`). Org settings never cross this way: they come with the org's pushed config |
+| `POST /v1/injected/{name}/mcp` (well-known, under the data plane's `AGENTD_CONTROL_PLANE`) | MCP JSON-RPC with a session token → MCP reply | What a session's tools ask the control plane at call time: its injected servers (`injected::CONTROLLER_SERVERS`: credentials, platform commands, the person's MCP servers, Memory files). The executor signs the token; it names the session's org and, from the session's own record, the person who sent the turn the call acts for. The control plane runs the v1 worker command behind each call (`domains/data_plane/calls.rs`). Org settings never cross this way: they come with the org's pushed config |
 | `POST /dp/v1/connections/{id}/refresh-lease` | `{ holder, token_revision }` → `{ granted, expires_unix_ms }` | One refresher per connection token at a time (served by the data plane registry when `refresh_owner` is `DataPlane`; listed here for completeness) |
 | `GET /.well-known/jwks.json` | → JWKS | Cached; refreshed on unknown `kid` |
 
@@ -95,7 +116,14 @@ struct AgentDefinition {
 
 /// AES-256-GCM under the org data key. Shards store ciphertext only; executors
 /// unwrap the data key through KMS and decrypt in memory.
-struct SealedSecret { secret_id: String, revision: u64, ciphertext: Base64, nonce: Base64, data_key_id: String }
+struct SealedSecret { secret_id: String, revision: u64, ciphertext: Base64, nonce: Base64, data_key_id: String,
+                      source: "stored" | "env" | "resolve" /* optional, default stored */ }
+
+`stored` keeps the v1 secret AAD for existing ciphertext. `env` and `resolve`
+use source-specific v2 AAD, so changing or removing the source field fails
+authentication. Only a standalone install emits these external sources; it
+must upgrade its executors before pushing them. Former in-band marker records
+are read as stored values and must be pushed again.
 
 struct Connection {
     connection_id: String,
@@ -220,15 +248,18 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   - Admin commands by `command_id`.
   - Feed records by `(source, incarnation, index, ordinal)` for transport; usage by `attempt_id` as its stable logical identity, so a replay or a migration can't bill the same call twice; session summaries by `session_version`.
   - Grants by `grant_id`; settlements are cumulative, so a repeated one changes nothing.
+- **A record that cannot be stored.** The acknowledgement stops before it, so the shard sends it again. One that is still failing after 10 attempts and longer than a subagent may wait for its parent (10 minutes) plus five minutes is parked: the control plane keeps its position, kind, session and error in `dp_feed_failures` and acknowledges past it. Otherwise a single bad record would hold up every later record on that shard's feed, including usage and summaries. If the failure can't be recorded either (the database is down), nothing is parked. Source: `crates/server/src/domains/data_plane/feed.rs` (`park`).
   - Every call can be retried safely.
 - **Who is the source of truth.**
   - The control plane owns config, secrets and policy.
   - The data plane owns sessions, files, placement and running usage counters.
   - For a connection whose `refresh_owner` is `DATA_PLANE`, the newest token arrives through the feed, and the control plane stores it without refreshing on its own.
   - The control plane owns budgets: its ledger and usage policies decide, and shards enforce locally from spend allowances it grants. The guarantee is a strict cap on authorized spend: grants are reserved when issued, shards reserve each operation's maximum cost before starting it, and money returns to the balance only through a closed settlement. A lost shard's open grants count as spent until disaster recovery reconciles them. If the control plane is down, shards run until their allowances are spent, then new turns wait.
+  - Allowances carry the org's money only. A session's own budgets (its own, its agent's, its person's) are shared with other sessions, so the control plane checks them after each usage the feed brings, as a v1 worker checks between steps, and holds the session on its shard with the `spend-hold` session command when one stops or pauses it: the shard's gate then answers with that reading instead of a reservation. The call that crossed the line is not undone. The hold is released when a budget changes and re-checked in a bounded background task after the org's shard asks for an allowance, keeping shard HTTP calls off the grant response path ([spend_holds.rs](../../../crates/server/src/domains/data_plane/spend_holds.rs)).
   - A refreshed connection token carries a higher revision than the one it replaces; a lower revision (delayed feed, old snapshot) never overwrites it.
 - **Delivery and retention.** A shard keeps feed records until they are acknowledged, also while draining; a shard is retired only after its feed is fully acknowledged. The feed also stays in the shipped log for 30 days, so a restored control plane can replay from its own cursor.
 - **Freshness.** Suspension and policy changes are pushed at once. Every executor, stream node and egress proxy must have heard from the change stream within 30 s, or it stops starting new work; that bounds suspension through a partition.
+- **Bounded reads.** No single read may hold a long session's history in memory, on either plane (2026-12-04: one events read of a 400 MB session ran a server pod out of memory). The `events` and `log` session reads stop at 1000 rows and about 4 MiB (one larger row comes back alone) and, asked with `paged=1`, answer `{events, more}` (`SessionEventPage` in [dataplane.rs](../../../crates/contracts/src/dataplane.rs)); readers continue after the last sequence while `more`. Reads that fold the whole log (`trace`, `cost`, `spend`) walk the shard a byte-bounded page at a time and keep only their narrow rows. On the control plane every events list is a byte-bounded page that says when it stopped (`has_more`, `X-Has-More`), forks read only messages and turn ends, and an export refuses a history over 64 MiB (`session_too_large_to_export`) rather than loading it.
 - **Evolution.** Additive changes only within `/dp/v1`: new fields, new tagged variants, new values, and readers ignore what they don't know. A breaking change means `/dp/v2`, with both served during the switch. These are the same rules as the session protocol.
 - **Security.**
   - mTLS between the planes.

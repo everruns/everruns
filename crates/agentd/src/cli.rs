@@ -8,6 +8,7 @@
 //!             --node 1=/var/shard/c0n1 [--at 2026-11-12T09:00:00Z | --survivor /var/shard/c0n3]
 //! app restore-org --topology cluster.json --store s3://... --org <org> \
 //!             --at 2026-11-12T09:00:00Z
+//! app k8s up   # agentd on its own in a Kubernetes cluster (k8s.rs)
 //! app edge    --topology cluster.json --listen 127.0.0.1:7100 \
 //!             --control-plane http://127.0.0.1:9000
 //! ```
@@ -75,8 +76,6 @@ enum Mode {
         /// node is short of memory (memory design, step 3).
         #[arg(long, env = "AGENTD_UNLOAD_IDLE_SECS", default_value = "600")]
         unload_idle_secs: u64,
-        #[arg(long, default_value = "5000")]
-        claim_ttl_ms: u64,
         /// Turns one node runs at once; more wait in their session's inbox.
         #[arg(long, env = "AGENTD_MAX_TURNS_PER_NODE", default_value = "256")]
         max_turns_per_node: usize,
@@ -235,6 +234,14 @@ enum Mode {
         /// control plane (`install.rs`; the nodes' `AGENTD_CONTROL_PLANE`).
         #[arg(long, env = "AGENTD_INSTALL")]
         install: bool,
+        /// PEM certificate chain and key: serve TLS.
+        #[arg(long, env = "AGENTD_TLS_CERT", requires = "tls_key")]
+        tls_cert: Option<PathBuf>,
+        #[arg(long, env = "AGENTD_TLS_KEY", requires = "tls_cert")]
+        tls_key: Option<PathBuf>,
+        /// PEM CA: require client certificates it signed (mTLS).
+        #[arg(long, env = "AGENTD_CLIENT_CA", requires = "tls_cert")]
+        client_ca: Option<PathBuf>,
         #[command(flatten)]
         options: InstallOptions,
     },
@@ -277,6 +284,9 @@ enum Mode {
         #[arg(long)]
         prune: bool,
     },
+    /// Run agentd in a Kubernetes cluster with its Helm chart (`k8s.rs`).
+    #[command(subcommand)]
+    K8s(crate::k8s::K8sCommand),
 }
 
 /// What an install is configured with, wherever it runs.
@@ -290,15 +300,28 @@ struct InstallOptions {
     #[arg(long, env = "AGENTD_GROUP_LABEL")]
     group_label: Option<String>,
     /// Let pushed secrets come from the executor's environment, and push
-    /// the provider keys found there.
-    #[arg(long, env = "AGENTD_ENV_SECRETS")]
-    env_secrets: bool,
+    /// provider keys found there. On `serve --dev`, enabled by default;
+    /// `--env-secrets=false` disables it.
+    #[arg(
+        long,
+        env = "AGENTD_ENV_SECRETS",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
+    env_secrets: Option<bool>,
+    /// Let pushed secrets use the operator-configured resolver.
+    #[arg(long, env = "AGENTD_ALLOW_SECRET_RESOLVER")]
+    allow_secret_resolver: bool,
     /// A file of API keys, `id:secret` per line (also `AGENTD_API_KEYS`).
     #[arg(long, env = "AGENTD_API_KEYS_FILE")]
     api_keys_file: Option<PathBuf>,
 }
 
 impl InstallOptions {
+    fn env_secrets(&self, dev: bool) -> bool {
+        self.env_secrets.unwrap_or(dev)
+    }
+
     /// An empty variable (Compose's `${X:-}`) means unset.
     fn normalized(mut self) -> Self {
         self.store = self.store.filter(|s| !s.is_empty());
@@ -325,6 +348,52 @@ impl InstallOptions {
         }
         Ok(auth)
     }
+}
+
+/// A hosted shard must not expose `/dp/v1` or org routes with missing
+/// credentials. Standalone `serve` supplies its own link token and auth.
+// THREAT[TM-AUTH-042]: refuse hosted startup with missing link/org-token config.
+fn require_hosted_security(
+    token: Option<&str>,
+    jwks_url: Option<&str>,
+    data_plane: Option<&str>,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        token.is_some_and(|value| !value.trim().is_empty()),
+        "a hosted node needs AGENTD_DP_TOKEN"
+    );
+    anyhow::ensure!(
+        jwks_url.is_some_and(|value| !value.trim().is_empty()),
+        "a hosted node needs AGENTD_JWKS_URL"
+    );
+    require_data_plane(data_plane)
+}
+
+fn require_data_plane(data_plane: Option<&str>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        data_plane.is_some_and(|value| !crate::org_token::data_plane_ids(value).is_empty()),
+        "a hosted data plane needs AGENTD_DATA_PLANE"
+    );
+    Ok(())
+}
+
+fn require_install_link(token: Option<&str>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        token.is_some_and(|value| !value.trim().is_empty()),
+        "an install gateway needs AGENTD_DP_TOKEN for shard and control-plane requests"
+    );
+    Ok(())
+}
+
+fn require_shard_listener_token(
+    listen: SocketAddr,
+    token: &crate::node_control::LinkToken,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        listen.ip().is_loopback() || token.is_some(),
+        "a non-loopback shard listener needs AGENTD_DP_TOKEN"
+    );
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -386,6 +455,9 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
     if truthy("AGENTD_ENV_SECRETS") {
         crate::secret_sources::allow_env(true);
     }
+    if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
+        crate::secret_sources::allow_resolver(true);
+    }
     match Cli::parse().command {
         Mode::Node {
             topology,
@@ -397,7 +469,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             memory_limit_mb,
             raft_port_offset,
             unload_idle_secs,
-            claim_ttl_ms,
             max_turns_per_node,
             pressure_turns,
             snapshot_every,
@@ -407,6 +478,17 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             executor_cap,
             control_plane,
         } => {
+            if let Some(url) = control_plane.as_deref() {
+                anyhow::ensure!(
+                    !url.trim().is_empty(),
+                    "AGENTD_CONTROL_PLANE must not be empty"
+                );
+                require_hosted_security(
+                    crate::node_control::link_token().as_deref(),
+                    std::env::var("AGENTD_JWKS_URL").ok().as_deref(),
+                    std::env::var("AGENTD_DATA_PLANE").ok().as_deref(),
+                )?;
+            }
             let node = match node {
                 Some(node) => node,
                 None => hostname_ordinal()? + 1,
@@ -431,7 +513,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 memory_limit: memory_limit_mb << 20,
                 raft_port_offset,
                 unload_idle: (unload_idle_secs > 0).then(|| Duration::from_secs(unload_idle_secs)),
-                claim_ttl: Duration::from_millis(claim_ttl_ms),
                 max_turns_per_node,
                 pressure_turns,
                 snapshot_every,
@@ -480,6 +561,10 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 pull_wait: Duration::from_secs(1),
                 dream_sweep: Duration::from_secs(60),
                 memory_limit: memory_limit_mb << 20,
+                control_plane: std::env::var("AGENTD_CONTROL_PLANE")
+                    .ok()
+                    .filter(|url| !url.is_empty()),
+                link_token: crate::node_control::link_token(),
             };
             serve_executor(cfg, host, listen).await
         }
@@ -491,6 +576,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             data_plane,
             api_prefix,
         } => {
+            require_data_plane(data_plane.as_deref())?;
             let jwks = jwks_url.unwrap_or_else(|| {
                 format!(
                     "{}{}/.well-known/jwks.json",
@@ -568,16 +654,33 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             topology,
             listen,
             install,
+            tls_cert,
+            tls_key,
+            client_ca,
             options,
         } => {
+            let tls = match (tls_cert, tls_key) {
+                (Some(cert), Some(key)) => Some(crate::install_tls::TlsFiles {
+                    cert,
+                    key,
+                    client_ca,
+                }),
+                _ => None,
+            };
+            if install {
+                require_install_link(crate::node_control::link_token().as_deref())?;
+            }
             let gateway = Gateway::new(TopologySource { path: topology });
             let mut app = crate::gateway::router(gateway.clone());
             if install {
-                app = install_gateway(&gateway, &options)?;
+                app = install_gateway(&gateway, &options, tls.as_ref())?;
             }
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            tracing::info!(%listen, install, "gateway listening");
-            axum::serve(listener, app.into_make_service()).await?;
+            tracing::info!(%listen, install, tls = tls.is_some(), "gateway listening");
+            match tls {
+                Some(files) => crate::install_tls::serve(listener, app, &files).await?,
+                None => axum::serve(listener, app.into_make_service()).await?,
+            }
             Ok(())
         }
         Mode::Serve {
@@ -600,30 +703,34 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 }),
                 _ => None,
             };
+            let scheme = if tls.is_some() { "https" } else { "http" };
             let cfg = crate::serve::ServeConfig {
                 data,
                 listen,
                 store: options.store.clone(),
                 group_label: options.group_label.clone(),
                 dev,
-                env_secrets: options.env_secrets,
+                env_secrets: options.env_secrets(dev),
+                allow_secret_resolver: options.allow_secret_resolver,
                 auth: options.auth(dev)?,
                 slots,
                 memory_budget_mb,
                 tls,
             };
-            let served = crate::serve::start(cfg, host).await?;
-            println!("agentd serving on http://{}", served.addr);
+            let mut served = crate::serve::start(cfg, host).await?;
+            println!("agentd serving on {scheme}://{}", served.addr);
             // SIGTERM too: in a container agentd is PID 1, which ignores a
             // signal it has no handler for, so `docker stop` would wait out
             // its grace period.
             let mut term =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
             tokio::select! {
-                result = served.wait() => result,
-                _ = tokio::signal::ctrl_c() => Ok(()),
-                _ = term.recv() => Ok(()),
-            }
+                result = served.wait() => return result,
+                _ = tokio::signal::ctrl_c() => {},
+                _ = term.recv() => {},
+            };
+            served.shutdown().await;
+            Ok(())
         }
         Mode::Push {
             dir,
@@ -637,6 +744,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             }
             Ok(())
         }
+        // Blocking: it only waits on kubectl and helm.
+        Mode::K8s(command) => tokio::task::spawn_blocking(move || crate::k8s::run(command)).await?,
     }
 }
 
@@ -646,21 +755,23 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
 fn install_gateway(
     gateway: &Arc<Gateway>,
     options: &InstallOptions,
+    tls: Option<&crate::install_tls::TlsFiles>,
 ) -> anyhow::Result<axum::Router> {
     let options = &options.clone().normalized();
     let dp_key = crate::executor::data_plane_key()?
         .ok_or_else(|| anyhow::anyhow!("an install's gateway needs AGENTD_DP_KEY"))?;
     let auth = options.auth(false)?;
     anyhow::ensure!(
-        auth.has_credentials(),
-        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file or AGENTD_JWKS_URL"
+        auth.has_credentials() || tls.is_some_and(|files| files.client_ca.is_some()),
+        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file, AGENTD_JWKS_URL or --client-ca"
     );
     let store = options
         .store
         .as_deref()
         .map(crate::store::Store::open)
         .transpose()?;
-    crate::secret_sources::allow_env(options.env_secrets);
+    crate::secret_sources::allow_env(options.env_secrets(false));
+    crate::secret_sources::allow_resolver(options.allow_secret_resolver);
     let install = crate::install::Install::new(
         crate::install::INSTALL,
         options.group_label.clone(),
@@ -668,12 +779,22 @@ fn install_gateway(
         store.clone(),
         auth.clone(),
     );
-    gateway.set_install(install);
+    gateway.set_install(install.clone());
     if let Some(store) = store {
         tokio::spawn(crate::install_stream::trim_loop(gateway.clone(), store));
     }
+    // As `serve` does: the install's own group, and the environment's
+    // provider keys with --env-secrets. Every gateway runs it; both steps
+    // are idempotent.
+    tokio::spawn(crate::serve::bootstrap(
+        gateway.clone(),
+        install,
+        options.env_secrets(false),
+    ));
     let token = crate::node_control::link_token().map(Arc::from);
     Ok(crate::gateway::router(gateway.clone())
+        // Open, like `serve`'s: probes and `agentd k8s up` read it.
+        .route("/health", axum::routing::get(|| async { "ok" }))
         .layer(axum::middleware::from_fn_with_state(
             auth,
             crate::install_auth::check,
@@ -825,10 +946,14 @@ pub async fn serve_node_with(
     let shard = cfg.shard;
     let id = cfg.node_id;
     let listen = listener.local_addr()?;
+    require_shard_listener_token(
+        listen,
+        &crate::node_control::shard_link_token(cfg.control_plane.as_ref()),
+    )?;
     let node = Node::start(cfg, host).await?;
+    let shard_token = node.shard_http.token();
     let gateway = Gateway::new(topology);
     if let Some(cp) = &node.cfg.control_plane {
-        gateway.set_link_token(cp.token.clone());
         if let Some(key) = &cp.dp_key {
             gateway.set_dp_key(Some(key.0));
         }
@@ -839,16 +964,18 @@ pub async fn serve_node_with(
             )));
         }
     }
+    gateway.set_link_token(shard_token.as_ref().map(ToString::to_string));
     let _ = node.gateway.set(gateway.clone());
     let offset = node.cfg.raft_port_offset;
     let raft = if offset == 0 {
-        crate::network::router(node.raft.clone(), node.catchup.clone())
+        crate::network::router(node.raft.clone(), node.catchup.clone(), shard_token.clone())
     } else {
         let raft_listen = SocketAddr::new(listen.ip(), listen.port().saturating_add(offset));
         node.raft_threads.serve(
             raft_listener(raft_listen)?,
             node.raft.clone(),
             node.catchup.clone(),
+            shard_token.clone(),
         )?;
         tracing::info!(shard, node = id, %raft_listen, "raft listening");
         axum::Router::new()
@@ -866,6 +993,10 @@ pub async fn serve_node_with(
         .layer(axum::middleware::from_fn_with_state(
             node.clone(),
             crate::catchup::guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            shard_token,
+            crate::node_control::require_shard_token,
         ));
     tracing::info!(shard, node = id, %listen, "node listening");
     // Decision: serve a make-service, not the router. axum 0.8 serving a
@@ -874,6 +1005,9 @@ pub async fn serve_node_with(
     // that 7,000 streams reconnected to after a peer's kill (heap profile,
     // 2026-11-23). `into_make_service` builds it once.
     let server = tokio::spawn(async move { axum::serve(listener, app.into_make_service()).await });
+    // The parent is aborted when a standalone install stops. A detached
+    // server would keep its saved loopback address bound across a restart.
+    let _stop_server = AbortServerOnDrop(server.abort_handle());
     if !join && let Err(error) = node.bootstrap().await {
         // Decision: a node that can't form its shard stops serving too, so
         // it reads as down rather than as a member that never elects.
@@ -883,6 +1017,14 @@ pub async fn serve_node_with(
     node.spawn_loops();
     server.await??;
     Ok(())
+}
+
+struct AbortServerOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortServerOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Raft's listener on `addr`, not yet tied to any runtime. Reusing the
@@ -1027,6 +1169,67 @@ async fn inspect(topology: Topology, json: bool, what: Inspect) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
+    use super::{
+        Cli, InstallOptions, Mode, require_data_plane, require_hosted_security,
+        require_install_link, require_shard_listener_token,
+    };
+
+    #[test]
+    fn hosted_modes_refuse_missing_link_and_org_token_configuration() {
+        assert!(require_hosted_security(None, Some("https://keys"), Some("dp-a")).is_err());
+        assert!(require_hosted_security(Some("token"), None, Some("dp-a")).is_err());
+        assert!(require_hosted_security(Some("token"), Some("https://keys"), None).is_err());
+        assert!(require_hosted_security(Some("token"), Some("https://keys"), Some(", ")).is_err());
+        assert!(
+            require_hosted_security(Some("token"), Some("https://keys"), Some("dp-a,old")).is_ok()
+        );
+        assert!(require_data_plane(None).is_err());
+        assert!(require_data_plane(Some("dp-a")).is_ok());
+        assert!(require_install_link(None).is_err());
+        assert!(require_install_link(Some("token")).is_ok());
+        assert!(require_install_link(Some(" ")).is_err());
+    }
+
+    #[test]
+    fn non_loopback_shard_listener_requires_a_token() {
+        assert!(require_shard_listener_token("127.0.0.1:7001".parse().unwrap(), &None).is_ok());
+        assert!(require_shard_listener_token("0.0.0.0:7001".parse().unwrap(), &None).is_err());
+        assert!(
+            require_shard_listener_token(
+                "0.0.0.0:7001".parse().unwrap(),
+                &Some(std::sync::Arc::from("token")),
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn dev_environment_providers_default_on_but_can_be_disabled() {
+        let options = InstallOptions {
+            store: None,
+            group_label: None,
+            env_secrets: None,
+            allow_secret_resolver: false,
+            api_keys_file: None,
+        };
+        assert!(options.env_secrets(true));
+        assert!(!options.env_secrets(false));
+
+        let cli = Cli::try_parse_from(["agentd", "serve", "--dev", "--env-secrets=false"]).unwrap();
+        let Mode::Serve { dev, options, .. } = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(!options.env_secrets(dev));
+
+        let cli = Cli::try_parse_from(["agentd", "serve", "--env-secrets"]).unwrap();
+        let Mode::Serve { dev, options, .. } = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(options.env_secrets(dev));
+    }
+
     #[test]
     fn a_statefulset_pod_names_its_ordinal() {
         assert_eq!(super::ordinal("shard0-2"), Some(2));

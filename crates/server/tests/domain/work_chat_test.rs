@@ -4,7 +4,7 @@ use crate::test_harness::TestServer;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-async fn setup(server: &TestServer, capabilities: Value, mode: &str) -> ApiChannel {
+pub(crate) async fn setup(server: &TestServer, capabilities: Value, mode: &str) -> ApiChannel {
     let agent:Value=server.post("/v1/platform/agents",json!({"name":format!("work-{}",uuid::Uuid::new_v4().simple()),"system_prompt":"Help with work","capabilities":capabilities})).await.assert_status(StatusCode::CREATED).json();
     let agent_id = agent["id"].as_str().unwrap().to_string();
     let channel:Value=server.post(&format!("/v1/platform/agents/{agent_id}/channels"),json!({"channel_type":"work_chat","channel_config":{"interface_mode":mode,"execution":{"visibility":"full"}}})).await.assert_status(StatusCode::CREATED).json();
@@ -13,7 +13,10 @@ async fn setup(server: &TestServer, capabilities: Value, mode: &str) -> ApiChann
         channel_id: channel["id"].as_str().unwrap().to_string(),
     }
 }
-async fn publish(server: &TestServer, channel: &ApiChannel) -> crate::test_harness::TestResponse {
+pub(crate) async fn publish(
+    server: &TestServer,
+    channel: &ApiChannel,
+) -> crate::test_harness::TestResponse {
     server
         .post(
             &format!(
@@ -173,7 +176,11 @@ async fn spawn_agents_does_not_qualify_for_thread_interface() {
         .assert_status(StatusCode::BAD_REQUEST);
 }
 
-async fn consumer_token(server: &TestServer, channel: &ApiChannel, subject: &str) -> String {
+pub(crate) async fn consumer_token(
+    server: &TestServer,
+    channel: &ApiChannel,
+    subject: &str,
+) -> String {
     let user = server
         .db
         .resolve_runtime_identity(
@@ -981,6 +988,7 @@ async fn work_chat_uses_the_agent_model() {
     .json();
     assert!(sent["controls"].get("model_id").is_none_or(Value::is_null));
     assert_eq!(sent["controls"]["reasoning"]["effort"], "high");
+    assert_eq!(sent["controls"]["hints"]["ask_user"], true);
 }
 
 #[tokio::test]
@@ -1240,4 +1248,30 @@ async fn work_chat_membership_chooses_who_can_sign_in() {
     assert!(admit(&server, &invites, "guest", Some("a@example.com")).await);
     assert!(!admit(&server, &invites, "guest", Some("member@example.com")).await);
     assert!(!admit(&server, &invites, "guest", None).await);
+}
+
+#[tokio::test]
+async fn work_chat_publisher_appearance_is_saved_and_bootstrapped() {
+    let server = TestServer::in_memory().await;
+    let channel = setup(&server, json!([]), "multi_chat").await;
+    let appearance = json!({"theme":"chatgpt","color_mode":"dark"});
+    let saved: Value = server
+        .patch(
+            &format!(
+                "/v1/platform/agents/{}/channels/{}",
+                channel.agent_id, channel.channel_id
+            ),
+            json!({"channel_config":{"interface_mode":"multi_chat","appearance":appearance}}),
+        )
+        .await
+        .assert_success()
+        .json();
+    assert_eq!(saved["channel_config"]["appearance"], appearance);
+    publish(&server, &channel).await.assert_success();
+    let public: Value = server
+        .get(&format!("/v1/channels/{}/chat/config", channel.channel_id))
+        .await
+        .assert_success()
+        .json();
+    assert_eq!(public["appearance"], appearance);
 }

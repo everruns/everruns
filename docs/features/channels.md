@@ -1,6 +1,6 @@
 ---
 title: Channels
-description: Expose an Agent to Slack, AG-UI clients, A2A agents, FCP callers, and Public Chat visitors through Agent-owned channels, each with its own lifecycle and auth.
+description: Expose an Agent to Slack, Discord, AG-UI clients, A2A agents, FCP callers, and Public Chat visitors through Agent-owned channels, each with its own lifecycle and auth.
 appliesTo: [platform, cloud]
 ---
 
@@ -20,6 +20,7 @@ For a named workspace with several Work Chats, Rooms and shared Memory, publish 
 | Type | `channel_type` | Who calls it | Canonical route | Guide |
 |---|---|---|---|---|
 | Slack | `slack` | Slack users, through a Slack app | `/v1/channels/{channel_id}/slack/events` | [Slack](/integrations/slack/) |
+| Discord | `discord` | Discord users mentioning a bot | Outgoing Gateway connection | [Discord](/integrations/discord/) |
 | AG-UI | `ag_ui` | Browser and app clients that speak the AG-UI protocol | `/v1/channels/{channel_id}/ag-ui` | [AG-UI](#ag-ui) |
 | A2A | `a2a` | Other agents, over the A2A protocol | `/v1/channels/{channel_id}/a2a` | [A2A](/features/a2a/) |
 | FCP | `fcp` | Any HTTP client, text in and text out | `/v1/channels/{channel_id}/fcp` | [FCP](#fcp) |
@@ -253,6 +254,16 @@ for the content domain, TLS, OIDC broker and least-privilege credential storage.
 Publishing a channel alone does not provision hosting or DNS.
 
 ### Work Chat interface
+
+Authors configure **Appearance** in the Work Chat channel settings. Choose **Current**,
+**Everruns**, or **ChatGPT**, including their layout and visual style, and **Light**,
+**Dark**, or device-following **System** color mode. The setting applies to the standalone
+site, shared chats and published views. Visitors have no theme selector. When a Work Chat
+is embedded in an Application, the Application's appearance applies instead.
+
+The interface follows the browser’s preferred supported language; see
+[Appearance and language](/features/applications/#appearance-and-language). Messages
+and other authored content keep their original language.
 
 The sidebar shows who is signed in. Their name comes from the identity
 provider, with email and picture when those claims are present. A provider

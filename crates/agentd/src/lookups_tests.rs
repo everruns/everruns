@@ -152,7 +152,7 @@ async fn a_shard_without_a_control_plane_answers_as_a_host_without_org_settings(
     );
 }
 
-/// Anything but the four credential lookups is refused before it leaves
+/// Anything but the credential lookups is refused before it leaves
 /// the executor.
 #[tokio::test]
 async fn only_credential_lookups_cross_to_the_control_plane() {
@@ -284,6 +284,8 @@ mod credentials_server {
     //! one tool call each, acting as the person who sent the message the
     //! lookup names, from the session's record.
 
+    use std::sync::Arc;
+
     use everruns_contracts::runtime::capabilities::injected::{
         CREDENTIAL_TOOL, CREDENTIALS, SessionActor,
     };
@@ -382,6 +384,145 @@ mod credentials_server {
         assert_eq!(refused.message, "no connection");
     }
 
+    /// THREAT[TM-LLM-047]: the org's model accounts for tools that call a
+    /// provider themselves are asked of the credentials server for no one,
+    /// only for the activation's own session, and the org's decision choice
+    /// is kept within the activation instead of crossing per check.
+    #[tokio::test]
+    async fn the_orgs_model_accounts_are_asked_for_no_one_and_only_for_the_own_session() {
+        use everruns_core::connection_services::{ProviderCredentialStore, SystemDecisionModel};
+
+        let binding = json!({
+            "model_id": "mdl_1", "provider_id": "prov_1", "provider_type": "openai",
+            "model": "gpt-image-2", "profile_key": "p", "api_key": "sk-org",
+            "base_url": null, "headers": {},
+        });
+        let fixture = Fixture::new(
+            CREDENTIALS,
+            URL,
+            &[(
+                CREDENTIAL_TOOL,
+                json!({ "ok": { "source": "organization", "binding": binding } }),
+            )],
+        );
+        let session = SessionId::new();
+        fixture.executor.open.lock().insert(
+            session,
+            SessionActor {
+                sub: "usr_1".into(),
+                turn: Some(MessageId::new().uuid().to_string()),
+            },
+        );
+        let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
+        let store = super::super::ShardProviderCredentials::new(lookups, session);
+
+        for _ in 0..2 {
+            match store.get_system_decision_model(session).await.unwrap() {
+                SystemDecisionModel::Organization(binding) => {
+                    assert_eq!(binding.api_key, "sk-org");
+                }
+                SystemDecisionModel::Deployment => panic!("the org's own decision model"),
+            }
+        }
+        assert!(
+            store
+                .get_decision_model(None, SessionId::new())
+                .await
+                .is_err(),
+            "another session is refused before anything is asked"
+        );
+        let asked = fixture.asked.lock();
+        assert_eq!(asked.len(), 1, "kept within the activation");
+        let (tool, arguments, act) = &asked[0];
+        assert_eq!(tool, CREDENTIAL_TOOL);
+        assert_eq!(arguments["call"], "provider_credentials");
+        assert_eq!(arguments["params"]["operation"], "system_decision_model");
+        assert_eq!(*act, None, "acts for no one");
+    }
+
+    /// Without the control plane's credentials server there is no account:
+    /// the deployment answers decisions and tools find no key.
+    #[tokio::test]
+    async fn without_a_control_plane_the_deployment_decides_and_no_key_is_found() {
+        use everruns_core::connection_services::{ProviderCredentialStore, SystemDecisionModel};
+
+        let material: Arc<dyn crate::providers::OrgMaterial> = Arc::new(super::Material::default());
+        let session = SessionId::new();
+        let lookups = super::super::org_lookups(Some(&Arc::downgrade(&material)), session).unwrap();
+        let store = super::super::ShardProviderCredentials::new(lookups, session);
+        assert!(matches!(
+            store.get_system_decision_model(session).await.unwrap(),
+            SystemDecisionModel::Deployment
+        ));
+        assert!(
+            store
+                .get_default_provider_credentials("openai")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .get_image_model(None, session)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    /// A tool's scoped credentials (web_fetch's `$NAME` bindings) are the
+    /// credentials server's `credential_service` call, acting as the sender
+    /// of the message the invocation names; the values go back to the tool.
+    #[tokio::test]
+    async fn scoped_credentials_are_asked_as_the_sender_of_the_invocations_message() {
+        use everruns_contracts::runtime::credential_services::{
+            CredentialInvocation, CredentialService,
+        };
+        use everruns_contracts::runtime::resource_access::CredentialUsage;
+
+        let fixture = Fixture::new(CREDENTIALS, URL, &[(CREDENTIAL_TOOL, json!({ "ok": [] }))]);
+        let session = SessionId::new();
+        let message = MessageId::new();
+        fixture
+            .executor
+            .senders
+            .lock()
+            .insert(message, "usr_2".into());
+        let credentials = super::super::ShardCredentials {
+            material: fixture.material.clone(),
+        };
+        let listed = credentials
+            .list(
+                CredentialInvocation {
+                    session_id: session,
+                    input_message_id: message.uuid(),
+                },
+                CredentialUsage::User,
+            )
+            .await
+            .unwrap();
+        assert!(listed.is_empty());
+
+        let asked = fixture.asked.lock();
+        let (tool, arguments, act) = &asked[0];
+        assert_eq!(tool, CREDENTIAL_TOOL);
+        assert_eq!(arguments["call"], "credential_service");
+        assert_eq!(
+            arguments["params"],
+            json!({
+                "operation": "list",
+                "params": { "usage": "user" },
+            })
+        );
+        assert_eq!(
+            act.as_ref(),
+            Some(&SessionActor {
+                sub: "usr_2".into(),
+                turn: Some(message.uuid().to_string()),
+            })
+        );
+    }
+
     /// A per-turn MCP grant's token is asked for the session's open turn,
     /// as its person; never kept.
     #[tokio::test]
@@ -414,6 +555,95 @@ mod credentials_server {
             json!({ "server_prefix": "my_notes", "provider": "mcp_oauth_notes", "acts_as": "user" })
         );
         assert_eq!(act.as_ref(), Some(&open));
+        assert_eq!(fixture.turns.lock()[0], open.turn);
+    }
+
+    /// A subagent's first turn asks for its grants before the control plane
+    /// has its record (the shard reports it on the feed about a second
+    /// later): the lookup asks again instead of giving up on the turn's
+    /// GitHub tools (prod 2026-12-04 20:51Z).
+    #[tokio::test]
+    async fn a_grant_for_a_session_not_recorded_yet_is_asked_again() {
+        let not_found = json!({ "error": { "kind": 3, "message": "Session not found" } });
+        let fixture = Fixture::new(
+            CREDENTIALS,
+            URL,
+            &[(
+                CREDENTIAL_TOOL,
+                json!({ "sequence": [not_found.clone(), not_found, { "ok": "svc-t0k" }] }),
+            )],
+        );
+        let session = SessionId::new();
+        fixture
+            .executor
+            .open_turns
+            .lock()
+            .insert(session, MessageId::new());
+        let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
+        let token = lookups
+            .open_turn_mcp_token(session, "github", "mcp_oauth_github", "service")
+            .await
+            .unwrap();
+        assert_eq!(token.as_deref(), Some("svc-t0k"));
+        assert_eq!(
+            fixture.asked.lock().len(),
+            3,
+            "asked until the record landed"
+        );
+    }
+
+    /// Any other refusal is final: it is not the ship lag.
+    #[tokio::test]
+    async fn another_refusal_is_not_asked_again() {
+        let fixture = Fixture::new(
+            CREDENTIALS,
+            URL,
+            &[(
+                CREDENTIAL_TOOL,
+                json!({ "error": { "kind": 3, "message": "Linked MCP server not found" } }),
+            )],
+        );
+        let session = SessionId::new();
+        fixture
+            .executor
+            .open_turns
+            .lock()
+            .insert(session, MessageId::new());
+        let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
+        let token = lookups
+            .open_turn_mcp_token(session, "github", "mcp_oauth_github", "service")
+            .await
+            .unwrap();
+        assert_eq!(token, None);
+        assert_eq!(fixture.asked.lock().len(), 1);
+    }
+
+    /// A turn no person opened (a channel message, a trigger) still names
+    /// its message, so the control plane finds the invocation an agent-acting
+    /// grant resolves through, as for a v1 worker (2026-12-03: Housekeeping's
+    /// GitHub server, acting as the service, got no token on v2).
+    #[tokio::test]
+    async fn an_mcp_grant_token_names_a_turn_no_person_opened() {
+        let fixture = Fixture::new(
+            CREDENTIALS,
+            URL,
+            &[(CREDENTIAL_TOOL, json!({ "ok": "svc-t0k" }))],
+        );
+        let session = SessionId::new();
+        let message = MessageId::new();
+        fixture.executor.open_turns.lock().insert(session, message);
+        let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
+        let token = lookups
+            .open_turn_mcp_token(session, "github", "mcp_oauth_github", "service")
+            .await
+            .unwrap();
+        assert_eq!(token.as_deref(), Some("svc-t0k"));
+        let (_, _, act) = &fixture.asked.lock()[0];
+        assert_eq!(act, &None, "no person is named");
+        assert_eq!(
+            fixture.turns.lock()[0].as_deref(),
+            Some(message.uuid().to_string().as_str())
+        );
     }
 }
 
@@ -486,6 +716,49 @@ mod platform_commands_server {
         assert_eq!(tool, PLATFORM_COMMAND_TOOL);
         assert_eq!(arguments["operation"], "spend");
         assert_eq!(arguments["arguments"]["turn_id"], json!(turn.to_string()));
+        assert_eq!(*act, None, "acts for no one");
+    }
+
+    /// The shell's `knowledge` builtin searches the session's knowledge on
+    /// the control plane, for no one, as the injected Knowledge tools do.
+    #[tokio::test]
+    async fn the_shells_knowledge_builtin_searches_on_the_control_plane_for_no_one() {
+        use everruns_contracts::knowledge::{KnowledgeQuery, KnowledgeRuntimeExt};
+
+        let fixture = Fixture::new(
+            PLATFORM_COMMANDS,
+            URL,
+            &[(PLATFORM_COMMAND_TOOL, json!({ "results": [] }))],
+        );
+        let session = SessionId::new();
+        let backends = super::super::attach(
+            everruns_core::host::HostBackends::in_memory(),
+            Arc::new(super::Keys),
+            Some(&fixture.material),
+            session,
+        );
+        let extensions = backends.tool_context_extensions_factory.expect("knowledge")(0, session);
+        let runtime = extensions
+            .get::<KnowledgeRuntimeExt>()
+            .expect("the knowledge builtin's runtime")
+            .0
+            .clone();
+        let query: KnowledgeQuery = serde_json::from_value(json!({ "query": "refunds" })).unwrap();
+        let _ = runtime.search(session, query).await;
+        assert_eq!(
+            runtime
+                .automatic_context(session, MessageId::new(), "q".into())
+                .await
+                .unwrap(),
+            None,
+            "automatic context stays off on a data plane"
+        );
+        let asked = fixture.asked.lock();
+        let (tool, arguments, act) = &asked[0];
+        assert_eq!(tool, PLATFORM_COMMAND_TOOL);
+        assert_eq!(arguments["operation"], "knowledge");
+        assert_eq!(arguments["arguments"]["operation"], "search");
+        assert_eq!(arguments["arguments"]["query"]["query"], "refunds");
         assert_eq!(*act, None, "acts for no one");
     }
 

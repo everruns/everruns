@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 // Integration tests for SubagentCapability
 //
 // Direct subagent creation tools were retired in favor of the unified

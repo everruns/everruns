@@ -1,7 +1,7 @@
 use super::{SlackProvisioningResult, malformed_response};
 use crate::channels::slack::events::{
-    build_agent_description, build_app_name, build_long_description, build_short_description,
-    truncate_display_name,
+    build_agent_description, build_app_name, build_bot_display_name, build_long_description,
+    build_short_description,
 };
 
 pub(super) fn patch(
@@ -31,7 +31,7 @@ pub(super) fn patch(
     manifest["display_information"]["long_description"] =
         build_long_description(name, description).into();
     if let Some(bot) = manifest.pointer_mut("/features/bot_user") {
-        bot["display_name"] = truncate_display_name(name).into();
+        bot["display_name"] = build_bot_display_name(name).into();
     }
     // Existing agent surfaces may still use Slack's legacy spelling. Never enable
     // a surface or migrate its spelling as a side effect of changing identity.
@@ -54,7 +54,7 @@ mod tests {
     use super::*;
     use crate::channels::slack::events::{
         SLACK_AGENT_DESC_MAX_BYTES, SLACK_LONG_DESC_MAX_BYTES, SLACK_LONG_DESC_MIN,
-        SLACK_SHORT_DESC_MAX_BYTES,
+        SLACK_SHORT_DESC_MAX_BYTES, truncate_display_name,
     };
     use crate::domains::agent_channels::record::slack_provisioning::SlackAppProvisioner;
     use serde_json::{Value, json};
@@ -364,8 +364,12 @@ mod tests {
             true,
             &[],
         );
-        let mut manifest: Value = serde_yaml::from_str(&yaml).unwrap();
+        let mut manifest: Value = serde_saphyr::from_str(&yaml).unwrap();
         let created = manifest.clone();
+        assert_eq!(
+            created["features"]["bot_user"]["display_name"],
+            "Everruns agent"
+        );
         patch(&mut manifest, name, Some(description)).unwrap();
         assert_eq!(manifest, created);
     }

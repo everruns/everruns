@@ -291,6 +291,8 @@ async fn resolve_each(
 }
 
 pub fn write_metrics(w: &mut crate::prom::Writer) {
+    // The proposal batcher's counters ride along (api.rs is at its size limit).
+    crate::batch::write_metrics(w);
     w.counter(
         "agentd_payloads_offloaded_total",
         "Payloads over 256 KB sent to the blob store instead of the log.",

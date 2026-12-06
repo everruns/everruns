@@ -2,6 +2,7 @@
 
 import { useUiTranslations } from "@/providers/locale-provider";
 import { useEffect } from "react";
+import { reportClientError } from "@/lib/api/client-errors";
 import { Button } from "@/components/ui/button";
 import { usePageTitle } from "@/hooks";
 
@@ -16,6 +17,7 @@ export default function GlobalError({
   usePageTitle(ui("Something went wrong"));
   useEffect(() => {
     console.error("Unhandled error:", error);
+    reportClientError(error, { boundary: "app" });
   }, [error]);
 
   return (

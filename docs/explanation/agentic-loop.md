@@ -52,11 +52,11 @@ Streaming text and tool calls produce `output.message.delta` and `tool.started` 
 
 ## How the Platform resumes a turn
 
-The Platform runs each session as a **leased actor**, not as a queue of separate reason and tool tasks. Sending a message stores it and marks its session runnable in one PostgreSQL transaction. A worker leases the session and drives the whole reason–act loop, recording the outcomes needed for recovery in its event log.
+The Platform runs each session as an **actor** on [agentd](/sre/agentd/), not as a queue of separate reason and tool tasks. Sending a message commits it to the session's shard, which hands the turn to an executor. The executor drives the whole reason–act loop and writes the outcomes needed for recovery to the session's log on the shard.
 
-If the worker dies, its lease expires and another worker folds the recorded turn history to continue. Recorded model responses and tool results are reused. An unfinished tool call is retried only when its declared side-effect class permits it or it never started; otherwise its outcome is recorded as interrupted and unknown. Recovery does not make an external side effect exactly-once.
+If the executor stops, another executor folds the recorded turn history to continue. Recorded model responses and tool results are reused. An unfinished tool call is retried only when its declared side-effect class permits it or it never started; otherwise its outcome is recorded as interrupted and unknown. Recovery does not make an external side effect exactly-once.
 
-Lease fencing rejects writes from a displaced holder. It cannot undo an external request already in flight. A turn waiting for a human approval, question answer or client-side tool releases its worker until a result makes the session runnable again.
+Each executor writes under an epoch, and the shard refuses writes from one that lost the session. That cannot undo an external request already in flight. A turn waiting for a human approval, question answer or client-side tool holds no executor until a result arrives.
 
 The embeddable Framework shares the execution loop, but durability depends on its hosting profile: an in-memory Engine does not survive process exit. See [Durable execution](/explanation/durable-execution/) and [Framework Architecture](/framework/architecture/) for the recovery boundaries.
 

@@ -29,7 +29,7 @@ use crate::domains::agent_triggers::mcp_event::{
     CALLBACK_SEGMENT, InboundDelivery, InboundOutcome, InboundRejection,
 };
 use crate::middleware::RequestId;
-use crate::services::standard_webhooks::{
+use everruns_integrations::standard_webhooks::{
     HEADER_ID, HEADER_SIGNATURE, HEADER_SUBSCRIPTION_ID, HEADER_TIMESTAMP,
 };
 

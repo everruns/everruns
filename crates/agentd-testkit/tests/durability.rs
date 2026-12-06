@@ -1,5 +1,6 @@
 //! Fault injection for the shard's durability promise (design.md, "Disaster
-//! recovery"): the object store is slowed (`AGENTD_STORE_THROTTLE_MS`), and
+//! recovery"): the object store is slowed and given transient/lost-reply
+//! faults (`AGENTD_STORE_THROTTLE_MS`, `AGENTD_STORE_FAULTS`), and
 //! a write answered as safe must still be in it: a tool that must not run
 //! twice starts only once the bucket has its start, however slow the store
 //! is, so a rebuild from the bucket alone knows the call started.
@@ -10,7 +11,7 @@ mod support;
 
 use support::{Fleet, types};
 
-/// The work tool's ledger and the slowed store, one for the whole binary:
+/// The work tool's ledger and the faulted store, one for the whole binary:
 /// the variables are process-wide.
 fn setup() -> &'static std::path::Path {
     static LEDGER: std::sync::OnceLock<tempfile::NamedTempFile> = std::sync::OnceLock::new();
@@ -22,6 +23,10 @@ fn setup() -> &'static std::path::Path {
                 std::env::set_var("AGENTD_LEDGER", file.path());
                 std::env::set_var("AGENTD_WORK_MS", "3000");
                 std::env::set_var("AGENTD_STORE_THROTTLE_MS", "400");
+                std::env::set_var(
+                    "AGENTD_STORE_FAULTS",
+                    "put:shards/0/log/:503:1,put:shards/0/log/:429:1,put:shards/0/log/:lost_ack:1",
+                );
             }
             file
         })
@@ -70,6 +75,10 @@ async fn a_started_call_is_in_the_slowed_bucket_before_it_runs() {
         .await;
     // The start waited for the slowed store before the call ran.
     assert!(ship_first(&fleet, "store").await >= 1);
+    assert!(
+        everruns_agentd::store::injected_faults() >= 3,
+        "the shard did not exercise all three object-store faults"
+    );
     let store = fleet.store();
     let bucket = everruns_agentd::restore::state_at(&store, 0, None)
         .await

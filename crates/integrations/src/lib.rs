@@ -9,7 +9,7 @@ pub mod boxd;
 pub mod brave_search;
 #[cfg(feature = "browserless")]
 pub mod browserless;
-#[cfg(feature = "slack-channel")]
+#[cfg(any(feature = "slack-channel", feature = "discord-channel"))]
 pub mod channelkit_bridge;
 #[cfg(feature = "slack-channel")]
 pub mod channelkit_ui;
@@ -17,6 +17,8 @@ pub mod channelkit_ui;
 pub mod cursor;
 #[cfg(feature = "daytona")]
 pub mod daytona;
+#[cfg(feature = "discord-channel")]
+pub mod discord_channel;
 #[cfg(feature = "duckduckgo")]
 pub mod duckduckgo;
 #[cfg(feature = "e2b")]
@@ -69,3 +71,13 @@ pub mod monty;
 
 #[cfg(any(feature = "bashkit", feature = "monty"))]
 mod code_mode_timeline;
+
+/// Validate a normalized absolute sandbox path (leading `/`, not root, no trailing `/` or dot segments).
+#[cfg(any(feature = "boxd", feature = "modal", feature = "kubernetes-sandbox"))]
+pub(crate) fn is_normalized_absolute_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path != "/"
+        && !path.ends_with('/')
+        && !path.contains("//")
+        && !path.split('/').any(|part| matches!(part, "." | ".."))
+}

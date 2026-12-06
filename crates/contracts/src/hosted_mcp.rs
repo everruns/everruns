@@ -109,6 +109,15 @@ impl HostedMcpDriver {
 
 #[async_trait]
 impl ChatDriver for HostedMcpDriver {
+    fn history_summary_config(
+        &self,
+        endpoint: &ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        self.inner.history_summary_config(endpoint, source, model)
+    }
+
     fn tool_request_projection(
         &self,
         endpoint: &crate::ProviderEndpoint,

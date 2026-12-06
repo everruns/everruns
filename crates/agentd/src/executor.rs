@@ -66,6 +66,13 @@ pub struct ExecutorConfig {
     pub dream_sweep: Duration,
     /// Memory limit in bytes; 0: the container's, if any.
     pub memory_limit: u64,
+    /// The linked control plane's API root (`AGENTD_CONTROL_PLANE`): its
+    /// injected servers are at the well-known addresses under it
+    /// (`injected_server_url`), whatever a session's create named.
+    pub control_plane: Option<String>,
+    /// Bearer token on internal shard requests; standalone passes its
+    /// generated token, hosted executors use `AGENTD_DP_TOKEN`.
+    pub link_token: Option<String>,
 }
 
 pub struct Executor {
@@ -104,16 +111,20 @@ impl Executor {
             crate::remote::EXECUTOR_IDS
         );
         let remote = Remote::new(cfg.id, cfg.store.clone())?;
+        remote.set_link_token(cfg.link_token.clone());
         remote.set_shards(cfg.topology.read()?.shards);
         let hosting = RaftHosting::remote(remote.clone());
         let sandboxes = Arc::new(crate::sandbox::OrgSandboxes::default());
         hosting.set_sandboxes(sandboxes.clone());
-        hosting.set_gateway(crate::gateway::Gateway::new(cfg.topology.clone()));
+        let gateway = crate::gateway::Gateway::new(cfg.topology.clone());
+        gateway.set_link_token(cfg.link_token.clone());
+        hosting.set_gateway(gateway);
         let orgs = Arc::new(crate::providers::OrgProviders::default());
         let mcp = Arc::new(crate::mcp::OrgMcp::from_env());
         let services = crate::host::OrgServices {
-            providers: orgs.host_providers(),
+            providers: orgs.host_providers(host.as_ref()),
             mcp: mcp.clone(),
+            controller: cfg.control_plane.clone(),
         };
         let engine = crate::node::engine(hosting.clone(), host, Some(services));
         let executor = Arc::new(Self {
@@ -162,7 +173,7 @@ impl Executor {
                     .read()
                     .sessions
                     .get(session)
-                    .is_none_or(|s| s.placement == Placement::Frozen);
+                    .is_none_or(crate::state::SessionState::hands_off);
                 executor.hosting.changed(*session, frozen);
             }));
         Ok(executor)
@@ -240,7 +251,7 @@ impl Executor {
         )?;
         let plain = found.open(org, &dp_key)?;
         // A pushed secret may name where its value comes from instead.
-        let plain = crate::secret_sources::open(plain, org, secret_id).await?;
+        let plain = crate::secret_sources::open(plain, found.secret.source, org, secret_id).await?;
         Ok(Some(crate::mcp::OpenedSecret {
             revision: found.secret.revision,
             plain,
@@ -938,13 +949,18 @@ impl crate::providers::OrgMaterial for Executor {
     ) -> Option<everruns_contracts::runtime::capabilities::injected::SessionActor> {
         let state = self.remote.shared.state.read();
         let s = state.sessions.get(&session)?;
-        let message = s.authority.open.and(s.authority.open_input)?;
+        let message = s.turn_input()?;
         s.platform.senders.of(message).map(|sub| {
             everruns_contracts::runtime::capabilities::injected::SessionActor {
                 sub: sub.to_owned(),
                 turn: Some(message.uuid().to_string()),
             }
         })
+    }
+
+    fn open_turn(&self, session: SessionId) -> Option<everruns_contracts::typed_id::MessageId> {
+        let state = self.remote.shared.state.read();
+        state.sessions.get(&session)?.turn_input()
     }
 
     fn message_actor(
@@ -968,14 +984,41 @@ impl crate::providers::OrgMaterial for Executor {
     }
 
     fn controller_url(&self, session: SessionId, name: &str) -> Option<String> {
-        let state = self.remote.shared.state.read();
-        state
-            .sessions
-            .get(&session)?
-            .platform
-            .servers
-            .get(name)
-            .cloned()
+        // The linked control plane's well-known address wins over the one a
+        // session's create named (`injected_server_url`).
+        if let Some(root) = &self.cfg.control_plane {
+            return Some(
+                everruns_contracts::runtime::capabilities::injected::injected_server_url(
+                    root, name,
+                ),
+            );
+        }
+        let url = {
+            let state = self.remote.shared.state.read();
+            state
+                .sessions
+                .get(&session)?
+                .platform
+                .servers
+                .get(name)
+                .cloned()
+        }?;
+        // Decision: say it once, loudly. Without `AGENTD_CONTROL_PLANE` the
+        // MCP client trusts no control-plane origin, so a session address on
+        // an internal host (a cluster service) is refused as a private
+        // address and every injected capability and Memory call fails. That
+        // took down injected calls on prod once (2026-12-04) with only
+        // per-call refusals to show for it.
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            tracing::warn!(
+                url = %url,
+                "executor has no AGENTD_CONTROL_PLANE: injected capabilities use the session's \
+                 address, which is refused if it is internal; set AGENTD_CONTROL_PLANE to the \
+                 linked control plane"
+            );
+        });
+        Some(url)
     }
 
     async fn data_key(

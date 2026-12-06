@@ -83,7 +83,7 @@ fn append_nullable_raw_block_field(
     field: &str,
     fragment: &str,
 ) {
-    let mut blocks = blocks.lock().unwrap();
+    let mut blocks = super::lock_unpoisoned(blocks);
     let Some(Value::Object(block)) = blocks.get_mut(&index) else {
         return;
     };
@@ -104,7 +104,7 @@ fn append_raw_block_field(
     field: &str,
     fragment: &str,
 ) {
-    let mut blocks = blocks.lock().unwrap();
+    let mut blocks = super::lock_unpoisoned(blocks);
     let Some(Value::Object(block)) = blocks.get_mut(&index) else {
         return;
     };
@@ -122,7 +122,7 @@ fn set_raw_block_field(
     field: &str,
     value: Value,
 ) {
-    let mut blocks = blocks.lock().unwrap();
+    let mut blocks = super::lock_unpoisoned(blocks);
     if let Some(Value::Object(block)) = blocks.get_mut(&index) {
         block.insert(field.to_string(), value);
     }
@@ -1545,10 +1545,7 @@ impl AnthropicModelInfo {
             .is_some_and(|c| c.supported);
 
         // Check effort capability for supported levels
-        let effort_cap = caps?.effort.as_ref();
-        let effort_supported = effort_cap.is_some_and(|e| e.supported);
-
-        if !effort_supported {
+        let Some(ec) = caps?.effort.as_ref().filter(|e| e.supported) else {
             // Thinking supported but no effort levels — basic extended thinking
             return Some(ReasoningEffortConfig {
                 values: vec![
@@ -1571,10 +1568,9 @@ impl AnthropicModelInfo {
                 ],
                 default: ReasoningEffort::Medium,
             });
-        }
+        };
 
         // Build effort values from per-level support flags
-        let ec = effort_cap.unwrap();
         let mut values = Vec::new();
 
         if ec.low.as_ref().is_some_and(|c| c.supported) {

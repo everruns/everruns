@@ -41,6 +41,10 @@ on:
     - cron: '23 3 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -225,17 +229,7 @@ jobs:
           npm ci --prefix crates/durable-object/worker
           cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Install Doppler CLI
-        id: doppler_install
-        # Absorbs one transient installer failure; see
-        # scripts/test-doppler-install-retry.sh for why.
-        continue-on-error: true
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-      - name: Pause before Doppler CLI retry
-        if: steps.doppler_install.outcome == 'failure'
-        run: sleep 15
-      - name: Install Doppler CLI (retry)
-        if: steps.doppler_install.outcome == 'failure'
-        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        uses: ./.github/actions/install-doppler
       - name: Build the ordinary Framework application for Wasm
         run: bash examples/durable-object-agent/build.sh
       - name: Lose an isolate on the actual Cloudflare service

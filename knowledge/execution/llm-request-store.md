@@ -1,0 +1,94 @@
+---
+type: Decision
+title: "Model-Call Prompts Outside Events"
+description: "An llm.generation event keeps what a model call did; the prompt it was sent goes to a per-session store where each distinct message, tool list and provider-body element is kept once, named by its SHA-256. Phase 1 of cold storage."
+tags:
+  - everruns
+  - execution
+  - events
+  - storage
+---
+
+# Model-Call Prompts Outside Events
+
+> Status: **Accepted 2026-12-01. Phase 1 implemented.**
+
+## Summary
+
+`llm.generation` stored the whole prompt of each model call: the runtime's
+messages, the tool list and often the provider's own copy of the request body.
+A turn of N calls over a growing context stored that context N times, so one
+long turn's events reached gigabytes. On 2026-11-30 a listener read about 2,700
+events of one turn and took the API servers past 2 GiB.
+
+The event now keeps its `output`, `metadata` and a `request` summary. The
+prompt goes to the session's request store, one entry per distinct part, so a
+session's stored prompts grow with the session rather than with the square of
+each turn. Contract and split/restore code:
+`crates/contracts/src/runtime/events/llm_request.rs`.
+
+## Decisions
+
+- **Parts are what was sent, not links to the history.** The runtime masks old
+  tool results, interleaves facts and notices, replays context updates and
+  applies compaction before every call. A prompt rebuilt from stored messages
+  would show something that was never sent, and when that code changes, old
+  calls would change with it. Each message entry still carries the id of the
+  session message it came from.
+- **A part is named by the SHA-256 of its JSON.** Parts: one message, the whole
+  tool list, one element of a top-level array of the provider body, and the
+  body's remaining envelope. Splitting the body generically keeps driver code
+  out of it and dedupes the provider's copy the way the runtime's dedupes.
+  Consecutive calls of a turn share all but their new messages, so a call
+  usually adds one or two parts.
+- **The split happens once, where the event is stored**, and parts are written
+  before the event that names them:
+  - v1: `EventService::prepare_request` writes the parts
+    (`storage/repositories/llm_request_parts.rs`) and the stored row leaves
+    the prompt out. In-process listeners (OpenTelemetry, Braintrust) still get
+    the prompt in memory, so content recording does not change.
+  - v2: the session epoch in agentd writes the parts to the object store under
+    `sessions/{session}/prompt/{digest}` before proposing the event
+    (`crates/agentd/src/prompt_parts.rs`). This replaced dropping the prompt,
+    so a v2 session's Trace shows what each call was sent.
+- **Object storage first.** v1 keeps one small row per part in
+  `llm_request_parts`, with the bytes in object storage when the deployment
+  has one (S3 in production) and inline otherwise. The blob GC does not scan
+  this prefix. v2 keeps them next to the session's segments, so a move keeps
+  them.
+- **Best effort on write.** If parts cannot be stored, v1 keeps the prompt
+  inline and v2 stores the event without it: losing an event is worse.
+- **Readers load parts only when they show a prompt**: the Trace step detail,
+  the request sheet and cache-reset check (`TraceSource::trace_event_data`),
+  the context report (`SessionEvents::latest_context_generation`), customer
+  trace exports, and `GET .../trace/generations/{sequence}/request` for the
+  Events view. Usage, cost, budgets, latency and the trace index read only
+  metadata and never touch the store.
+- **Old events stay as they are.** Events stored before the split keep their
+  prompt inline and every reader accepts both shapes. Nothing is deleted.
+
+## Cold storage
+
+This is phase 1 of moving session history out of the hot database. The
+data plane v2 design already describes the target ("Storage in S3", "Trace and
+session search in v2" in [data plane v2](data-plane-v2/design.md)): immutable
+history segments, content-addressed blobs and search indexes built off the
+turn path. The event shape, the store layout and the single read path here are
+what those segments and indexes reference.
+
+| Phase | What |
+|---|---|
+| 1 | Prompts out of events into a content-addressed store (this document) |
+| 2 | Old event history into immutable segments in object storage; the hot store keeps recent events and the trace index |
+| 3 | Search and analytics over cold history |
+
+Phases 2 and 3 are designed after the v1/v2 decision, which settles whether
+the v1 events table needs a cold tier of its own.
+
+## Success bars
+
+- A turn's stored prompt bytes grow with its new messages, not with its calls
+  (`consecutive_calls_share_their_unchanged_parts`).
+- The request sheet shows the same messages, tools and provider body for old
+  inline events and new split ones (server trace tests).
+- Agentd's memory soak shows no increase from storing parts.

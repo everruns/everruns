@@ -8,6 +8,19 @@ fn example(path: &str) -> String {
     )
 }
 
+#[test]
+fn template_requires_configuration_before_building() {
+    let package = AgentPackage::parse(&json!({
+        "name":"template", "instructions":"Use adoption configuration.",
+        "setup":{"version":1,"inputs":{"type":"object","properties":{"owner":{"type":"string"}},"required":["owner"]}}
+    }).to_string(), PackageFormat::Json).unwrap();
+    assert!(package.builder().is_err());
+    assert!(Agent::builder().package(&package).is_err());
+    let configured = package.configure(&json!({"owner":"operator"})).unwrap();
+    assert!(configured.manifest().setup.is_none());
+    assert!(configured.builder().is_ok());
+}
+
 #[tokio::test]
 async fn markdown_and_folder_execute_and_export() {
     for path in ["legacy/dad-jokes.md", "triage", "project-review"] {

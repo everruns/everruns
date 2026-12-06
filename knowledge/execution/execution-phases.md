@@ -57,7 +57,7 @@ The `phase` field is serialized as a string on assistant messages in the `input`
 
 For non-GPT-5.4 models on the same driver, the `phase` field is omitted from the wire format.
 
-See `crates/contracts/src/openresponses_protocol.rs` for the mapping.
+See `crates/contracts/src/openresponses_protocol/` for the mapping.
 
 ### Anthropic / Gemini
 

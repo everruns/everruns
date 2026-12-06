@@ -239,9 +239,21 @@ Moves are what make every upgrade safe:
   stay compatible across adjacent releases (checked in CI).
 - The same drain handles shard replacement, zone evacuation and shrinking
   the fleet.
+- Gateways keep a bounded, expiring session placement cache. A miss asks the
+  directory, and a move response replaces a stale entry; old sessions cannot
+  make a long-lived gateway retain placement hints without limit.
 
 What the canary upgrade qualification (2026-11-20) showed, and what holds
 until mixed releases are checked in CI:
+
+- Nodes now expose their supported protocol range and the shard's active
+  protocol in inspection. The active version survives snapshots, and startup
+  and snapshot installation reject a version newer than the binary supports.
+  Raft requests and responses also advertise the readable range in
+  `x-agentd-protocol` as `<min>-<max>`; older peers omit it. Legacy snapshots
+  count as version one. This is readiness visibility and a
+  fail-fast guard; leaders must not ratchet the version until every voter can
+  read the next version and a mixed-release replay gate proves the transition.
 
 - **The control plane and shards upgrade as a matched pair, with v2 writes
   paused.** Neither order works on its own: a newer control plane refuses
@@ -275,6 +287,9 @@ session's shard and everything else (and v1 sessions) to the control plane. The
 UI, CLI and SDKs keep one URL, a session move between shards is invisible to
 them, and the control plane stays off the message path. Streaming is
 described under "Live streaming" below. No NATS. Org-wide session lists come from the control plane (feed summaries).
+The edge caches a missing session for 30 seconds only after every directory
+member explicitly answers that the session is absent. A timeout, malformed
+reply or unavailable directory returns 503 and is never cached as absence.
 
 ### Executors
 
@@ -420,7 +435,10 @@ to Engine hosting; v2 adds them back with a small Engine hook (plan step 1).
 - **Resume:** a reconnecting client resumes from its last committed event
   id (`since_id`); deltas missed while disconnected are not replayed, as
   today. If the node it lands on hasn't yet applied up to `since_id`, it
-  waits until it has (or redirects); a cursor never moves backwards.
+  waits until it has (or redirects); a cursor never moves backwards. The
+  stream node finds the cursor and replays committed history one byte-bounded
+  event page at a time. Each node caps concurrent watchers at 1,024; a slow
+  watcher cannot hold a stream task past its five-minute connection cycle.
 - **Engine hook (step 1):** `SessionEpoch::live_deltas` hands an epoch's
   deltas to the host as `LiveDelta { fence, attempt: (turn, stream), seq,
   event }`. Until durable model-call attempts land, the stream is the
@@ -433,6 +451,9 @@ to Engine hosting; v2 adds them back with a small Engine hook (plan step 1).
 - **Tests:** a stale publisher after its epoch is lost, edge and executor
   on different membership views, reconnect to a lagging follower, and a
   move during the replay-to-live handoff.
+- **Watcher slots:** the stream node prunes abandoned slots periodically,
+  amortizing the map scan across subscriptions rather than scanning on every
+  new watcher.
 - **Load:** deltas are the heaviest live traffic (tens of thousands of
   small messages per second per shard at full load); they are batched per
   session every ~50 ms and the stress bench has a budget for them.
@@ -757,9 +778,12 @@ How:
   acknowledge, so the zone left after a two-zone loss holds every
   committed write it received. `restore --survivor <data dir>` adds its
   snapshot and log to the bucket's, joined only where its log provably
-  continues the shipped one (`restore.rs`). Its uncommitted tail comes
-  with it: Raft would have committed it had that node been elected, and
-  none of it was answered.
+  continues the shipped one (`restore.rs`). This includes checking the
+  shipped tip before accepting a newer local snapshot; if the survivor has
+  purged that overlap, restore refuses the unprovable join. Its uncommitted
+  tail comes with it: Raft would have committed it had that node been
+  elected, and none of it was answered. The once-per-second committed-index
+  hint can lag acknowledged writes, so it cannot safely truncate this tail.
 - **No started side effect is ever lost, even with every disk.** A tool
   call that isn't safe to repeat (today's AtMostOnce class) already writes
   `tool.started` before it runs; in v2 that record, a session's create and
@@ -1286,6 +1310,8 @@ found:
   file store (`hosting_files.rs`), because Engine keys files by workspace
   id: one shared workspace made every session's files look foreign. The
   host grants the workspace read and write; the default policy is read only.
+  Tool writes capture their activation's epoch fence and fail closed when
+  no fence was claimed; API writes remain unfenced gateway operations.
 - **Fleet and chaos with executors** (`scripts/agentd/fleet.py up
   --executors N`, `chaos.py --executors 2 --executor-kills 10`): 2 shards,
   200 sessions of 3 tool turns, 8 node kills (one of a leader), 10
@@ -1347,6 +1373,12 @@ found:
   reservation round trip. A metered session still reserves before each
   provider call, one more round trip per model step; reserving for several
   calls at once belongs with the per-model maximum in step 7.
+  Forgiving an expired epoch publishes a session change when it makes the
+  session runnable again, so the scheduler sees the hand-back promptly.
+  The leader's short-lived running-count cache now counts both holders and
+  tenants in one pass over session state. Tenant turn-limit checks reuse that
+  count and record each dispatch until the next recount, so a scheduler tick
+  with group caps does not scan every session for every candidate.
 
   Still open: an executor's long-poll for changes also returns on its own
   writes, about 9 reads per chat turn; waiting for other writers' changes
@@ -1841,8 +1873,12 @@ and a full listing compared against the workspace when the executor does
 not know the sandbox (another executor's, or a replacement for a lost
 one), which also removes what the workspace never had. After a mutating
 call one shell scan lists what changed since the last sync, by ctime, and
-a digest of every path catches removals; changed files come back as one
-commit. Tool caches (`.git`, `node_modules`, `target`, `.venv`,
+a digest of every path catches removals; changed files are read 16 at a
+time and come back as commits of at most 256 changes or 1 MiB each, in
+path order. One commit of a whole fresh checkout passed the shard's 2 MiB
+request limit and came back 413 after every call (prod, 2026-12-05), so a
+turn retried the same call for hours while its sandbox kept running; the
+propose route now takes what the gateway takes (`COMMAND_MAX`). Tool caches (`.git`, `node_modules`, `target`, `.venv`,
 `__pycache__`) and files over 16 MiB stay in the sandbox. A sync record
 (workspace version and sandbox time) lives in the sandbox's state, so any
 executor can tell whether it is current. Before a create the executor
@@ -1879,8 +1915,9 @@ there (`POST /dp/v1/orgs/{org}/sessions/{id}/messages`, under the
 trigger's origin, idempotent per dispatch). A long tool call detaches
 (`crates/agentd/src/detach.rs`, after 5 minutes by default): its record
 moves into the session's authority, the turn parks and frees its executor,
-the call's events append once the turn parked, and its result resumes the
-turn; an executor that dies stops renewing the record, and once it
+the call's events append once the turn parked and only while its record is
+unexpired, and its result resumes the turn; an executor that dies stops
+renewing the record, and once it
 expires (30 s) another executor resumes the turn. Input that arrives
 meanwhile waits and joins the resumed turn, as on v1. Subagents
 (`crates/agentd/src/subagents.rs`) are sessions of the parent's own agent,
@@ -1912,9 +1949,13 @@ routes on the gateway (`gateway_dp.rs`): `messages` admits a message with
 its metadata (the platform's thread and channel ids) and its sender, and
 answers whether it started a turn or steered the running one, which tells
 the host whether a reply is owed; `seed` records history only while the
-session has no conversation; `cancel-turn`; and `sse` follows the
+session has no conversation; `cancel-turn` reads the open input from
+replicated authority state without loading the full log; and `sse` follows the
 session's stream, which the host resumes from the last sequence seen when
 the connection cycles (`crates/server/src/channels/host/data_plane.rs`).
+Reconnects back off from 200 ms to 5 s while the shard is unavailable or
+closes streams without events; a 404 for a disappeared session ends the
+stream instead of retrying indefinitely.
 Attachments and reactions wait for the 11.6 sweep. Observers and trace
 exports need session events the control plane no longer has,
 so the org's policy names the types it uses (`TenantPolicy::events`,
@@ -1933,7 +1974,12 @@ opt-in per org (`everruns-dataplane warehouse <org> on`): every event goes
 onto the feed and the control plane writes gzipped
 NDJSON per org, hour and batch under `warehouse/{org}/date=/hour=/` in its
 object storage before storing the batch, so an event lands at least once
-and readers dedupe on its id. Gate check (`shard-testkit/tests/integrations.rs`,
+and readers dedupe on its id. Ingest reuses the event range it fetched for
+listener delivery when writing the warehouse file for that feed position;
+if listener delivery failed and the record was parked, export fetches that
+range normally. The extra event cache holds at most 4 MiB of serialized
+event ranges per feed batch; larger ranges use the existing read path.
+Gate check (`shard-testkit/tests/integrations.rs`,
 debug build, two shards, 200 channel sessions, ten at a time, the directory
 shard's leader killed between rounds): reply p50 334 ms, p99 721 ms (gate
 5 s); tapped event to the control plane p99 468 ms (gate 2 min); all 400
@@ -2073,10 +2119,10 @@ what it is planned to become: four are org values known before the call
 state, the SQL databases move into the runtime, and the rest stay host
 calls. The path is
 fixed (executor, directory shard, `POST /dp/v1/tenants/{org}/host-calls/{name}`,
-one dispatcher in `crates/server/src/domains/data_plane/host_calls.rs`);
+one dispatcher in `crates/server/src/domains/data_plane/calls.rs`);
 the shard stamps the acting person, holds each org to 64 calls in flight,
 and stops calling a control plane that stopped answering for 10 s
-(`crates/agentd/src/host_calls.rs`). Reads retry once, writes never.
+(`crates/agentd/src/host.rs`). Reads retry once, writes never.
 Both sides count each call by name and outcome. Two guards keep it the
 only path: the registry's printed copy (`host_calls_registry.txt`) must
 change with it, and `scripts/lib/check-agentd-control-plane-calls.sh` fails
@@ -2250,7 +2296,8 @@ as workspace blobs do. The executor runs SQLite on a local working copy,
 brought to the index before each call, with the executor, authorizer and
 limits every host shares (`everruns::database`); the index also holds the
 database count and the session's total size. Executors commit under their
-epoch, the Databases API (`/v1/sessions/{id}/databases`, now served by the
+activation's captured epoch and fail closed without one; the Databases API
+(`/v1/sessions/{id}/databases`, now served by the
 shard) unfenced as the gateway (`crates/agentd/src/sqldb.rs`,
 `crates/agentd/src/hosting_sqldb.rs`). Not carried yet: a fork's copy of the
 parent's databases.
@@ -2382,7 +2429,7 @@ request to the control plane over the link (`POST
 as the org's internal caller and seals the answer with the org's data
 key under the request's own id, so the shard in between passes on
 ciphertext (`crates/agentd/src/lookups.rs`,
-`crates/server/src/domains/data_plane/host_calls.rs`). Only those six
+`crates/server/src/domains/data_plane/calls.rs`). Only those six
 commands go over: sandbox keys and MCP credentials are already sealed
 org secrets on the data plane, and a shard leases nothing to clean up. A
 standalone shard, with no control plane, keeps the answers of a host
@@ -2407,10 +2454,9 @@ sets the person, and the control plane re-derives the `platform`
 capability and the person's membership and current role, as for a v1
 worker's call. The session's shard records a sender only from a trusted
 admission path (the gateway, from a verified org token's subject; the
-control plane, for a message a person sent through it); a schedule's run
-or a task wake acts as the last person who wrote, as v1 copies the
-previous turn's record; a channel, trigger or webhook message acts as no
-one, so its platform calls are refused. The shell's `everruns` builtin
+control plane, for a message a person sent through it); schedules, task
+wakes, channel messages, triggers and webhooks have no person principal, so
+their platform calls are refused. The shell's `everruns` builtin
 forwards to the same tool (Phase B). The `slack` tools' actions (react, update,
 upload, look up a user) go over too, run by the control plane as the bot
 of the endpoint the session came through, so the bot token stays there.
@@ -2483,6 +2529,11 @@ and peak node memory 10.1 to 11.5 GB (80% of 14 GiB, down from 13.7 GB);
 one-shard soak (`scripts/agentd/shard_soak.py`) is how the next change of
 this kind is caught before a 75k run.
 
+**Inline workspace accounting (2026-12-05).** The shard's memory ledger now
+counts inline file content separately from event history and the Raft log.
+The count follows file commits and is rebuilt when a snapshot is loaded;
+blob sizes stay in object storage and are excluded from resident inline bytes.
+
 **Bounded memory (2026-11-23).** At the gate's peaks a node counted only
 about 30% of its memory (resident events and the Raft log), so a
 memory problem showed only under real load. The memory design, approved by
@@ -2509,6 +2560,15 @@ from 9,940 to 30,597 (4% of turns). Two jemalloc tunings (`narenas:4`,
 peak memory in same-commit soaks and cost 6-7% shard CPU, so the defaults
 stay. The next memory lever is live heap: the journal's event copies are
 about 60% of it at the peak.
+
+After unloading events or purging a Raft log, the shard asks jemalloc to
+purge freed pages from all arenas on a blocking thread. The process uses
+jemalloc, so glibc's `malloc_trim` does not return those pages to the OS.
+
+Every replica now calibrates resident event size from sparse committed-event
+samples outside the shard state lock. Followers do not write segment packs,
+so without applied samples their estimate stayed at its startup default even
+as the leader learned the actual event size from packed writes.
 
 **Executor mirrors (2026-11-27).** The coding workload (75k verifier G1)
 stalled with executors full and idle. A heap profile of one executor at
@@ -2897,7 +2957,9 @@ without `wait`, then the call follows the session's events until the turn
 that carries the message ends, and answers with the control plane's
 shape (`200` completed or failed, `202` on timeout). The turn is found by
 the message's own `input.message`, since a shard steers a running turn
-with it; a cancelled turn ends the wait as failed. A fork of a v2 session
+with it; a cancelled turn ends the wait as failed. The gateway follows
+byte-bounded event pages so a long history does not load as one response.
+A fork of a v2 session
 gets its parent's files, from one `snapshot` of them or file by file past
 a snapshot's limit (`moves::copy_files`). A trigger that runs a saved
 script runs it on the shard: the trigger's message carries the script run,

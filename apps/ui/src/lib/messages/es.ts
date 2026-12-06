@@ -1,3 +1,7 @@
+import { messages as agentSetup } from "./es/agent-setup";
+import { messages as discord } from "./es/discord";
+import { messages as modelDefaults } from "./es/model-defaults";
+import { messages as onboardingModels } from "./es/onboarding-models";
 import { messages as applications } from "./es/applications";
 import { messages as email } from "./es/email";
 import { messages as qualityMonitoring } from "./es/quality-monitoring";
@@ -13,9 +17,11 @@ import { messages as sandboxBuilds } from "./es/sandbox-builds";
 import { messages as agentCost } from "./es/agent-cost";
 import { messages as sharedControls } from "./es/shared-controls";
 import { messages as tracing } from "./es/tracing";
+import { messages as chatCrash } from "./es/chat-crash";
 import { messages as healthFixers } from "./es/health-fixers";
 import { messages as backgroundLimits } from "./es/background-limits";
 import { messages as monitoringTimeline } from "./es/monitoring-timeline";
+import { messages as agentStats } from "./es/agent-stats";
 import { messages as orgHome } from "./es/org-home";
 import { messages as runRequests } from "./es/run-requests";
 import { messages as costs } from "./es/costs";
@@ -45,6 +51,9 @@ import { messages as catalog20 } from "./es/semantic";
 import { messages as externalWorker } from "./es/external-agent";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  agentSetup,
+  onboardingModels,
+  modelDefaults,
   applications,
   qualityMonitoring,
   // First, so a translation another catalog already owns keeps its wording.
@@ -73,16 +82,19 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   catalog19,
   catalog20,
   tracing,
+  chatCrash,
   healthFixers,
   sharedControls,
   agentCost,
   backgroundLimits,
   monitoringTimeline,
+  agentStats,
   orgHome,
   runRequests,
   costs,
   evals,
   evalCases,
+  discord,
   channelsAndTriggers,
   slackSocketMode,
   providerCredentials,

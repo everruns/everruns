@@ -43,6 +43,25 @@ Fallback reasons, replay provenance and observed compaction blocks live in a
 not in provider call configuration. Generation events retain these observations;
 provider options contain only options the provider can use.
 
+## Local summary request policy
+
+Local summaries carry raw history, so an explicit data-handling policy must
+survive a same-model call on the same configured provider. The
+[driver contract](../../crates/contracts/src/driver_registry.rs) owns a pure
+policy projection; typed cache policy is shared and provider-specific policy
+stays in its driver. The [OpenRouter projection](../../crates/drivers/drivers/src/openrouter/request_ext.rs)
+resolves existing preset precedence before selecting its narrow policy fields.
+The Gemini driver likewise preserves its typed interaction-storage preference,
+without restoring an interaction ID or treating it as a logging/training policy.
+Changing the summary model opts out of inheritance. Summarizer budgets remain
+independent, and tools, arbitrary options, per-call headers and conversation
+state do not propagate. Native compaction is unchanged.
+
+The [offline wire regression](../../crates/everruns/tests/host/integration/summary_policy_wire.rs)
+drives the public runtime through actual local compaction. It establishes the
+request shape and model/provider isolation, not a provider's actual retention
+or an assertion about historical Cloud storage.
+
 ## Inspection and defaults
 
 The shared Base preset supplies compaction to its children; Framework's
@@ -55,6 +74,22 @@ measures the last main request, excluding separately traced summary and native w
 reports missing measurements explicitly, and distinguishes unreported remote
 store availability from an inspected empty store. Neither API nor Framework
 inspection initiates a compaction. Backend availability is not crash durability.
+
+### Model-derived working budget
+
+An unset `context_budget_tokens` follows the turn's model rather than a fixed
+64k (decision 2026-12-03, owner-approved): the lower of the model's measured
+reliable context and 85% of its window. A fixed 64k compacted every couple of
+turns for long-running coordinator sessions on 1M-window models, and each
+compaction breaks the prompt cache, so a too-small default costs more than it
+saves. The window alone is not the target either: 2026 long-context results
+(MRCR v2 8-needle and similar) show retrieval falling well before the
+advertised window, so models with results get their reliable figure. The
+table lives in [reliable context](../../crates/contracts/src/model_profile_data/reliable_context.rs),
+with sources; models without results fall back to the window share, and an
+unknown window counts as 128k. Execution and both inspection paths resolve the
+same value through `model_working_budget`; the API report uses the model of the
+last measured request, and shows the static fallback before the first one.
 
 ## Terminal reduction failures
 
@@ -163,6 +198,28 @@ window still fails visibly. A request-limit stop can leave an unfinished raw
 exchange; this remains a recovery limitation rather than permission to fabricate
 successful results. See the [planner](../../crates/core/src/engine/execution/reason/context_plan.rs)
 and [public Framework regressions](../../crates/everruns/tests/host/integration/compaction_test.rs).
+
+## Active worker continuity
+
+The shared reason entry rebuilds a bounded active-worker projection from the
+existing session task registry on each step, including interrupted-turn recovery.
+It carries identifiers and lifecycle state only, scoped to the owning session;
+terminal and foreign tasks and free-form task text do not enter this block.
+Overflow directs the coordinator to the existing full task list. It creates no
+workers and does not infer approval from a task's state.
+
+Emergency trimming keeps system context and the latest user input outside the
+ordinary carryover allowance, so an oversized optional candidate cannot evict
+them. The current triggering input is still restored by its recorded identity.
+Fixed context counts against the provider hard window even when the working
+history target is exhausted.
+
+The [runtime recovery regression](../../crates/everruns/tests/host/integration/active_worker_recovery_test.rs)
+covers two portable summaries and two emergency compactions separately, then
+uses process-loss simulation and the public recovery entry to deliver a correction
+to the original task and child session. Repeated
+recovery creates no replacement. Its scripted driver and shared test stores
+establish request/delivery behavior, not model judgment or disk crash durability.
 
 ## Request-local masking and cache behavior
 

@@ -20,6 +20,17 @@ use everruns_worker::{TaskWorker, TaskWorkerConfig};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(super) fn spawn_background_tasks(
+    supervisor: &mut TaskSupervisor,
+    server_context: &super::ServerContext,
+    background_tasks: Vec<super::BackgroundTaskFn>,
+) {
+    for task_fn in background_tasks {
+        let ctx = server_context.clone();
+        supervisor.track("custom_background_task", tokio::spawn(task_fn(ctx)));
+    }
+}
+
 /// Services a worker reaches through the server, whichever transport links them.
 #[derive(Clone)]
 pub(super) struct WorkerLinkDeps {
@@ -592,4 +603,50 @@ pub(super) fn spawn_external_workers(
         );
     }
     Ok(())
+}
+
+/// Recover Application room deliveries under the server task supervisor.
+pub(super) fn spawn_application_room_dispatch(
+    supervisor: &mut crate::background::supervised_task::TaskSupervisor,
+    state: &crate::api::rooms::AppState,
+) {
+    let db = state.db.clone();
+    let sessions = state.session_service.clone();
+    let messages = state.message_service.clone();
+    let relevance =
+        state
+            .relevance
+            .clone()
+            .map(|checker| crate::domains::rooms::wake::RelevanceRun {
+                checker,
+                sessions: sessions.clone(),
+                messages: messages.clone(),
+            });
+    supervisor.spawn(
+        "application_room_dispatch",
+        crate::background::supervised_task::RestartPolicy::always_after(
+            std::time::Duration::from_secs(1),
+        ),
+        move || {
+            let (db, sessions, messages, relevance) =
+                (db.clone(), sessions.clone(), messages.clone(), relevance.clone());
+            async move {
+                loop {
+                    for _ in 0..20 {
+                        match crate::domains::rooms::dispatch::tick_with_relevance(
+                            &db, &sessions, &messages, relevance.clone(),
+                        ).await {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::warn!(%error, "Application room dispatch failed; retrying durable work");
+                                break;
+                            }
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+            }
+        },
+    );
 }

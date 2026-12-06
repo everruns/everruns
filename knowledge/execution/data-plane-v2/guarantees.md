@@ -28,6 +28,16 @@ acknowledge (`wal.rs`, group commit). Agentd answers a caller only after the
 write is committed. The object store (S3, or a `file://` directory) is the
 disaster copy, written after the commit: it is never the commit point, and
 its own durability figures do not carry over to agentd's.
+On restart, an active WAL segment may lose an uncommitted torn suffix, but
+recovery refuses to open it if the fsynced committed log ID is missing or
+corrupt. It does not truncate an acknowledged record into apparent success.
+If a live WAL write, rewrite, metadata save or fsync fails, that process
+fences the WAL immediately: Raft and the shipper cannot read its speculative
+in-memory entries or append again. A restart reopens only intact disk records.
+The separate `committed.json` restart hint is written at most once per second,
+with its file and parent directory synced on a blocking worker. It can lag the
+latest commit, so recovery still bounds it to entries present in the WAL and
+Raft learns newer commits from its leader.
 
 Three kinds of write must survive more than a quorum commit, because losing
 them would break a promise below rather than just lose recent history: a
@@ -73,6 +83,14 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   already read, inside the shipping window. This is the price of not
   waiting for the store on every write; ship-first writes are the
   exceptions that do wait.
+- A replica installs a snapshot on local disk before publishing its state to
+  readers. Session-change waiters track the exact applied log index, including
+  when several entries apply in one batch or a snapshot replaces the state.
+- New local and archived snapshots carry a versioned header with the state
+  body's length and a SHA-256 of metadata and body. Truncation or corruption
+  fails before replay or installation. Older metadata-only snapshots remain
+  readable for restore; older readers ignore the additive header fields during
+  a mixed-version run.
 - Workspace file and SQL database reads are linearizable: any node answers,
   after catching up to the leader's read index (`api_files.rs`).
 - A session's event stream resumes from its cursor (`since_id`) with no gap
@@ -80,6 +98,15 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   Listings from a follower may trail the leader by the replication delay.
 - A session's events are dense and in commit order; replicas agree byte for
   byte.
+- A content-addressed blob is verified against its SHA-256 name on read;
+  corrupt bytes fail the read instead of reaching a caller.
+- New shipped log objects carry a format version, body length and SHA-256.
+  Restore verifies them before replaying entries; older raw JSON log objects
+  remain readable for retained restore points.
+- Agent definitions shared across sessions use a SHA-256 content key in new
+  snapshots. The in-memory intern table checks full value equality before
+  sharing; old snapshot definition references still resolve from their own
+  embedded table.
 
 ## Execution
 
@@ -90,7 +117,11 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 - **Turns outlive processes.** A turn continues after its executor dies or
   its shard's leader changes, from the session's log (`turn_resume.rs`).
   A turn whose holders keep dying without progress is sealed after a few
-  epochs, never earlier.
+  epochs, never earlier. A seal ends message waits, closes live stream deltas,
+  and reports a failed outcome to the control plane; cancellation sees no
+  running turn afterward. A failed background write stops subsequent writes
+  from that epoch, but release and forgiveness still reach Raft so the lease
+  can end and another executor can resume it.
 - **A started call is never run twice.** A call that is not safe to repeat
   runs only after its `tool.started` is in the object store (a ship-first
   write), so it is known after any failure, including the loss of every
@@ -102,12 +133,22 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 
 ## The control plane boundary
 
+- A secret's source type is authenticated with its ciphertext. Stored values
+  are opaque bytes and never interpreted as executor environment or resolver
+  instructions. The hosted control plane refuses leading-NUL secret values.
+  Resolver sources are disabled unless the operator opts in, and use only the
+  configured resolver URL without following redirects or per-secret overrides.
+  Standalone env and resolver source records sealed with the former in-band
+  marker need to be pushed again after upgrading.
 - Feed records reach the control plane exactly once by id, in order,
   through delays, duplicates and leader changes (`Feed` model).
 - Spend never passes the org's balance; with the control plane down, turns
   run on their allowance and then wait (`Grants` model).
 - Config changes apply in order; a running turn keeps the agent revision it
   started on.
+- A group's data key remains the one that sealed its secrets across gateway
+  restarts and admin command history eviction. Re-enabling a group does not
+  replace that key.
 - A rebuilt shard is a new incarnation: nothing from the lost one (a late
   feed batch, a stale executor, an old move message) is accepted after it.
 

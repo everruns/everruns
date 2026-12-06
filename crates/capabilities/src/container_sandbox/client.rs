@@ -208,7 +208,10 @@ impl DockerClient {
             .connect_timeout(std::time::Duration::from_secs(30))
             .timeout(std::time::Duration::from_secs(300))
             .build()
-            .expect("failed to build reqwest client");
+            .unwrap_or_else(|error| {
+                warn!(error = %error, "failed to configure DockerClient HTTP client; using defaults");
+                reqwest::Client::new() // fallback: builder failed
+            });
 
         Self { http, base_url }
     }

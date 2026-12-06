@@ -39,7 +39,7 @@ async-trait.workspace = true
 # bounded retry and stream-liveness timers. Default core performs no networking.
 tokio = { version = "1.50", default-features = false, features = ["sync", "rt", "time", "macros"] }
 # `CancellationToken` for cooperative tool-call cancellation (ToolContext).
-tokio-util = { version = "0.7", default-features = false }
+tokio-util.workspace = true
 futures.workspace = true
 
 # Serialization
@@ -47,7 +47,7 @@ serde.workspace = true
 serde_json.workspace = true
 jsonschema = { version = "0.63.1", default-features = false }
 serde-saphyr.workspace = true
-toml = "1.1"
+toml.workspace = true
 # Portable archive support is selected independently of core defaults.
 zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
 
@@ -73,7 +73,7 @@ regex.workspace = true
 globset.workspace = true
 
 # URL parsing
-url = "2"
+url.workspace = true
 
 
 # OpenAPI schema generation (optional, enabled by everruns-server)
@@ -92,7 +92,7 @@ chrono-tz = { version = "0.10", optional = true }
 fs2 = { workspace = true, optional = true }
 ignore = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true, features = ["json", "stream", "rustls"] }
-serde_urlencoded = { version = "0.7", optional = true }
+serde_urlencoded = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 tree-sitter = { version = "0.27", optional = true }
 tree-sitter-bash = { version = "0.25", optional = true }
@@ -141,7 +141,7 @@ voice = []
 channels = []
 ag-ui = []
 ag-ui-projection = ["ag-ui"]
-ag-ui-client = ["ag-ui", "dep:reqwest", "dep:futures-util"]
+ag-ui-client = ["ag-ui", "dep:reqwest", "dep:futures-util", "everruns-contracts/http-body"]
 a2a = ["dep:a2a-wire", "dep:a2a-client", "dep:reqwest"]
 # Credential verification for agent endpoints (OIDC/JWKS, OAuth 2.0
 # introspection, claim requirements), shared by the server's channels and
@@ -161,13 +161,13 @@ tree-sitter-outlines = ["everruns-contracts/tree-sitter-outlines"]
 [dev-dependencies]
 # ES256 test keys for `channel-auth`, generated per test.
 aws-lc-rs = "1"
-wiremock = "0.6"
+wiremock.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile.workspace = true
 insta = { version = "1.40", features = ["json", "redactions"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = { version = "0.2", optional = true }
+libc = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = { version = "0.4.4", optional = true }

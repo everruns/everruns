@@ -124,37 +124,35 @@ backups or failover, so use it only for experiments.
 | Part | Notes |
 |---|---|
 | Server | `server.replicas` (default 1). It applies migrations when it starts. See [Run several servers](#run-several-servers). |
-| Data plane v2 | Where new organizations run agents (`dataPlane.version`, default `v2`): a shard (StatefulSet, `dataPlane.shard.nodes`, default 1), executors that run its turns (`dataPlane.executor.replicas`) and the edge router the proxy sends session calls to. See [Choose the data plane](#choose-the-data-plane). |
-| Workers | `worker.replicas` (default 1), or scaled by [KEDA](https://keda.sh) with `worker.autoscaling.enabled=true` on waiting and running work: background tasks and chat turns. |
+| Data plane v2 | Where agents run: a shard (StatefulSet, `dataPlane.shard.nodes`, default 1), executors that run its turns (`dataPlane.executor.replicas`) and the edge router the proxy sends session calls to. See [The data plane](#the-data-plane). |
+| Workers | `worker.replicas` (default 1), or scaled by [KEDA](https://keda.sh) with `worker.autoscaling.enabled=true` on waiting and running work: background tasks (agent triggers, schedules, cleanup) and the platform's own agents. |
 | UI | `ui.replicas` (default 1). |
 | Proxy | Caddy for installs without Ingress, with the same routes as the [Docker Compose](/getting-started/docker-compose/) setup. Service `everruns`, port 9300. See [Ingress routing](#ingress-routing). |
 | NATS | Bundled with JetStream and a generated password for live event delivery, or `nats.url` for your own. |
 | Valkey | Optional with one server (`valkey.enabled` or `valkey.url`), which then keeps rate limits in memory. Required with more. |
 
-## Choose the data plane
+## The data plane
 
-New organizations run their agents on data plane v2. The shard keeps each
+Agents run on data plane v2. The shard keeps each
 session and writes its history to an object store: storage.s3's bucket (under
 `shards/`) when [S3 is on](#keep-files-in-s3), else a volume the shard and the
 executors share. A ReadWriteOnce volume keeps them on one node, so on a cluster
 of several nodes use S3 or a ReadWriteMany `dataPlane.storeVolume.storageClass`.
-An organization that already has sessions keeps running them on the workers
-(v1), so upgrading an existing install leaves the organizations in use where
-they are.
 
 ```bash
-# Every organization on the workers (v1):
-helm upgrade everruns oci://ghcr.io/everruns/charts/everruns --reuse-values \
-  --set dataPlane.version=v1
 # Three shard nodes, so the shard keeps running when one is lost:
 helm upgrade everruns oci://ghcr.io/everruns/charts/everruns --reuse-values \
   --set dataPlane.shard.nodes=3 --set storage.s3.enabled=true --set storage.s3.bucket=my-bucket
 ```
 
-`everruns k8s up --data-plane v1` does the first. Going back to v1 after an
-install ran v2 also needs `dataPlane.keepRunning=true` (the CLI sets it), since
-the v2 organizations' sessions live in the shard. What the data plane
-promises per failure, and how to restore it: [Data plane (agentd)](/sre/agentd/).
+Data plane v1, where the workers ran every agent, is deprecated and the chart
+no longer offers it: `dataPlane.version` and `dataPlane.keepRunning` are gone,
+and a release whose values still say `dataPlane.version=v1` is refused until
+you remove it (`everruns k8s up` does that for you). Upgrading such an install
+starts the shard; organizations that already have sessions on the workers keep
+running there until you [move them](/sre/agentd/#move-organizations-from-v1).
+What the data plane promises per failure, and how to restore it:
+[Data plane (agentd)](/sre/agentd/).
 
 ## Expose it
 
@@ -325,6 +323,13 @@ read. To manage these values yourself, create a Secret with
 Provider keys for the whole server go in `providerKeys` or in a Secret named by
 `providerKeys.existingSecret`. With `seedDefaultProviderKeys: true` they become
 the default organization's keys (not with `auth.mode: full`).
+
+The deployment's own model for internal calls, such as auto-approval review,
+chat titles and summaries, goes in `utilityLlm` (`openrouter` or `openai`, an
+optional `model`) or in a Secret named by `utilityLlm.existingSecret` holding
+`UTILITY_OPENROUTER_API_KEY` or `UTILITY_OPENAI_API_KEY`. The server, the
+workers and the data plane executors all read it. Without one those features
+stay off.
 
 ## Upgrade
 

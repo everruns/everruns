@@ -25,7 +25,7 @@ import {
 } from "@/hooks";
 import { getDisplayName } from "@/lib/entity-lifecycle";
 import { getSessionParticipantLabel } from "@/lib/session-participant-label";
-import type { ParticipantMentionOption } from "@/components/chat/participant-mention-autocomplete";
+import type { ParticipantMentionOption } from "@everruns/workspace-ui";
 import { useChatModelSelection } from "@/hooks/use-chat-model-selection";
 import { useChatHandoff } from "@/hooks/use-chat-handoff";
 import { useChatDraft } from "@/hooks/use-chat-draft";
@@ -179,6 +179,7 @@ export function ChatPanel({
     chatEvents,
     llmModel,
     llmModelLoading,
+    modelRequestDefaults,
     eventsLoading,
     isActive,
     effectiveStatus,
@@ -247,6 +248,7 @@ export function ChatPanel({
     sessionId,
     models,
     defaultModel: llmModel,
+    defaultRequestDefaults: modelRequestDefaults,
     defaultModelLoading: llmModelLoading,
     modelsLoading,
     reasoningEffort,

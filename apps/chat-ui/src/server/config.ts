@@ -3,7 +3,7 @@
 // by the API and is not the channel id. Never accept an upstream URL, org, or
 // channel id from a browser. Reserve the broker name from publication.
 export const HOST_LABEL = /^[abcdefghijkmnpqrstuvwxyz23456789]{10}$/;
-export const APPLICATION_LABEL = /^[a-z][a-z0-9-]{1,46}[a-z0-9]$/;
+export const APPLICATION_LABEL = /^[a-z][a-z0-9-]{1,61}[a-z0-9]$/;
 export function publicationLabel(label: string) {
   return label !== "login" && (HOST_LABEL.test(label) || APPLICATION_LABEL.test(label));
 }

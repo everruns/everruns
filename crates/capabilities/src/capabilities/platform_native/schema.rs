@@ -51,11 +51,11 @@ pub fn native_schema(payload: &Value) -> Value {
     // or a root $ref. Provider schema adapters can otherwise expose params as a
     // string. Make the already-required type explicit; never coerce arguments
     // or restrict an unconstrained/nullable payload.
-    if object_payload && payload.get("type").is_none() {
-        payload
-            .as_object_mut()
-            .expect("schema object")
-            .insert("type".into(), json!("object"));
+    if object_payload
+        && payload.get("type").is_none()
+        && let Some(obj) = payload.as_object_mut()
+    {
+        obj.insert("type".into(), json!("object"));
     }
     rebase(&mut payload);
     json!({

@@ -71,6 +71,7 @@ Agent definitions and their configuration.
 | [`agents scripts get`](#agents-scripts-get) | Get a single saved script by id. |
 | [`agents scripts list`](#agents-scripts-list) | List an agent's saved scripts with their bodies. |
 | [`agents scripts update`](#agents-scripts-update) | Update a saved script's description, input schema or body. |
+| [`agents source adopt`](#agents-source-adopt) | Adopt a reviewed GitHub template as a new paused agent. |
 | [`agents source connect`](#agents-source-connect) | Apply a reviewed GitHub package and enable continuous sync. |
 | [`agents source disconnect`](#agents-source-disconnect) | Disconnect GitHub source sync and restore local editing. |
 | [`agents source get`](#agents-source-get) | Show the Agent's continuous GitHub source binding and sync status. |
@@ -78,6 +79,9 @@ Agent definitions and their configuration.
 | [`agents source sync`](#agents-source-sync) | Queue an immediate check of this Agent's GitHub source. |
 | [`agents source accounts list`](#agents-source-accounts-list) | Show the caller's own GitHub sign-in and the organization's linked GitHub accounts that source sync can read through, with their repositories. |
 | [`agents source options get`](#agents-source-options-get) | Browse GitHub branches and Agent package paths. |
+| [`agents setup get`](#agents-setup-get) | Inspect an agent adoption. |
+| [`agents setup save`](#agents-setup-save) | Save or finish an agent adoption with an expected revision. |
+| [`agents setup start`](#agents-setup-start) | Start a configured agent adoption. |
 | [`agents triggers create`](#agents-triggers-create) | Create a schedule or webhook trigger for an agent. |
 | [`agents triggers delete`](#agents-triggers-delete) | Archive an agent trigger and remove its durable schedule. |
 | [`agents triggers get`](#agents-triggers-get) | Get a single agent trigger by id. |
@@ -593,7 +597,7 @@ everruns agents channels create [OPTIONS] --agent-id <agent_id> --channel-type <
 |---|---|
 | `--agent-id <AGENT_ID>` | Required. Agent's prefixed public identifier, or its name. |
 | `--channel-config <CHANNEL_CONFIG>` | Transport-specific channel configuration. |
-| `--channel-type <CHANNEL_TYPE>` | Required. Supported channel types for app distribution. One of `email`, `slack`, `ag_ui`, `schedule`, `webhook`, `a2a`, `fcp`, `public_chat`, `voice`, `api`, `poppy`, `work_chat`. |
+| `--channel-type <CHANNEL_TYPE>` | Required. Supported channel types for app distribution. One of `email`, `discord`, `slack`, `ag_ui`, `schedule`, `webhook`, `a2a`, `fcp`, `public_chat`, `voice`, `api`, `poppy`, `work_chat`. |
 | `--enabled` | Whether the channel can accept ingress traffic. |
 
 Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
@@ -1406,9 +1410,38 @@ Example:
 everruns agents scripts update --agent-id agent_01h9 --script-id scr_01h9 --body 'cargo test --workspace --locked' --reason 'Pin tests to the lockfile'
 ```
 
+## agents source adopt
+
+Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.
+
+```bash
+everruns agents source adopt [OPTIONS] --agent-digest <agent_digest> --agent-id <agent_id> --branch <branch> --commit <commit> --repository <repository>
+```
+
+| Flag | Description |
+|---|---|
+| `--agent-digest <AGENT_DIGEST>` | Required. Agent package digest returned by preview, protecting concurrent local edits. |
+| `--agent-id <AGENT_ID>` | Required. |
+| `--branch <BRANCH>` | Required. Branch whose future commits the Agent follows. |
+| `--commit <COMMIT>` | Required. Exact source commit returned by preview; a changed branch requires another preview. |
+| `--expected-generation <EXPECTED_GENERATION>` | Current binding generation when replacing a source; omit for an unbound Agent. |
+| `--github-account <GITHUB_ACCOUNT>` |  |
+| `--mode <MODE>` | Source direction. One of `pull`, `two_way`. |
+| `--path <PATH>` | Repository-relative package folder or manifest; empty selects the repository root. |
+| `--repository <REPOSITORY>` | Required. GitHub repository in owner/name form. |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# Adopt a GitHub template at the commit and digest returned by preview
+everruns agents source adopt --agent-id agent_01h9 --repository acme/agents --branch main --path agents/housekeeping --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason 'Adopt the reviewed template'
+```
+
 ## agents source connect
 
-Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.
+Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.
 
 ```bash
 everruns agents source connect [OPTIONS] --agent-digest <agent_digest> --agent-id <agent_id> --branch <branch> --commit <commit> --repository <repository>
@@ -1475,7 +1508,7 @@ everruns agents source get --agent-id agent_01h9
 
 ## agents source preview
 
-Validate and compare a GitHub Agent package without changing the Agent.
+Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.
 
 ```bash
 everruns agents source preview [OPTIONS] --agent-id <agent_id> --branch <branch> --repository <repository>
@@ -1561,6 +1594,68 @@ Example:
 everruns agents source options get --agent-id agent_01h9 --repository acme/agents --branch main --path agents
 ```
 
+## agents setup get
+
+Inspect an agent adoption. Returns setup inputs, saved answers, dependency checks and revision. No credentials are returned.
+
+```bash
+everruns agents setup get [OPTIONS] --agent-id <agent_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--agent-id <AGENT_ID>` | Required. |
+
+Example:
+
+```bash
+# Review the answers and missing dependencies before starting a template
+everruns agents setup get --agent-id agent_01h9
+```
+
+## agents setup save
+
+Save or finish an agent adoption with an expected revision. Finish validates the concrete package and keeps the agent paused; Start later to publish channels and enable schedules.
+
+```bash
+everruns agents setup save [OPTIONS] --agent-id <agent_id> --answers <answers> --revision <revision>
+```
+
+| Flag | Description |
+|---|---|
+| `--agent-id <AGENT_ID>` | Required. |
+| `--answers <ANSWERS>` | Required. |
+| `--finish` | Validate and install configured behavior. |
+| `--revision <REVISION>` | Required. |
+
+Example:
+
+```bash
+# Save a draft answer before finishing an adopted template
+everruns agents setup save --agent-id agent_01h9 --revision 1 --answers '{"name":"housekeeping"}' --reason 'Configure housekeeping'
+```
+
+## agents setup start
+
+Start a configured agent adoption. Checks dependencies, publishes declared channels, binds Slack conversations and enables declared schedules. Requires channel-publication permission and the current setup revision.
+
+```bash
+everruns agents setup start [OPTIONS] --agent-id <agent_id> --revision <revision>
+```
+
+| Flag | Description |
+|---|---|
+| `--agent-id <AGENT_ID>` | Required. |
+| `--confirm-unchecked` | Acknowledge secure secret setup without ever reading or submitting a secret value. |
+| `--revision <REVISION>` | Required. |
+
+Example:
+
+```bash
+# Activate a finished installation at the revision shown by setup get
+everruns agents setup start --agent-id agent_01h9 --revision 2 --reason 'Activate the reviewed installation'
+```
+
 ## agents triggers create
 
 Create a schedule or webhook trigger for an agent.
@@ -1582,6 +1677,7 @@ everruns agents triggers create [OPTIONS] --agent-id <agent_id> --message <messa
 | `--mcp-event-arguments <MCP_EVENT_ARGUMENTS>` | MCP event only: subscription arguments object (the event's `inputSchema`). |
 | `--mcp-server <MCP_SERVER>` | MCP event only: name of the agent's MCP server attachment to subscribe to. |
 | `--message <MESSAGE>` | Required. Message content or `{{template}}` sent when the trigger fires. |
+| `--name <NAME>` | Name within the agent's package (lowercase letters, digits and hyphens). |
 | `--rate-limit-per-minute <RATE_LIMIT_PER_MINUTE>` | Optional per-ingress, per-IP webhook request limit. |
 | `--repositories <REPOSITORIES>` | GitHub only: repositories (`owner/name`) to accept; empty accepts all. Comma-separated or a JSON array of strings. Repeatable. |
 | `--script <SCRIPT>` |  |
@@ -1713,6 +1809,7 @@ everruns agents triggers update [OPTIONS] --agent-id <agent_id> --trigger-id <tr
 | `--mcp-event-arguments <MCP_EVENT_ARGUMENTS>` | Replacement MCP event subscription arguments. |
 | `--mcp-server <MCP_SERVER>` | Replacement MCP server attachment name. |
 | `--message <MESSAGE>` | Replacement message sent when the trigger fires. |
+| `--name <NAME>` | Replacement name within the agent's package. |
 | `--rate-limit-per-minute <RATE_LIMIT_PER_MINUTE>` | Replacement per-ingress, per-IP webhook request limit. |
 | `--repositories <REPOSITORIES>` | Replacement GitHub repository scope. Comma-separated or a JSON array of strings. Repeatable. |
 | `--script <SCRIPT>` |  |

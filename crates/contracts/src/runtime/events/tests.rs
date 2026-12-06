@@ -125,6 +125,7 @@ fn into_public_strips_replay_state_from_input_and_generation_messages() {
     // The prompt replayed to the provider carries the same artifacts.
     let generation = LlmGenerationData {
         request_body: None,
+        request: None,
         messages: vec![message_with_replay_state()],
         tools: Vec::new(),
         output: LlmGenerationOutput {
@@ -166,6 +167,7 @@ fn needs_public_projection_covers_every_message_bearing_variant() {
     assert!(
         EventData::LlmGeneration(LlmGenerationData {
             request_body: None,
+            request: None,
             messages: Vec::new(),
             tools: Vec::new(),
             output: LlmGenerationOutput {
@@ -808,6 +810,7 @@ fn public_messages_allow_only_reviewed_metadata_and_preserve_replay() {
         EventData::OutputMessageCompleted(OutputMessageCompletedData::new(message.clone())),
         EventData::LlmGeneration(LlmGenerationData {
             request_body: None,
+            request: None,
             messages: vec![message.clone()],
             tools: Vec::new(),
             output: LlmGenerationOutput {
@@ -854,6 +857,7 @@ fn public_execution_json_matches_typed_event_metadata_boundary() {
         )),
         EventData::LlmGeneration(LlmGenerationData {
             request_body: None,
+            request: None,
             messages: vec![RuntimeMessage::user("hi")],
             tools: Vec::new(),
             output: LlmGenerationOutput {

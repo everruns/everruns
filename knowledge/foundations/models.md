@@ -204,7 +204,7 @@ message (`crates/server/src/api/internal_blobs.rs`).
 
 ### Event
 
-The primary data store for conversation messages and SSE notifications. See `crates/core/src/events.rs` for `Event` and `EventData` types.
+The primary data store for conversation messages and SSE notifications. See `crates/contracts/src/runtime/events/` for `Event` and `EventData` types.
 
 **Storage Guarantees:**
 

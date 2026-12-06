@@ -24,6 +24,14 @@
 //!   without org settings.
 //! - A lookup that cannot reach the credentials server fails the tool call:
 //!   a credential never falls back to a default.
+//! - The org's model accounts for tools that call a provider themselves
+//!   (image generation, OpenRouter, model scout, Jev, the org's decision
+//!   default for guardrail checks) are asked of the same server
+//!   ([`ShardProviderCredentials`]), acting for no one, as a v1 worker asks
+//!   its control plane. The key comes back to the executor that asked, is
+//!   used for that call and is never kept; the org's decision choice is
+//!   kept for [`DECISION_SOURCE_KEEP`] within one activation, so each
+//!   guardrail check does not cross the link.
 //! - `get_session_info`'s spend is priced by the control plane (price
 //!   tables, the org's rates, sandbox spans) on its platform commands
 //!   server (`injected::PLATFORM_COMMANDS`, operation `spend`), reading the
@@ -37,11 +45,21 @@ use everruns_contracts::dataplane::{
     personal_approval_setting, web_search_key_secret,
 };
 use everruns_contracts::error::{AgentLoopError, Result};
+use everruns_contracts::knowledge::{
+    KnowledgeCatalog, KnowledgeCatalogQuery, KnowledgeQuery, KnowledgeResults, KnowledgeRuntime,
+    KnowledgeRuntimeExt,
+};
 use everruns_contracts::runtime::capabilities::injected::{
-    CONNECTION_TOKEN, CREDENTIAL_TOOL, CREDENTIALS, GITHUB_TOKEN, MCP_CONNECTION_TOKEN,
-    PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, SERVICE_API_KEY,
+    CONNECTION_TOKEN, CREDENTIAL_SERVICE, CREDENTIAL_TOOL, CREDENTIALS, GITHUB_TOKEN,
+    MCP_CONNECTION_TOKEN, PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, PROVIDER_CREDENTIALS,
+    SERVICE_API_KEY,
+};
+use everruns_contracts::runtime::credential_services::{
+    CapturePlan, CapturePreparation, CapturedCredential, CredentialInfo, CredentialInvocation,
+    CredentialService, ResolvedCredential,
 };
 use everruns_contracts::runtime::organization::org_public_id_from_internal;
+use everruns_contracts::runtime::resource_access::CredentialUsage;
 use everruns_contracts::runtime::session_spend::{
     SessionSpend, SessionSpendReader, SessionSpendReaderExt,
 };
@@ -51,10 +69,14 @@ use everruns_contracts::session_sandbox::SessionSandboxCredential;
 use everruns_contracts::tool_approval_policy::{PersonalToolApproval, SessionToolApprovalPolicy};
 use everruns_contracts::typed_id::{MessageId, OrgId, SessionId, TurnId};
 use everruns_core::connection_services::{
-    GitHubAccess, McpResolvedCredential, ServiceApiKeyConnection, UserConnectionResolver,
+    DecisionModelBinding, DecisionModelExecutorExt, GitHubAccess, ImageModelBinding,
+    McpResolvedCredential, ProviderCredentialStore, ProviderCredentials, ServiceApiKeyConnection,
+    SystemDecisionModel, UserConnectionResolver,
 };
 use everruns_core::host::HostBackends;
-use everruns_internal_protocol::commands::{CommandConnectionResolver, InternalCommandTransport};
+use everruns_internal_protocol::commands::{
+    CommandConnectionResolver, InternalCommandTransport, call_secret,
+};
 use everruns_internal_protocol::proto;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -73,6 +95,8 @@ fn credential_call(command: &str) -> Option<&'static str> {
         "worker_get_mcp_connection_token" => MCP_CONNECTION_TOKEN,
         "worker_get_github_token" => GITHUB_TOKEN,
         "worker_get_service_api_key_connection" => SERVICE_API_KEY,
+        "worker_credentials" => CREDENTIAL_SERVICE,
+        "worker_provider_credentials" => PROVIDER_CREDENTIALS,
         _ => return None,
     })
 }
@@ -103,7 +127,7 @@ impl InternalCommandTransport for OrgLookups {
             .upgrade()
             .ok_or_else(|| AgentLoopError::store("the executor is stopping"))?;
         match credentials_server(&self.material, &material, &params) {
-            Some(Ok(server)) => credential(&server, call, params).await,
+            Some(Ok(server)) => credential_once_recorded(&server, call, params).await,
             Some(Err(refused)) => Ok(Err(refused)),
             // No control plane (a standalone shard): no connections.
             None => Ok(Ok(Value::Null)),
@@ -123,7 +147,15 @@ fn credentials_server(
     let session = params["session_id"]
         .as_str()
         .and_then(|id| SessionId::parse(id).ok())?;
-    let url = material.controller_url(session, CREDENTIALS)?;
+    let Some(url) = material.controller_url(session, CREDENTIALS) else {
+        // A data plane a control plane wraps always has the server; one
+        // missing is a wiring gap, not a missing connection, and must not
+        // read as one.
+        if material.data_plane_key().is_some() {
+            tracing::warn!(%session, "no credentials server for the session; the lookup answers nothing");
+        }
+        return None;
+    };
     let bad = |message: &str| proto::CommandError {
         kind: proto::command_error::Kind::BadRequest as i32,
         message: message.to_owned(),
@@ -146,6 +178,49 @@ fn credentials_server(
         ControllerServer::acting(Some(weak), session, acting, CREDENTIALS, &url)
             .ok_or_else(|| bad("this node holds no session tokens for the credential lookup")),
     )
+}
+
+/// Waits between asking again for a session the control plane has no
+/// record of yet ([`credential_once_recorded`]): about 7.5 s in all.
+const UNRECORDED_RETRIES_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
+
+/// [`credential`], asked again while the control plane answers that it has
+/// no such session.
+///
+/// Decision (2026-12-04): a shard starts a subagent itself and reports it on
+/// its feed, and the control plane makes the child's record from that about
+/// a second later (`crates/server/src/domains/data_plane/subagents.rs`). The
+/// child's first turn asks for its MCP grants at once, so its GitHub server
+/// got "Session not found", no token, a 401, and no GitHub tools for that
+/// turn (prod 2026-12-04 20:51Z). Waiting here covers the ship lag for every
+/// credential lookup a new child makes. Only the session's own not-found
+/// (`verify_session_ownership`: "Session not found") is retried; any other
+/// answer, and a session that never appears, comes back as before.
+async fn credential_once_recorded(
+    server: &ControllerServer,
+    call: &str,
+    params: Value,
+) -> Result<std::result::Result<Value, proto::CommandError>> {
+    let mut waits = UNRECORDED_RETRIES_MS.iter();
+    loop {
+        let answer = credential(server, call, params.clone()).await?;
+        match (&answer, waits.next()) {
+            (Err(error), Some(wait)) if session_not_recorded(error) => {
+                tracing::debug!(
+                    call,
+                    wait_ms = wait,
+                    "the session has no record yet; asking again"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(*wait)).await;
+            }
+            _ => return Ok(answer),
+        }
+    }
+}
+
+fn session_not_recorded(error: &proto::CommandError) -> bool {
+    error.kind == proto::command_error::Kind::NotFound as i32
+        && error.message == "Session not found"
 }
 
 /// Credential lookup `call` on the control plane's credentials server.
@@ -251,6 +326,87 @@ impl OrgLookups {
     }
 }
 
+/// A session's scoped credentials (the `$NAME` bindings web_fetch and
+/// MCP sign-ins use), over the control plane's credentials server as the
+/// person whose message the invocation names: the v1 worker's
+/// `worker_credentials` command, one call per operation. Values come back
+/// to the node that asked and go nowhere else.
+pub(crate) struct ShardCredentials {
+    pub(crate) material: Weak<dyn OrgMaterial>,
+}
+
+impl ShardCredentials {
+    async fn call<R: serde::de::DeserializeOwned>(
+        &self,
+        invocation: CredentialInvocation,
+        operation: &str,
+        params: Value,
+    ) -> Result<R> {
+        let lookups = org_lookups(Some(&self.material), invocation.session_id)
+            .ok_or_else(|| AgentLoopError::store("the session has no org on this node"))?;
+        call_secret(
+            &lookups,
+            "Credential service",
+            "worker_credentials",
+            json!({
+                "session_id": invocation.session_id.to_string(),
+                "input_message_id": invocation.input_message_id,
+                "operation": operation,
+                "params": params,
+            }),
+        )
+        .await
+    }
+}
+
+#[async_trait]
+impl CredentialService for ShardCredentials {
+    async fn list(
+        &self,
+        invocation: CredentialInvocation,
+        usage: CredentialUsage,
+    ) -> Result<Vec<CredentialInfo>> {
+        self.call(invocation, "list", json!({ "usage": usage }))
+            .await
+    }
+    async fn resolve(
+        &self,
+        invocation: CredentialInvocation,
+        usage: CredentialUsage,
+        names: Vec<String>,
+    ) -> Result<Vec<ResolvedCredential>> {
+        self.call(
+            invocation,
+            "resolve",
+            json!({ "usage": usage, "names": names }),
+        )
+        .await
+    }
+    async fn prepare_capture(
+        &self,
+        invocation: CredentialInvocation,
+        plan: CapturePlan,
+    ) -> Result<CapturePreparation> {
+        let plan = serde_json::to_value(plan)
+            .map_err(|_| AgentLoopError::store("the capture plan did not serialize"))?;
+        self.call(invocation, "prepare", plan).await
+    }
+    async fn commit_capture(
+        &self,
+        invocation: CredentialInvocation,
+        ticket: Uuid,
+        values: Vec<CapturedCredential>,
+        result: Value,
+    ) -> Result<()> {
+        self.call(
+            invocation,
+            "commit",
+            json!({ "ticket": ticket, "values": values, "result": result }),
+        )
+        .await
+    }
+}
+
 /// `session`'s org lookups, when `material` knows the session's org.
 pub(crate) fn org_lookups(
     material: Option<&Weak<dyn OrgMaterial>>,
@@ -301,6 +457,42 @@ pub fn attach(
     session: SessionId,
 ) -> HostBackends {
     let lookups = org_lookups(material, session);
+    if backends.extensions.stores.provider_credentials.is_none()
+        && let Some(lookups) = &lookups
+    {
+        backends.extensions.stores.provider_credentials = Some(Arc::new(
+            ShardProviderCredentials::new(lookups.clone(), session),
+        ));
+        // The org's decision default answers guardrail checks on the Jev
+        // tool's budget, egress and usage path, as on a v1 worker.
+        let embedder = backends.tool_context_extensions_factory.take();
+        backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+            let mut extensions = embedder
+                .as_ref()
+                .map(|factory| factory(org, session))
+                .unwrap_or_default();
+            extensions.insert(Arc::new(DecisionModelExecutorExt(Arc::new(
+                everruns_integrations::typesafe::BoundDecisionExecutor,
+            ))));
+            extensions
+        }));
+    }
+    // Managed sandboxes are labelled with the session's real org, not the
+    // cell's default one, so the control plane's orphan scan finds them.
+    if let Some(lookups) = &lookups {
+        let owner = Arc::new(
+            everruns_contracts::runtime::sandbox_context::ResourceOwnerOrg(lookups.org.clone()),
+        );
+        let embedder = backends.tool_context_extensions_factory.take();
+        backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+            let mut extensions = embedder
+                .as_ref()
+                .map(|factory| factory(org, session))
+                .unwrap_or_default();
+            extensions.insert(owner.clone());
+            extensions
+        }));
+    }
     if backends.connection_resolver.is_none() {
         backends.connection_resolver = Some(with_lookups(keys, lookups));
     }
@@ -309,7 +501,10 @@ pub fn attach(
         ControllerServer::acting(Some(weak), session, Acting::NoOne, PLATFORM_COMMANDS, &url)
     });
     if let Some(server) = server {
-        let spend = Arc::new(SessionSpendReaderExt(Arc::new(ShardSpend { server })));
+        let spend = Arc::new(SessionSpendReaderExt(Arc::new(ShardSpend {
+            server: server.clone(),
+        })));
+        let knowledge = Arc::new(KnowledgeRuntimeExt(Arc::new(ShardKnowledge { server })));
         let embedder = backends.tool_context_extensions_factory.take();
         backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
             let mut extensions = embedder
@@ -317,10 +512,196 @@ pub fn attach(
                 .map(|factory| factory(org, session))
                 .unwrap_or_default();
             extensions.insert(spend.clone());
+            extensions.insert(knowledge.clone());
             extensions
         }));
     }
     backends
+}
+
+/// How long one activation keeps the org's decision choice
+/// ([`ShardProviderCredentials`]).
+pub const DECISION_SOURCE_KEEP: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The org's model accounts for one activation of `session`, asked of the
+/// control plane's credentials server (`PROVIDER_CREDENTIALS`) for no one:
+/// what a v1 worker's provider credential store asks its control plane.
+/// Without a credentials server (a standalone shard) there is no account
+/// and the deployment answers decisions, as a host without org settings.
+pub(crate) struct ShardProviderCredentials {
+    lookups: OrgLookups,
+    session: SessionId,
+    decisions: parking_lot::Mutex<Option<(std::time::Instant, SystemDecisionModel)>>,
+}
+
+impl ShardProviderCredentials {
+    pub(crate) fn new(lookups: OrgLookups, session: SessionId) -> Self {
+        Self {
+            lookups,
+            session,
+            decisions: parking_lot::Mutex::new(None),
+        }
+    }
+
+    async fn ask<R: serde::de::DeserializeOwned>(
+        &self,
+        what: &str,
+        session: SessionId,
+        mut params: Value,
+    ) -> Result<R> {
+        // Only this activation's session: a store is never asked for another.
+        if session != self.session {
+            return Err(AgentLoopError::store(format!(
+                "{what} is scoped to the current session"
+            )));
+        }
+        params["session_id"] = Value::String(session.to_string());
+        call_secret(&self.lookups, what, "worker_provider_credentials", params).await
+    }
+}
+
+#[async_trait]
+impl ProviderCredentialStore for ShardProviderCredentials {
+    async fn get_decision_model(
+        &self,
+        model_id: Option<&str>,
+        session_id: SessionId,
+    ) -> Result<Option<DecisionModelBinding>> {
+        self.ask(
+            "Decision model",
+            session_id,
+            json!({ "operation": "decision_model", "model_id": model_id }),
+        )
+        .await
+    }
+
+    async fn get_system_decision_model(
+        &self,
+        session_id: SessionId,
+    ) -> Result<SystemDecisionModel> {
+        if let Some((at, kept)) = self.decisions.lock().as_ref()
+            && at.elapsed() < DECISION_SOURCE_KEEP
+        {
+            return Ok(kept.clone());
+        }
+        let answer: Value = self
+            .ask(
+                "Organization decision model",
+                session_id,
+                json!({ "operation": "system_decision_model" }),
+            )
+            .await?;
+        let source = match answer["source"].as_str() {
+            // No credentials server answers null: the deployment decides.
+            None | Some("deployment") => SystemDecisionModel::Deployment,
+            Some("organization") => SystemDecisionModel::Organization(
+                serde_json::from_value(answer["binding"].clone()).map_err(|_| {
+                    AgentLoopError::store("Organization decision model returned unexpected shape")
+                })?,
+            ),
+            Some(_) => {
+                return Err(AgentLoopError::store(
+                    "Organization decision model returned unexpected shape",
+                ));
+            }
+        };
+        *self.decisions.lock() = Some((std::time::Instant::now(), source.clone()));
+        Ok(source)
+    }
+
+    async fn get_image_model(
+        &self,
+        model_id: Option<&str>,
+        session_id: SessionId,
+    ) -> Result<Option<ImageModelBinding>> {
+        self.ask(
+            "Image model",
+            session_id,
+            json!({ "operation": "image_model", "model_id": model_id }),
+        )
+        .await
+    }
+
+    async fn get_default_provider_credentials(
+        &self,
+        provider_type: &str,
+    ) -> Result<Option<ProviderCredentials>> {
+        let answer: Option<Value> = self
+            .ask(
+                "Provider credentials",
+                self.session,
+                json!({ "operation": "default_credentials", "provider_type": provider_type }),
+            )
+            .await?;
+        let Some(answer) = answer else {
+            return Ok(None);
+        };
+        let api_key = answer["api_key"].as_str().ok_or_else(|| {
+            AgentLoopError::store("Provider credentials returned unexpected shape")
+        })?;
+        Ok(Some(ProviderCredentials {
+            api_key: api_key.to_owned(),
+            base_url: answer["base_url"].as_str().map(str::to_owned),
+        }))
+    }
+}
+
+/// The session's knowledge for the shell's `knowledge` builtin, searched
+/// and browsed by the control plane's platform commands server (operation
+/// `knowledge`), as the Knowledge tools are; it acts for no one. Automatic
+/// context stays off on a data plane, as for the injected Knowledge tools.
+struct ShardKnowledge {
+    server: ControllerServer,
+}
+
+impl ShardKnowledge {
+    async fn ask<T: serde::de::DeserializeOwned>(&self, what: &str, arguments: Value) -> Result<T> {
+        let text = self
+            .server
+            .call_tool(
+                PLATFORM_COMMAND_TOOL,
+                json!({ "operation": "knowledge", "arguments": arguments }),
+            )
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "{what} failed");
+                AgentLoopError::tool(format!("{what} is unavailable right now"))
+            })?;
+        serde_json::from_str(&text)
+            .map_err(|_| AgentLoopError::tool(format!("{what} returned unexpected shape")))
+    }
+}
+
+#[async_trait]
+impl KnowledgeRuntime for ShardKnowledge {
+    async fn search(&self, _session: SessionId, query: KnowledgeQuery) -> Result<KnowledgeResults> {
+        self.ask(
+            "Knowledge search",
+            json!({ "operation": "search", "query": query }),
+        )
+        .await
+    }
+
+    async fn files(
+        &self,
+        _session: SessionId,
+        query: KnowledgeCatalogQuery,
+    ) -> Result<KnowledgeCatalog> {
+        self.ask(
+            "Knowledge browsing",
+            json!({ "operation": "files", "catalog": query }),
+        )
+        .await
+    }
+
+    async fn automatic_context(
+        &self,
+        _session: SessionId,
+        _input: MessageId,
+        _query: String,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// A session's spend, priced by the control plane's platform commands
@@ -482,6 +863,29 @@ impl UserConnectionResolver for ShardConnections {
     ) -> Result<Option<String>> {
         self.keys
             .get_sandbox_connection_token(session_id, provider, credential)
+            .await
+    }
+
+    /// Cleanup lookups go to the sealed sandbox keys: the lease sweep
+    /// releasing a box its session left at the provider.
+    async fn get_connection_token_for_connection(
+        &self,
+        connection_id: Uuid,
+        virtual_user_id: Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        self.keys
+            .get_connection_token_for_connection(connection_id, virtual_user_id, provider)
+            .await
+    }
+
+    async fn get_connection_token_for_user(
+        &self,
+        virtual_user_id: Uuid,
+        provider: &str,
+    ) -> Result<Option<String>> {
+        self.keys
+            .get_connection_token_for_user(virtual_user_id, provider)
             .await
     }
 

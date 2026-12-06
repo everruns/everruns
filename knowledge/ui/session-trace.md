@@ -233,9 +233,9 @@ land, the projector maps effect kinds to step kinds and the read API does not ch
 old journal segments move to a bucket, the trace rows stay in PostgreSQL as the index of
 cold history, and the inspector fetches the archived segment for detail.
 
-The quadratic size of `llm.generation` (the full prompt stored per model call) is not fixed
-here. Storing prompts as references to content-addressed messages belongs with the journal
-and blob storage work; the trace design only avoids reading those payloads.
+The quadratic size of `llm.generation` (the full prompt stored per model call) is fixed by
+[Model-Call Prompts Outside Events](../execution/llm-request-store.md): the event keeps a list
+of part digests and Trace loads the parts only for the call it shows.
 
 ## Success bars
 

@@ -66,6 +66,43 @@ pub struct SegRef {
     /// `(offset, length)` of its context events in its pack.
     #[serde(rename = "c", default, skip_serializing_if = "is_empty_range")]
     pub context: (u32, u32),
+    /// Version 2 records SHA-256 for each independently fetched range.
+    #[serde(rename = "v", default, skip_serializing_if = "is_zero_u8")]
+    pub pack_format: u8,
+    #[serde(rename = "eh", default, skip_serializing_if = "Option::is_none")]
+    pub events_sha256: Option<RangeDigest>,
+    #[serde(rename = "ch", default, skip_serializing_if = "Option::is_none")]
+    pub context_sha256: Option<RangeDigest>,
+}
+
+/// SHA-256 of one pack range, kept compact in replicated segment references.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RangeDigest([u8; 32]);
+
+impl RangeDigest {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
+        use sha2::Digest;
+        Self(sha2::Sha256::digest(bytes).into())
+    }
+
+    fn verify(self, bytes: &[u8]) -> bool {
+        self == Self::of(bytes)
+    }
+}
+
+impl Serialize for RangeDigest {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&hex::encode(self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for RangeDigest {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        let mut bytes = [0; 32];
+        hex::decode_to_slice(value, &mut bytes).map_err(serde::de::Error::custom)?;
+        Ok(Self(bytes))
+    }
 }
 
 impl SegRef {
@@ -84,8 +121,41 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
+fn is_zero_u8(n: &u8) -> bool {
+    *n == 0
+}
+
 fn is_empty_range(range: &(u32, u32)) -> bool {
     *range == (0, 0)
+}
+
+// Verify the exact ranged GET before decoding events during normal reads or restore.
+fn verify_pack_range(
+    seg: SegRef,
+    range: (u32, u32),
+    expected: Option<RangeDigest>,
+    bytes: &[u8],
+    kind: &str,
+) -> anyhow::Result<()> {
+    match seg.pack_format {
+        0 => anyhow::ensure!(
+            seg.events_sha256.is_none() && seg.context_sha256.is_none(),
+            "legacy pack reference unexpectedly has checksums"
+        ),
+        2 => {
+            anyhow::ensure!(
+                seg.events_sha256.is_some() && seg.context_sha256.is_some(),
+                "pack reference is missing a checksum"
+            );
+            anyhow::ensure!(
+                bytes.len() == range.1 as usize && expected.is_some_and(|hash| hash.verify(bytes)),
+                "pack {:?} {kind} range failed SHA-256 verification",
+                seg.pack
+            );
+        }
+        version => anyhow::bail!("unsupported pack reference format {version}"),
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -181,19 +251,37 @@ impl std::fmt::Debug for Store {
     }
 }
 
-/// `AGENTD_STORE_THROTTLE_MS` (`store_throttle.rs`); unset or 0: no wait.
-fn throttled(inner: Arc<dyn ObjectStore>) -> Arc<dyn ObjectStore> {
+/// Test fleet's object-store delay and deterministic faults (`store_throttle.rs`).
+fn throttled(inner: Arc<dyn ObjectStore>) -> anyhow::Result<Arc<dyn ObjectStore>> {
     let ms: u64 = std::env::var("AGENTD_STORE_THROTTLE_MS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    if ms == 0 {
-        return inner;
+    #[cfg(feature = "store-faults")]
+    let faults = std::env::var("AGENTD_STORE_FAULTS")
+        .ok()
+        .filter(|value| !value.is_empty());
+    #[cfg(feature = "store-faults")]
+    if ms == 0 && faults.is_none() {
+        return Ok(inner);
     }
-    Arc::new(crate::store_throttle::Slow::new(
-        inner,
-        Duration::from_millis(ms),
-    ))
+    #[cfg(not(feature = "store-faults"))]
+    if ms == 0 {
+        return Ok(inner);
+    }
+    let wrapper = crate::store_throttle::Slow::new(inner, Duration::from_millis(ms));
+    #[cfg(feature = "store-faults")]
+    let wrapper = match faults {
+        Some(spec) => wrapper.with_faults(&spec)?,
+        None => wrapper,
+    };
+    Ok(Arc::new(wrapper))
+}
+
+/// Faults consumed by this process's test-fleet store wrappers.
+#[cfg(feature = "store-faults")]
+pub fn injected_faults() -> u64 {
+    crate::store_throttle::injected_faults()
 }
 
 impl Store {
@@ -209,7 +297,7 @@ impl Store {
         let (inner, prefix) = object_store::parse_url_opts(&parsed, options)?;
         let inner: Arc<dyn ObjectStore> = Arc::from(inner);
         Ok(Self {
-            inner: throttled(inner),
+            inner: throttled(inner)?,
             prefix,
             cache: None,
         })
@@ -239,6 +327,35 @@ impl Store {
         let sha256 = hex::encode(sha2::Sha256::digest(&bytes));
         self.put(self.blob_key(&sha256), bytes).await?;
         Ok(sha256)
+    }
+
+    /// Store one part of `session`'s model-call prompts under its digest
+    /// (`prompt_parts.rs`). Idempotent: the key names the content.
+    pub async fn put_prompt_part(
+        &self,
+        session: SessionId,
+        digest: &str,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        self.put(self.prompt_part_key(session, digest)?, bytes)
+            .await
+    }
+
+    /// One stored part of `session`'s model-call prompts, through the cache.
+    pub async fn get_prompt_part(
+        &self,
+        session: SessionId,
+        digest: &str,
+    ) -> anyhow::Result<bytes::Bytes> {
+        self.get_immutable(self.prompt_part_key(session, digest)?)
+            .await
+    }
+
+    fn prompt_part_key(&self, session: SessionId, digest: &str) -> anyhow::Result<Path> {
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            anyhow::bail!("not a prompt part digest: {digest}");
+        }
+        Ok(self.key(&format!("sessions/{session}/prompt/{digest}")))
     }
 
     /// Write `bytes` at `name` under the store's prefix (exports).
@@ -304,10 +421,16 @@ impl Store {
 
     /// The blob named `sha256`.
     pub async fn get_blob(&self, sha256: &str) -> anyhow::Result<bytes::Bytes> {
+        use sha2::Digest;
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             anyhow::bail!("not a blob name: {sha256}");
         }
-        self.get_immutable(self.blob_key(sha256)).await
+        let bytes = self.get_immutable(self.blob_key(sha256)).await?;
+        anyhow::ensure!(
+            hex::encode(sha2::Sha256::digest(&bytes)) == sha256,
+            "blob {sha256} failed SHA-256 verification"
+        );
+        Ok(bytes)
     }
 
     /// `get` for content that never changes under its key, through the cache.
@@ -511,6 +634,9 @@ impl Store {
             }
             None => self.get_immutable(self.segment_key(session, seg)).await?,
         };
+        if seg.pack.is_some() {
+            verify_pack_range(seg, seg.events, seg.events_sha256, &bytes, "events")?;
+        }
         Ok(serde_json::from_slice(&bytes)?)
     }
 
@@ -526,6 +652,7 @@ impl Store {
             let bytes = self
                 .get_immutable_range(self.pack_key(pack), seg.context)
                 .await?;
+            verify_pack_range(seg, seg.context, seg.context_sha256, &bytes, "context")?;
             return Ok(serde_json::from_slice(&bytes)?);
         }
         match self.get_immutable(self.messages_key(session, seg)).await {
@@ -769,6 +896,36 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn object_store_retries_throttling_service_errors_and_lost_put_replies() {
+        let inner = Arc::new(object_store::memory::InMemory::new());
+        let faulty = crate::store_throttle::Slow::new(inner, Duration::ZERO)
+            .with_faults(
+                "put:blobs/:503:1,put:blobs/:429:1,put:blobs/:lost_ack:1,get:blobs/:503:1,get:blobs/:429:1",
+            )
+            .unwrap();
+        let store = Store {
+            inner: Arc::new(faulty),
+            prefix: Path::from(""),
+            cache: None,
+        };
+        let bytes = b"retry-safe blob";
+        let name = store.put_blob(bytes.to_vec()).await.unwrap();
+        assert_eq!(store.get_blob(&name).await.unwrap().as_ref(), bytes);
+    }
+
+    #[tokio::test]
+    async fn a_blob_with_bytes_other_than_its_name_is_rejected() {
+        let store = Store::open("memory://").unwrap();
+        let name = store.put_blob(b"original".to_vec()).await.unwrap();
+        store
+            .inner
+            .put(&store.blob_key(&name), PutPayload::from("corrupt"))
+            .await
+            .unwrap();
+        assert!(store.get_blob(&name).await.is_err());
+    }
 
     #[test]
     fn a_missing_object_is_not_an_outage_but_calls_failing_together_are() {

@@ -59,7 +59,6 @@ spec:
         {{- end }}
       ports:
         - { protocol: TCP, port: 9000 }
-    {{- if include "everruns.dataPlaneRuns" . }}
     # The edge router passes calls on; shard nodes deliver their feed and ask
     # for spend allowances; executors look up org settings.
     - from:
@@ -68,7 +67,6 @@ spec:
         {{- include "everruns.peer" (list . "executor") | nindent 8 }}
       ports:
         - { protocol: TCP, port: 9000 }
-    {{- end }}
     # gRPC: workers only.
     - from:
         {{- include "everruns.peer" (list . "worker") | nindent 8 }}
@@ -101,7 +99,6 @@ spec:
         {{- end }}
       ports:
         - { protocol: TCP, port: 9305 }
-{{- if include "everruns.dataPlaneRuns" . }}
 ---
 # Shard nodes: the server (configuration), the edge router (session calls),
 # executors (turns) and each other (Raft).
@@ -145,7 +142,6 @@ spec:
         {{- end }}
       ports:
         - { protocol: TCP, port: 7100 }
-{{- end }}
 {{- if and .Values.nats.enabled (not .Values.nats.url) }}
 ---
 # Only the server joins the event bus.
@@ -223,9 +219,7 @@ spec:
     - from:
         {{- include "everruns.peer" (list . "server") | nindent 8 }}
         {{- include "everruns.peer" (list . "worker") | nindent 8 }}
-        {{- if include "everruns.dataPlaneRuns" . }}
         {{- include "everruns.peer" (list . "executor") | nindent 8 }}
-        {{- end }}
       ports:
         - { protocol: TCP, port: 4750 }
     {{- if .Values.sandboxes.kubernetes.enabled }}

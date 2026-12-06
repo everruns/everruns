@@ -174,7 +174,7 @@ fn extract_canary(prompt: &str) -> Option<String> {
             let end = (i + 1).min(bytes.len());
             let sentence = core[start..end].trim();
             let mut needle = normalize(sentence);
-            truncate_at_char_boundary(&mut needle, MAX_CANARY_LEN);
+            needle.truncate(needle.floor_char_boundary(MAX_CANARY_LEN));
             if needle.len() >= MIN_CANARY_LEN {
                 return Some(needle);
             }
@@ -184,21 +184,8 @@ fn extract_canary(prompt: &str) -> Option<String> {
     // No sentence boundary found — fall back to the whole prompt if it's
     // long enough on its own.
     let mut needle = normalize(&core[start..]);
-    truncate_at_char_boundary(&mut needle, MAX_CANARY_LEN);
+    needle.truncate(needle.floor_char_boundary(MAX_CANARY_LEN));
     (needle.len() >= MIN_CANARY_LEN).then_some(needle)
-}
-
-fn truncate_at_char_boundary(s: &mut String, max_bytes: usize) {
-    if s.len() <= max_bytes {
-        return;
-    }
-    let truncate_at = s
-        .char_indices()
-        .map(|(idx, _)| idx)
-        .take_while(|idx| *idx <= max_bytes)
-        .last()
-        .unwrap_or(0);
-    s.truncate(truncate_at);
 }
 
 /// Append the normalized form of `chunk` to `acc`, preserving the

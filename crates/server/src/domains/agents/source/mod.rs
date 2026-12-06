@@ -2,6 +2,7 @@
 //! Source authority is task-local and scoped to one tenant and Agent, never a request flag.
 mod accounts;
 mod github;
+mod initial;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
@@ -13,6 +14,10 @@ pub use accounts::{
     SourceRepository,
 };
 pub use types::{AgentSourceStatus, SourceGitHubAccount, SourceMode};
+#[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
+mod initial_tests;
 #[cfg(test)]
 mod write_tests;
 
@@ -61,9 +66,17 @@ pub(crate) async fn ensure_channel_writable(
     agent: AgentId,
     config: &Value,
 ) -> Result<(), CommandError> {
-    // An unnamed destination channel cannot be adopted by a package. Avoid
-    // holding its Agent row while waiting for a local Slack credential edit.
+    // An unnamed channel joins a two-way source at its next write (adoption),
+    // so only two-way sources care about it. Avoid holding the Agent row
+    // otherwise, while waiting for a local Slack credential edit.
     let Some(name) = config.get("package_name").and_then(Value::as_str) else {
+        if let Some(source) = ctx.db.get_agent_source(ctx.org_id(), agent.uuid()).await?
+            && source.mode == "two_way"
+        {
+            ctx.db
+                .mark_agent_source_dirty(ctx.org_id(), agent.uuid())
+                .await?;
+        }
         return Ok(());
     };
     ctx.db
@@ -87,6 +100,33 @@ pub(crate) async fn ensure_channel_writable(
         ctx.db
             .mark_agent_source_dirty(ctx.org_id(), agent.uuid())
             .await?;
+    }
+    Ok(())
+}
+
+/// Triggers follow channels: a named trigger belongs to the source, so a
+/// pull-only source refuses local edits; a two-way source writes every
+/// trigger change back, adopting unnamed ones.
+pub(crate) async fn ensure_trigger_writable(
+    ctx: &Ctx,
+    agent: AgentId,
+    named: bool,
+) -> Result<(), CommandError> {
+    if APPLYING
+        .try_with(|key| *key == (ctx.org_id(), agent.uuid()))
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let Some(source) = ctx.db.get_agent_source(ctx.org_id(), agent.uuid()).await? else {
+        return Ok(());
+    };
+    if source.mode == "two_way" {
+        ctx.db
+            .mark_agent_source_dirty(ctx.org_id(), agent.uuid())
+            .await?;
+    } else if named {
+        return Err(CommandError::conflict(READ_ONLY));
     }
     Ok(())
 }
@@ -374,16 +414,30 @@ async fn apply(
     package: &AgentPackage,
     id: &str,
     uuid: Uuid,
+    two_way: bool,
 ) -> Result<(), CommandError> {
-    let validation = validate(ctx, package, id).await?;
+    if package.manifest.setup.is_some() {
+        return Err(CommandError::bad_request(
+            "This package is a template. Adopt a snapshot and finish setup instead of enabling continuous sync",
+        ));
+    }
+    let validation = futures::FutureExt::boxed(validate(ctx, package, id)).await?;
     if validation["valid"] != true {
         return Err(CommandError::bad_request(format!(
             "Source package validation failed: {}",
             validation["diagnostics"]
         )));
     }
-    APPLYING
-        .scope((ctx.org_id(), uuid), async {
+    // Boxed as a trait object: importing nests command futures deep enough to
+    // overflow a test stack and the compiler's Send check.
+    futures::FutureExt::boxed(APPLYING.scope((ctx.org_id(), uuid), async {
+        let current = agent(ctx, id).await?;
+        if two_way {
+            // Name local channels and triggers first, so the package
+            // finds the ones it wrote earlier under derived names.
+            super::package_triggers::adopt(ctx, &current).await?;
+        }
+        Box::pin(
             packages::ImportAgent::Package(packages::PackageInput {
                 content: package
                     .to_string(Format::Json)
@@ -392,11 +446,13 @@ async fn apply(
                 format: Some("json".into()),
                 target: Some(id.into()),
             })
-            .run(ctx)
-            .await?;
-            Ok(())
-        })
-        .await
+            .run(ctx),
+        )
+        .await?;
+        super::package_triggers::release_removed(ctx, &current, package, two_way).await?;
+        Ok(())
+    }))
+    .await
 }
 
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
@@ -460,9 +516,16 @@ impl Command for GetAgentSourceOptions {
         };
         location.validate()?;
         let branches = github::branches(ctx, &repo, &token).await?;
+        // A repository without commits has no branches to browse. Report it
+        // so callers can offer publishing instead of a retry.
+        if branches.is_empty() {
+            return Ok(
+                json!({"default_branch":default_branch,"branch":location.branch,"branches":branches,"paths":[],"empty":true}),
+            );
+        }
         let paths = github::browse(ctx, &location, &token).await?;
         Ok(
-            json!({"default_branch":default_branch,"branch":location.branch,"branches":branches,"paths":paths}),
+            json!({"default_branch":default_branch,"branch":location.branch,"branches":branches,"paths":paths,"empty":false}),
         )
     }
 }
@@ -476,7 +539,7 @@ pub struct PreviewAgentSource {
     #[serde(default)]
     pub github_account: Option<SourceGitHubAccount>,
 }
-#[command(name="preview_agent_source",summary="Preview Agent source changes",category="agents",description="Validate and compare a GitHub Agent package without changing the Agent.",method="POST",path="/v1/platform/agents/{agent_id}/source/preview",policy=AGENT_VIEW,http=plain,request_body(SourceLocation),read_only=true,cli=CliRoute::new(&["agents", "source"], "preview").with_examples(&[CliExample::new("Review a repository package without changing the Agent", "everruns agents source preview --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support")]))]
+#[command(name="preview_agent_source",summary="Preview Agent source changes",category="agents",description="Validate and compare a GitHub Agent package without changing the Agent. A folder that does not exist yet or an empty repository returns initial=true: two-way sync will write the Agent there.",method="POST",path="/v1/platform/agents/{agent_id}/source/preview",policy=AGENT_VIEW,http=plain,request_body(SourceLocation),read_only=true,cli=CliRoute::new(&["agents", "source"], "preview").with_examples(&[CliExample::new("Review a repository package without changing the Agent", "everruns agents source preview --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support")]))]
 impl Command for PreviewAgentSource {
     type Output = Value;
     async fn execute(mut self, ctx: &Ctx) -> Result<Value, CommandError> {
@@ -484,7 +547,19 @@ impl Command for PreviewAgentSource {
         agent(ctx, &self.agent_id).await?;
         let access = select_access(ctx, self.github_account, &self.req.repository).await?;
         let token = token(ctx, &access, None, &self.req.repository, "read").await?;
-        let snapshot = github::snapshot(ctx, &self.req, &token).await?;
+        let snapshot = match initial::locate(ctx, &self.req, &token).await? {
+            initial::Start::Package(snapshot) => *snapshot,
+            fresh @ initial::Start::Fresh { .. } => {
+                // Nothing to pull yet: two-way sync writes the Agent here first.
+                let local = write::local_package(ctx, &self.agent_id).await?;
+                let mut validation = validate(ctx, &local, &self.agent_id).await?;
+                validation["initial"] = json!(true);
+                validation["commit"] = json!(fresh.commit());
+                validation["agent_digest"] = json!(digest(&local)?);
+                validation["changes"] = json!([]);
+                return Ok(validation);
+            }
+        };
         let mut validation = validate(ctx, &snapshot.package, &self.agent_id).await?;
         validation["commit"] = json!(snapshot.commit);
         validation["agent_digest"] = json!(current_digest(ctx, &self.agent_id).await?);
@@ -532,7 +607,47 @@ pub struct ConnectAgentSource {
     #[serde(flatten)]
     pub req: ConnectSourceRequest,
 }
-#[command(name="connect_agent_source",summary="Connect continuous GitHub source sync",category="agents",description="Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits.",method="PUT",path="/v1/platform/agents/{agent_id}/source",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "connect").with_examples(&[CliExample::new("Enable continuous sync using the commit and Agent digest returned by preview", "everruns agents source connect --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason \"Deploy the reviewed GitHub package\"")]))]
+
+#[derive(Debug, Deserialize, Serialize, ToSchema)]
+pub struct AdoptAgentSource {
+    pub agent_id: String,
+    #[serde(flatten)]
+    pub req: ConnectSourceRequest,
+}
+
+#[command(name="adopt_agent_source",category="agents",description="Adopt a reviewed GitHub template as a new paused agent. Stores source provenance without enabling continuous sync. Finish its package setup next.",method="POST",path="/v1/platform/agents/{agent_id}/source/adopt",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "adopt").with_examples(&[CliExample::new("Adopt a GitHub template at the commit and digest returned by preview", "everruns agents source adopt --agent-id agent_01h9 --repository acme/agents --branch main --path agents/housekeeping --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason 'Adopt the reviewed template'")]))]
+impl Command for AdoptAgentSource {
+    type Output = super::record::Agent;
+    async fn execute(mut self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
+        self.req.location.validate()?;
+        agent(ctx, &self.agent_id).await?;
+        if current_digest(ctx, &self.agent_id).await? != self.req.agent_digest {
+            return Err(CommandError::conflict("Agent changed; preview again"));
+        }
+        let access =
+            select_access(ctx, self.req.github_account, &self.req.location.repository).await?;
+        let token = token(ctx, &access, None, &self.req.location.repository, "read").await?;
+        let initial::Start::Package(snapshot) =
+            initial::locate(ctx, &self.req.location, &token).await?
+        else {
+            return Err(CommandError::bad_request("No template at this location"));
+        };
+        if snapshot.commit != self.req.commit {
+            return Err(CommandError::conflict("GitHub changed; preview again"));
+        }
+        if snapshot.package.manifest.setup.is_none() {
+            return Err(CommandError::bad_request(
+                "This package has no setup contract",
+            ));
+        }
+        let (adopted, _) = Box::pin(packages::apply(ctx, &snapshot.package, None)).await?;
+        ctx.db.agent_package_setup_provenance(ctx.org_id(), adopted.internal_id, &json!({
+            "repository":snapshot.repository,"commit":snapshot.commit,"path":self.req.location.path
+        })).await?;
+        Ok(adopted)
+    }
+}
+#[command(name="connect_agent_source",summary="Connect continuous GitHub source sync",category="agents",description="Apply a reviewed GitHub package and enable continuous sync. Pull mode is read-only; two_way also publishes local edits using conditional commits. In two_way, a folder that does not exist yet or an empty repository first receives the Agent's current package.",method="PUT",path="/v1/platform/agents/{agent_id}/source",policy=AGENT_MANAGE,http=plain,request_body(ConnectSourceRequest),cli=CliRoute::new(&["agents", "source"], "connect").with_examples(&[CliExample::new("Enable continuous sync using the commit and Agent digest returned by preview", "everruns agents source connect --agent-id agent_01h9 --repository acme/agents --branch main --path agents/support --commit 0123456789abcdef0123456789abcdef01234567 --agent-digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --reason \"Deploy the reviewed GitHub package\"")]))]
 impl Command for ConnectAgentSource {
     type Output = AgentSourceStatus;
     async fn execute(mut self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
@@ -548,15 +663,50 @@ impl Command for ConnectAgentSource {
             select_access(ctx, self.req.github_account, &self.req.location.repository).await?;
         let repository = self.req.location.repository.clone();
         let token = token(ctx, &access, None, &repository, "read").await?;
-        if self.req.mode == SourceMode::TwoWay {
-            self::token(ctx, &access, None, &repository, "write").await?;
-        }
-        let snapshot = github::snapshot(ctx, &self.req.location, &token).await?;
-        if snapshot.commit != self.req.commit {
+        let write_token = if self.req.mode == SourceMode::TwoWay {
+            Some(self::token(ctx, &access, None, &repository, "write").await?)
+        } else {
+            None
+        };
+        let start = initial::locate(ctx, &self.req.location, &token).await?;
+        if start.commit() != self.req.commit {
             return Err(CommandError::conflict(
                 "The source branch changed. Preview it again before enabling sync",
             ));
         }
+        let (snapshot, first) = match start {
+            initial::Start::Package(snapshot) => (*snapshot, false),
+            initial::Start::Fresh { parent } => {
+                let Some(write_token) = write_token else {
+                    return Err(CommandError::bad_request(
+                        "There is no Agent package here yet. Choose two-way sync to write this Agent there first",
+                    ));
+                };
+                // The first sync goes from Everruns to GitHub. Check what the
+                // transaction checks again before making an external change: the
+                // reviewed digest and binding generation.
+                let local = write::local_package(ctx, &self.agent_id).await?;
+                let bound = ctx.db.get_agent_source(ctx.org_id(), a.internal_id).await?;
+                if digest(&local)? != self.req.agent_digest
+                    || bound.map(|r| r.generation) != self.req.expected_generation
+                {
+                    return Err(CommandError::conflict(
+                        "The Agent or source binding changed. Preview it again",
+                    ));
+                }
+                if validate(ctx, &local, &self.agent_id).await?["valid"] != true {
+                    return Err(CommandError::bad_request(
+                        "The Agent's package is not valid. Fix it before syncing",
+                    ));
+                }
+                initial::write(ctx, &self.req.location, &local, parent, &write_token).await?;
+                // The binding baseline is exactly what GitHub now serves.
+                (
+                    github::snapshot(ctx, &self.req.location, &write_token).await?,
+                    true,
+                )
+            }
+        };
         let now = Utc::now();
         let mut row = AgentSourceRow {
             agent_id: a.internal_id,
@@ -615,10 +765,23 @@ impl Command for ConnectAgentSource {
                         "The GitHub connection changed. Preview the source again",
                     ));
                 }
-                apply(ctx, &snapshot.package, &self.agent_id, a.internal_id).await?;
-                let local =
-                    packages::export_source(ctx, &self.agent_id, Some(&row.managed_channels))
-                        .await?;
+                let two_way = self.req.mode == SourceMode::TwoWay;
+                if two_way {
+                    super::package_triggers::adopt(ctx, &fresh).await?;
+                }
+                if !first {
+                    apply(
+                        ctx,
+                        &snapshot.package,
+                        &self.agent_id,
+                        a.internal_id,
+                        two_way,
+                    )
+                    .await?;
+                }
+                // A two-way source carries every channel; pull owns only its own.
+                let managed = (!two_way).then_some(row.managed_channels.as_slice());
+                let local = packages::export_source(ctx, &self.agent_id, managed).await?;
                 row.local_digest = Some(digest(&local)?);
                 row.local_package = Some(
                     serde_json::to_value(&local.manifest)
@@ -772,7 +935,15 @@ async fn sync(ctx: &Ctx, row: &AgentSourceRow) -> Result<(), CommandError> {
             }
             validate_connection(ctx, &access, row.configured_by).await?;
             if current.package_digest.as_deref() != Some(&package_digest) {
-                apply(&sync_ctx, &snapshot.package, &id, row.agent_id).await?;
+                let two_way = current.mode == "two_way";
+                futures::FutureExt::boxed(apply(
+                    &sync_ctx,
+                    &snapshot.package,
+                    &id,
+                    row.agent_id,
+                    two_way,
+                ))
+                .await?;
             }
             ctx.db
                 .finish_agent_source_sync(

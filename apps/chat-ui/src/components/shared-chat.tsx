@@ -1,10 +1,12 @@
 "use client";
+import { usePresentation } from "../presentation/provider";
 
 import { apiPath } from "./api-path";
 import { useEffect, useRef, useState } from "react";
 import { MessageContent } from "./message-content";
 import { conversationMessages, originLabel, type ChatEvent } from "./transcript";
 export function SharedChat({ token, name }: { token: string; name: string }) {
+  const { t } = usePresentation();
   const [events, setEvents] = useState<ChatEvent[]>([]),
     [title, setTitle] = useState(name),
     [before, setBefore] = useState<number | null>(null),
@@ -18,8 +20,7 @@ export function SharedChat({ token, name }: { token: string; name: string }) {
         apiPath(`chat/shared/${encodeURIComponent(token)}${cursor ? `?before=${cursor}` : ""}`),
         { cache: "no-store" },
       );
-      if (!response.ok)
-        throw new Error("This shared conversation is unavailable or its link was revoked.");
+      if (!response.ok) throw new Error("This shared chat is unavailable or its link was revoked.");
       const page = await response.json();
       setTitle(page.title || name);
       setError("");
@@ -35,7 +36,7 @@ export function SharedChat({ token, name }: { token: string; name: string }) {
       olderLoaded.current = false;
       setBefore(null);
       setEvents([]);
-      setError(error instanceof Error ? error.message : "Conversation unavailable");
+      setError(error instanceof Error ? error.message : "Chat unavailable");
     } finally {
       setLoading(false);
     }
@@ -52,20 +53,20 @@ export function SharedChat({ token, name }: { token: string; name: string }) {
       <header>
         <div>
           <strong>{title}</strong>
-          <small>Public · Read-only</small>
+          <small>{t("Public · Read-only")}</small>
         </div>
       </header>
       <section className="conversation">
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{t(error)}</p>}
         {before && (
           <button disabled={loading} onClick={() => load(before)}>
-            Older messages
+            {t("Older messages")}
           </button>
         )}
         {conversationMessages(events).map((message) =>
           message.origin ? (
             <p key={message.id} className="automatic">
-              {originLabel(message.origin)}
+              {originLabel(message.origin, t)}
             </p>
           ) : (
             <article
@@ -76,9 +77,11 @@ export function SharedChat({ token, name }: { token: string; name: string }) {
             </article>
           ),
         )}
-        {loading && <p role="status">Loading conversation…</p>}
+        {loading && <p role="status">{t("Loading chat…")}</p>}
       </section>
-      <footer>Shared from {name} · Work Chat · Very large messages may be omitted</footer>
+      <footer>
+        {t("Shared from {name} · Work Chat · Very large messages may be omitted", { name })}
+      </footer>
     </main>
   );
 }

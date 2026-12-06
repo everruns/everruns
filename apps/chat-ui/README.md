@@ -16,7 +16,8 @@ apply. Consumers are virtual users, separate from console members.
 Run the server migrations first. Build this directory with `pnpm install
 --frozen-lockfile && pnpm build`, or build its Dockerfile from the repository
 root. Keep the sibling `apps/ui/generative-ui` package and the UI security
-backport scripts in the checkout: both chat hosts use that shared renderer.
+backport scripts and `apps/ui/src/lib/locale-registry.ts` in the checkout: both chat
+hosts use the shared renderer and interface language registry.
 Configure these runtime variables without exposing them to the browser:
 
 | Variable                  | Purpose                                                             |

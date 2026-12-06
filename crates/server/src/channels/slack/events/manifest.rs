@@ -28,7 +28,7 @@ pub(crate) async fn handle_slack_manifest(
     let manifest_yaml = manifest_yaml_for_channel(&state, &app, &slack_channel).await?;
 
     // URL-encode the manifest for the Slack "create from manifest" URL
-    let encoded = urlencoding_encode(&manifest_yaml);
+    let encoded = urlencoding::encode(&manifest_yaml);
     let create_url = format!(
         "https://api.slack.com/apps?new_app=1&manifest_yaml={}",
         encoded
@@ -364,7 +364,7 @@ pub(crate) fn build_manifest_yaml(
 ) -> String {
     let escaped_name = yaml_escape(&build_app_name(app_name));
     let name = &escaped_name;
-    let display_name = yaml_escape(display_name);
+    let display_name = yaml_escape(&build_bot_display_name(display_name));
     let short_desc = yaml_escape(&build_short_description(app_name, app_description));
     let long_desc = build_long_description(app_name, app_description);
     let long_desc = yaml_escape(&long_desc);
@@ -478,6 +478,17 @@ pub(crate) fn truncate_display_name(name: &str) -> String {
     name[..end].to_string()
 }
 
+/// Slack derives a bot username from this field and rejects non-ASCII names
+/// with `bad_username`, even when the app name itself is valid.
+pub(crate) fn build_bot_display_name(name: &str) -> String {
+    let name = truncate_display_name(name);
+    if name.is_ascii() && name.chars().any(|c| c.is_ascii_alphanumeric()) {
+        name
+    } else {
+        "Everruns agent".to_string()
+    }
+}
+
 /// Escape quoted YAML text, including authored multiline descriptions.
 pub(crate) fn yaml_escape(s: &str) -> String {
     s.replace('\\', "\\\\")
@@ -514,22 +525,6 @@ pub(crate) fn build_long_description(app_name: &str, app_description: Option<&st
     }
 
     shorten_at_word(&desc, SLACK_LONG_DESC_MAX_BYTES)
-}
-
-/// Percent-encode a string for URL query parameters.
-pub(crate) fn urlencoding_encode(s: &str) -> String {
-    let mut result = String::new();
-    for byte in s.as_bytes() {
-        match *byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                result.push(*byte as char);
-            }
-            _ => {
-                result.push_str(&format!("%{:02X}", byte));
-            }
-        }
-    }
-    result
 }
 
 /// Manifests for the agents most likely to break Slack's limits: very long

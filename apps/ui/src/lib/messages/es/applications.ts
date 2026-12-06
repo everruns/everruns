@@ -1,4 +1,52 @@
 export const messages: Readonly<Record<string, string>> = {
+  "No participants available": "No hay participantes disponibles",
+  "No matching participants": "No hay participantes coincidentes",
+  "Copy failed": "No se pudo copiar",
+  "Upload failed": "No se pudo subir",
+  "Uploading…": "Subiendo…",
+  "No files in this folder.": "No hay archivos en esta carpeta.",
+  "Create file": "Crear archivo",
+  "Delete file": "Eliminar archivo",
+  "Select a file to read.": "Selecciona un archivo para leer.",
+  Appearance: "Apariencia",
+  Theme: "Tema",
+  Current: "Actual",
+  "Color mode": "Modo de color",
+  System: "Sistema",
+  Light: "Claro",
+  Dark: "Oscuro",
+  "Applies throughout this application, including its Chats. Visitors cannot change it.":
+    "Se aplica a toda la aplicación, incluidos sus chats. Los visitantes no pueden cambiarlo.",
+  "Applies to this standalone Work Chat. When used in an Application, the Application’s appearance applies.":
+    "Se aplica a este Work Chat independiente. Dentro de una aplicación, se utiliza la apariencia de la aplicación.",
+  "System follows each visitor’s device. Light and Dark use the same color mode for everyone.":
+    "Sistema sigue el dispositivo de cada visitante. Claro y Oscuro usan el mismo modo para todos.",
+
+  "MCP App": "Aplicación MCP",
+  "Connect this address in an MCP Apps host. Access follows the published audience.":
+    "Conecta esta dirección en un host de MCP Apps. El acceso sigue la audiencia publicada.",
+  "Copy MCP address": "Copiar dirección MCP",
+
+  "URL slug": "Slug de URL",
+  "Unique within this organization. Set once; the default address adds a random suffix.":
+    "Único dentro de esta organización. Se define una vez; la dirección predeterminada añade un sufijo aleatorio.",
+  "Default address": "Dirección predeterminada",
+  "Generated once for this application. Renaming the application does not change its address.":
+    "Generada una sola vez para esta aplicación. Cambiar el nombre de la aplicación no cambia su dirección.",
+  "Previous addresses": "Direcciones anteriores",
+  "These addresses still open this application and follow its current audience and publication settings.":
+    "Estas direcciones siguen abriendo esta aplicación y respetan su configuración actual de audiencia y publicación.",
+  "Stops public access and keeps its addresses reserved. Resources and chat history are retained.":
+    "Detiene el acceso público y mantiene reservadas las direcciones. Se conservan los recursos y el historial de chats.",
+  "Search applications": "Buscar aplicaciones",
+  "Application status": "Estado de la aplicación",
+  "No applications match your filters.": "Ninguna aplicación coincide con tus filtros.",
+  "{count} Chat": "{count} chat",
+  "{count} Chats": "{count} chats",
+  "{count} Room": "{count} sala",
+  "{count} Rooms": "{count} salas",
+  "{count} Memory": "{count} memoria",
+  "{count} Memories": "{count} memorias",
   "A separate application identity for anyone accepted by the identity provider.":
     "Una identidad independiente de la aplicación para cualquier persona aceptada por el proveedor de identidad.",
   "Add a resource": "Añadir un recurso",
@@ -68,4 +116,32 @@ export const messages: Readonly<Record<string, string>> = {
   "Wake mode": "Modo de activación",
   "Remove this room member?": "¿Eliminar a este miembro de la sala?",
   "Add agent": "Añadir agente",
+  "Agent collaboration": "Colaboración entre agentes",
+  "Save collaboration settings before enrolling an agent. Grants permit room access only.":
+    "Guarda la configuración de colaboración antes de registrar un agente. Los permisos solo dan acceso a salas.",
+  "Allow external agents": "Permitir agentes externos",
+  "Allow participant room creation": "Permitir que los participantes creen salas",
+  "Allow participant invitations": "Permitir invitaciones de participantes",
+  "Active rooms per application": "Salas activas por aplicación",
+  "Active rooms per participant": "Salas activas por participante",
+  "Enroll an external agent": "Registrar un agente externo",
+  "Agent handle": "Identificador del agente",
+  "May create rooms": "Puede crear salas",
+  "May invite existing participants": "Puede invitar a participantes existentes",
+  "Enroll agent": "Registrar agente",
+  "Copy this installation secret now. It is shown once and expires in 30 days.":
+    "Copia ahora este secreto de instalación. Se muestra una sola vez y caduca en 30 días.",
+  "Installation secret": "Secreto de instalación",
+  "Suspend participant": "Suspender participante",
+  "Restore participant": "Restaurar participante",
+  "Posts per participant per hour": "Publicaciones por participante por hora",
+  "May post messages": "Puede publicar mensajes",
+  "Allow rooms visible to the application audience":
+    "Permitir salas visibles para el público de la aplicación",
+  "Allowed agents for new rooms": "Agentes permitidos para salas nuevas",
+  "Renew installation": "Renovar instalación",
+  "Agent installations": "Instalaciones de agentes",
+  "Expires {date}": "Caduca el {date}",
+  "Revoke installation": "Revocar instalación",
+  "API-only application": "Aplicación solo de API",
 };

@@ -8,7 +8,9 @@
 //!   hold: usage is journaled once per `attempt_id` (the journal's unique
 //!   source index), and a session summary never replaces a newer version.
 //! - The acknowledgement names the last record stored. A record that fails
-//!   to store ends the batch there, so the data plane sends it again.
+//!   to store ends the batch there, so the data plane sends it again; one
+//!   that keeps failing for minutes is parked and the feed moves past it
+//!   ([`park`]).
 //! - A batch from an older incarnation of a shard than one already heard
 //!   (a node of a shard that was rebuilt, still running somewhere) is
 //!   stored, and flagged: its usage was really spent and is journaled once
@@ -28,6 +30,7 @@
 //!   The gate measures it in the shard suite (`FakeCp::feed_lag`); a metric
 //!   comes with step 10's per-shard dashboards.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
@@ -37,6 +40,47 @@ use everruns_core::EventListener;
 use super::{ControlPlane, org_internal};
 use crate::domains::budgets::{BudgetService, DataPlaneUsage};
 use crate::storage::{DpSessionSummary, ShardBatchCounters, ShardMinuteReport};
+
+#[derive(Default)]
+pub(super) struct WarehouseEvents {
+    pub(super) fetched: HashMap<(u64, u32), Vec<serde_json::Value>>,
+    pub(super) enabled: HashMap<i64, bool>,
+    bytes: usize,
+}
+
+/// Keep the extra copy of event ranges small across concurrent feed batches.
+const MAX_FETCHED_EVENTS_BYTES: usize = 4 << 20;
+
+#[derive(Default)]
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl WarehouseEvents {
+    fn retain(&mut self, position: (u64, u32), events: Vec<serde_json::Value>) {
+        let remaining = MAX_FETCHED_EVENTS_BYTES.saturating_sub(self.bytes);
+        if remaining == 0 {
+            return;
+        }
+        let mut bytes = ByteCount::default();
+        for event in &events {
+            if serde_json::to_writer(&mut bytes, event).is_err() || bytes.0 > remaining {
+                return;
+            }
+        }
+        self.bytes += bytes.0;
+        self.fetched.insert(position, events);
+    }
+}
 
 /// How long one batch is stored for at most (see [`ingest`]).
 const INGEST_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
@@ -66,6 +110,10 @@ pub async fn ingest(
         .map_or((0, 0), |(i, o)| (i as u64, o as u32));
     let start = through;
     let mut counters = ShardBatchCounters::default();
+    // Reuse pointer reads for the warehouse after listener delivery. The
+    // cache lives only for this feed batch, holds export-enabled orgs, and
+    // stops retaining ranges after its byte limit.
+    let mut warehouse_events = WarehouseEvents::default();
     // Decision: a batch is stored for at most `INGEST_BUDGET`, then the
     // position through what was stored is answered and the shard sends the
     // rest next. Tapped events are read back from the shard's history
@@ -80,8 +128,18 @@ pub async fn ingest(
         if std::time::Instant::now() >= deadline {
             break;
         }
-        if let Err(error) = store(cp, budgets, listeners, &batch, record, &mut counters).await {
-            tracing::warn!(source = %batch.source, index = record.index, %error, "feed record not stored");
+        if let Err(error) = store(
+            cp,
+            budgets,
+            listeners,
+            &batch,
+            record,
+            &mut counters,
+            &mut warehouse_events,
+        )
+        .await
+            && !park(cp, &batch, record, &error).await
+        {
             break;
         }
         through = (record.index, record.ordinal);
@@ -93,7 +151,7 @@ pub async fn ingest(
     {
         tracing::warn!(source = %batch.source, %error, "feed counters not added to monitoring");
     }
-    super::warehouse::export(cp, &batch, start, through).await?;
+    super::warehouse::export(cp, &batch, start, through, &mut warehouse_events).await?;
     if through > start {
         cp.db
             .dp_set_feed_position(
@@ -114,6 +172,76 @@ pub async fn ingest(
     })
 }
 
+/// Failures, and the minimum time between the first and the last, before a
+/// record is parked (see [`park`]). The time outlasts the longest a record
+/// is held back on purpose (a subagent waits up to
+/// [`super::subagents::PARENT_WAIT_MS`] for its parent), plus five minutes
+/// for a deploy or a database failover; a record that still fails is
+/// failing on its own content.
+const PARK_AFTER_ATTEMPTS: i32 = 10;
+const PARK_AFTER: std::time::Duration =
+    std::time::Duration::from_millis(super::subagents::PARENT_WAIT_MS as u64 + 5 * 60 * 1000);
+
+/// Count a failure to store `record`; whether it is parked, so the feed
+/// moves past it.
+///
+/// Decision: a record that cannot be stored would hold up every record
+/// behind it on its shard's feed, which is how one subagent naming a
+/// session-local harness stopped a whole shard's usage and summaries. After
+/// [`PARK_AFTER_ATTEMPTS`] failures over at least [`PARK_AFTER`], it is
+/// parked in `dp_feed_failures` (kept, with its error) and the feed goes on.
+/// A failure that cannot itself be recorded (the database is down) parks
+/// nothing, so an outage never skips records.
+async fn park(
+    cp: &ControlPlane,
+    batch: &FeedBatch,
+    record: &FeedRecord,
+    error: &anyhow::Error,
+) -> bool {
+    let message = format!("{error:#}");
+    let failure = crate::storage::DpFeedFailure {
+        source: &batch.source,
+        incarnation: batch.incarnation as i64,
+        index: record.index as i64,
+        ordinal: record.ordinal as i64,
+        org_id: org_internal(&record.org_id),
+        kind: record.record.kind(),
+        session_id: record.record.session_id(),
+        error: &message,
+    };
+    match cp
+        .db
+        .dp_feed_record_failed(failure, PARK_AFTER_ATTEMPTS, PARK_AFTER.as_secs_f64())
+        .await
+    {
+        Ok(true) => {
+            tracing::error!(
+                source = %batch.source,
+                index = record.index,
+                ordinal = record.ordinal,
+                kind = record.record.kind(),
+                error = %message,
+                "feed record parked after repeated failures; the feed moves past it"
+            );
+            true
+        }
+        Ok(false) => {
+            tracing::warn!(source = %batch.source, index = record.index, error = %message, "feed record not stored");
+            false
+        }
+        Err(recording) => {
+            tracing::warn!(
+                source = %batch.source,
+                index = record.index,
+                error = %message,
+                %recording,
+                "feed record not stored, and its failure not recorded"
+            );
+            false
+        }
+    }
+}
+
 fn at(ms: i64) -> chrono::DateTime<Utc> {
     Utc.timestamp_millis_opt(ms)
         .single()
@@ -127,6 +255,7 @@ async fn store(
     batch: &FeedBatch,
     record: &FeedRecord,
     counters: &mut ShardBatchCounters,
+    warehouse_events: &mut WarehouseEvents,
 ) -> anyhow::Result<()> {
     if let Record::Health { .. } = &record.record {
         if let Err(error) = store_health(cp, batch, record).await {
@@ -178,6 +307,11 @@ async fn store(
                 c.input_tokens += *input_tokens as i64;
                 c.output_tokens += *output_tokens as i64;
                 c.cost_usd += *cost_micros as f64 / 1_000_000.0;
+                // The session's own budgets may stop it now
+                // (`spend_holds.rs`); never refuses the batch.
+                if let Err(error) = super::spend_holds::refresh(cp, org_id, session_id).await {
+                    tracing::warn!(org_id, session_id, %error, "spend hold not refreshed");
+                }
             }
         }
         Record::Session {
@@ -247,6 +381,7 @@ async fn store(
                 ciphertext: ciphertext.clone(),
                 nonce: nonce.clone(),
                 data_key_id: data_key_id.clone(),
+                source: everruns_contracts::dataplane::SecretSource::Stored,
             };
             super::mcp::refreshed(cp, org_id, &sealed).await?;
             let change = everruns_contracts::dataplane::ConfigChange::Secret(sealed).to_value();
@@ -271,8 +406,22 @@ async fn store(
             to,
             types,
         } => {
-            super::event_tap::deliver_range(cp, listeners, org_id, session_id, *from, *to, types)
-                .await?;
+            let events = super::event_tap::deliver_range(
+                cp, listeners, org_id, session_id, *from, *to, types,
+            )
+            .await?;
+            let enabled = match warehouse_events.enabled.get(&org_id) {
+                Some(enabled) => *enabled,
+                None => {
+                    let enabled =
+                        super::warehouse::enabled(&super::event_tap::policy(&cp.db, org_id).await?);
+                    warehouse_events.enabled.insert(org_id, enabled);
+                    enabled
+                }
+            };
+            if enabled {
+                warehouse_events.retain((record.index, record.ordinal), events);
+            }
         }
         Record::TaskTransition {
             session_id,
@@ -378,4 +527,21 @@ async fn store_health(
         tracing::debug!(source = %batch.source, "shard minute already reported");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warehouse_event_cache_has_a_batch_byte_limit() {
+        let mut cache = WarehouseEvents::default();
+        let half = "x".repeat(MAX_FETCHED_EVENTS_BYTES / 2);
+        cache.retain((1, 0), vec![serde_json::json!({ "data": half.clone() })]);
+        assert!(cache.fetched.contains_key(&(1, 0)));
+        cache.retain((2, 0), vec![serde_json::json!({ "data": half })]);
+        assert!(!cache.fetched.contains_key(&(2, 0)));
+        cache.retain((3, 0), vec![serde_json::json!({ "data": "small" })]);
+        assert!(cache.fetched.contains_key(&(3, 0)));
+    }
 }

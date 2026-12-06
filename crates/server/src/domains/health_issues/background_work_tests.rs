@@ -570,3 +570,34 @@ async fn an_observer_under_its_alert_opens_an_issue_for_the_agents_authors() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn withdrawn_sandbox_estimate_resolves_spike_and_disappears_from_its_evidence() {
+    let f = fixture().await;
+    let session = spend_charge(&f, 40.0, 0).await;
+    sweep_spend_spikes(&f.db).await.unwrap();
+    assert_eq!(
+        f.db.open_subject_health_issues(SPEND_SPIKE)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    // Keep the original posting for audit. The invalidation makes its amount
+    // unknown; neither the positive debit nor its old alert may survive as spend.
+    sqlx::query("INSERT INTO usage_ledger (org_id, journal_id, currency, amount, meter_source, basis) SELECT org_id, journal_id, 'usd', -amount, 'cost_invalidated', 'list_price' FROM usage_ledger WHERE session_id = $1")
+        .bind(session).execute(f.db.database().pool()).await.unwrap();
+    assert!(
+        f.db.unattended_spend_sessions(DEFAULT_ORG_ID, f.agent, Utc::now())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    sweep_spend_spikes(&f.db).await.unwrap();
+    assert!(
+        f.db.open_subject_health_issues(SPEND_SPIKE)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

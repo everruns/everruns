@@ -80,6 +80,17 @@ fn a_pack_id_names_its_object_and_a_legacy_segment_serializes_as_before() {
     assert_eq!(serde_json::from_str::<SegRef>(&json).unwrap(), packed);
 }
 
+#[test]
+fn pack_ids_are_unique_within_a_process_and_keep_the_existing_format() {
+    let mut ids = std::collections::HashSet::new();
+    for _ in 0..256 {
+        let id = PackId::new(3, 2, 7);
+        assert!(ids.insert(id));
+        assert_eq!(id.to_string().split('.').count(), 4);
+        assert_eq!(id.to_string().parse::<PackId>().unwrap(), id);
+    }
+}
+
 /// Every read path returns the same events from a pack as from legacy
 /// objects, for a session whose history mixes both.
 #[tokio::test]
@@ -131,6 +142,81 @@ async fn a_session_reads_the_same_history_from_packs_and_legacy_segments() {
         );
     }
     assert!(cached.cache_stats().0 >= 2);
+}
+
+#[tokio::test]
+async fn packed_ranges_reject_corruption_and_old_references_still_read() {
+    let store = Store::open("memory://").unwrap();
+    let session = SessionId::new();
+    let mut pack = PackBuilder::new(PackId::new(0, 0, 1));
+    let seg = pack.add(&events(session, 1, 6), 0).unwrap();
+    store.put_pack(pack).await.unwrap();
+    let key = store.pack_key(seg.pack.unwrap());
+    let original = store.get(key.clone()).await.unwrap();
+    assert_eq!(seg.pack_format, 2);
+    assert!(seg.events_sha256.is_some());
+    assert!(seg.context_sha256.is_some());
+    assert_eq!(store.segment_events(session, seg).await.unwrap().len(), 6);
+    assert!(
+        !store
+            .segment_context(session, seg)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    for range in [seg.events, seg.context] {
+        let mut changed = original.to_vec();
+        let start = range.0 as usize;
+        let end = start + range.1 as usize;
+        let at = (start..end)
+            .find(|&at| changed[at].is_ascii_digit())
+            .unwrap();
+        changed[at] = if changed[at] == b'0' { b'1' } else { b'0' };
+        store.put(key.clone(), changed).await.unwrap();
+        let read = if range == seg.events {
+            store.segment_events(session, seg).await
+        } else {
+            store.segment_context(session, seg).await
+        };
+        assert!(
+            read.unwrap_err()
+                .to_string()
+                .contains("SHA-256 verification")
+        );
+    }
+
+    store.put(key.clone(), original.to_vec()).await.unwrap();
+    let mut short = seg;
+    short.events.1 -= 1;
+    assert!(store.segment_events(session, short).await.is_err());
+    store
+        .put(key.clone(), original[..original.len() - 1].to_vec())
+        .await
+        .unwrap();
+    assert!(store.segment_context(session, seg).await.is_err());
+    store.put(key.clone(), original.to_vec()).await.unwrap();
+    let mut missing = seg;
+    missing.events_sha256 = None;
+    assert!(store.segment_events(session, missing).await.is_err());
+    let mut unknown = seg;
+    unknown.pack_format = 3;
+    assert!(store.segment_events(session, unknown).await.is_err());
+    let mut legacy = seg;
+    legacy.pack_format = 0;
+    legacy.events_sha256 = None;
+    legacy.context_sha256 = None;
+    assert_eq!(
+        store.segment_events(session, legacy).await.unwrap().len(),
+        6
+    );
+    assert!(
+        !store
+            .segment_context(session, legacy)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 /// One store pass of many sessions writes one object, and the segments it
@@ -265,4 +351,39 @@ async fn a_snapshot_without_its_pack_refs_stops_the_sweep() {
     assert!(swept.skipped.is_some());
     assert_eq!(swept.deleted, 0);
     assert!(store.load(session, &[orphan], 1, 5).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_listed_sidecar_missing_during_thinning_is_safe_only_after_snapshot_deletion() {
+    let store = Store::open("memory://").unwrap();
+    let snapshot = store.key("shards/0/snapshots/i0-n10-t1-old.snap");
+    let sidecar = store.pack_refs_key(0, &snapshot);
+    store
+        .inner
+        .put(&snapshot, bytes::Bytes::from_static(b"{}").into())
+        .await
+        .unwrap();
+    store
+        .inner
+        .put(&sidecar, bytes::Bytes::from_static(b"[]").into())
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.listed_pack_refs(&snapshot, sidecar.clone()).await.unwrap(),
+        ListedRefs::Named(ref refs) if refs.is_empty()
+    ));
+
+    store.inner.delete(&sidecar).await.unwrap();
+    assert!(matches!(
+        store
+            .listed_pack_refs(&snapshot, sidecar.clone())
+            .await
+            .unwrap(),
+        ListedRefs::Missing
+    ));
+    store.inner.delete(&snapshot).await.unwrap();
+    assert!(matches!(
+        store.listed_pack_refs(&snapshot, sidecar).await.unwrap(),
+        ListedRefs::Thinned
+    ));
 }

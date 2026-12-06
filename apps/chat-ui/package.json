@@ -16,12 +16,14 @@
     "@everruns/generative-ui": "file:../ui/generative-ui",
     "@openuidev/react-lang": "1.1.1",
     "@openuidev/react-ui": "0.18.1",
+    "lucide-react": "^1.84.0",
     "next": "^16.4.5",
     "pg": "^8.16.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "streamdown": "^2.6.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@everruns/workspace-ui": "file:../ui/workspace-ui"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",

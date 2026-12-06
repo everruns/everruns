@@ -233,7 +233,8 @@ impl CheckpointStore {
             let entry = entry?;
             let path = entry.path();
             if path.extension().map(|e| e == "json").unwrap_or(false)
-                && let Ok(checkpoint) = self.load(path.file_name().unwrap().to_str().unwrap())
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && let Ok(checkpoint) = self.load(name)
                 && checkpoint.id.starts_with(id_prefix)
             {
                 return Ok(path);
@@ -258,7 +259,8 @@ impl CheckpointStore {
             let path = entry.path();
 
             if path.extension().map(|e| e == "json").unwrap_or(false)
-                && let Ok(checkpoint) = self.load(path.file_name().unwrap().to_str().unwrap())
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && let Ok(checkpoint) = self.load(name)
                 && filter.map(|f| f.matches(&checkpoint)).unwrap_or(true)
             {
                 checkpoints.push(checkpoint);

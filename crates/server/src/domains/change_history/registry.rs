@@ -489,7 +489,9 @@ pub fn declared(name: &str) -> Change {
     match name {
         // Agents and what hangs off them.
         "create_agent" | "copy_agent" | "adopt_agent_example" => on(K::Agent, Created, ID),
-        "import_agent" => on(K::Agent, Imported, ID),
+        "import_agent" | "adopt_agent_source" => on(K::Agent, Imported, ID),
+        "save_agent_setup" => on(K::Agent, Updated, Param("agent_id")),
+        "start_agent_setup" => on(K::Agent, Resumed, Param("agent_id")),
         "connect_agent_source" => on(K::Agent, Attached, Param("agent_id")),
         "disconnect_agent_source" => on(K::Agent, Detached, Param("agent_id")),
         "sync_agent_source" => {
@@ -834,6 +836,12 @@ pub fn declared(name: &str) -> Change {
             Change::Exempt("session resources are the session's working state")
         }
 
+        "create_application_agent_grant"
+        | "create_application_participant_grant"
+        | "revoke_application_agent_grant"
+        | "update_application_participant" => Change::Exempt(
+            "Application authority has atomic payload-free application_access_audit entries; installation secrets never enter entity history",
+        ),
         "create_scoped_credential"
         | "revoke_scoped_credential"
         | "grant_resource_access"

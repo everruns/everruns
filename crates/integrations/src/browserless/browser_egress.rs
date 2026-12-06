@@ -116,7 +116,7 @@ impl PausedAnswer {
 
 /// Performs browser requests on the browser's behalf under Everruns policy.
 pub struct BrowserEgress {
-    client: reqwest::Client,
+    client: Option<reqwest::Client>,
     network_access: Option<NetworkAccessList>,
     /// Host-wide egress policy (`EVERRUNS_EGRESS_POLICY`). Page traffic now
     /// leaves from the Everruns host, so the host policy applies to it.
@@ -176,7 +176,7 @@ impl BrowserEgress {
         if !honor_env_proxy {
             builder = builder.no_proxy();
         }
-        let client = builder.build().unwrap_or_else(|_| {
+        let client = builder.build().ok().or_else(|| {
             reqwest::Client::builder()
                 .no_gzip()
                 .no_brotli()
@@ -185,7 +185,11 @@ impl BrowserEgress {
                 .redirect(reqwest::redirect::Policy::none())
                 .dns_resolver(Arc::new(SsrfGuardResolver::system()))
                 .build()
-                .expect("build guarded browser egress client")
+                .map_err(|error| {
+                    tracing::error!(error = %error, "failed to build guarded browser egress client");
+                    error
+                })
+                .ok()
         });
         Arc::new(Self {
             client,
@@ -228,7 +232,7 @@ impl BrowserEgress {
         }
         let client = builder.build().expect("client");
         Self {
-            client,
+            client: Some(client),
             network_access,
             system_policy: SystemEgressPolicy::from_env(),
             in_flight: Semaphore::new(MAX_IN_FLIGHT),
@@ -311,7 +315,8 @@ impl BrowserEgress {
             .and_then(Value::as_str)
             .unwrap_or("GET");
         let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "Failed")?;
-        let mut builder = self.client.request(method, url);
+        let client = self.client.as_ref().ok_or("Failed")?;
+        let mut builder = client.request(method, url);
         if let Some(headers) = request.get("headers").and_then(Value::as_object) {
             for (name, value) in headers {
                 if DROPPED_REQUEST_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {

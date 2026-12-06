@@ -38,12 +38,25 @@ struct Seen {
     messages: Vec<(String, String, Value)>,
     /// Other session commands: (session, command, body).
     commands: Vec<(String, String, Value)>,
+    /// Block a command response to prove allowances do not wait for it.
+    command_gate: Option<Arc<tokio::sync::Semaphore>>,
     /// A session's files as its shard's `snapshot` answers them.
     files: std::collections::HashMap<String, Vec<Value>>,
     /// Refuse a `snapshot` as too large, as a shard does past its limit.
     snapshot_refused: bool,
     /// A session's SQL databases on its shard: (name, SQLite file).
     databases: std::collections::HashMap<String, Vec<(String, Vec<u8>)>>,
+    /// Session checks asked: the create bodies.
+    checks: Vec<Value>,
+    /// Refuse every session check with this reason (HTTP 400).
+    check_refused: Option<String>,
+    /// Refuse every session create (HTTP 503).
+    create_refused: bool,
+    /// Hold each session create this long before answering.
+    create_delay: Option<std::time::Duration>,
+    /// Answer this many messages "session not found" (HTTP 404), as a
+    /// gateway does for a session its shard has not created yet.
+    unknown_session_answers: u32,
 }
 
 type Stub = Arc<Mutex<Seen>>;
@@ -85,7 +98,17 @@ async fn stub() -> (String, Stub) {
         Path(org): Path<String>,
         Json(body): Json<Value>,
     ) -> (axum::http::StatusCode, Json<Value>) {
+        let delay = seen.lock().create_delay;
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
+        }
         let mut seen = seen.lock();
+        if seen.create_refused {
+            return (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": "shard unavailable" })),
+            );
+        }
         let applied = seen.applied;
         seen.sessions.push((org, body.clone(), applied));
         (
@@ -93,13 +116,36 @@ async fn stub() -> (String, Stub) {
             Json(json!({ "id": body["id"] })),
         )
     }
+    async fn check(
+        State(seen): State<Stub>,
+        Path(_org): Path<String>,
+        Json(body): Json<Value>,
+    ) -> (axum::http::StatusCode, String) {
+        let mut seen = seen.lock();
+        seen.checks.push(body);
+        match &seen.check_refused {
+            Some(reason) => (axum::http::StatusCode::BAD_REQUEST, reason.clone()),
+            None => (axum::http::StatusCode::NO_CONTENT, String::new()),
+        }
+    }
     async fn message(
         State(seen): State<Stub>,
         Path((org, session)): Path<(String, String)>,
         Json(body): Json<Value>,
-    ) -> Json<Value> {
-        seen.lock().messages.push((org, session, body.clone()));
-        Json(json!({ "id": body["id"], "status": "accepted" }))
+    ) -> (axum::http::StatusCode, Json<Value>) {
+        let mut seen = seen.lock();
+        if seen.unknown_session_answers > 0 {
+            seen.unknown_session_answers -= 1;
+            return (
+                axum::http::StatusCode::NOT_FOUND,
+                Json(json!({ "error": "session not found" })),
+            );
+        }
+        seen.messages.push((org, session, body.clone()));
+        (
+            axum::http::StatusCode::OK,
+            Json(json!({ "id": body["id"], "status": "accepted" })),
+        )
     }
     /// A session command, answered as a shard answers it.
     async fn command(
@@ -107,6 +153,10 @@ async fn stub() -> (String, Stub) {
         Path((_org, session, command)): Path<(String, String, String)>,
         Json(body): Json<Value>,
     ) -> Json<Value> {
+        let gate = seen.lock().command_gate.clone();
+        if let Some(gate) = gate {
+            let _permit = gate.acquire().await.unwrap();
+        }
         let mut seen = seen.lock();
         let first_seed = command == "seed"
             && !seen
@@ -118,6 +168,7 @@ async fn stub() -> (String, Stub) {
         let files = seen.files.get(&session).cloned().unwrap_or_default();
         Json(match (command.as_str(), body["op"].as_str()) {
             ("seed", _) => json!({ "seeded": first_seed }),
+            ("definition", _) => json!({ "next_turn": true }),
             ("fs", Some("snapshot")) if seen.snapshot_refused => {
                 json!({ "result": "failed", "status": 413, "message": "too large" })
             }
@@ -163,6 +214,10 @@ async fn stub() -> (String, Stub) {
         .route("/dp/v1/orgs/{org}", put(enable))
         .route("/dp/v1/orgs/{org}/config/{epoch}/{version}", put(config))
         .route("/dp/v1/orgs/{org}/sessions", axum::routing::post(session))
+        .route(
+            "/dp/v1/orgs/{org}/session-checks",
+            axum::routing::post(check),
+        )
         .with_state(seen.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -376,6 +431,81 @@ async fn an_org_is_enabled_then_gets_its_config_once_and_in_order() {
     let seen = seen.lock();
     let (_, last) = seen.updates.last().unwrap();
     assert_eq!((last.epoch, last.base_version), (next as u64, 0));
+}
+
+/// Renaming a data plane moves its orgs and summaries to the new id at the
+/// same addresses and keeps the old row; a second run picks up what was
+/// written for the old id since, and an unknown plane is refused.
+#[tokio::test]
+async fn a_data_plane_is_renamed_in_place() {
+    let (cp, _seen, _) = control_plane().await;
+    let summary = |session: &'static str, plane: &'static str| crate::storage::DpSessionSummary {
+        session_id: session,
+        org_id: ORG,
+        data_plane_id: plane,
+        agent_id: "agent",
+        session_version: 1,
+        title: "",
+        status: "idle",
+        turns: 0,
+        cost_micros: 0,
+        created_at: chrono::Utc::now(),
+        last_activity_at: chrono::Utc::now(),
+    };
+    cp.db
+        .dp_upsert_session_summary(summary("session_a", "dp-1"))
+        .await
+        .unwrap();
+    let before = cp.db.dp_data_plane("dp-1").await.unwrap().unwrap();
+
+    assert_eq!(
+        cp.db
+            .dp_rename_data_plane("dp-1", "us-east-1")
+            .await
+            .unwrap(),
+        (1, 1)
+    );
+    let renamed = cp.db.dp_data_plane("us-east-1").await.unwrap().unwrap();
+    assert_eq!(
+        (renamed.url, renamed.admin_url),
+        (before.url, before.admin_url)
+    );
+    assert!(cp.db.dp_data_plane("dp-1").await.unwrap().is_some(), "kept");
+    assert_eq!(
+        cp.db.dp_org(ORG).await.unwrap().unwrap().data_plane_id,
+        "us-east-1"
+    );
+    let (token, _) = tokens::issue(&cp, ORG, "user-1").await.unwrap();
+    let jwks: jsonwebtoken::jwk::JwkSet =
+        serde_json::from_value(tokens::jwks(&cp).await.unwrap()).unwrap();
+    let kid = jsonwebtoken::decode_header(&token).unwrap().kid.unwrap();
+    let key = jsonwebtoken::DecodingKey::from_jwk(jwks.find(&kid).unwrap()).unwrap();
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::EdDSA);
+    validation.validate_aud = false;
+    let claims = jsonwebtoken::decode::<dp::OrgTokenClaims>(&token, &key, &validation)
+        .unwrap()
+        .claims;
+    assert_eq!(claims.dp, "us-east-1", "tokens name the new id");
+
+    // A fleet still reporting the old id wrote a summary meanwhile.
+    cp.db
+        .dp_upsert_session_summary(summary("session_b", "dp-1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        cp.db
+            .dp_rename_data_plane("dp-1", "us-east-1")
+            .await
+            .unwrap(),
+        (0, 1)
+    );
+    assert!(cp.db.dp_rename_data_plane("dp-9", "x").await.is_err());
+    assert!(
+        cp.db
+            .dp_rename_data_plane("us-east-1", "us-east-1")
+            .await
+            .is_err()
+    );
 }
 
 /// A data plane started over empty has none of its orgs' keys or config,
@@ -718,6 +848,39 @@ fn org_ids_round_trip_and_strangers_do_not_parse() {
 }
 
 /// A harness of `org`, for sessions.
+/// A model of `org`'s own, named `name`, on an OpenRouter provider.
+async fn model(db: &StorageBackend, org: i64, name: &str) -> everruns_contracts::typed_id::ModelId {
+    let provider = db
+        .create_provider(
+            org,
+            crate::storage::CreateProviderRow {
+                name: format!("Provider {}", uuid::Uuid::new_v4().simple()),
+                provider_type: "openrouter".into(),
+                base_url: None,
+                api_key_encrypted: None,
+                settings: None,
+            },
+        )
+        .await
+        .unwrap();
+    db.create_model(
+        org,
+        crate::storage::CreateModelRow {
+            provider_id: provider.id,
+            model_id: name.into(),
+            display_name: name.into(),
+            capabilities: vec![],
+            is_favorite: false,
+            enabled: true,
+            source: "manual".into(),
+            provider_metadata: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id
+}
+
 async fn harness(db: &StorageBackend, org: i64) -> everruns_contracts::typed_id::HarnessId {
     db.create_harness(
         org,
@@ -872,60 +1035,140 @@ async fn a_v2_session_with_its_own_settings_runs_its_own_declaration() {
     assert!(sessions::session_layer(&plain).is_none());
 }
 
-/// An agent trigger's run on a v2 session goes to the data plane under the
-/// trigger's origin, with an id a retried dispatch repeats; a v1 session is
-/// left to the ordinary path, and a saved script's run carries its script.
+/// A v2 session that chose its own model runs that model, by name, not its
+/// agent's or the org's (v2 parity S1: open sessions set `model_id` and ran
+/// the default instead); the stored id never reaches the declaration.
 #[tokio::test]
-async fn a_trigger_run_on_a_v2_session_goes_to_the_data_plane() {
+async fn a_v2_session_with_its_own_model_runs_that_model() {
     let (cp, seen, _) = control_plane().await;
     let harness = harness(&cp.db, ORG).await;
+    let chosen = model(&cp.db, ORG, "muse-1.3-session-choice").await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    row.model_id = Some(chosen);
+    let id = cp.db.create_session(row).await.unwrap().id;
+    let request: crate::domains::sessions::types::CreateSessionRequest =
+        serde_json::from_value(json!({ "model_id": chosen.to_string() })).unwrap();
+    let layer = sessions::session_layer(&request).expect("a model of its own is a setting");
+    sessions::created(&cp, ORG, id, harness, None, &[], Some(layer))
+        .await
+        .unwrap();
+    let seen = seen.lock();
+    let (_, body, _) = seen.sessions.last().expect("created on the data plane");
+    let definition = everruns::hosting::RuntimeAgent::new(body["definition"].clone());
+    let package = definition.package().expect("a valid declaration");
+    let model = package.manifest().model.as_ref().expect("a model");
+    assert_eq!(model.spec.model, "muse-1.3-session-choice");
+    let text = body["definition"].to_string();
+    assert!(!text.contains(&chosen.to_string()), "{text}");
+    assert!(!text.contains(&chosen.uuid().to_string()), "{text}");
+}
+
+/// A model changed on a running v2 session goes to its shard as the binding
+/// the control plane resolves; clearing it sends the agent's own model
+/// again, and a v1 session is left to its record.
+#[tokio::test]
+async fn a_model_changed_on_a_v2_session_reaches_its_shard() {
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let chosen = model(&cp.db, ORG, "muse-1.3-changed-later").await;
     let mut row = crate::storage::test_database::test_session_row(ORG);
     row.harness_id = Some(harness);
     let id = cp.db.create_session(row).await.unwrap().id;
-    let origin = everruns_core::message::MessageOrigin::new(
-        everruns_core::message::MessageOriginKind::AgentTrigger,
-    )
-    .with_source_id("trigger_1".to_string())
-    .with_name("Schedule");
-    let script: everruns_contracts::runtime::saved_scripts::ScriptRun =
-        serde_json::from_value(json!({ "script": "triage" })).unwrap();
-    let run = |script| sessions::TriggerRun {
-        org_id: ORG,
-        session: id,
-        key: Some("trigger_1:request_1".into()),
-        text: "check the queue",
-        origin: &origin,
-        script,
-    };
-    // Not on the data plane yet: the ordinary path takes it.
-    assert!(!run(None).admit(&cp).await.unwrap());
-    assert!(seen.lock().messages.is_empty());
+    // Not on the data plane yet: nothing to send.
+    sessions::model_changed(&cp, ORG, id, harness, None, Some(chosen))
+        .await
+        .unwrap();
+    assert!(seen.lock().commands.is_empty());
 
     sessions::created(&cp, ORG, id, harness, None, &[], None)
         .await
         .unwrap();
-    assert!(run(None).admit(&cp).await.unwrap());
-    assert!(run(None).admit(&cp).await.unwrap());
-    {
-        let seen = seen.lock();
-        assert_eq!(seen.messages.len(), 2);
-        let (org, session, body) = &seen.messages[0];
-        assert_eq!(org, &org_public(ORG));
-        assert_eq!(session, &id.to_string());
-        assert_eq!(body["text"], "check the queue");
-        assert_eq!(body["origin"]["kind"], "agent_trigger", "{body}");
-        assert_eq!(
-            body["id"], seen.messages[1].2["id"],
-            "a retry repeats the id"
-        );
+    sessions::model_changed(&cp, ORG, id, harness, None, Some(chosen))
+        .await
+        .unwrap();
+    let sent = |seen: &Seen| -> Vec<Value> {
+        seen.commands
+            .iter()
+            .filter(|(s, c, _)| s == &id.to_string() && c == "model")
+            .map(|(_, _, body)| body.clone())
+            .collect()
+    };
+    let bodies = sent(&seen.lock());
+    assert_eq!(bodies.len(), 1);
+    let binding: everruns_contracts::ModelBinding =
+        serde_json::from_value(bodies[0]["model"].clone()).expect("a model binding");
+    assert_eq!(binding.spec.model, "muse-1.3-changed-later");
+    assert!(
+        !bodies[0].to_string().contains(&chosen.uuid().to_string()),
+        "the shard gets the model, not the control plane's id"
+    );
+
+    sessions::model_changed(&cp, ORG, id, harness, None, None)
+        .await
+        .unwrap();
+    // The harness's own model, when it has one; none leaves the shard's.
+    if let Some(cleared) = sent(&seen.lock()).get(1) {
+        let binding: everruns_contracts::ModelBinding =
+            serde_json::from_value(cleared["model"].clone()).expect("a model binding");
+        assert_ne!(binding.spec.model, "muse-1.3-changed-later");
     }
-    assert!(run(Some(&script)).admit(&cp).await.unwrap());
+}
+
+/// An edited agent reaches the v2 sessions running it: each is sent what a
+/// create of it would send now, its agent by key and, for one with settings
+/// of its own, its own declaration read back from its record.
+#[tokio::test]
+async fn an_edited_agent_reaches_the_v2_sessions_running_it() {
+    let (cp, seen, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let mut ids = Vec::new();
+    for prompt in [None, Some("Answer in French.")] {
+        let mut row = crate::storage::test_database::test_session_row(ORG);
+        row.harness_id = Some(harness);
+        row.system_prompt = prompt.map(str::to_owned);
+        let id = cp.db.create_session(row).await.unwrap().id;
+        let layer =
+            prompt.map(
+                |prompt| everruns_contracts::runtime::config_layer::AgentConfigOverlay {
+                    system_prompt: Some(prompt.to_owned()),
+                    ..Default::default()
+                },
+            );
+        sessions::created(&cp, ORG, id, harness, None, &[], layer)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    // A v1 session of the org is not the data plane's.
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    let v1 = cp.db.create_session(row).await.unwrap().id;
+    assert!(!sessions::redefine(&cp, ORG, v1).await.unwrap());
+
+    let (key, _) = crate::domains::agent_definitions::key_for(&cp.db, ORG, harness, None)
+        .await
+        .unwrap();
+    let changed = sessions::redefine_agent_sessions(cp.clone(), ORG, key.clone())
+        .await
+        .unwrap();
+    assert_eq!(changed, 2);
     let seen = seen.lock();
-    let body = &seen.messages[2].2;
-    assert_eq!(
-        body["metadata"][everruns_contracts::runtime::saved_scripts::SCRIPT_RUN_METADATA_KEY]["script"],
-        "triage",
-        "{body}"
+    let sent = |id: &everruns_contracts::typed_id::SessionId| -> Value {
+        seen.commands
+            .iter()
+            .find(|(s, c, _)| s == &id.to_string() && c == "definition")
+            .map(|(_, _, body)| body.clone())
+            .expect("sent its definition")
+    };
+    let plain = sent(&ids[0]);
+    assert_eq!(plain["agent_ref"], key.as_str(), "{plain}");
+    assert!(plain.get("definition").is_none(), "runs its agent: {plain}");
+    let own = sent(&ids[1]);
+    assert_eq!(own["agent_ref"], key.as_str(), "{own}");
+    assert!(
+        own["definition"].to_string().contains("Answer in French."),
+        "its own prompt on top: {own}"
     );
 }
 
@@ -1136,11 +1379,17 @@ async fn an_orgs_agents_are_in_its_data_planes_catalog() {
 
 mod calls;
 mod event_tap;
+mod feed_parking;
 mod mcp;
 mod memory;
 mod moves;
 mod org_settings;
+mod routing;
 mod sandboxes;
+mod secrets;
+mod session_reads;
+mod shapes;
+mod spend_holds;
 mod sqldb;
 mod subagents;
 mod task_webhooks;

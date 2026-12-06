@@ -37,7 +37,15 @@ pub fn read_dir(dir: &Path) -> anyhow::Result<Vec<(String, Value)>> {
         let definition: Value = if ext == "json" {
             serde_json::from_str(&text)
         } else {
-            serde_yaml::from_str(&text).map_err(|e| serde_json::Error::io(std::io::Error::other(e)))
+            serde_saphyr::from_str_with_options(
+                &text,
+                serde_saphyr::options! {
+                    strict_booleans: true,
+                    merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+                    with_snippet: false,
+                },
+            )
+            .map_err(|e| serde_json::Error::io(std::io::Error::other(e)))
         }
         .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         let id = path
@@ -64,7 +72,11 @@ pub async fn push(
     prune: bool,
 ) -> anyhow::Result<Vec<Pushed>> {
     let agents = read_dir(dir)?;
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
     let base = url.trim_end_matches('/');
     let auth = |request: reqwest::RequestBuilder| match api_key {
         Some(key) => request.bearer_auth(key),

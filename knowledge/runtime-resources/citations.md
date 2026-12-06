@@ -37,7 +37,7 @@ component today), and provider-native citations (Anthropic's Citations API,
 the `citations` capability flag is detected at `crates/drivers/drivers/src/anthropic/driver.rs`
 but unused) are not wired in. The public OpenResponses API already models inline
 citations (`OutputText.annotations: Vec<UrlCitation>` in
-`crates/core/src/openresponses_types.rs`) but the internal chat path never
+`crates/contracts/src/openresponses_types.rs`) but the internal chat path never
 populates it, and it is URL-only.
 
 The goal is to close that gap **without** forcing every producer into one domain
@@ -163,7 +163,7 @@ surrounding Markdown renders as usual.
 ### Persistence and export
 
 Annotations ride the append-only event model: they are part of the
-`Message` inside `output.message.completed` (`crates/core/src/events.rs`), so
+`Message` inside `output.message.completed` (`crates/contracts/src/runtime/events/`), so
 they survive reload, forking, and session export
 (`knowledge/runtime-resources/session-export.md`) with no separate store. `cited_text` from native
 providers is not re-sent on subsequent turns (Anthropic does not bill it), so we

@@ -98,7 +98,7 @@ The building blocks exist; Observers are mostly composition:
 
 | Primitive | Where | Role for Observers |
 |-----------|-------|--------------------|
-| Persisted immutable event log | `events` table, `crates/core/src/events.rs`, `knowledge/execution/events.md` | Traces are already durable and queryable after the fact (messages, tool calls with results, `llm.generation`, `turn.completed` with usage, `session.idled`). No new capture needed, including tool outputs. |
+| Persisted immutable event log | `events` table, `crates/contracts/src/runtime/events/`, `knowledge/execution/events.md` | Traces are already durable and queryable after the fact (messages, tool calls with results, `llm.generation`, `turn.completed` with usage, `session.idled`). No new capture needed, including tool outputs. |
 | `EventListener` | `crates/core/src/event_listeners.rs` | In-process async tap after persistence; how OTel/Braintrust exporters and usage tracking hook in today. Where observer matching runs. |
 | Eval scorer rules | `crates/server/src/domains/evals/record.rs` | The embedded `Scorer` enum (`contains`, `tool_called`, `turns_within`, …) supplies the rule-method vocabulary for observer scorers too. `llm_judge` is specced (Phase 2 of evals) but not implemented, Observers are the forcing function to build it once, shared by both systems. |
 | Durable engine + scheduler | `knowledge/operations/durable-execution-engine.md`, `knowledge/operations/scheduled-tasks.md` | At-least-once background work, multi-instance safe (SKIP LOCKED), cron schedules, production scoring backend. Existing precedent for dev/full duality: the task worker runs with direct in-process stores in dev and gRPC stores in full mode. |

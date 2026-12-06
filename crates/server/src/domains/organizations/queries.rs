@@ -40,6 +40,22 @@ pub async fn build_organization_response(
         id: row.public_id,
         name: row.name,
         default_model_id: settings.as_ref().and_then(|s| s.default_model_id),
+        default_model_request_defaults: settings
+            .as_ref()
+            .map(|s| s.default_model_request_defaults.0)
+            .unwrap_or_default(),
+        small_model_request_defaults: settings
+            .as_ref()
+            .map(|s| s.small_model_request_defaults.0)
+            .unwrap_or_default(),
+        coding_model_request_defaults: settings
+            .as_ref()
+            .map(|s| s.coding_model_request_defaults.0)
+            .unwrap_or_default(),
+        research_model_request_defaults: settings
+            .as_ref()
+            .map(|s| s.research_model_request_defaults.0)
+            .unwrap_or_default(),
         small_model_id: settings.as_ref().and_then(|s| s.small_model_id),
         chat_model_id: settings.as_ref().and_then(|s| s.chat_model_id),
         research_model_id: settings.as_ref().and_then(|s| s.research_model_id),

@@ -257,13 +257,7 @@ pub(crate) fn exit_code_hint(exit_code: i32) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn is_normalized_absolute_path(path: &str) -> bool {
-    path.starts_with('/')
-        && path != "/"
-        && !path.ends_with('/')
-        && !path.contains("//")
-        && !path.split('/').any(|part| matches!(part, "." | ".."))
-}
+pub(crate) use crate::is_normalized_absolute_path;
 
 /// `cd` into `cwd`, then run `command` with `sh -c`, both shell-quoted.
 pub(crate) fn command_in(cwd: &str, command: &str) -> String {

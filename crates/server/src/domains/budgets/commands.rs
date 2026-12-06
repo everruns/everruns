@@ -277,6 +277,8 @@ impl Command for UpdateBudgetCmd {
             )
             .await?
             .ok_or_else(|| CommandError::not_found("Budget"))?;
+        // A data plane session held for a budget may run again (`spend_holds.rs`).
+        crate::domains::data_plane::spend_holds::after_budget_change(&ctx.db, ctx.org_id()).await;
         Ok(Budget::from(&row))
     }
 }
@@ -315,6 +317,8 @@ impl Command for DeleteBudget {
         if !deleted {
             return Err(CommandError::not_found("Budget"));
         }
+        // A data plane session held for a budget may run again (`spend_holds.rs`).
+        crate::domains::data_plane::spend_holds::after_budget_change(&ctx.db, ctx.org_id()).await;
         Ok(BudgetDeleteResult { deleted })
     }
 }
@@ -380,6 +384,8 @@ impl Command for TopUpBudget {
             .get_budget(ctx.org_id(), budget_id)
             .await?
             .ok_or_else(|| CommandError::not_found("Budget"))?;
+        // A data plane session held for a budget may run again (`spend_holds.rs`).
+        crate::domains::data_plane::spend_holds::after_budget_change(&ctx.db, ctx.org_id()).await;
         Ok(Budget::from(&row))
     }
 }
@@ -555,6 +561,8 @@ impl Command for ResumeSessionBudgets {
         let resumed_budgets = crate::domains::budgets::BudgetService::new(ctx.db.clone())
             .approve_session(ctx.org_id(), session_id, ctx.caller.user_id)
             .await?;
+        // A data plane session held for a budget may run again (`spend_holds.rs`).
+        crate::domains::data_plane::spend_holds::after_budget_change(&ctx.db, ctx.org_id()).await;
         Ok(ResumeSessionBudgetsResult {
             resumed_budgets,
             session_id: self.session_id,

@@ -8,8 +8,9 @@ use crate::api::command_http::CommandRouterExt;
 use crate::api::state::ApiState;
 use crate::domains::session_cost::{GetSessionCost, GetSessionRun};
 use crate::domains::session_trace::{
-    GetSessionTrace, GetSessionTraceStep, GetSessionTraceTurnInput, ListSessionTraceRequest,
-    ListSessionTraceSteps, ListSessionTraceTurnEvents, ListSessionTraceTurns,
+    GetSessionGenerationRequest, GetSessionTrace, GetSessionTraceStep, GetSessionTraceTurnInput,
+    ListSessionTraceRequest, ListSessionTraceSteps, ListSessionTraceTurnEvents,
+    ListSessionTraceTurns,
 };
 use axum::Router;
 
@@ -21,6 +22,7 @@ pub fn routes(state: ApiState) -> Router {
         .command::<ListSessionTraceSteps>()
         .command::<GetSessionTraceStep>()
         .command::<ListSessionTraceRequest>()
+        .command::<GetSessionGenerationRequest>()
         .command::<ListSessionTraceTurnEvents>()
         // The Cost tab's read shares the trace index, so it mounts here.
         .command::<GetSessionCost>()

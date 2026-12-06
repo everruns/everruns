@@ -54,7 +54,7 @@ import {
   useAgent,
   useAgentCredentials,
   useAgentMcpAttachments,
-  useAgentStats,
+  useAgentStatsBreakdown,
   useCapabilities,
   useCopyAgent,
   useDeleteAgent,
@@ -135,9 +135,9 @@ import {
   type AgentTab,
 } from "@/components/agents/agent-tabs";
 import { BRANDING_FIELDS, useAgentDraft } from "@/components/agents/use-agent-draft";
-import { ResourceStatsPanel } from "@/components/stats/resource-stats-panel";
+import { AgentStatsPanel } from "@/components/stats/agent-stats-panel";
 import { normalizeNetworkAccess } from "@/components/network-access-editor";
-import type { LatestHealthCheckRun, ModelWithProvider } from "@/lib/api/types";
+import type { AgentStatsPeriod, LatestHealthCheckRun, ModelWithProvider } from "@/lib/api/types";
 import type { WebMcpToolDefinition } from "@/lib/webmcp/types";
 import {
   getDisplayName,
@@ -240,7 +240,12 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   usePageTitle(agent ? getDisplayName(agent, displayLocale) : null, ui("Agent"));
   const { data: allCapabilities } = useCapabilities({ includeRetired: true });
   const { data: models } = useModels();
-  const { data: stats, isLoading: statsLoading, error: statsError } = useAgentStats(agentId);
+  const [statsPeriod, setStatsPeriod] = useState<AgentStatsPeriod>("30d");
+  const {
+    data: statsBreakdown,
+    isLoading: statsLoading,
+    error: statsError,
+  } = useAgentStatsBreakdown(activeTab === "stats" ? agentId : undefined, statsPeriod);
   const { data: mcpAttachments } = useAgentMcpAttachments(agentId);
   const { data: credentials } = useAgentCredentials(agentId);
   const { data: serviceAccount } = useVirtualUser(agent?.service_virtual_user_id || undefined);
@@ -852,7 +857,10 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                         label: getDisplayName(parentAgent, displayLocale),
                         href: `/agents/${parentAgent.id}`,
                       },
-                      { label: ui("Team"), href: `/agents/${parentAgent.id}?tab=agents` },
+                      {
+                        label: ui("Team"),
+                        href: `/agents/${parentAgent.id}?tab=agents`,
+                      },
                     ]
                   : []),
                 { label: displayName },
@@ -1077,7 +1085,15 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                     />
                   )}
                   {shownTab === "stats" && (
-                    <ResourceStatsPanel stats={stats} isLoading={statsLoading} error={statsError} />
+                    <AgentStatsPanel
+                      agent={agent}
+                      agentName={getDisplayName(agent, displayLocale)}
+                      breakdown={statsBreakdown}
+                      isLoading={statsLoading}
+                      error={statsError}
+                      period={statsPeriod}
+                      onPeriodChange={setStatsPeriod}
+                    />
                   )}
                   {shownTab === "evals" && evalsEnabled && <AgentEvalsTab agentId={agentId} />}
                   {shownTab === "sessions" && (

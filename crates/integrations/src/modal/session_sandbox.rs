@@ -145,7 +145,7 @@ fn options(config: &SessionSandboxConfig) -> Result<Options, ToolExecutionResult
     };
     let workspace_path = match cfg.get("workspace_path").and_then(Value::as_str) {
         None => MODAL_WORKSPACE_PATH.to_string(),
-        Some(path) if is_normalized_absolute_path(path) => path.to_string(),
+        Some(path) if crate::is_normalized_absolute_path(path) => path.to_string(),
         Some(_) => {
             return Err(ToolExecutionResult::tool_error(
                 "Modal option 'workspace_path' must be a normalized absolute non-root path",
@@ -162,14 +162,6 @@ fn options(config: &SessionSandboxConfig) -> Result<Options, ToolExecutionResult
         workspace_path,
         egress,
     })
-}
-
-fn is_normalized_absolute_path(path: &str) -> bool {
-    path.starts_with('/')
-        && path != "/"
-        && !path.ends_with('/')
-        && !path.contains("//")
-        && !path.split('/').any(|part| matches!(part, "." | ".."))
 }
 
 async fn client(

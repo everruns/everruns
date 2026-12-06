@@ -65,11 +65,6 @@ AUTH_ADMIN_PASSWORD=<choose-a-password>
 EVERRUNS_DP_TOKEN=<data-plane-token>
 EVERRUNS_DP_KEY=<data-plane-key>
 
-# Optional: run agents on the workers only (data plane v1), see below
-# EVERRUNS_DATA_PLANE=v1
-# DATA_PLANE_REPLICAS=0
-# DATA_PLANE_PULL_POLICY=never
-
 # Optional: two extra workers and VictoriaMetrics (see Profiles below)
 COMPOSE_PROFILES=scale,metrics
 
@@ -129,27 +124,19 @@ Sign in to the UI with `AUTH_ADMIN_EMAIL` and `AUTH_ADMIN_PASSWORD`.
 
 ### Data Plane
 
-New organizations run their agents on data plane v2: the `shard` keeps each
-session (its history goes to the `shard_store` volume), the `executor` runs
-turns, and the proxy sends session calls through the `edge` router, which
-passes everything that is not a v2 session on to the API. An organization
-that already has sessions keeps running them on the workers (v1), so turning
-v2 on in an existing install leaves the organizations in use where they are.
+Agents run on data plane v2: the `agentd` shard keeps each session (its
+history goes to the `agentd_store` volume), the `executor` runs turns, and
+the proxy sends session calls through the `edge` router, which passes
+everything that is not a v2 session on to the API. The workers run background
+tasks (agent triggers, schedules, cleanup) and the platform's own agents.
 
-To run every organization on the workers instead, add to `.env`:
-
-```bash
-EVERRUNS_DATA_PLANE=v1
-DATA_PLANE_REPLICAS=0
-DATA_PLANE_PULL_POLICY=never
-```
-
-`DATA_PLANE_REPLICAS=0` stops the shard, executor and edge containers, and
-`DATA_PLANE_PULL_POLICY=never` skips pulling their image. Leave both out when
-switching an install that already ran v2: its v2 organizations' sessions live
-in the shard. Data plane v2 needs images from the release that
-made it the default or later; an older `EVERRUNS_TAG` has no `agentd`
-image, so run v1 with it.
+Data plane v1, where the workers ran every agent, is deprecated and the stack
+no longer offers it: `EVERRUNS_DATA_PLANE`, `DATA_PLANE_REPLICAS` and
+`DATA_PLANE_PULL_POLICY` in `.env` are ignored. Upgrading an install that
+used v1 starts the shard; organizations that already have sessions on the
+workers keep running there until you
+[move them](/sre/agentd/#move-organizations-from-v1). The stack needs images
+that ship `ghcr.io/everruns/agentd`, so an older `EVERRUNS_TAG` does not run.
 
 What the data plane promises about your sessions, how to keep its copies
 off this machine, and how to restore it: [Data plane (agentd)](/sre/agentd/).

@@ -21,7 +21,7 @@ app's agents: see [Run agents with agentd](/getting-started/agentd/).
 
 This page is about what agentd promises and how to keep those promises in
 your install. Setting it up is in the [Docker Compose](/getting-started/docker-compose/#data-plane)
-and [Kubernetes](/getting-started/kubernetes/#choose-the-data-plane) guides,
+and [Kubernetes](/getting-started/kubernetes/#the-data-plane) guides,
 and its variables in [Environment Variables](/sre/environment-variables/#data-plane-v2).
 
 ## What agentd promises
@@ -36,6 +36,12 @@ After that, the shard copies its log to the **object store** (S3 or
 a compatible store, or a directory) every 10 seconds. The object store is
 the disaster copy: what a shard is rebuilt from when its disks are gone,
 and what point-in-time restores read.
+
+A node that finds a corrupt committed record in its local log refuses to
+start from that log rather than dropping an acknowledged write. Recover it
+from a healthy replica or a restore point; do not remove its log files to
+force startup. File blobs are checked against their SHA-256 names on read,
+and a mismatch fails the read.
 
 What a failure costs depends on how many nodes the shard has and where the
 object store is:
@@ -80,7 +86,10 @@ What else holds:
   takes no new sessions, then answers new messages with 429 and a
   `Retry-After`, then (at 95%) starts no new turns; turns already running
   finish. A node that still reaches 98% restarts itself before the kernel
-  would kill it (exit code 75), and only while the rest of its shard is up.
+  would kill it (exit code 75), and only while every other voting node is up
+  and no other voter is restarting or catching up. A learner does not block
+  the restart; a two-voter shard or a joint transition still requiring one
+  specific voter cannot spare that node for restart.
   An executor takes turns by its free memory and hands its newest turns to
   another executor at 95%.
 - **Large payloads stay out of memory.** A message, input or event value
@@ -146,12 +155,24 @@ line per organization and fails if any session did not move; run it again to
 pick those up. `dataplane move <org id>` moves one organization, and
 `dataplane status <org id>` shows where one runs.
 
+A session agentd would not take (an agent definition it refuses, for
+example) is never switched: the move asks agentd first, leaves the session
+on the workers, and lists it as refused with the reason. To see those ahead
+of a batch, run `dataplane check-orgs <org id> ...` once the organizations
+are switched; it moves nothing.
+
+A move pauses the session's sandbox on the workers once the session is
+drained, since agentd starts its own. For sessions moved before that, run
+`dataplane settle-moved <org id> ...`; it pauses the sandboxes they left
+running.
+
 Start with a test organization, then a few small ones, then the rest. The
 `everruns_default` network is the Compose guide's (a project in a folder named
 `everruns`); use your project's name if it differs.
 
-To keep new organizations on v1 for now, set `EVERRUNS_DATA_PLANE=v1`.
-Organizations agentd already took before that and that never ran a session
+Installs no longer offer v1 for new organizations (data plane v1 is
+deprecated); a server you run yourself still reads `EVERRUNS_DATA_PLANE=v1`
+until v1 is removed. Organizations agentd already took before that and that never ran a session
 there go back with `dataplane to-v1 local` (every such organization) or
 `dataplane to-v1 local <org id> ...`. One that ran sessions on agentd stays:
 the command lists it with its session count, because sessions do not move
@@ -208,6 +229,12 @@ directory, so nothing it held is lost, and an empty directory for each node:
 agentd restore --shard 0 --survivor /mnt/survivor-data \
   --node 1=/data/1 --node 2=/data/2 --node 3=/data/3
 ```
+
+The survivor must still hold the object store's last shipped log entry (or
+have purged exactly through it), so restore can verify that a newer local
+snapshot belongs to the same log. If the overlap has been purged, restore
+stops instead of accepting an unverified snapshot. Use another survivor or
+restore from the object store alone, with the corresponding recovery window.
 
 **Back to a moment**, for example before a bad upgrade: add `--at` with an
 RFC 3339 time. Everything after that moment is gone from the shard.

@@ -4,6 +4,10 @@
 // re-exported here, so callers name them as `crate::storage::*`.
 
 mod agent_activity;
+pub use sessions::agent_breakdown::{
+    AgentBreakdownDayRow, AgentBreakdownGroupRow, AgentBreakdownNameRow, AgentBreakdownScope,
+    AgentHandoffCountsRow,
+};
 pub use sessions::failures::{AgentFailureTotals, FailedSessionRow};
 mod agent_channels;
 pub use agent_channels::conversion::{
@@ -22,9 +26,12 @@ mod agent_scripts;
 pub use agent_scripts::rows::*;
 mod agent_triggers;
 pub use agent_triggers::rows::*;
+mod agent_package_setups;
 mod agent_sources;
 pub use agent_sources::AgentSourceRow;
+mod application_collaboration;
 mod applications;
+pub use application_collaboration::*;
 pub use applications::ApplicationRow;
 mod agents;
 pub use agents::rows::*;
@@ -54,7 +61,9 @@ mod a2a_push_configs;
 mod advisory_locks;
 mod channel_host;
 pub mod pool_sizing;
-pub use channel_host::{ChannelPendingDeliveryRow, WorkChatShareEventRow};
+pub use channel_host::{
+    ChannelPendingDeliveryRow, MAX_RECOVERY_AGE, MAX_RECOVERY_ATTEMPTS, WorkChatShareEventRow,
+};
 mod agent_avatars;
 mod agent_trigger_mcp_subscriptions;
 mod command_idempotency;
@@ -77,6 +86,7 @@ pub use events::ActorLeaseFenceRejected;
 pub(crate) use events::feed;
 pub use events::rows::*;
 mod files;
+mod llm_request_parts;
 pub use files::rows::*;
 mod github_apps;
 pub use github_apps::rows::*;
@@ -366,6 +376,27 @@ const PING_AFTER_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
 /// connection that was in use moments ago is almost certainly alive, so only
 /// one idle past `PING_AFTER_IDLE` is checked; a failed ping drops it and the
 /// pool hands out another.
+/// The longest one statement may run on the server's pools
+/// (`DATABASE_STATEMENT_TIMEOUT_SECS`, default 120; `0` turns it off).
+///
+/// Decision (2026-12-04 hardening): with two request connections per pod, a
+/// runaway query holds half the pod's database access and Postgres memory
+/// until it ends. Postgres cancels it at this bound instead. It is a startup
+/// option of the direct connections; a transaction pooler takes no startup
+/// options, so the pooler sets it on its own server connections (the saas
+/// PgBouncer's `connect_query`). Migrations turn it off on their connection
+/// (`setup/migrations.rs`), so a long index build is not cut.
+pub(crate) fn statement_timeout() -> Option<std::time::Duration> {
+    static TIMEOUT: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+    *TIMEOUT.get_or_init(|| {
+        let secs = std::env::var("DATABASE_STATEMENT_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(120);
+        (secs > 0).then(|| std::time::Duration::from_secs(secs))
+    })
+}
+
 fn pool_options() -> PgPoolOptions {
     PgPoolOptions::new()
         .test_before_acquire(false)
@@ -485,12 +516,19 @@ impl Database {
             Some(url) => url.parse()?,
             None => direct.clone(),
         };
+        let with_timeout = |options: sqlx::postgres::PgConnectOptions| match statement_timeout() {
+            Some(timeout) => {
+                options.options([("statement_timeout", timeout.as_millis().to_string())])
+            }
+            None => options,
+        };
+        let session = with_timeout(session);
         let pooled = match pool_sizing::pooler_address()? {
             Some((host, port)) => {
                 tracing::info!(%host, port, "Request and liveness pools go through a connection pooler");
                 pool_sizing::through_pooler(direct, &host, port)
             }
-            None => direct,
+            None => with_timeout(direct),
         };
         Self::connect_with_options(pooled, session, config).await
     }

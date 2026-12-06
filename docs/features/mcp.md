@@ -309,6 +309,14 @@ with the App's permissions, and tools about a person (`get_me`, notifications,
 starred repositories, "my" issues and pull requests) fail. For those, attach the
 server acting as `user` so the person signs in.
 
+Alert tools need read permissions a plain App does not have: Dependabot alerts
+for `list_dependabot_alerts`, Code scanning alerts and Secret scanning alerts
+for their tools. A new agent App asks for each one when such a tool is
+attached. For an existing App, the agent's GitHub card lists what is missing,
+and Health opens a **GitHub App is missing permissions** issue with a link to
+the App's settings. It closes on its own once the installation accepts the new
+permissions.
+
 ### Long-running tools
 
 A call to an MCP tool fails if the server has not answered within 60 seconds.
@@ -495,3 +503,13 @@ This is metadata hygiene, not prompt-injection protection. Schema traversal is
 limited to 64 levels and 16,384 schema nodes; metadata beyond these limits and
 inside opaque extensions stays unchanged. Emoji, script joiners and combining
 marks are preserved.
+
+### Published Applications and Work Chat
+
+To connect a focused experience, copy **MCP App** from a published Application
+or Work Chat instead of connecting the workspace `/mcp` endpoint. Its OAuth
+token is bound to that publication, and every operation uses its consumer
+audience and conversation permissions. See [Applications](/features/applications/#connect-an-application-as-an-mcp-app).
+
+Connected servers' interactive views also work inside these consumer chats.
+Widget actions stay tied to the completed tool call in the viewer's own session.

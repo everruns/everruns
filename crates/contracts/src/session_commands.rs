@@ -98,6 +98,22 @@ pub const ACTIVATE: SessionCommand = command(
     "activate",
     "open a moved session to messages once it is imported",
 );
+/// Hold the session's provider calls for its own budgets (a session's,
+/// agent's or person's), or release them: the control plane's reading.
+pub const SPEND_HOLD: SessionCommand = command(
+    "spend-hold",
+    "hold or release the session's provider calls for its own budgets",
+);
+/// The session's model, changed on the session after it started: the
+/// binding the control plane resolved (its provider, model and request
+/// defaults), for the next model calls.
+pub const MODEL: SessionCommand = command("model", "the session's model, changed after it started");
+/// The session's agent, harness or org defaults were edited: what a create
+/// of the session would send now, run from its next turn.
+pub const DEFINITION: SessionCommand = command(
+    "definition",
+    "the session's agent as edited, run from its next turn",
+);
 
 /// Event rows in a sequence range, by type or message.
 pub const EVENTS: SessionCommand = read("events", "event rows in a range, by type or message");
@@ -105,6 +121,12 @@ pub const EVENTS: SessionCommand = read("events", "event rows in a range, by typ
 pub const LOG: SessionCommand = read("log", "the committed log in public form (an export)");
 /// The session's trace rows.
 pub const TRACE: SessionCommand = read("trace", "the session's trace rows");
+/// Stored parts of the session's model-call prompts, by digest
+/// (`?digests=a,b`), as JSON by digest.
+pub const PROMPT_PARTS: SessionCommand = read(
+    "prompt-parts",
+    "stored parts of the session's model-call prompts, by digest",
+);
 /// Schedule history, including stopped and deleted schedules.
 pub const SCHEDULES: SessionCommand = read("schedules", "the session's schedule history");
 /// The session's storage values.
@@ -134,9 +156,13 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     FS,
     SQLDB,
     ACTIVATE,
+    SPEND_HOLD,
+    MODEL,
+    DEFINITION,
     EVENTS,
     LOG,
     TRACE,
+    PROMPT_PARTS,
     SCHEDULES,
     STORAGE_READ,
     SECRETS,

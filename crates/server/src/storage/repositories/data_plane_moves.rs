@@ -103,6 +103,23 @@ impl Database {
         Ok(())
     }
 
+    /// `org_id`'s moved sessions whose v1 sandbox is still meant to run:
+    /// moves done before the move paused it leave one behind, and the data
+    /// plane never sees it.
+    pub async fn dp_moved_with_v1_sandbox(&self, org_id: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT m.session_id FROM dp_session_moves m
+               JOIN sandboxes b
+                 ON 'session_' || replace(b.session_id::text, '-', '') = m.session_id
+              WHERE m.org_id = $1 AND m.state = 'done'
+                AND b.profile_snapshot IS NOT NULL AND b.desired_state = 'ready'
+              ORDER BY m.session_id",
+        )
+        .bind(org_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Whether `session_id`'s messages are refused for now: it is moving.
     pub async fn dp_session_moving(&self, session_id: &str) -> Result<bool> {
         Ok(sqlx::query_scalar::<_, i32>(
@@ -129,10 +146,17 @@ impl Database {
               WHERE s.org_id = $1 AND s.deleted_at IS NULL
                 AND ($2 OR s.archived_at IS NULL)
                 AND s.id > $3
-                AND NOT EXISTS (
+                -- Not on a data plane yet, or switched by a move that
+                -- stopped before its import: that one is resumed, since it
+                -- refuses messages until the move finishes.
+                AND (NOT EXISTS (
                     SELECT 1 FROM dp_session_summaries d
                      WHERE d.session_id = 'session_' || replace(s.id::text, '-', '')
-                )
+                ) OR EXISTS (
+                    SELECT 1 FROM dp_session_moves m
+                     WHERE m.session_id = 'session_' || replace(s.id::text, '-', '')
+                       AND m.state = 'switched'
+                ))
               ORDER BY s.id
               LIMIT $4",
         )

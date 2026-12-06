@@ -290,7 +290,7 @@ fn consent_requests_manifest_scopes_for_both_slack_surfaces() {
             agent_surface_enabled,
             &[],
         );
-        let manifest: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
+        let manifest: serde_json::Value = serde_saphyr::from_str(&yaml).unwrap();
         let declared: Vec<_> = manifest["oauth_config"]["scopes"]["bot"]
             .as_array()
             .unwrap()

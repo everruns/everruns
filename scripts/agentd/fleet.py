@@ -282,7 +282,7 @@ def seed(per_shard, which=None):
     started, errors, want = time.time(), 0, per_shard * len(which)
     held = {}
     for _ in range(4):
-        out = subprocess.run([drive, "load", "--gateways", gws, "--agent", "sim", "--scenarios", "chat",
+        out = subprocess.run([drive, "load", "--gateways", gws, "--agent", "sim", "--scenarios", "chat-short",
                               "--sessions", str(want), "--turns", "1",
                               "--concurrency", "500"], capture_output=True, text=True)
         errors += (json.loads(out.stdout or "{}") or {}).get("errors") or 0

@@ -1,5 +1,7 @@
 # MCP, integrations, and Applications
 
+* [Application Collaboration](application-collaboration.md) - Runtime rooms, participants, agent grants, and durable attention delivery.
+
 * [Slack Response Policy](slack-response-policy.md) - Decide whether an agent should participate before starting a turn.
 
 * [MCP (Model Context Protocol) Specification](mcp.md) - MCP server endpoint, OAuth 2.1 authentication, protocol, security.
@@ -13,6 +15,7 @@
 * [MCP Events: session webhooks out, agent triggers in](mcp-events.md) - /mcp clients subscribe to session webhooks; agents subscribe to their MCP servers' events as `mcp_event` triggers.
 * [MCP Resources: reading attached servers' resources](mcp-resources.md) - Proposal: agents list and read resources on attached MCP servers; spec-shaped content blocks; /mcp templates and errors.
 * [MCP sign-in health: no silent loss of an agent's MCP server](mcp-oauth-grant-health.md) - An agent's OAuth MCP sign-in that can no longer produce a token is marked, reported in Health ahead of and at expiry, shown as Sign in again on the MCP tab, and replaced in turns by a sign_in_required tool.
+* [Published MCP Apps](published-mcp-apps.md) - Publication-scoped external hosts and connected widgets in Applications and Work Chat.
 * [MCP Apps host: showing connected servers' views](mcp-apps-host.md) - Interactive views from connected MCP servers under their tool call in the console and as a picture in Slack; sandbox, confirmation and owner rules.
 * [Inbound Form Mode Elicitation](mcp-form-elicitation.md) - Answering an attached MCP server's form mode elicitation through ask_user, and the trust rules that shape it.
 * [Integrations](integrations.md) - Integration specs index.
@@ -32,6 +35,7 @@
 * [FCP (Free Communication Protocol) channel](fcp-channel.md) - FCP inbound channel.
 * [Channels](channels.md) - One channel implementation for the Framework, serve and the server: definitions, platform drivers and one channel host in core.
 * [Channelkit Migration](channelkit-migration.md) - Preserve the channel host, move Slack wire operations to Channelkit, qualify gaps upstream, and add providers after Slack parity.
+* [Discord Channels](discord.md) - Bot mentions through Channelkit, with Gateway ownership, scoped credentials and shared output recovery.
 * [Messaging Integrations](messaging-integrations.md) - Messaging integrations.
 * [Explicit Communication](explicit-communication.md) - Agent setting where assistant text is private notes and the agent talks only through send_message and no_reply; partly built.
 * [Slack Bot Integration](slack-integration.md) - Slack channel: per-agent Slack app, webhook flow, session routing, delivery, security review.

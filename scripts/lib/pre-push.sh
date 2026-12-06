@@ -49,9 +49,10 @@ echo ""
 echo "1/33 Rust formatting"
 if [ "$RUST_CHANGED" != "1" ]; then
   skip "no Rust changes"
-elif cargo fmt --check 2>/dev/null; then
+elif FMT_OUTPUT="$(cargo fmt --check 2>&1)"; then
   pass "cargo fmt"
 else
+  [ -n "$FMT_OUTPUT" ] && printf '%s\n' "$FMT_OUTPUT" | sed 's/^/   /'
   fail "cargo fmt — run: cargo fmt"
 fi
 
@@ -59,9 +60,10 @@ fi
 echo "2/33 Rust linting"
 if [ "$RUST_CHANGED" != "1" ]; then
   skip "no Rust changes"
-elif cargo clippy --all-targets --all-features -- -D warnings 2>/dev/null; then
+elif CLIPPY_OUTPUT="$(cargo clippy --all-targets --all-features -- -D warnings 2>&1)"; then
   pass "clippy"
 else
+  [ -n "$CLIPPY_OUTPUT" ] && printf '%s\n' "$CLIPPY_OUTPUT" | sed 's/^/   /'
   fail "clippy — run: cargo clippy --fix --allow-dirty"
 fi
 
@@ -69,9 +71,10 @@ fi
 echo "3/33 Cargo.lock freshness"
 if [ "$CARGO_GRAPH_CHANGED" != "1" ]; then
   skip "Cargo dependency graph unchanged"
-elif cargo fetch --locked 2>/dev/null; then
+elif LOCK_OUTPUT="$(cargo fetch --locked 2>&1)"; then
   pass "Cargo.lock up to date"
 else
+  [ -n "$LOCK_OUTPUT" ] && printf '%s\n' "$LOCK_OUTPUT" | sed 's/^/   /'
   fail "Cargo.lock outdated — run: cargo fetch"
 fi
 
@@ -98,9 +101,10 @@ elif [ "$UI_DEPS_STALE" = "1" ]; then
   printf '%s\n' "$UI_DEPS_DRIFT" | sed 's/^/   /'
   fail "UI format — stale node_modules; run: cd apps/ui && pnpm install"
 else
-  if (cd "$PROJECT_ROOT/apps/ui" && pnpm run format:check 2>/dev/null); then
+  if UI_FMT_OUTPUT="$(cd "$PROJECT_ROOT/apps/ui" && pnpm run format:check 2>&1)"; then
     pass "UI format"
   else
+    [ -n "$UI_FMT_OUTPUT" ] && printf '%s\n' "$UI_FMT_OUTPUT" | sed 's/^/   /'
     fail "UI format — run: cd apps/ui && pnpm run format"
   fi
 fi
@@ -114,9 +118,10 @@ elif [ ! -d "$PROJECT_ROOT/apps/ui/node_modules" ]; then
 elif [ "$UI_DEPS_STALE" = "1" ]; then
   fail "UI lint — stale node_modules; run: cd apps/ui && pnpm install"
 else
-  if (cd "$PROJECT_ROOT/apps/ui" && pnpm run lint 2>/dev/null); then
+  if UI_LINT_OUTPUT="$(cd "$PROJECT_ROOT/apps/ui" && pnpm run lint 2>&1)"; then
     pass "UI lint"
   else
+    [ -n "$UI_LINT_OUTPUT" ] && printf '%s\n' "$UI_LINT_OUTPUT" | sed 's/^/   /'
     fail "UI lint — run: cd apps/ui && pnpm run lint -- --fix"
   fi
 fi
@@ -394,6 +399,14 @@ if SESSION_EVENTS_PORT_OUTPUT="$(
 else
   printf '%s\n' "$SESSION_EVENTS_PORT_OUTPUT" | sed 's/^/   /'
   fail "session events port guard failed"
+fi
+if HTTP_TIMEOUTS_OUTPUT="$(
+  bash "$PROJECT_ROOT/scripts/lib/check-http-client-timeouts.sh" 2>&1
+)"; then
+  pass "$HTTP_TIMEOUTS_OUTPUT"
+else
+  printf '%s\n' "$HTTP_TIMEOUTS_OUTPUT" | sed 's/^/   /'
+  fail "HTTP client timeout guard failed"
 fi
 if AGENTD_CP_CALLS_OUTPUT="$(
   bash "$PROJECT_ROOT/scripts/lib/check-agentd-control-plane-calls.sh" 2>&1

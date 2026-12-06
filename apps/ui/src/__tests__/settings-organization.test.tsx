@@ -118,7 +118,7 @@ jest.mock("@/components/models/model-picker", () => ({
   ),
 }));
 
-jest.mock("@/components/harness/harness-select", () => ({
+jest.mock("@/components/harnesses/harness-select", () => ({
   HarnessSelect: ({
     value,
     onValueChange,

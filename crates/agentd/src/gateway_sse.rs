@@ -107,6 +107,10 @@ async fn connect(
     query: &str,
 ) -> Result<reqwest::Response, ApiError> {
     let deadline = tokio::time::Instant::now() + CONNECT_WAIT;
+    // A returning owner may be briefly gated before its first catch-up check.
+    // Let it open before moving an SSE watcher to a fallback member; otherwise
+    // live deltas can follow the owner after it recovers and miss that watcher.
+    let owner_grace = tokio::time::Instant::now() + Duration::from_secs(1);
     let mut rounds = 0u32;
     while rounds < 4 || tokio::time::Instant::now() < deadline {
         rounds += 1;
@@ -114,14 +118,15 @@ async fn connect(
         let seeds = gateway.nodes(shard)?;
         let view = gateway
             .views
-            .view(&gateway.http, shard, &seeds, false)
+            .view_shard(&gateway.http, shard, &seeds, false)
             .await
             .ok_or((
                 StatusCode::SERVICE_UNAVAILABLE,
                 format!("shard {shard} answers no view"),
             ))?;
         let mut again = false;
-        for (_, addr) in view.rank(session) {
+        let mut wait_for_owner = false;
+        for (rank, (_, addr)) in view.rank(session).into_iter().enumerate() {
             let mut url = format!(
                 "http://{addr}/shard/sessions/{session}/sse?view={}",
                 view.generation
@@ -157,16 +162,29 @@ async fn connect(
                 }
                 // A member catching up, or one that has not seen the
                 // session yet (`catchup::guard`): the next one streams it.
+                StatusCode::MISDIRECTED_REQUEST
+                    if rank == 0 && tokio::time::Instant::now() < owner_grace =>
+                {
+                    wait_for_owner = true;
+                    break;
+                }
                 StatusCode::MISDIRECTED_REQUEST => continue,
                 status => {
-                    let text = reply.text().await.unwrap_or_default();
+                    let text = everruns_contracts::http_body::error_text(reply).await;
                     return Err((status, text));
                 }
             }
         }
+        if wait_for_owner {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        }
         if !again {
             // Nobody answered: read the view again before the next round.
-            gateway.views.view(&gateway.http, shard, &seeds, true).await;
+            gateway
+                .views
+                .view_shard(&gateway.http, shard, &seeds, true)
+                .await;
         }
         // A redirect retries at once for the first few rounds; past those,
         // the stream node is still applying the session, so pause.

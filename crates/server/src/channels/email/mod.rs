@@ -2,6 +2,7 @@
 //! authorize triage, never a send or the agent's other channel credentials.
 pub mod compose;
 pub mod connector;
+mod decisions;
 pub mod driver;
 pub mod outbox;
 pub mod provider;

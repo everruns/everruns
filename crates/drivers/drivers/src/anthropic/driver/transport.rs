@@ -83,7 +83,7 @@ impl AnthropicChatDriver {
                     }
                     if !beta_features.is_empty() {
                         let beta = beta_features.join(",");
-                        let mut logged = beta_logged.lock().unwrap();
+                        let mut logged = crate::anthropic::lock_unpoisoned(&beta_logged);
                         if !*logged {
                             tracing::info!(beta = %beta, "AnthropicDriver: enabling anthropic-beta features");
                             *logged = true;
@@ -95,7 +95,7 @@ impl AnthropicChatDriver {
                     // Snapshot the (possibly fallback-mutated) request as JSON
                     // while holding the lock, then release it before awaiting the
                     // send so the guard never crosses an `.await` point.
-                    let full_body = serde_json::to_vec(&*request.lock().unwrap())
+                    let full_body = serde_json::to_vec(&*crate::anthropic::lock_unpoisoned(&request))
                         .map_err(|e| SendOutcome::Fatal(AgentLoopError::llm(format!(
                             "Failed to serialize Anthropic request: {e}"
                         ))))?;
@@ -104,7 +104,7 @@ impl AnthropicChatDriver {
                     driver_headers.extend(resolved.headers.clone());
                     let mut headers = driver_helpers::merge_request_headers(driver_headers, extra_headers);
                     let (body, threaded) = {
-                        let mut exchange = thread.lock().unwrap();
+                        let mut exchange = crate::anthropic::lock_unpoisoned(thread);
                         if exchange.enabled() {
                             message_threads::add_beta(&mut headers);
                             let full = serde_json::from_slice(&full_body).map_err(|e|
@@ -126,7 +126,7 @@ impl AnthropicChatDriver {
                             .await.map_err(SendOutcome::Fatal)?;
                         headers = driver_helpers::merge_request_headers(headers, &resolved.headers);
                         headers = driver_helpers::merge_request_headers(headers, extra_headers);
-                        if thread.lock().unwrap().enabled() {
+                        if crate::anthropic::lock_unpoisoned(thread).enabled() {
                             message_threads::add_beta(&mut headers);
                         }
                         resolved
@@ -160,7 +160,7 @@ impl AnthropicChatDriver {
                             None
                         };
 
-                        let error_text = response.text().await.unwrap_or_default();
+                        let error_text = everruns_contracts::http_body::error_text(response).await;
 
                         // Don't retry a request-too-large error (not transient).
                         if is_anthropic_request_too_large(status, &error_text) {
@@ -182,7 +182,7 @@ impl AnthropicChatDriver {
                             .map(|info| info.recommended_wait(&self.retry_config, attempts))
                             .unwrap_or_else(|| self.retry_config.calculate_backoff(attempts));
 
-                        *last_error.lock().unwrap() = Some(error_text);
+                        *crate::anthropic::lock_unpoisoned(&last_error) = Some(error_text);
                         return RetryDecision::Retry {
                             wait,
                             rate_limit_info,
@@ -190,9 +190,11 @@ impl AnthropicChatDriver {
                     }
 
                     // Non-retryable error or max retries exceeded
-                    let error_text = response.text().await.unwrap_or_default();
+                    let error_text = everruns_contracts::http_body::error_text(response).await;
                     let error_msg = format!("Anthropic API error ({}): {}", status, error_text);
-                    if thread.lock().unwrap().recover(status.as_u16(), &error_text) {
+                    if crate::anthropic::lock_unpoisoned(thread)
+                        .recover(status.as_u16(), &error_text)
+                    {
                         return RetryDecision::RetryNow;
                     }
 
@@ -202,7 +204,8 @@ impl AnthropicChatDriver {
                     // `RetryNow` so it re-sends without counting an attempt or
                     // sleeping, matching the original `continue`.
                     {
-                        let mut fallback_attempted = max_tokens_fallback_attempted.lock().unwrap();
+                        let mut fallback_attempted =
+                            crate::anthropic::lock_unpoisoned(&max_tokens_fallback_attempted);
                         if status == reqwest::StatusCode::BAD_REQUEST
                             && !*fallback_attempted
                             && max_tokens_from_profile
@@ -210,7 +213,7 @@ impl AnthropicChatDriver {
                                 || error_text.contains("maximum output tokens"))
                         {
                             const FALLBACK_MAX_TOKENS: u32 = 16_384;
-                            let mut req = request.lock().unwrap();
+                            let mut req = crate::anthropic::lock_unpoisoned(&request);
                             tracing::warn!(
                                 attempted = req.max_tokens,
                                 fallback = FALLBACK_MAX_TOKENS,
@@ -261,7 +264,9 @@ impl AnthropicChatDriver {
                             "{} (after {} retries, last error: {})",
                             error_msg,
                             attempts,
-                            last_error.lock().unwrap().take().unwrap_or_default()
+                            crate::anthropic::lock_unpoisoned(&last_error)
+                                .take()
+                                .unwrap_or_default()
                         )
                     } else {
                         error_msg

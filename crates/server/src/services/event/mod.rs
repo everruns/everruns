@@ -51,6 +51,7 @@ mod deleted_session;
 mod feed;
 mod human_wait;
 mod listener_dispatch;
+mod request_parts;
 mod tool_images;
 use deleted_session::{session_gone, single_session};
 pub use feed::EventFeed;
@@ -58,6 +59,14 @@ use listener_dispatch::ListenerDispatch;
 pub use listener_dispatch::wait_for_queued_listeners;
 
 const AGENT_METADATA_CACHE_MAX_CAPACITY: u64 = 10_000;
+
+/// Stored event data one page of a paging reader holds at most (always at
+/// least one row). Stored JSONB can be compressed, so memory after decoding
+/// is a small multiple of this.
+pub const EVENT_PAGE_MAX_BYTES: i64 = 4 * 1024 * 1024;
+
+/// Rows of one [`EventService::forward_page`].
+const FORWARD_PAGE_ROWS: i32 = 500;
 const AGENT_METADATA_CACHE_TTL: Duration = Duration::from_secs(30 * 60); // 30 minutes
 
 #[derive(Clone)]
@@ -272,12 +281,13 @@ impl EventService {
         }
         self.prepare_request(&mut request).await?;
         self.attach_human_waits(&mut request, &[]).await?;
+        let (row, full) = Self::create_row_keeping_prompt(request)?;
         let row = self
             .db
-            .create_event_if_last(Self::create_row(request)?, expected_last_sequence)
+            .create_event_if_last(row, expected_last_sequence)
             .await?;
         let event = Self::row_to_event(row);
-        self.publish_after_commit(vec![event.clone()]).await;
+        self.publish_after_commit(vec![(event.clone(), full)]).await;
         Ok(event)
     }
 
@@ -289,15 +299,7 @@ impl EventService {
     ) -> Result<Event> {
         self.prepare_request(&mut request).await?;
         self.attach_human_waits(&mut request, &[]).await?;
-        let create_row = CreateEventRow {
-            session_id: request.session_id,
-            event_type: request.event_type,
-            ts: request.ts,
-            context: serde_json::to_value(&request.context)?,
-            data: serde_json::to_value(&request.data)?,
-            metadata: request.metadata,
-            tags: request.tags,
-        };
+        let (create_row, full) = Self::create_row_keeping_prompt(request)?;
         let session_id = create_row.session_id;
         let (row, inserted) = self
             .db
@@ -310,7 +312,9 @@ impl EventService {
             let service = self.clone();
             let published = event.clone();
             crate::storage::transaction::after_commit_detached(async move {
-                service.publish_durable(&published).await;
+                service
+                    .publish_durable_with(&published, full, ListenerWait::Wait)
+                    .await;
             })
             .await;
         }
@@ -330,6 +334,7 @@ impl EventService {
         self.attach_service_mcp_provenance(request).await?;
         Self::validate_event_type_consistency(request)?;
         self.offload_tool_images(request).await;
+        self.store_request_parts(request).await;
         for listener in self.listeners.iter() {
             if let Ok(Some(carrier)) =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -659,26 +664,15 @@ impl EventService {
     /// Emit a durable event (store in PG + publish to EventDelivery).
     async fn emit_durable(&self, request: EventRequest) -> Result<Event> {
         let session_id = request.session_id;
+        let (row, full) = Self::create_row_keeping_prompt(request)?;
         let row = self
             .db
-            .create_event(Self::create_row(request)?)
+            .create_event(row)
             .await
             .map_err(|error| session_gone(error, Some(session_id)))?;
         let event = Self::row_to_event(row);
-        self.publish_after_commit(vec![event.clone()]).await;
+        self.publish_after_commit(vec![(event.clone(), full)]).await;
         Ok(event)
-    }
-
-    fn create_row(request: EventRequest) -> Result<CreateEventRow> {
-        Ok(CreateEventRow {
-            session_id: request.session_id,
-            event_type: request.event_type,
-            ts: request.ts,
-            context: serde_json::to_value(&request.context)?,
-            data: serde_json::to_value(&request.data)?,
-            metadata: request.metadata,
-            tags: request.tags,
-        })
     }
 
     /// Store a run of durable events in one insert, then publish and notify
@@ -688,10 +682,12 @@ impl EventService {
         requests: Vec<EventRequest>,
         fence: Option<ActorAppendFence<'_>>,
     ) -> Result<Vec<Event>> {
-        let rows = requests
+        let (rows, fulls): (Vec<_>, Vec<_>) = requests
             .into_iter()
-            .map(Self::create_row)
-            .collect::<Result<Vec<_>>>()?;
+            .map(Self::create_row_keeping_prompt)
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .unzip();
         let session_id = single_session(&rows);
         let stored = match fence {
             Some(ActorAppendFence {
@@ -712,8 +708,11 @@ impl EventService {
         }
         .map_err(|error| session_gone(error, session_id))?;
         let events: Vec<Event> = stored.into_iter().map(Self::row_to_event).collect();
-        self.publish_after_commit_with(events.clone(), listener_wait(fence))
-            .await;
+        self.publish_after_commit_with(
+            events.iter().cloned().zip(fulls).collect(),
+            listener_wait(fence),
+        )
+        .await;
         Ok(events)
     }
 
@@ -722,27 +721,35 @@ impl EventService {
     /// back (`storage::transaction`). Outside one, right away. Once stored, an
     /// event is published even if the caller is dropped meanwhile (a worker
     /// killed mid-RPC); see `after_commit_detached`.
-    async fn publish_after_commit(&self, events: Vec<Event>) {
+    async fn publish_after_commit(&self, events: Vec<(Event, Option<EventData>)>) {
         self.publish_after_commit_with(events, ListenerWait::Wait)
             .await;
     }
 
-    async fn publish_after_commit_with(&self, events: Vec<Event>, wait: ListenerWait) {
+    async fn publish_after_commit_with(
+        &self,
+        events: Vec<(Event, Option<EventData>)>,
+        wait: ListenerWait,
+    ) {
         let service = self.clone();
         crate::storage::transaction::after_commit_detached(async move {
-            for event in &events {
-                service.publish_durable_with(event, wait).await;
+            for (event, full) in events {
+                service.publish_durable_with(&event, full, wait).await;
             }
         })
         .await;
     }
 
-    /// Deliver a persisted event to SSE subscribers and listeners.
-    async fn publish_durable(&self, event: &Event) {
-        self.publish_durable_with(event, ListenerWait::Wait).await;
-    }
-
-    async fn publish_durable_with(&self, event: &Event, wait: ListenerWait) {
+    /// Deliver a persisted event to SSE subscribers and listeners. `full`
+    /// is the event's data as emitted when the stored row leaves part of it
+    /// out (a model call's prompt): the in-process listeners get that, the
+    /// subscribers the stored form.
+    async fn publish_durable_with(
+        &self,
+        event: &Event,
+        full: Option<EventData>,
+        wait: ListenerWait,
+    ) {
         // Publish to EventDelivery for SSE subscribers
         if let Err(e) = self.event_delivery.publish(event).await {
             tracing::warn!(
@@ -755,7 +762,14 @@ impl EventService {
         // In-process listeners after persisting; queueing keeps the
         // session's order even when the caller does not wait. The feed reads
         // the committed row itself.
-        self.notify(event, wait).await;
+        match full {
+            Some(data) => {
+                let mut with_prompt = event.clone();
+                with_prompt.data = data;
+                self.notify(&with_prompt, wait).await;
+            }
+            None => self.notify(event, wait).await,
+        }
         self.wake_feed(event);
     }
 
@@ -813,6 +827,31 @@ impl EventService {
             .collect())
     }
 
+    /// One forward page after a sequence or event id, bounded by rows and
+    /// by [`EVENT_PAGE_MAX_BYTES`]: the events, the sequence to continue
+    /// after, and whether more follow. For readers that stream a session
+    /// (SSE replay and catch-up) instead of answering one request.
+    pub async fn forward_page(
+        &self,
+        session_id: Uuid,
+        after_sequence: Option<i32>,
+        after_id: Option<Uuid>,
+        filter_types: &[String],
+        exclude_types: &[String],
+    ) -> Result<(Vec<Event>, Option<i32>, bool)> {
+        self.list_advanced_page(&ListEventsParams {
+            session_id: SessionId::from_uuid(session_id),
+            // An id cursor wins, as in `list`.
+            since_id: after_id.map(EventId::from_uuid),
+            after_sequence: after_id.is_none().then_some(after_sequence).flatten(),
+            filter_types: filter_types.to_vec(),
+            exclude_types: exclude_types.to_vec(),
+            limit: Some(FORWARD_PAGE_ROWS),
+            ..ListEventsParams::default()
+        })
+        .await
+    }
+
     /// Advanced event listing for debugging.
     ///
     /// Filters out unsupported events. Order follows `params.order_desc`
@@ -825,6 +864,27 @@ impl EventService {
             .map(Self::row_to_event)
             .filter(|e| !e.is_unsupported())
             .collect())
+    }
+
+    /// A forward cursor must advance across private and unsupported events.
+    /// Compute it from stored rows before public projection drops any of them.
+    pub async fn list_advanced_page(
+        &self,
+        params: &ListEventsParams,
+    ) -> Result<(Vec<Event>, Option<i32>, bool)> {
+        // Pages are also cut by stored bytes, so a caller holds one bounded
+        // page however large the session's rows are; `has_more` says so.
+        let (rows, has_more) = self
+            .db
+            .list_events_advanced_page(params, EVENT_PAGE_MAX_BYTES)
+            .await?;
+        let next_sequence = rows.last().map(|row| row.sequence);
+        let events = rows
+            .into_iter()
+            .map(Self::row_to_event)
+            .filter(|e| !e.is_unsupported())
+            .collect();
+        Ok((events, next_sequence, has_more))
     }
 
     /// Per-type event count summary (for debug snapshot tooling).
@@ -991,6 +1051,7 @@ mod tests {
 
     fn test_session_input(agent_id: AgentId) -> CreateSessionRow {
         CreateSessionRow {
+            helper_model_binding: None,
             mcp_creator: None,
             playground_user_id: None,
             source: crate::domains::sessions::record::SessionSource::Api,

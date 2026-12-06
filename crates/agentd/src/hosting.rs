@@ -88,9 +88,6 @@ struct Inner {
     hints: parking_lot::Mutex<HashMap<SessionId, Weak<tokio::sync::Notify>>>,
     /// Per session, the hand-off flag of the epoch running here.
     hand_offs: parking_lot::Mutex<HashMap<SessionId, Weak<AtomicBool>>>,
-    /// Per session, the fence of the epoch running here, for workspace
-    /// commits.
-    epochs: parking_lot::Mutex<HashMap<SessionId, u64>>,
     /// Per session, the renew poke of the epoch running here.
     pokes: parking_lot::Mutex<HashMap<SessionId, Weak<actors::Poke>>>,
     /// Managed sandboxes of the sessions that run here (`sandbox.rs`).
@@ -169,7 +166,6 @@ impl RaftHosting {
                 fences: Default::default(),
                 hints: Default::default(),
                 hand_offs: Default::default(),
-                epochs: Default::default(),
                 pokes: Default::default(),
                 sandboxes: Default::default(),
                 detached: Default::default(),
@@ -214,7 +210,6 @@ impl RaftHosting {
     /// it from its mirror).
     pub fn forget(&self, session: SessionId) {
         self.inner.fences.lock().remove(&session);
-        self.inner.epochs.lock().remove(&session);
     }
 
     /// Forget hints and flags nobody holds any more.
@@ -241,6 +236,14 @@ impl RaftHosting {
 }
 
 impl Inner {
+    /// The object store, on a shard node or an executor.
+    fn store(&self) -> Result<crate::store::Store> {
+        match &self.source {
+            Source::Node(_) => Ok(self.node()?.shared.store.clone()),
+            Source::Remote(remote) => Ok(remote.shared.store.clone()),
+        }
+    }
+
     fn node(&self) -> Result<Arc<Node>> {
         match &self.source {
             Source::Node(node) => node
@@ -463,10 +466,11 @@ impl SessionHosting for RaftHosting {
         crate::store::outage()
     }
 
-    async fn prepare_activation(
+    async fn prepare_activation_for_epoch(
         &self,
         _engine: &everruns::Engine,
         session: SessionId,
+        fence: u64,
         _environment: &everruns::Environment,
         backends: HostBackends,
     ) -> Result<HostBackends> {
@@ -492,6 +496,8 @@ impl SessionHosting for RaftHosting {
             .await?;
         let backends = crate::capability_files::attach(backends, &definition);
         let material = self.inner.material.get();
+        let servers = crate::platform::current_servers(material, session, servers);
+        let memory = memory.on_linked(material, session);
         let backends = crate::memory::attach(backends, material, session, &memory);
         // The session's resources and leases (`session_records.rs`).
         let backends = crate::session_records::attach(
@@ -509,9 +515,14 @@ impl SessionHosting for RaftHosting {
             session,
             &definition,
         );
-        let backends = attach_databases(backends, self.databases());
+        let backends = attach_databases(backends, self.databases().for_epoch(session, fence));
         Ok(match self.inner.sandboxes.get() {
-            Some(sandboxes) => sandboxes.attach(session, backends, self.files()),
+            Some(sandboxes) => sandboxes.attach(
+                session,
+                backends,
+                self.files().for_epoch(session, fence),
+                &definition,
+            ),
             None => backends,
         })
     }
@@ -677,7 +688,6 @@ impl SessionHosting for RaftHosting {
             .hand_offs
             .lock()
             .insert(session, Arc::downgrade(&hand_off));
-        self.inner.epochs.lock().insert(session, fence);
         let poke = Arc::new(actors::Poke::new(seen));
         self.inner
             .pokes
@@ -843,30 +853,6 @@ impl Pipe {
     }
 }
 
-/// Whether an append may go in the background: a lifecycle event no reader
-/// of the authority depends on before the next waited write, and one the
-/// reducer stores unchanged.
-fn background(request: &EventRequest) -> bool {
-    use everruns_core::events::EventData;
-    let annotated = request
-        .metadata
-        .as_ref()
-        .and_then(Value::as_object)
-        .is_some_and(|m| m.contains_key("everruns.human_waits"));
-    !annotated
-        && matches!(
-            request.data,
-            EventData::SessionActivated(_)
-                | EventData::SessionIdled(_)
-                | EventData::ReasonStarted(_)
-                | EventData::ReasonCompleted(_)
-                | EventData::OutputMessageStarted(_)
-                | EventData::OutputMessageCompleted(_)
-                | EventData::LlmGeneration(_)
-                | EventData::CapabilityUsage(_)
-        )
-}
-
 struct StoredView {
     from: i32,
     to: i32,
@@ -906,7 +892,8 @@ impl Ports {
     }
 
     /// Propose `command` after this epoch's earlier writes (read-only
-    /// ports: directly), and wait for its reply.
+    /// ports: directly), and wait for its reply. A failed write pipe still
+    /// allows lease cleanup, so a background append cannot strand its epoch.
     async fn order(&self, command: Command) -> Result<Response> {
         let Some(epoch) = self.epoch.as_deref() else {
             return self.inner.propose(self.session, command).await;
@@ -915,6 +902,15 @@ impl Ports {
         {
             let _order = epoch.pipe.order.lock().await;
             if let Some(reason) = epoch.pipe.failure() {
+                // The pipe already rejected all later writes. Lease-ending
+                // commands must still reach Raft to free or forgive the
+                // epoch; they do not depend on the failed append's sequence.
+                if matches!(
+                    &command,
+                    Command::Release { .. } | Command::Progress { forgive: true, .. }
+                ) {
+                    return self.inner.propose(self.session, command).await;
+                }
                 return Err(AgentLoopError::store(reason));
             }
             let append = matches!(command, Command::Append { .. });
@@ -1037,12 +1033,17 @@ impl Ports {
                 detail: format!("ephemeral event {} is sink-only", request.event_type),
             });
         }
-        let epoch = self.epoch().map_err(|e| backend(e.to_string()))?;
-        let fence = epoch.fence;
+        // A dream's metadata needs no epoch (decision: `authority::NO_EPOCH`).
+        let epoch = (!request.is_dreaming_metadata()).then(|| self.epoch());
+        let epoch = epoch.transpose().map_err(|e| backend(e.to_string()))?;
+        // A model call's prompt goes to the object store by part, before
+        // the event that names it, so neither the log nor this executor's
+        // copy of the event carries it (`prompt_parts.rs`).
         let mut request = request;
-        elide_prompt(&mut request);
+        let store = self.inner.store().map_err(|e| backend(e.to_string()))?;
+        crate::prompt_parts::detach(&store, self.session, &mut request).await;
         let started = std::time::Instant::now();
-        if expected.is_none() && background(&request) {
+        if let Some(epoch) = epoch.filter(|_| expected.is_none() && ports::background(&request)) {
             let event = self
                 .append_in_background(epoch, request)
                 .await
@@ -1053,7 +1054,7 @@ impl Ports {
         let response = self
             .order(Command::Append {
                 session: self.session,
-                fence,
+                fence: epoch.map_or(crate::authority::NO_EPOCH, |e| e.fence),
                 event_id: EventId::new(),
                 request,
                 expected,
@@ -1066,7 +1067,7 @@ impl Ports {
             Response::Value { value } => {
                 let event: Event =
                     serde_json::from_value(value).map_err(|e| backend(e.to_string()))?;
-                epoch.pipe.state.lock().next = event.sequence.map(|seq| seq + 1);
+                epoch.inspect(|e| e.pipe.state.lock().next = event.sequence.map(|s| s + 1));
                 self.appended(&event, Some(started));
                 Ok(event)
             }
@@ -1242,21 +1243,9 @@ impl Ports {
     }
 }
 
-/// Drop the copy of the prompt an `llm.generation` event carries.
-///
-/// Decision: Everruns records each model call with the whole prompt it sent
-/// (`messages`, and the provider's `request_body` when captured). That prompt
-/// is the session's own history up to the call, so storing it again makes a
-/// session's log grow with the square of its length: in the llmsim mix these
-/// copies were two thirds of all bytes in memory, in the Raft log and in the
-/// object store. Nothing replays from them (resume folds the turn events),
-/// so the shard keeps the call's output, tools and metadata and drops the copy.
-pub fn elide_prompt(request: &mut EventRequest) {
-    if let everruns_core::events::EventData::LlmGeneration(data) = &mut request.data {
-        data.messages = Vec::new();
-        data.request_body = None;
-    }
-}
+#[cfg(test)]
+#[path = "hosting_pipe_tests.rs"]
+mod pipe_tests;
 
 /// A page of `events` (in sequence order, gaps allowed) with the snapshot
 /// semantics `EventReader` requires; `current_high` is the log's end.
@@ -1411,6 +1400,7 @@ impl SessionEpoch for Ports {
                 .peek(self.session, |s| SessionMemory::of(&s.platform))
         {
             let material = self.inner.material.get();
+            let memory = memory.on_linked(material, self.session);
             backends = crate::memory::attach(backends, material, self.session, &memory);
         }
         backends

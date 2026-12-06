@@ -47,6 +47,10 @@ on:
       - 'scripts/docker-release-source.py'
       - 'scripts/test-docker-release-source.sh'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -59,6 +63,7 @@ jobs:
   resolve-source:
     name: Resolve Docker Source
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       ref: ${{ steps.source.outputs.ref }}
       sha: ${{ steps.source.outputs.sha }}
@@ -96,7 +101,7 @@ jobs:
     needs: resolve-source
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
-    timeout-minutes: 90
+    timeout-minutes: 120
     # Same image as docker/Dockerfile.unified's builder, which Dependabot bumps;
     # scripts/test-docker-release-source.sh fails when the two drift apart.
     container:
@@ -151,6 +156,12 @@ jobs:
           esac
           args=(-p "$pkg")
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
+          # everruns-server release codegen + thin-LTO peaks above 16 GiB RAM at
+          # 4 parallel jobserver slots on ubuntu-latest (SIGKILL). Cap to 2 jobs
+          # so peak RSS stays within runner memory.
+          if [ "$pkg" = everruns-server ]; then
+            args+=(-j 2)
+          fi
           cargo build --locked --release "${args[@]}"
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
@@ -173,6 +184,7 @@ jobs:
     name: Build Rust Images
     needs: [resolve-source, build-binaries]
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -313,6 +325,7 @@ jobs:
     needs: [resolve-source, build-binaries]
     if: needs.resolve-source.outputs.is_release == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -380,6 +393,7 @@ jobs:
     needs: [resolve-source, upload-release-binaries]
     if: needs.resolve-source.outputs.is_latest == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -404,6 +418,7 @@ jobs:
     name: Build UI Image
     needs: resolve-source
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
     permissions:
       contents: read
@@ -459,6 +474,7 @@ jobs:
     name: Build Applications Image
     needs: resolve-source
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
     permissions:
       contents: read

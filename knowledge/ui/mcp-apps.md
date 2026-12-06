@@ -153,3 +153,10 @@ browser's preview environment.
 - [Transport cursor and lifecycle tests](../../apps/ui/src/components/mcp-app/__tests__/transport.test.ts)
 
 [Entity cards](mcp-cards.md) share this transport and authorization contract.
+
+## Publication-scoped MCP Apps
+
+Published Applications and Work Chat also expose a focused MCP App with their
+existing audience and consumer session checks. Their chats host connected widgets
+through the shared sandbox renderer. The [Published MCP Apps contract](../integrations/published-mcp-apps.md)
+owns transport, identity, presentation and qualification rules.

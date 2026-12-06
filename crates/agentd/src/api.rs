@@ -57,7 +57,14 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/allowances", get(allowances))
         .route("/shard/slots/{slot}/handoff", post(handoff_slot))
         .route("/shard/sessions/{session}", get(session))
-        .route("/shard/sessions/{session}/events", get(events))
+        .route(
+            "/shard/sessions/{session}/events",
+            get(crate::event_pages::events),
+        )
+        .route(
+            "/shard/sessions/{session}/events/page",
+            get(crate::event_pages::page),
+        )
         .route("/shard/sessions/{session}/agent", get(agent))
         .route("/shard/sessions/{session}/image", get(image))
         .route("/shard/sessions/{session}/stream", get(stream))
@@ -168,10 +175,7 @@ async fn usage(State(node): State<Arc<Node>>) -> Json<NodeUsage> {
 
 /// The cgroup v2 memory limit (`memory.max`); 0 for `max` or outside one.
 fn memory_limit_bytes() -> u64 {
-    std::fs::read_to_string("/sys/fs/cgroup/memory.max")
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0)
+    crate::memwatch::working().1
 }
 
 /// CPU used since the reading before, and the cgroup v2 limit
@@ -778,7 +782,7 @@ async fn remove_member(
     Ok(Json(serde_json::json!({ "members": node.members() })))
 }
 
-fn parse(session: &str) -> Result<SessionId, (StatusCode, String)> {
+pub(crate) fn parse(session: &str) -> Result<SessionId, (StatusCode, String)> {
     SessionId::parse(session).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
 
@@ -953,25 +957,6 @@ async fn agent(
 pub struct After {
     #[serde(default)]
     pub after: i32,
-}
-
-async fn events(
-    State(node): State<Arc<Node>>,
-    Path(session): Path<String>,
-    Query(after): Query<After>,
-) -> Result<Json<Lookup<Vec<Event>>>, (StatusCode, String)> {
-    let id = parse(&session)?;
-    match node.shared.read_events(id, after.after.max(0)).await {
-        Some(Ok(mut events)) => {
-            node.shared
-                .resolved(id, &mut events)
-                .await
-                .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
-            Ok(Json(Lookup::Here(events)))
-        }
-        Some(Err(error)) => Err((StatusCode::SERVICE_UNAVAILABLE, error.to_string())),
-        None => Ok(Json(lookup(&node, id, |_| Vec::new()))),
-    }
 }
 
 #[derive(Deserialize)]

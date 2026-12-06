@@ -4,6 +4,7 @@ use native_compaction::try_apply_native_compaction;
 
 #[path = "request_budget.rs"]
 mod request_budget;
+pub(super) use request_budget::check_fixed_input;
 
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -834,6 +835,7 @@ pub(super) async fn apply_reactive_compaction(
             provider: context.provider_type,
             provider_id: context.provider_id,
             model: context.model,
+            source_config: config,
             reason: CompactionReason::RequestTooLarge,
             source_sequence,
             budget: working
@@ -925,12 +927,39 @@ pub(super) async fn apply_reactive_compaction(
                     tool_changes: None,
                 },
             ];
-            let mut summary_config = crate::engine::driver_registry::LlmCallConfig::new(
-                settings
-                    .summarization_model
-                    .clone()
-                    .unwrap_or_else(|| context.summarization_model_fallback.to_string()),
-            );
+            let summary_model = settings
+                .summarization_model
+                .clone()
+                .unwrap_or_else(|| context.summarization_model_fallback.to_string());
+            let mut summary_config = context.chat_driver.history_summary_config(
+                &crate::engine::ProviderEndpoint::default(),
+                config,
+                &summary_model,
+            )?;
+            // Keep only attribution identifiers; the summary policy deliberately
+            // starts a separate request without arbitrary caller metadata.
+            for key in [
+                "session_id",
+                "turn_id",
+                "agent_id",
+                "org_id",
+                "exec_id",
+                "eval_run_id",
+                "eval_case_id",
+                "eval_trial",
+                "eval_binary",
+                "github_run_id",
+                "github_run_attempt",
+            ] {
+                if let Some(value) = config.metadata.get(key) {
+                    summary_config
+                        .metadata
+                        .insert(key.to_owned(), value.clone());
+                }
+            }
+            summary_config
+                .metadata
+                .insert("purpose".into(), "compaction_summary".into());
             // Match portable continuity: internal summaries must also work on
             // models that do not accept a temperature override.
             summary_config.max_tokens = Some(2000);

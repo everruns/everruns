@@ -178,9 +178,9 @@ impl BashHookDispatcher for BashkitShellHookDispatcher {
                 let cap = opts.max_output_bytes;
                 if stdout.len() + stderr.len() > cap {
                     let stdout_budget = cap.min(stdout.len());
-                    truncate_at_char_boundary(&mut stdout, stdout_budget);
+                    stdout.truncate(stdout.floor_char_boundary(stdout_budget));
                     let stderr_budget = cap.saturating_sub(stdout.len());
-                    truncate_at_char_boundary(&mut stderr, stderr_budget);
+                    stderr.truncate(stderr.floor_char_boundary(stderr_budget));
                     return Err(format!(
                         "hook output exceeded {} bytes (stdout={}, stderr={})",
                         cap,
@@ -201,16 +201,6 @@ impl BashHookDispatcher for BashkitShellHookDispatcher {
             }
         }
     }
-}
-
-fn truncate_at_char_boundary(s: &mut String, mut end: usize) {
-    if end >= s.len() {
-        return;
-    }
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s.truncate(end);
 }
 
 // ============================================================================

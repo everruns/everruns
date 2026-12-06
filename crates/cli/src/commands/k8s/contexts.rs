@@ -158,7 +158,15 @@ fn loopback_api(config: &Value) -> bool {
 
 fn kubeconfig(command: &mut Command) -> Option<Value> {
     let output = command.output().ok().filter(|o| o.status.success())?;
-    serde_yaml::from_slice(&output.stdout).ok()
+    serde_saphyr::from_slice_with_options(
+        &output.stdout,
+        serde_saphyr::options! {
+            strict_booleans: true,
+            merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+            with_snippet: false,
+        },
+    )
+    .ok()
 }
 
 fn identity(config: &Value) -> Option<(&str, &str)> {

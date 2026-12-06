@@ -365,12 +365,17 @@ impl LlmCompactionInfo {
 
 /// Data for llm.generation event
 ///
-/// Emitted after each LLM API call to provide full visibility into
-/// the messages sent to the model and the response received.
+/// Emitted after each LLM API call: what the call did (`output`, `metadata`)
+/// and what it was sent. As emitted, the prompt is inline (`messages`,
+/// `tools`, `request_body`); the store that persists the event moves it to
+/// the session's request store and leaves a [`LlmRequestRef`] in `request`
+/// (see `llm_request.rs`). Events stored before that keep it inline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 pub struct LlmGenerationData {
-    /// Messages sent to the LLM (including system prompt)
+    /// Messages sent to the LLM (including system prompt). Empty once the
+    /// prompt is stored apart (`request` is set then).
+    #[serde(default)]
     pub messages: Vec<RuntimeMessage>,
 
     /// Tools available to the LLM for this generation
@@ -397,6 +402,13 @@ pub struct LlmGenerationData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     pub request_body: Option<Value>,
+
+    /// Where the prompt is kept once it is stored apart from the event: the
+    /// digest, role, size and source message of each message, and the
+    /// digests of the tool list and the provider body. Absent while the
+    /// prompt is inline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<Box<LlmRequestRef>>,
 }
 
 /// Inline media longer than this is replaced in a captured request body.
@@ -483,6 +495,7 @@ impl LlmGenerationData {
 
         Self {
             request_body: None,
+            request: None,
             messages,
             tools,
             output: LlmGenerationOutput { text, tool_calls },
@@ -528,6 +541,7 @@ impl LlmGenerationData {
     ) -> Self {
         Self {
             request_body: None,
+            request: None,
             messages,
             tools,
             output: LlmGenerationOutput { text, tool_calls },
@@ -574,6 +588,7 @@ impl LlmGenerationData {
     ) -> Self {
         Self {
             request_body: None,
+            request: None,
             messages,
             tools,
             output: LlmGenerationOutput { text, tool_calls },
@@ -614,6 +629,7 @@ impl LlmGenerationData {
     ) -> Self {
         Self {
             request_body: None,
+            request: None,
             messages,
             tools,
             output: LlmGenerationOutput {
