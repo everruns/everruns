@@ -168,11 +168,12 @@ pub async fn deliver_range(
     from: i32,
     to: i32,
     types: &[String],
-) -> anyhow::Result<()> {
-    for event in read_range(cp, org_id, session_id, from, to, types).await? {
-        deliver(cp, listeners, org_id, session_id, &event).await?;
+) -> anyhow::Result<Vec<Value>> {
+    let events = read_range(cp, org_id, session_id, from, to, types).await?;
+    for event in &events {
+        deliver(cp, listeners, org_id, session_id, event).await?;
     }
-    Ok(())
+    Ok(events)
 }
 
 /// Hand one tapped event of `org_id` to the listeners that take its type.

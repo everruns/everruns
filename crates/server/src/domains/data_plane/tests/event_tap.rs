@@ -214,6 +214,44 @@ async fn a_warehouse_org_gets_every_event_in_hourly_files() {
     let line: Value = serde_json::from_str(text.trim()).unwrap();
     assert_eq!(line["id"], event["id"]);
 
+    // The pointer has no reachable shard in this test. Export must consume
+    // the range fetched during listener delivery instead of reading it again.
+    let pointer_source = format!("shard-pointer-{}", uuid::Uuid::new_v4().simple());
+    let pointer = FeedBatch {
+        source: pointer_source.clone(),
+        data_plane: "dp-1".into(),
+        incarnation: 1,
+        records: vec![FeedRecord {
+            index: 6,
+            ordinal: 0,
+            org_id: org_public(ORG),
+            at_unix_ms: chrono::Utc::now().timestamp_millis(),
+            labels: Default::default(),
+            record: Record::Events {
+                session_id: session.to_string(),
+                from: 7,
+                to: 8,
+                types: vec!["*".into()],
+            },
+        }],
+    };
+    let mut fetched = feed::WarehouseEvents::default();
+    fetched.fetched.insert((6, 0), vec![event.clone()]);
+    warehouse::export(&cp, &pointer, (0, 0), (6, 0), &mut fetched)
+        .await
+        .unwrap();
+    assert!(fetched.fetched.is_empty());
+    let pointer_key = warehouse::key(&org_public(ORG), &hour, &pointer_source, 1, (6, 0));
+    let gz = store
+        .get(&pointer_key)
+        .await
+        .unwrap()
+        .expect("cached pointer's hour file");
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut text).unwrap();
+    let line: Value = serde_json::from_str(text.trim()).unwrap();
+    assert_eq!(line["id"], event["id"]);
+
     warehouse::set(&cp.db, ORG, false).await.unwrap();
     let policy = event_tap::policy(&cp.db, ORG).await.unwrap();
     assert!(!policy.events.contains(&"*".to_string()), "{policy:?}");

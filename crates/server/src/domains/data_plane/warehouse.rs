@@ -27,7 +27,7 @@ use std::io::Write as _;
 use everruns_contracts::dataplane::{FeedBatch, Record, TenantPolicy};
 use everruns_contracts::typed_id::SessionId;
 
-use super::{ControlPlane, org_internal, org_public};
+use super::{ControlPlane, feed::WarehouseEvents, org_internal, org_public};
 use crate::storage::StorageBackend;
 use crate::storage::blob_store::BlobMetadata;
 
@@ -71,11 +71,12 @@ pub fn key(org: &str, hour: &str, source: &str, incarnation: u64, first: (u64, u
 /// stored before) through `through` (stored now) of every org that has the
 /// export on. A pointer's events (`Record::Events`) are read from the
 /// session's history.
-pub async fn export(
+pub(super) async fn export(
     cp: &ControlPlane,
     batch: &FeedBatch,
     stored: (u64, u32),
     through: (u64, u32),
+    warehouse_events: &mut WarehouseEvents,
 ) -> anyhow::Result<()> {
     let records: Vec<_> = batch
         .records
@@ -116,7 +117,15 @@ pub async fn export(
             Record::Event { event, .. } => vec![event.clone()],
             Record::Events {
                 from, to, types, ..
-            } => super::event_tap::read_range(cp, org_id, session_id, *from, *to, types).await?,
+            } => match warehouse_events
+                .fetched
+                .remove(&(record.index, record.ordinal))
+            {
+                Some(events) => events,
+                None => {
+                    super::event_tap::read_range(cp, org_id, session_id, *from, *to, types).await?
+                }
+            },
             _ => Vec::new(),
         };
         for event in &events {

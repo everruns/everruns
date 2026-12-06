@@ -1959,7 +1959,12 @@ opt-in per org (`everruns-dataplane warehouse <org> on`): every event goes
 onto the feed and the control plane writes gzipped
 NDJSON per org, hour and batch under `warehouse/{org}/date=/hour=/` in its
 object storage before storing the batch, so an event lands at least once
-and readers dedupe on its id. Gate check (`shard-testkit/tests/integrations.rs`,
+and readers dedupe on its id. Ingest reuses the event range it fetched for
+listener delivery when writing the warehouse file for that feed position;
+if listener delivery failed and the record was parked, export fetches that
+range normally. The extra event cache holds at most 4 MiB of serialized
+event ranges per feed batch; larger ranges use the existing read path.
+Gate check (`shard-testkit/tests/integrations.rs`,
 debug build, two shards, 200 channel sessions, ten at a time, the directory
 shard's leader killed between rounds): reply p50 334 ms, p99 721 ms (gate
 5 s); tapped event to the control plane p99 468 ms (gate 2 min); all 400

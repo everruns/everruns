@@ -61,6 +61,10 @@
   versioned shipped-log length and SHA-256 before restore replay while still
   reading legacy JSON log objects.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) reuses event
+  ranges fetched for feed listeners during warehouse export, avoiding a
+  second shard fetch for the same feed position.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in
