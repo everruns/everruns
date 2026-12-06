@@ -649,6 +649,7 @@ impl Node {
     async fn unload_loop(self: Arc<Self>) {
         let mut tick = tokio::time::interval(Duration::from_millis(500));
         let mut last_snapshot = Instant::now();
+        let mut last_index_sweep = Instant::now();
         // Return freed pages to the OS after unloading or purging.
         let mut trim = false;
         loop {
@@ -690,6 +691,10 @@ impl Node {
                 trim = true;
             }
             self.shared.sweep_watchers();
+            if last_index_sweep.elapsed() >= Duration::from_secs(60) {
+                self.shared.sweep_local_indexes();
+                last_index_sweep = Instant::now();
+            }
             let (bytes, _) = self.shared.resident();
             let budget = crate::sm::event_allowance(
                 self.cfg.memory_budget,
