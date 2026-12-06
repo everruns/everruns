@@ -60,7 +60,7 @@ page is the state of it.
 | Protocol models | `tests/models/data-plane-v2/` (TLA+, TLC) | Every change to a model | Interleavings of moves, epochs, grants, the feed, durability that no run is likely to hit | Drift between the model and the code |
 | Fleet tests | `crates/agentd-testkit/tests/` | Every PR touching `crates/agentd*` (`ci.yml`) | Real shards, executors and edge in one process, each node in its own runtime so it can be killed; fake control plane; simulated model | Network partitions, slow or failing disks, process-level crashes with unsynced pages |
 | Store check | `agentd-testnode store-check` (`store_check.rs`) | Every load run (SaaS `dataplane-load.yml`), and by hand on a new bucket | The real store disagreeing with what restore and collection assume | Store faults (5xx, throttling) |
-| Recovery drill | `scripts/agentd/drill.py`, `agentd-drill.yml` | Weekly, and by hand at full size | A whole shard lost with SIGKILL under load, rebuilt from the store: every session finishes, no tool ran twice, rebuild time and shipping lag | The survivor path (the drill rebuilds from the store alone) |
+| Recovery drill | `scripts/agentd/drill.py`, `agentd-drill.yml` | Weekly in file-store and SeaweedFS S3 survivor modes; on drill changes; by hand at full size | A whole shard lost with SIGKILL under load, rebuilt from the store or with one stopped survivor: every session finishes, no tool ran twice, rebuild time and shipping lag | Full-size survivor recovery and real S3 outage or throttling |
 | Load runs | SaaS `dataplane-load.yml` on EKS | By hand before a release that changes agentd, once the memory bench passes | The 75k fleet with the production feature mix, a node and executors killed mid-run; errors, OOM kills, SLO gauges, object store writes by kind | Anything rarer than a run surfaces |
 
 ## When a change needs the 75k run
@@ -129,7 +129,8 @@ Known, in the order we would close them:
 5. **Model to code.** Nothing checks that the code's transitions are the
    models' transitions (trace checking).
 6. **The survivor path at scale.** `restore --survivor` is covered by fleet
-   tests; the weekly drill still rebuilds from the store alone.
+   tests and the weekly 200-session SeaweedFS drill; a full-size survivor
+   recovery run remains to be qualified.
 7. **Upgrade from a real older log.** The stored-format test pins today's
    JSON; it was added after the cell-to-shard rename renamed commands on
    disk and the live test fleet could not restart on its own log
