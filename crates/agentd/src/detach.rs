@@ -61,6 +61,14 @@ pub struct DetachedCall {
     pub expires_ms: i64,
 }
 
+/// The execution epoch that may detach a call. Older persisted detach
+/// commands have no proof; they remain replayable during rolling upgrades.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DetachLease {
+    pub holder: String,
+    pub fence: u64,
+}
+
 /// Whether a detached call of `a` still runs at `now_ms`.
 pub fn live(a: &Authority, now_ms: i64) -> bool {
     a.detached.values().any(|call| call.expires_ms > now_ms)
@@ -76,6 +84,8 @@ pub enum CallOp {
         turn: TurnId,
         holder: String,
         ttl_ms: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lease: Option<DetachLease>,
     },
     /// Extend `holder`'s `calls`; the reply lists those still recorded.
     Renew {
@@ -97,6 +107,24 @@ pub enum CallOp {
     Drop { holder: String, calls: Vec<String> },
 }
 
+/// Refuse new legacy detach proposals at the node boundary while allowing
+/// older committed commands to replay with their original semantics. The
+/// batcher creates `Part` entries only after this check, so callers cannot
+/// submit pieces to bypass it.
+pub(crate) fn unfenced_proposal(command: &Command) -> bool {
+    match command {
+        Command::Platform {
+            action: crate::platform::Op::Call(CallOp::Detach { lease, .. }),
+            ..
+        } => lease.is_none(),
+        Command::Batch { commands } | Command::Chain { commands } => {
+            commands.iter().any(unfenced_proposal)
+        }
+        Command::Part { .. } => true,
+        _ => false,
+    }
+}
+
 /// Apply `op` to `state`.
 pub(crate) fn apply(
     state: &mut SessionState,
@@ -112,10 +140,17 @@ pub(crate) fn apply(
             turn,
             holder,
             ttl_ms,
+            lease,
         } => {
-            if !a.executing(now_ms) {
+            // THREAT[TM-DURABLE-017]: a live lease alone could belong to
+            // another executor after this activation lost its epoch.
+            if !a.executing(now_ms)
+                || lease
+                    .as_ref()
+                    .is_some_and(|lease| !a.owns(&lease.holder, lease.fence, now_ms))
+            {
                 return Response::Rejected {
-                    reason: "a call detaches only while its turn runs".into(),
+                    reason: "a call detaches only under its live execution epoch".into(),
                 };
             }
             a.detached.insert(
@@ -351,12 +386,14 @@ impl Runner {
     pub(crate) fn attach(
         self: &Arc<Self>,
         session: SessionId,
+        lease: DetachLease,
         mut backends: HostBackends,
     ) -> HostBackends {
         if !self.after.is_zero() {
             backends.extensions.hooks.tool_detacher = Some(Arc::new(ActivationDetacher {
                 runner: self.clone(),
                 session,
+                lease,
                 gates: parking_lot::Mutex::default(),
             }));
         }
@@ -382,6 +419,7 @@ async fn renew_loop(runner: Weak<Runner>) {
 struct ActivationDetacher {
     runner: Arc<Runner>,
     session: SessionId,
+    lease: DetachLease,
     gates: parking_lot::Mutex<Vec<(String, watch::Sender<Option<bool>>)>>,
 }
 
@@ -422,6 +460,7 @@ impl ToolDetacher for ActivationDetacher {
             turn: call.turn_id,
             holder: self.runner.holder.clone(),
             ttl_ms: self.runner.ttl.as_millis() as i64,
+            lease: Some(self.lease.clone()),
         };
         if let Err(error) = self.runner.propose(self.session, op).await {
             tracing::warn!(session = %self.session, %error, "a tool call could not detach; it stays with its turn");

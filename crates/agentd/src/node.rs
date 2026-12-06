@@ -869,6 +869,16 @@ impl Node {
     /// reason (message ids, event ids, claims).
     pub async fn propose(&self, command: Command) -> anyhow::Result<(Response, u64)> {
         let started = Instant::now();
+        // THREAT[TM-DURABLE-017]: replay accepts legacy WAL entries, but a
+        // new leader must not commit an unfenced detach from an old caller.
+        if crate::detach::unfenced_proposal(&command) {
+            return Ok((
+                Response::Rejected {
+                    reason: "a detached call requires its execution epoch holder and fence".into(),
+                },
+                0,
+            ));
+        }
         if std::env::var_os("AGENTD_PROF").is_some() {
             static KINDS: std::sync::LazyLock<parking_lot::Mutex<(Instant, HashMap<String, u64>)>> =
                 std::sync::LazyLock::new(|| {
