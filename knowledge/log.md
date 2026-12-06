@@ -31,6 +31,10 @@
   settled-result size for agentd's private code journal quota and computes it
   once when loading an older snapshot.
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) keeps
+  memory restarts behind voter readiness and the shard-wide restart order
+  even after the emergency wait, and excludes learners from that gate.
+
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) use SHA-256
   keys for shared agent definitions, verify exact equality before interning,
   and continue to read older snapshot reference keys.
