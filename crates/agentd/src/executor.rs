@@ -116,7 +116,7 @@ impl Executor {
         let orgs = Arc::new(crate::providers::OrgProviders::default());
         let mcp = Arc::new(crate::mcp::OrgMcp::from_env());
         let services = crate::host::OrgServices {
-            providers: orgs.host_providers(),
+            providers: orgs.host_providers(host.as_ref()),
             mcp: mcp.clone(),
             controller: cfg.control_plane.clone(),
         };

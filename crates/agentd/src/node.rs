@@ -265,7 +265,7 @@ impl Node {
             // on executors (`providers.rs`).
             let orgs = Arc::new(crate::providers::OrgProviders::default());
             let services = crate::host::OrgServices {
-                providers: orgs.host_providers(),
+                providers: orgs.host_providers(host.as_ref()),
                 mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
                 controller: cfg.control_plane.as_ref().map(|cp| cp.url.clone()),
             };
