@@ -239,6 +239,9 @@ Moves are what make every upgrade safe:
   stay compatible across adjacent releases (checked in CI).
 - The same drain handles shard replacement, zone evacuation and shrinking
   the fleet.
+- Gateways keep a bounded, expiring session placement cache. A miss asks the
+  directory, and a move response replaces a stale entry; old sessions cannot
+  make a long-lived gateway retain placement hints without limit.
 
 What the canary upgrade qualification (2026-11-20) showed, and what holds
 until mixed releases are checked in CI:
