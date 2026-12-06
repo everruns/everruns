@@ -123,6 +123,12 @@
   event history for a pressure or snapshot pass in bounded batches rather
   than reacquiring the shard state lock for each session.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the shard
+  recovery drill against SeaweedFS S3 with a stopped survivor alongside the
+  2,000-session file-store recovery mode, including on drill changes. The
+  fleet nodes use per-process memory limits so one CI cgroup does not make
+  all nodes report emergency memory pressure at once.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in
