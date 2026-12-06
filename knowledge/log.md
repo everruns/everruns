@@ -45,6 +45,10 @@
   requires the link bearer token on internal shard, Raft, and metrics routes and
   sends it on fleet HTTP requests, including standalone's generated token.
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) verify
+  versioned shipped-log length and SHA-256 before restore replay while still
+  reading legacy JSON log objects.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in
