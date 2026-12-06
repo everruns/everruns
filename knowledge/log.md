@@ -34,6 +34,10 @@
   source shard's leader finish delayed directory slot cleanup after the
   assigning leader restarts, using a fresh registry view and grace period.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) exposes shard
+  protocol readiness and committed version in inspection, preserves the
+  active version through snapshots, and refuses unsupported future snapshots.
+
 - [Segment packs](execution/data-plane-v2/segment-packs.md) seed pack and
   restore-pin IDs randomly per process, avoiding object-name reuse after a
   restart with a backward clock while preserving the existing ID format.

@@ -1,6 +1,41 @@
 //! Snapshot installation and change-index regressions.
 
 #[test]
+fn future_protocol_snapshot_fails_before_a_node_opens() {
+    use super::{Meta, Shared, StateMachine, archived_parts, decode_archived, write_snapshot_file};
+    use crate::state::ShardState;
+    use crate::store::Store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = ShardState::default();
+    assert_eq!(state.active_protocol_version(), 1);
+    let legacy = serde_json::to_value(&state).unwrap();
+    assert!(legacy.get("active_protocol_version").is_none());
+
+    state.active_protocol_version = 2;
+    let meta = Meta {
+        last_log_id: None,
+        last_membership: Default::default(),
+        snapshot_id: "future".into(),
+    };
+    let body = serde_json::to_vec(&state).unwrap();
+    write_snapshot_file(dir.path(), &meta, &body).unwrap();
+    let error = StateMachine::open(
+        dir.path(),
+        Shared::new(Store::open("memory://").unwrap(), 0),
+    )
+    .err()
+    .unwrap();
+    assert!(
+        error.to_string().contains("protocol version 2 is outside"),
+        "{error}"
+    );
+    let parts = archived_parts(&meta, body.into()).unwrap();
+    let archived = [parts[0].as_ref(), parts[1].as_ref()].concat();
+    assert!(decode_archived(&archived).is_err());
+}
+
+#[test]
 fn versioned_snapshots_verify_local_and_archived_bodies_but_read_legacy_headers() {
     use super::{
         Meta, Shared, StateMachine, archived_parts, read_snapshot_file, split_snapshot,

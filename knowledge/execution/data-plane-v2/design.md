@@ -243,6 +243,13 @@ Moves are what make every upgrade safe:
 What the canary upgrade qualification (2026-11-20) showed, and what holds
 until mixed releases are checked in CI:
 
+- Nodes now expose their supported protocol range and the shard's active
+  protocol in inspection. The active version survives snapshots, and startup
+  and snapshot installation reject a version newer than the binary supports.
+  Legacy snapshots count as version one. This is readiness visibility and a
+  fail-fast guard; leaders must not ratchet the version until every voter can
+  read the next version and a mixed-release replay gate proves the transition.
+
 - **The control plane and shards upgrade as a matched pair, with v2 writes
   paused.** Neither order works on its own: a newer control plane refuses
   an older shard's host calls it no longer serves, and a newer shard needs
