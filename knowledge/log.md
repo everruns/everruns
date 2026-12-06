@@ -128,6 +128,9 @@
   2,000-session file-store recovery mode, including on drill changes. The
   fleet nodes use per-process memory limits so one CI cgroup does not make
   all nodes report emergency memory pressure at once.
+- [Data plane v2 design](execution/data-plane-v2/design.md) advertises each
+  Raft node's readable protocol range on requests and responses, preparing
+  capability observation before a future shard ratchet.
 
 ## 2026-12-04
 
