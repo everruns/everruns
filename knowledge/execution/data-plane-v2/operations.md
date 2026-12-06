@@ -46,7 +46,7 @@ A minute with no samples reports 0. The worst minute in a longer period is the g
 A node past its container's memory limit is killed, and catching up after the restart needs more
 memory still, so a shard takes on less work before that (`pressure.rs`). Each node measures its
 resident set against its limit (`--memory-limit-mb`, else the container's) and asks the shard's
-other members for theirs every second; the worst node decides for the shard:
+other voters for theirs every second; the worst voter decides for the shard:
 On cgroup v2, the limit is the tightest `memory.max` from the process's own
 cgroup up to the root. The pressure loop and node usage API use that same
 limit, including when the container is nested beneath another memory limit.
@@ -60,6 +60,15 @@ Unloading events comes first and runs all the time (`memory_budget`); the levels
 when unloading is not enough. The gauges are `agentd_shard_memory_pressure` (share of the limit),
 `agentd_shard_overload_level` (0, 1, 2) and the `agentd_shard_shed_sessions_total` and `agentd_shard_shed_inputs_total`
 counters; a level change is logged at WARN.
+
+At 98% of its limit, or after 30 seconds at emergency pressure, a node
+announces a restart for three seconds. It restarts only while every Raft voter
+answers and no other voter is restarting, catching up, or first in the
+announcement order. This condition still holds after a long wait; restarting
+without it could take a second voter down and lose quorum. Learners do not
+gate a voter's restart. A voting node in a two-voter membership, or a joint
+transition that still depends on a singleton voter, also waits because that
+restart would lose quorum. A steady one-node shard can still restart itself.
 
 A shard that stays shedding has more sessions than its nodes hold: add a shard (new sessions go
 there and the rebalancer evens out the rest) or give the nodes more memory. Lowering the memory

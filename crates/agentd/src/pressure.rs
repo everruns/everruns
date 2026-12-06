@@ -37,22 +37,24 @@
 //! not counted as a kill), stops Raft (its followers elect at once instead
 //! of after a lost heartbeat) and exits with `memwatch::RESTART_EXIT`;
 //! Kubernetes starts it again from its disk. Decision: only while every
-//! peer answers, so a restart never takes the shard's second node down
-//! with the first; a node whose peer is already gone waits for it instead.
+//! voter answers, so a restart never takes the shard's second voter down
+//! with the first; a node whose voter is already gone waits for it instead.
 //!
-//! Decision: the restart is exclusive across the shard's replicas, not only
+//! Decision: the restart is exclusive across the shard's voting replicas, not only
 //! within a process. All of a shard's nodes hold the same sessions, so they
-//! tend to run hot together, and each answering "every peer is up" in the
+//! tend to run hot together, and each answering "every voter is up" in the
 //! same second would restart them all (codex review, 2026-11-24). A node
 //! whose restart is due first announces it in its reading (`pending`) and
 //! waits [`ANNOUNCE`], longer than two rounds of asking plus a read's
-//! timeout, so every peer has seen it. It restarts only if every peer still
+//! timeout, so every voter has seen it. It restarts only if every voter still
 //! answers and none is restarting, catching up after a restart, or pending
-//! with a lower node id. Of nodes due together the lowest id goes; the
+//! with a lower node id. A two-voter membership cannot spare one voter.
+//! Of nodes due together the lowest id goes; the
 //! others wait until it is back and caught up. Not a Raft-committed grant:
 //! that would add a command older replicas cannot apply mid-upgrade, and a
-//! restart already needs every peer answering, which is stricter than a
-//! quorum. A peer that predates these fields never blocks.
+//! restart already needs every voter answering, which is stricter than a
+//! quorum. Learners do not gate a voter's restart. A peer that predates
+//! these fields never blocks.
 //! A restart frees what a kill frees, without a kill's torn writes, and
 //! shows as its own count (`agentd_memory_actions_total{action="restart"}`)
 //! rather than as an out-of-memory kill. Only the `node` binary exits
@@ -82,7 +84,7 @@
 //! while a node is short of memory, which also bounds what a rejoining
 //! node must catch up on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -108,18 +110,8 @@ const RESTART_AT: u64 = 980;
 /// How long a node's own reading may stay at Emergency before it restarts.
 pub const EMERGENCY_FOR: Duration = Duration::from_secs(30);
 /// How long a due restart is announced before it happens: two rounds of
-/// asking peers (1 s each) plus a read's timeout, so every peer has read it.
+/// asking voters (1 s each) plus a read's timeout, so every voter has read it.
 pub const ANNOUNCE: Duration = Duration::from_secs(3);
-/// How long a node at its restart threshold waits for its peers before it
-/// restarts without them.
-///
-/// Decision: waiting for every peer is right while the wait is short, but a
-/// node still at 98% after a minute is about to be killed by the kernel,
-/// which takes it down just the same, without stopping Raft first. In the
-/// U13 proof on the Mac mini (2026-11-25) a leader sat at 98-100% for 12
-/// minutes, its peers slow to answer under the load, and was killed at
-/// 105%; meanwhile it started no turns and 980 of 1,000 sessions failed.
-pub const FORCE_AFTER: Duration = Duration::from_secs(60);
 /// How long a restarting leader waits for its successor to take over.
 pub const HAND_OVER: Duration = Duration::from_secs(5);
 
@@ -345,13 +337,13 @@ impl Pressure {
     /// Whether this node (`me`) should restart itself now (level 4), from
     /// its own reading: at [`RESTART_AT`], or at Emergency for
     /// [`EMERGENCY_FOR`]; announced for [`ANNOUNCE`] first, and only while
-    /// every peer answers (`peers_answer`) and none holds the restart
+    /// every voter answers (`voters_answer`) and none holds the restart
     /// (module notes). Once.
-    pub fn restart_due(&self, peers_answer: bool, me: NodeId) -> bool {
-        self.restart_due_at(peers_answer, me, Instant::now())
+    pub fn restart_due(&self, voters_answer: bool, me: NodeId) -> bool {
+        self.restart_due_at(voters_answer, me, Instant::now())
     }
 
-    fn restart_due_at(&self, peers_answer: bool, me: NodeId, now: Instant) -> bool {
+    fn restart_due_at(&self, voters_answer: bool, me: NodeId, now: Instant) -> bool {
         let own = self.own().permille();
         let hot = {
             let mut since = self.hot_since.lock();
@@ -372,8 +364,7 @@ impl Pressure {
             *pending.get_or_insert(now)
         };
         let waited = now.duration_since(since);
-        let forced = waited >= FORCE_AFTER && own >= RESTART_AT;
-        if !forced && (!peers_answer || waited < ANNOUNCE || self.peer_holds_restart(me, now)) {
+        if !voters_answer || waited < ANNOUNCE || self.peer_holds_restart(me, now) {
             return false;
         }
         !self.restarting.swap(true, Ordering::Relaxed)
@@ -466,6 +457,33 @@ pub(crate) fn work_of(command: &Command) -> Option<Work> {
         },
         _ => None,
     }
+}
+
+/// Voters whose memory and restart state matter to this node. A missing
+/// voter address or a two-voter quorum makes restart readiness false.
+fn voting_peers(
+    membership: &openraft::StoredMembership<NodeId, openraft::BasicNode>,
+    me: NodeId,
+) -> (Vec<(NodeId, String)>, bool, BTreeSet<NodeId>) {
+    let voters: BTreeSet<NodeId> = membership.membership().voter_ids().collect();
+    let expected = voters.len() - usize::from(voters.contains(&me));
+    // A one-voter shard can restart itself. In a two-voter config, or a
+    // joint transition still requiring a singleton voter, taking that
+    // voter down loses quorum.
+    let quorum_safe = membership
+        .membership()
+        .get_joint_config()
+        .iter()
+        .all(|config| {
+            !config.contains(&me) || config.len() >= 3 || (voters.len() == 1 && config.len() == 1)
+        });
+    let peers: Vec<_> = membership
+        .nodes()
+        .filter(|&(id, node)| voters.contains(id) && *id != me && !node.addr.is_empty())
+        .map(|(id, node)| (*id, node.addr.clone()))
+        .collect();
+    let ready = !voters.is_empty() && quorum_safe && peers.len() == expected;
+    (peers, ready, voters)
 }
 
 impl Node {
@@ -609,7 +627,7 @@ impl Node {
     }
 
     /// Every second: read this node's resident set and ask the shard's other
-    /// members for theirs.
+    /// voters for theirs.
     pub(crate) async fn pressure_loop(self: Arc<Self>) {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut was = Level::Ok;
@@ -638,11 +656,18 @@ impl Node {
                 );
                 was_stalled = stalled;
             }
-            let peers: Vec<(NodeId, String)> = self
-                .members()
-                .into_iter()
-                .filter(|(id, _)| *id != self.cfg.node_id)
-                .collect();
+            let (peers, voters_ready, voters) = voting_peers(
+                &self.raft.metrics().borrow().membership_config,
+                self.cfg.node_id,
+            );
+            self.pressure
+                .peer_flags
+                .lock()
+                .retain(|id, _| voters.contains(id));
+            self.pressure
+                .peers
+                .lock()
+                .retain(|id, _| voters.contains(id));
             let asked = peers.len();
             let readings = futures::future::join_all(peers.into_iter().map(|(id, addr)| {
                 let http = self.shard_http.clone();
@@ -668,7 +693,7 @@ impl Node {
             }
             if self
                 .pressure
-                .restart_due(answered == asked, self.cfg.node_id)
+                .restart_due(voters_ready && answered == asked, self.cfg.node_id)
             {
                 self.restart_for_memory().await;
             }
@@ -853,6 +878,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restart_readiness_counts_voters_but_not_learners() {
+        let nodes: BTreeMap<NodeId, openraft::BasicNode> = (1..=4)
+            .map(|id| {
+                (
+                    id,
+                    openraft::BasicNode {
+                        addr: format!("127.0.0.1:{id}"),
+                    },
+                )
+            })
+            .collect();
+        let membership = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(vec![BTreeSet::from([1, 2, 3])], nodes.clone()),
+        );
+        let (peers, ready, voters) = voting_peers(&membership, 1);
+        assert_eq!(peers.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [2, 3]);
+        assert!(ready);
+        assert!(!voters.contains(&4));
+
+        let mut missing = nodes.clone();
+        missing.remove(&3);
+        let membership = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(vec![BTreeSet::from([1, 2, 3])], missing),
+        );
+        assert!(!voting_peers(&membership, 1).1);
+
+        let two_voters = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(vec![BTreeSet::from([1, 2])], nodes.clone()),
+        );
+        assert!(!voting_peers(&two_voters, 1).1);
+        let joint = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(
+                vec![BTreeSet::from([1, 2, 3]), BTreeSet::from([1, 2])],
+                nodes,
+            ),
+        );
+        assert!(!voting_peers(&joint, 1).1);
+        let singleton_joint = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(
+                vec![BTreeSet::from([1]), BTreeSet::from([1, 2, 3])],
+                BTreeMap::from([
+                    (1, openraft::BasicNode { addr: "a".into() }),
+                    (2, openraft::BasicNode { addr: "b".into() }),
+                    (3, openraft::BasicNode { addr: "c".into() }),
+                ]),
+            ),
+        );
+        assert!(!voting_peers(&singleton_joint, 1).1);
+        let single = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(
+                vec![BTreeSet::from([1])],
+                BTreeMap::from([(1, openraft::BasicNode { addr: "a".into() })]),
+            ),
+        );
+        assert!(voting_peers(&single, 1).1);
+    }
+
+    #[test]
     fn a_leader_that_stops_applying_sheds_until_it_applies_again() {
         let p = Pressure::new(1 << 30);
         let t0 = Instant::now();
@@ -931,18 +1020,33 @@ mod tests {
         assert_eq!(p.actions.get(&[("action", "emergency")]), 1);
     }
 
-    /// A node at its threshold whose peers keep it waiting restarts on its
-    /// own after a minute rather than wait for the kernel's kill; one only
-    /// in Emergency (below 98%) keeps waiting.
+    /// A node at its threshold still waits for every voter and a free
+    /// restart slot after a minute; two simultaneous restarts lose quorum.
     #[test]
-    fn a_node_held_at_98_percent_restarts_without_its_peers_after_a_minute() {
+    fn a_node_held_at_98_percent_still_waits_for_its_voters_after_a_minute() {
         let t0 = Instant::now();
         let at = |secs| t0 + Duration::from_secs(secs);
         let p = Pressure::new(1000);
         p.record_own(985);
         assert!(!p.restart_due_at(false, 3, at(0)));
         assert!(!p.restart_due_at(false, 3, at(59)), "peers silent: waits");
-        assert!(p.restart_due_at(false, 3, at(60)), "then restarts anyway");
+        assert!(!p.restart_due_at(false, 3, at(60)), "still waits");
+        p.peer_flags.lock().insert(
+            1,
+            (
+                Reading {
+                    behind: true,
+                    ..Default::default()
+                },
+                at(60),
+            ),
+        );
+        assert!(
+            !p.restart_due_at(true, 3, at(60)),
+            "a catching-up voter still blocks it"
+        );
+        p.peer_flags.lock().clear();
+        assert!(p.restart_due_at(true, 3, at(61)), "then restarts safely");
         let p = Pressure::new(1000);
         p.record_own(960);
         assert!(!p.restart_due_at(false, 3, at(0)));

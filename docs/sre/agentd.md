@@ -86,7 +86,10 @@ What else holds:
   takes no new sessions, then answers new messages with 429 and a
   `Retry-After`, then (at 95%) starts no new turns; turns already running
   finish. A node that still reaches 98% restarts itself before the kernel
-  would kill it (exit code 75), and only while the rest of its shard is up.
+  would kill it (exit code 75), and only while every other voting node is up
+  and no other voter is restarting or catching up. A learner does not block
+  the restart; a two-voter shard or a joint transition still requiring one
+  specific voter cannot spare that node for restart.
   An executor takes turns by its free memory and hands its newest turns to
   another executor at 95%.
 - **Large payloads stay out of memory.** A message, input or event value
