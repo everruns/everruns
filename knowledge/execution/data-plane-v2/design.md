@@ -2551,6 +2551,11 @@ peak memory in same-commit soaks and cost 6-7% shard CPU, so the defaults
 stay. The next memory lever is live heap: the journal's event copies are
 about 60% of it at the peak.
 
+Every replica now calibrates resident event size from sparse committed-event
+samples outside the shard state lock. Followers do not write segment packs,
+so without applied samples their estimate stayed at its startup default even
+as the leader learned the actual event size from packed writes.
+
 **Executor mirrors (2026-11-27).** The coding workload (75k verifier G1)
 stalled with executors full and idle. A heap profile of one executor at
 4.1 GB, 8,000 coding sessions on two executors, put 88% of it in the

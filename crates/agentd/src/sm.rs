@@ -63,6 +63,8 @@ pub struct Shared {
     changed: parking_lot::Mutex<HashMap<SessionId, u64>>,
     /// Running estimate of an event's size in memory, in bytes.
     event_bytes: AtomicU64,
+    /// Applied events seen on this replica, for a bounded size sample.
+    events_seen: AtomicU64,
     /// How long the last snapshot took to build and write, in ms.
     pub snapshot_ms: AtomicU64,
     /// When this replica last built a snapshot (or started).
@@ -96,6 +98,7 @@ impl Shared {
             touched: Default::default(),
             changed: Default::default(),
             event_bytes: AtomicU64::new(4096),
+            events_seen: AtomicU64::new(0),
             snapshot_ms: AtomicU64::new(0),
             last_snapshot: parking_lot::Mutex::new(Instant::now()),
             leading: Default::default(),
@@ -418,6 +421,22 @@ impl Shared {
         let old = self.event_bytes.load(Ordering::Relaxed);
         self.event_bytes
             .store((old * 7 + per) / 8, Ordering::Relaxed);
+    }
+
+    /// Followers never build packs, so sample committed events outside the
+    /// state lock to keep their resident estimate calibrated too. A prime
+    /// interval avoids repeatedly sampling one position in a turn's events.
+    fn weigh_applied(&self, change: &Change) {
+        const SAMPLE_EVERY: u64 = 127;
+        if let Change::Event(_, event) = change
+            && self
+                .events_seen
+                .fetch_add(1, Ordering::Relaxed)
+                .is_multiple_of(SAMPLE_EVERY)
+            && let Ok(bytes) = serde_json::to_vec(event.as_ref())
+        {
+            self.weigh(bytes.len(), 1);
+        }
     }
 
     /// How long since this replica last built a snapshot (or started).
@@ -1039,6 +1058,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         crate::prof::add("apply", t, 1);
         let t = std::time::Instant::now();
         for (index, change) in indexed_changes {
+            self.shared.weigh_applied(&change);
             self.shared.publish_at(change, index);
         }
         crate::prof::add("publish", t, 1);
@@ -1213,6 +1233,49 @@ mod tests {
         shared.publish(Change::Session(session));
         assert!(matches!(scheduler.try_recv(), Ok(Change::Session(s)) if s == session));
         assert!(scheduler.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_follower_estimates_resident_events_from_applied_samples() {
+        use crate::state::{Change, SessionState};
+        use crate::store::Store;
+        use everruns_contracts::typed_id::SessionId;
+        use everruns_core::events::{Event, EventContext, SessionActivatedData};
+        use std::sync::Arc;
+
+        let shared = super::Shared::new(Store::open("memory://").unwrap(), 0);
+        let session = SessionId::new();
+        let event = Arc::new(Event::new(
+            session,
+            EventContext::default(),
+            SessionActivatedData {
+                turn_id: everruns_contracts::typed_id::TurnId::new(),
+                input_message_id: everruns_contracts::typed_id::MessageId::new(),
+            },
+        ));
+        shared.state.write().sessions.insert(
+            session,
+            SessionState {
+                events: vec![event.as_ref().clone()],
+                ..Default::default()
+            },
+        );
+        assert_eq!(shared.resident(), (4096, 1));
+        shared.weigh_applied(&Change::Session(session));
+        assert_eq!(shared.resident(), (4096, 1));
+
+        let sampled = (4096 * 7
+            + serde_json::to_vec(event.as_ref()).unwrap().len() as u64 * super::HEAP_PER_JSON_BYTE)
+            / 8;
+        let change = Change::Event(session, event);
+        shared.weigh_applied(&change);
+        assert_eq!(shared.resident(), (sampled, 1));
+        for _ in 0..126 {
+            shared.weigh_applied(&change);
+        }
+        assert_eq!(shared.resident(), (sampled, 1));
+        shared.weigh_applied(&change);
+        assert_ne!(shared.resident(), (sampled, 1));
     }
 
     /// Before a snapshot install: everything the store holds goes, an
