@@ -227,8 +227,14 @@ impl Gateway {
     }
 
     pub async fn refresh_registry(&self) {
+        let _ = self.try_refresh_registry().await;
+    }
+
+    /// Refresh from a responding directory replica. Callers that remove
+    /// old directory data must not act on a cached view after a failed read.
+    pub(crate) async fn try_refresh_registry(&self) -> bool {
         let Ok(topology) = self.topology() else {
-            return;
+            return false;
         };
         for addr in topology.nodes(topology.directory_shard) {
             let response = self
@@ -242,9 +248,10 @@ impl Gateway {
                 && let Ok(registry) = response.json().await
             {
                 *self.registry.lock() = registry;
-                return;
+                return true;
             }
         }
+        false
     }
 
     async fn refresh_loads(&self) {
@@ -453,7 +460,10 @@ impl Gateway {
 
     /// The shard holding `session`'s directory entry.
     pub fn directory_of(&self, session: SessionId) -> Result<ShardId, ApiError> {
-        let slot = crate::state::slot_of(session);
+        self.slot_owner(crate::state::slot_of(session))
+    }
+
+    pub(crate) fn slot_owner(&self, slot: u16) -> Result<ShardId, ApiError> {
         let owner = self.registry.lock().slots.get(&slot).copied();
         match owner {
             Some(shard) => Ok(shard),
