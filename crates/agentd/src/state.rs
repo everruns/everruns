@@ -648,6 +648,7 @@ impl ShardState {
             .map(|(key, value)| (key, definitions::intern(value)))
             .collect();
         for s in self.sessions.values_mut() {
+            s.files.recount_inline_bytes();
             if let Some(key) = s.definition_ref.take()
                 && let Some(definition) = shared.get(&key)
             {

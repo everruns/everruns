@@ -795,13 +795,26 @@ pub fn write_metrics(p: &Pressure, w: &mut crate::prom::Writer) {
 pub(crate) fn write_ledger(node: &Node, w: &mut crate::prom::Writer) {
     let events = node.shared.resident().0;
     let log = node.wal.held_bytes();
-    let feed = node.shared.state.read().feed.held_bytes();
+    let (feed, inline_files) = {
+        let state = node.shared.state.read();
+        let inline_files = state
+            .sessions
+            .values()
+            .map(|session| session.files.inline_bytes())
+            .fold(0, u64::saturating_add);
+        (state.feed.held_bytes(), inline_files)
+    };
     let heap = crate::heap::heap();
     let allocated = heap.allocated_mb << 20;
-    let unaccounted = allocated.saturating_sub(events + log + feed);
+    let unaccounted = allocated.saturating_sub(
+        events
+            .saturating_add(log)
+            .saturating_add(feed)
+            .saturating_add(inline_files),
+    );
     w.gauge(
         "agentd_memory_unaccounted_bytes",
-        "Live heap bytes beyond resident events, the Raft log and the feed.",
+        "Live heap bytes beyond resident events, inline files, the Raft log and the feed.",
         unaccounted as f64,
     );
     let base = crate::prom::render(&[
@@ -812,10 +825,11 @@ pub(crate) fn write_ledger(node: &Node, w: &mut crate::prom::Writer) {
     w.family(
         "agentd_memory_bytes",
         "gauge",
-        "The node's memory by source (events, raft_log and feed counted, unaccounted live heap, allocator fragmentation).",
+        "The node's memory by source (events, inline_files, raft_log and feed counted, unaccounted live heap, allocator fragmentation).",
         &base,
         [
             row("events", events),
+            row("inline_files", inline_files),
             row("raft_log", log),
             row("feed", feed),
             row("unaccounted", unaccounted),

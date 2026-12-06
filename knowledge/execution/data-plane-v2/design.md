@@ -2524,6 +2524,11 @@ and peak node memory 10.1 to 11.5 GB (80% of 14 GiB, down from 13.7 GB);
 one-shard soak (`scripts/agentd/shard_soak.py`) is how the next change of
 this kind is caught before a 75k run.
 
+**Inline workspace accounting (2026-12-05).** The shard's memory ledger now
+counts inline file content separately from event history and the Raft log.
+The count follows file commits and is rebuilt when a snapshot is loaded;
+blob sizes stay in object storage and are excluded from resident inline bytes.
+
 **Bounded memory (2026-11-23).** At the gate's peaks a node counted only
 about 30% of its memory (resident events and the Raft log), so a
 memory problem showed only under real load. The memory design, approved by

@@ -70,6 +70,10 @@
   keys for shared agent definitions, verify exact equality before interning,
   and continue to read older snapshot reference keys.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) counts inline
+  workspace content in the memory ledger and rebuilds its counter after
+  snapshot restore.
+
 - [Segment packs](execution/data-plane-v2/segment-packs.md) let the pack sweep
   pass a snapshot thinned after listing its sidecar while still stopping
   deletion for a live snapshot with missing pack references.
