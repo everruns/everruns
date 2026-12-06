@@ -5,6 +5,7 @@ date: 2026-11-17
 kind: feature
 significance: notable
 products: [platform, cloud, framework, cli]
+release: "0.54.0"
 surfaces: [ui, api, cli, code]
 links:
   docs: [/capabilities/tool-approval/#auto-mode, /capabilities/soft-approval/]

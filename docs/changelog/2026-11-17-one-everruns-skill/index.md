@@ -5,6 +5,7 @@ date: 2026-11-17
 kind: improvement
 significance: notable
 products: [platform, framework, cli, cloud]
+release: "0.54.0"
 surfaces: [agent, cli]
 links:
   docs: [/getting-started/use-in-ai-tools/, /reference/cli/agent-skill/]

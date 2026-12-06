@@ -5,6 +5,7 @@ date: 2026-11-19
 kind: breaking
 significance: minor
 products: [framework, platform]
+release: "0.54.0"
 surfaces: [code, operations]
 links:
   docs: [/framework/serve-tutorial/]
