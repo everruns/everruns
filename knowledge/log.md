@@ -17,6 +17,10 @@
   count of running holders and tenants across scheduler candidates, removing
   the per-candidate session scan under tenant turn limits.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) adds ordered
+  object-store 503, 429, and lost-PUT-reply faults to test-node builds and
+  verifies retry, persistence, and shard-log recovery in tests.
+
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) write
   versioned SHA-256 snapshot headers, reject corrupt local and archived
   snapshot metadata or bodies, and continue to read legacy metadata-only

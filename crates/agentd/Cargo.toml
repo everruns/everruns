@@ -18,6 +18,7 @@ workspace = true
 
 [features]
 monty = ["everruns-capabilities/monty", "everruns/monty"]
+store-faults = []
 
 [dependencies]
 libc.workspace = true
