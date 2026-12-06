@@ -257,3 +257,13 @@ async fn batch_changes_keep_their_own_log_indices() {
     assert_eq!(shared.changed_at(first), 3);
     assert_eq!(shared.changed_at(second), 4);
 }
+
+#[test]
+fn replicas_of_one_shard_snapshot_apart() {
+    use super::staggered;
+    assert_eq!(staggered(20_000, 1), 20_000);
+    assert_eq!(staggered(20_000, 2), 22_000);
+    assert_eq!(staggered(20_000, 3), 24_000);
+    // Large ids stay within twice the interval.
+    assert_eq!(staggered(20_000, 1_000), 38_000);
+}

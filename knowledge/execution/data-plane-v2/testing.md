@@ -51,6 +51,7 @@ page is the state of it.
 | Layer | Where | Runs | Catches | Cannot catch |
 | --- | --- | --- | --- | --- |
 | Storage proofs | `crates/agentd/src/wal_tests.rs`, `sm_snapshot_tests.rs`, `store.rs`, `restore_points.rs`, `restore.rs` tests | Every PR | Lost acknowledged entries after a crash at named points and torn tails (200 seeds, each replays exactly); refusal to truncate a torn committed record; failed fsync and rewrite fencing speculative in-memory entries; snapshot metadata or body corruption and truncation; content-addressed blob digest mismatch; retention and restore edge cases | Faults outside the write-ahead log; real store behavior |
+| Raft simulation | `crates/agentd/tests/raft_simulation.rs` | Every agentd PR | Acknowledged placement writes surviving seeded message loss, delays, directed partitions, node shutdowns, and store-only restore | Deterministic task interleavings, sudden process crashes, and other command types |
 | Stored format | `crates/agentd/src/state_format_tests.rs` | Every PR | A rename in Rust that renames a shard command or snapshot field on disk, so a node of the new build cannot read the log an older one wrote | Engine-owned records (session events), which keep their own format |
 | Snapshot visibility | `crates/agentd/src/sm.rs` tests | Every PR | Failed local snapshot persistence leaving the old live state visible; a batch or installed snapshot announcing an index ahead of, or behind, its applied entry | Disk faults outside the injected failure point |
 | Sealed turn outcomes | `crates/agentd/src/gateway_wait.rs`, `api_session.rs`, `stream.rs`, `control.rs` tests | Every PR | A sealed turn left waiting sends, cancel, stream deltas or the control plane feed in a running or idle state | End-to-end timeout timing under load |
@@ -59,7 +60,7 @@ page is the state of it.
 | Protocol models | `tests/models/data-plane-v2/` (TLA+, TLC) | Every change to a model | Interleavings of moves, epochs, grants, the feed, durability that no run is likely to hit | Drift between the model and the code |
 | Fleet tests | `crates/agentd-testkit/tests/` | Every PR touching `crates/agentd*` (`ci.yml`) | Real shards, executors and edge in one process, each node in its own runtime so it can be killed; fake control plane; simulated model | Network partitions, slow or failing disks, process-level crashes with unsynced pages |
 | Store check | `agentd-testnode store-check` (`store_check.rs`) | Every load run (SaaS `dataplane-load.yml`), and by hand on a new bucket | The real store disagreeing with what restore and collection assume | Store faults (5xx, throttling) |
-| Recovery drill | `scripts/agentd/drill.py`, `agentd-drill.yml` | Weekly, and by hand at full size | A whole shard lost with SIGKILL under load, rebuilt from the store: every session finishes, no tool ran twice, rebuild time and shipping lag | The survivor path (the drill rebuilds from the store alone) |
+| Recovery drill | `scripts/agentd/drill.py`, `agentd-drill.yml` | Weekly at 2,000 file-store sessions and 200 SeaweedFS S3 survivor sessions; on drill changes; by hand at full size | A whole shard lost with SIGKILL under load, rebuilt from the store or with one stopped survivor: every session finishes, no tool ran twice, rebuild time and shipping lag | Full-size survivor recovery and real S3 outage or throttling |
 | Load runs | SaaS `dataplane-load.yml` on EKS | By hand before a release that changes agentd, once the memory bench passes | The 75k fleet with the production feature mix, a node and executors killed mid-run; errors, OOM kills, SLO gauges, object store writes by kind | Anything rarer than a run surfaces |
 
 ## When a change needs the 75k run
@@ -128,7 +129,8 @@ Known, in the order we would close them:
 5. **Model to code.** Nothing checks that the code's transitions are the
    models' transitions (trace checking).
 6. **The survivor path at scale.** `restore --survivor` is covered by fleet
-   tests; the weekly drill still rebuilds from the store alone.
+   tests and the weekly 200-session SeaweedFS drill; a full-size survivor
+   recovery run remains to be qualified.
 7. **Upgrade from a real older log.** The stored-format test pins today's
    JSON; it was added after the cell-to-shard rename renamed commands on
    disk and the live test fleet could not restart on its own log

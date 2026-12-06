@@ -657,19 +657,10 @@ impl Shared {
     }
 }
 
-/// An archived snapshot copy (`Store::put_snapshot`) as the shard state it
-/// holds.
-pub fn decode_archived(bytes: &[u8]) -> anyhow::Result<ShardState> {
-    let (_, at) = split_snapshot(bytes)?;
-    let mut state: ShardState = serde_json::from_slice(&bytes[at..])?;
-    crate::protocol::ensure_supported(state.active_protocol_version())?;
-    state.resolve_definitions();
-    Ok(state)
-}
-
 pub(crate) type Meta = SnapshotMeta<NodeId, openraft::BasicNode>;
 
 mod snapshot_format;
+pub use snapshot_format::decode_archived;
 use snapshot_format::snapshot_header;
 pub(crate) use snapshot_format::{
     archived_parts, read_snapshot_file, split_snapshot, write_snapshot_file,
@@ -1217,7 +1208,7 @@ mod sm_snapshot_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{event_allowance, log_wants_snapshot, staggered};
+    use super::{event_allowance, log_wants_snapshot};
     use std::time::Duration;
 
     #[test]
@@ -1239,15 +1230,6 @@ mod tests {
     }
 
     const GB: u64 = 1 << 30;
-
-    #[test]
-    fn replicas_of_one_shard_snapshot_apart() {
-        assert_eq!(staggered(20_000, 1), 20_000);
-        assert_eq!(staggered(20_000, 2), 22_000);
-        assert_eq!(staggered(20_000, 3), 24_000);
-        // Large ids stay within twice the interval.
-        assert_eq!(staggered(20_000, 1_000), 38_000);
-    }
 
     #[test]
     fn local_indexes_sweep_departed_sessions_but_keep_recent_publications() {

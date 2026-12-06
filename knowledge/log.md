@@ -2,6 +2,12 @@
 
 ## 2026-12-05
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) exercises
+  directed Raft network partitions in the seeded shard simulation.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) returns pages
+  freed by unloading and log purging through jemalloc's all-arena purge.
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) bounds the
   leader's pending proposal queue and backpressures senders during a Raft stall.
 
@@ -119,6 +125,12 @@
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) unloads
   event history for a pressure or snapshot pass in bounded batches rather
   than reacquiring the shard state lock for each session.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the shard
+  recovery drill against SeaweedFS S3 with a stopped survivor alongside the
+  2,000-session file-store recovery mode, including on drill changes. The
+  fleet nodes use per-process memory limits so one CI cgroup does not make
+  all nodes report emergency memory pressure at once.
 
 ## 2026-12-04
 

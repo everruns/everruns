@@ -4,7 +4,8 @@ from the object store, and check that nothing ran twice and every session
 carries on (data plane v2 step 9, design.md "Disaster recovery").
 
   drill.py                                  # 75 000 sessions, 2 shards
-  drill.py --sessions 2000 --inflight 300   # the weekly CI size
+  drill.py --sessions 2000 --inflight 300   # the weekly file-store size
+  AGENTD_STORE=s3://bucket/prefix drill.py --survivor  # S3 recovery path
 
 1. A fresh fleet (3 nodes per shard) runs `--sessions` `worker` sessions
    through one turn each. The shards' shipping lag and ship-first cost come
@@ -33,7 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
 
-DRIVE = os.path.join(ROOT, "target/release/agentd-drive")
+DRIVE = os.environ.get("AGENTD_DRIVE_BIN", os.path.join(ROOT, "target/release/agentd-drive"))
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("--shards", type=int, default=2)
@@ -45,6 +46,8 @@ p.add_argument("--max-rebuild-s", type=float, default=600.0)
 # The shipped log's lag: an object at most every 10 s (`ship::SHIP_EVERY`)
 # plus a tick; the 75k goal's F3 bound is a p99 of 15 s.
 p.add_argument("--max-ship-lag-s", type=float, default=15.0)
+p.add_argument("--survivor", action="store_true",
+               help="also replay a stopped replica's committed WAL and snapshot")
 a = p.parse_args()
 
 
@@ -120,6 +123,9 @@ shutil.rmtree(fleet.STATE, ignore_errors=True)
 os.makedirs(fleet.STATE)
 ledger = os.path.join(fleet.STATE, "ledger.txt")
 os.environ.update({"AGENTD_LEDGER": ledger, "AGENTD_MEMORY_BUDGET_MB": "128", "AGENTD_WORK_MS": "50"})
+# Fleet nodes share a CI runner cgroup. Give each a process limit so pressure
+# measures its own RSS instead of charging every node for the whole fleet.
+os.environ.setdefault("AGENTD_MEMORY_LIMIT_MB", "1024")
 fleet.up(a.shards, 3, 7100)
 time.sleep(1)
 t0 = time.time()
@@ -185,9 +191,11 @@ for n in (1, 2, 3):
         os.rename(data, data + ".lost")
 
 # 3. Rebuild from the store, start, wait for a leader.
-store = "file://" + os.path.join(fleet.STATE, "store")
+store = os.environ.get("AGENTD_STORE") or "file://" + os.path.join(fleet.STATE, "store")
+survivor = os.path.join(fleet.STATE, "data", "c0n3.lost") if a.survivor else None
 started = time.time()
 rebuilt = subprocess.run([fleet.binary(), "restore", "--topology", fleet.TOPO, "--shard", "0", "--store", store]
+                         + (["--survivor", survivor] if survivor else [])
                          + [f"--node={n}={os.path.join(fleet.STATE, 'data', f'c0n{n}')}" for n in (1, 2, 3)],
                          capture_output=True, text=True)
 rebuild_s = time.time() - started
@@ -235,6 +243,7 @@ for name, path, turns in (("second", sf2, 2), ("first", sf1, 1)):
 
 res = {
     "sessions": a.sessions, "shards": a.shards, "inflight": a.inflight,
+    "store_scheme": store.split(":", 1)[0], "survivor": a.survivor,
     "load": {k: load.get(k) for k in ("turns_completed", "errors", "turns_per_sec", "turn")},
     "ship_lag_s": ship_lag, "ship_first_s": ship_first, "ship_first_cost": cost,
     "rebuilt": report, "rebuild_s": round(rebuild_s, 1), "kill_to_leader_s": round(back_s, 1),

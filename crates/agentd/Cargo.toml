@@ -98,6 +98,7 @@ everruns-llmsim.workspace = true
 tikv-jemallocator.workspace = true
 # Allocator figures for `/shard/stats` (`heap.rs`).
 tikv-jemalloc-ctl.workspace = true
+tikv-jemalloc-sys.workspace = true
 
 [[bin]]
 name = "agentd"
