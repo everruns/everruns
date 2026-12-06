@@ -162,7 +162,9 @@ async fn connect(
                 }
                 // A member catching up, or one that has not seen the
                 // session yet (`catchup::guard`): the next one streams it.
-                StatusCode::MISDIRECTED_REQUEST if rank == 0 && tokio::time::Instant::now() < owner_grace => {
+                StatusCode::MISDIRECTED_REQUEST
+                    if rank == 0 && tokio::time::Instant::now() < owner_grace =>
+                {
                     wait_for_owner = true;
                     break;
                 }
