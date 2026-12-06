@@ -23,6 +23,8 @@ use crate::types::{NodeId, Raft};
 use crate::wal::Wal;
 
 mod health;
+mod scheduler;
+use scheduler::LoadCounts;
 
 /// How long a prepared copy waits for its source's move before asking the
 /// directory itself.
@@ -168,8 +170,8 @@ pub struct Node {
     pub hosting: crate::hosting::RaftHosting,
     /// The Everruns Engine this node runs sessions with.
     pub engine: everruns::Engine,
-    /// Running turns per executor, recounted at most every 100 ms.
-    load: Mutex<Option<(Instant, BTreeMap<NodeId, usize>)>>,
+    /// Running turns per executor and tenant, recounted at most every 100 ms.
+    load: Mutex<Option<LoadCounts>>,
     batcher: crate::batch::Batcher,
     /// Reaches other shards, for finishing moves.
     pub gateway: std::sync::OnceLock<Arc<crate::gateway::Gateway>>,
@@ -1235,7 +1237,7 @@ impl Node {
     fn schedule(self: &Arc<Self>, session: SessionId) {
         self.maybe_move(session);
         let now = now_ms();
-        let executor = {
+        let (executor, tenant) = {
             let state = self.shared.state.read();
             let Some(s) = state.sessions.get(&session) else {
                 self.dispatched.lock().remove(&session);
@@ -1262,15 +1264,10 @@ impl Node {
             if !self.allowance_ready(&state, s, now) {
                 return; // the control loop is asking for its tenant's money
             }
-            if let Some(limit) = self.tenants.turn_limit(s.tenant.as_deref()) {
-                let running = state
-                    .sessions
-                    .values()
-                    .filter(|o| o.tenant == s.tenant && o.authority.executing(now))
-                    .count();
-                if running >= limit as usize {
-                    return; // the group's cap; the next tick looks again
-                }
+            if let Some(limit) = self.tenants.turn_limit(s.tenant.as_deref())
+                && self.running_for_tenant(&state, &s.tenant) >= limit as usize
+            {
+                return; // the group's cap; the next tick looks again
             }
             // Decision: a started turn whose epoch expired is admitted work;
             // only finishing it frees memory (R9 soak 2026-11-26: held back,
@@ -1296,11 +1293,13 @@ impl Node {
                     self.dispatch.queue(session);
                     return;
                 }
+                let tenant = s.tenant.clone();
                 drop(state);
                 match self.dispatch.offer(session) {
                     Some(_) => {
                         self.dispatched.lock().insert(session, Instant::now());
                         self.bump_running();
+                        self.bump_tenant(&tenant);
                     }
                     None => self.dispatch.queue(session),
                 }
@@ -1317,8 +1316,9 @@ impl Node {
             else {
                 return;
             };
-            executor
+            (executor, s.tenant.clone())
         };
+        self.bump_tenant(&tenant);
         self.dispatched.lock().insert(session, Instant::now());
         if executor == self.cfg.node_id {
             self.activate(session);
@@ -1353,7 +1353,7 @@ impl Node {
     ) -> Option<NodeId> {
         let alive = self.alive_members();
         let mut cache = self.counted(state);
-        let (_, counts) = cache.as_mut()?;
+        let counts = &mut cache.as_mut()?.nodes;
         let me = self.cfg.node_id;
         let pick = alive
             .iter()
@@ -1369,48 +1369,6 @@ impl Node {
         }
         *counts.entry(pick).or_insert(0) += 1;
         Some(pick)
-    }
-
-    /// Running turns per holder, recounted at most every 100 ms.
-    ///
-    /// Decision: counting running turns scans every session, so the count
-    /// is cached briefly and bumped on each pick, instead of rescanned per
-    /// turn start (which made starts O(sessions) under the state lock).
-    fn counted(
-        &self,
-        state: &crate::state::ShardState,
-    ) -> parking_lot::MutexGuard<'_, Option<(Instant, BTreeMap<NodeId, usize>)>> {
-        let mut cache = self.load.lock();
-        if cache
-            .as_ref()
-            .is_none_or(|(at, _)| at.elapsed() > Duration::from_millis(100))
-        {
-            let mut counts = BTreeMap::new();
-            let now = now_ms();
-            for s in state.sessions.values() {
-                if let Some(holder) = &s.authority.holder
-                    && holder.expires_ms > now
-                {
-                    *counts.entry(holder.node).or_insert(0) += 1;
-                }
-            }
-            *cache = Some((Instant::now(), counts));
-        }
-        cache
-    }
-
-    /// Turns running in the shard (every unexpired epoch), as last counted.
-    pub fn running_turns(&self, state: &crate::state::ShardState) -> usize {
-        self.counted(state)
-            .as_ref()
-            .map_or(0, |(_, counts)| counts.values().sum())
-    }
-
-    /// Count a turn just handed out until the next recount sees its epoch.
-    fn bump_running(&self) {
-        if let Some((_, counts)) = self.load.lock().as_mut() {
-            *counts.entry(crate::remote::EXECUTOR_IDS).or_insert(0) += 1;
-        }
     }
 
     /// Hand waiting sessions to the credits executors just offered.

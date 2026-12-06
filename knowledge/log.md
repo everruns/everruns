@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) shares one cached
+  count of running holders and tenants across scheduler candidates, removing
+  the per-candidate session scan under tenant turn limits.
+
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) write
   versioned SHA-256 snapshot headers, reject corrupt local and archived
   snapshot metadata or bodies, and continue to read legacy metadata-only
