@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-06
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the
+  follower-rejoin proof during S3-backed load in the scheduled recovery
+  workflow and saves its catch-up and turn-completion results.
+
 ## 2026-12-05
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) bounds and expires

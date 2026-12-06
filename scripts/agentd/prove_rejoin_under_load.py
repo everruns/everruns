@@ -105,9 +105,10 @@ def main():
         print(json.dumps(row), flush=True)
         time.sleep(5)
     report = json.loads(drive.stdout.read() or "{}")
-    lead_applied = metric(leader, "agentd_shard_raft_applied_index") or 0
-    follower_applied = metric(follower, "agentd_shard_raft_applied_index") or 0
+    lead_applied = metric(leader, "agentd_shard_raft_applied_index")
+    follower_applied = metric(follower, "agentd_shard_raft_applied_index")
     result = {
+        "store_scheme": os.environ.get("AGENTD_STORE", "file://").split(":", 1)[0],
         "sessions_per_shard": seeded,
         "sessions": report.get("sessions"),
         "turns_completed": report.get("turns_completed"),
@@ -118,7 +119,9 @@ def main():
         "follower": follower,
         "term_at_restart": term_at_restart,
         "leader_terms_after_restart": sorted(terms_after),
-        "follower_gap_at_end": lead_applied - follower_applied,
+        "follower_gap_at_end": (lead_applied - follower_applied
+                                if lead_applied is not None and follower_applied is not None
+                                else None),
         "peak_leader_rss_mb": peak_leader_rss,
         "caught_up_secs": next(
             (r["t"] - restarted_at for r in timeline
@@ -126,8 +129,15 @@ def main():
              and r[follower]["applied"] is not None and r[leader]["applied"] is not None
              and r[leader]["applied"] - r[follower]["applied"] <= 256), None),
     }
-    result["ok"] = (result["errors"] == 0 and len(terms_after) <= 1
-                    and result["caught_up_secs"] is not None)
+    result["ok"] = (result["sessions"] is not None and result["sessions"] > 0
+                    and result["turns_completed"] == result["sessions"] * a.turns
+                    and result["errors"] == 0 and result["stream_errors"] == 0
+                    and len(terms_after) <= 1 and result["caught_up_secs"] is not None
+                    and result["follower_gap_at_end"] is not None
+                    and abs(result["follower_gap_at_end"]) <= 256)
+    with open(os.path.join(fleet.STATE, "rejoin.json"), "w") as output:
+        json.dump(result, output, indent=2)
+        output.write("\n")
     print(json.dumps(result, indent=2))
     sys.exit(0 if result["ok"] else 1)
 
