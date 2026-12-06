@@ -165,7 +165,7 @@ async fn internal_listener(data: &Path) -> anyhow::Result<tokio::net::TcpListene
 /// The public metrics route is behind the install's normal API auth. Only
 /// metrics are forwarded from the node's private loopback listener.
 async fn public_metrics(
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     internal_addr: SocketAddr,
 ) -> axum::response::Response {
     use axum::body::Body;
@@ -291,6 +291,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             dream_sweep: Duration::from_secs(60),
             memory_limit: 0,
             control_plane: None,
+            link_token: Some(link_token.clone()),
         },
         host,
     )?;

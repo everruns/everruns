@@ -111,6 +111,15 @@ pub fn link_token() -> Option<String> {
 /// The link's token as the routes that check it hold it (none: open).
 pub type LinkToken = Option<Arc<str>>;
 
+/// The token protecting a node's peer routes. Standalone supplies it in its
+/// control-plane config; hosted roles read the operator's environment.
+pub fn shard_link_token(cp: Option<&ControlPlane>) -> LinkToken {
+    cp.and_then(|cp| cp.token.clone())
+        .or_else(link_token)
+        .filter(|token| !token.trim().is_empty())
+        .map(Arc::from)
+}
+
 /// Refuse a `/dp/v1` call that lacks the link's token, when one is set.
 pub async fn require_link_token(
     axum::extract::State(token): axum::extract::State<LinkToken>,
@@ -133,6 +142,22 @@ pub async fn require_link_token(
         }
     }
     next.run(request).await
+}
+
+/// Apply the fleet link token to node-only routes on the shared listener.
+/// Public gateway routes retain their own org or install authentication.
+// THREAT[TM-AUTH-043]: shard mutations and metrics require fleet authority.
+pub async fn require_shard_token(
+    axum::extract::State(token): axum::extract::State<LinkToken>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = request.uri().path();
+    if path == "/shard" || path.starts_with("/shard/") || path == "/metrics" {
+        require_link_token(axum::extract::State(token), request, next).await
+    } else {
+        next.run(request).await
+    }
 }
 
 #[cfg(test)]
@@ -182,6 +207,44 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(response.status(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn shard_and_metrics_routes_require_the_fleet_token() {
+        let app = Router::new()
+            .route("/health", get(|| async { StatusCode::OK }))
+            .route("/v1/test", get(|| async { StatusCode::OK }))
+            .route("/shard/stats", get(|| async { StatusCode::OK }))
+            .route("/metrics", get(|| async { StatusCode::OK }))
+            .layer(axum::middleware::from_fn_with_state(
+                Some(Arc::<str>::from("fleet-secret")),
+                require_shard_token,
+            ));
+
+        for (path, authorization, expected) in [
+            ("/health", None, StatusCode::OK),
+            ("/v1/test", None, StatusCode::OK),
+            ("/shard/stats", None, StatusCode::UNAUTHORIZED),
+            ("/metrics", None, StatusCode::UNAUTHORIZED),
+            (
+                "/shard/stats",
+                Some("Bearer wrong"),
+                StatusCode::UNAUTHORIZED,
+            ),
+            ("/shard/stats", Some("Bearer fleet-secret"), StatusCode::OK),
+            ("/metrics", Some("Bearer fleet-secret"), StatusCode::OK),
+        ] {
+            let mut request = axum::http::Request::builder().uri(path);
+            if let Some(value) = authorization {
+                request = request.header(axum::http::header::AUTHORIZATION, value);
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{path}");
         }
     }
 }
@@ -293,7 +356,7 @@ impl Node {
             .filter(|(id, _)| **id != self.cfg.node_id)
             .map(|(_, addr)| {
                 let request = self
-                    .http
+                    .shard_http
                     .get(format!("http://{addr}/shard/usage"))
                     .timeout(Duration::from_secs(2));
                 async move {

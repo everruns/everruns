@@ -594,7 +594,7 @@ impl Node {
             return;
         };
         let asked = self
-            .http
+            .shard_http
             .post(format!("http://{addr}/shard/pressure"))
             .timeout(Duration::from_secs(2))
             .send()
@@ -645,7 +645,7 @@ impl Node {
                 .collect();
             let asked = peers.len();
             let readings = futures::future::join_all(peers.into_iter().map(|(id, addr)| {
-                let http = self.http.clone();
+                let http = self.shard_http.clone();
                 async move {
                     let reading = http
                         .get(format!("http://{addr}/shard/pressure"))

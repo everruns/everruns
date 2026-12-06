@@ -45,7 +45,7 @@ pub struct SnapshotChunk {
 /// Creates one HTTP client per peer.
 #[derive(Clone)]
 pub struct Network {
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     /// Peers serve Raft on their address's port plus this (0: the same
     /// listener as everything else). See [`Isolation`].
     port_offset: u16,
@@ -56,14 +56,17 @@ impl Network {
         clippy::expect_used,
         reason = "a client with no TLS config only fails to build when the TLS backend cannot start, and a node is useless without one"
     )]
-    pub fn new(port_offset: u16) -> Self {
+    pub fn new(port_offset: u16, token: crate::node_control::LinkToken) -> Self {
         Self {
-            http: reqwest::Client::builder()
-                .no_proxy() // fleet traffic is direct, whatever the system proxy says
-                .pool_max_idle_per_host(64)
-                .tcp_nodelay(true)
-                .build()
-                .expect("http client"),
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy() // fleet traffic is direct, whatever the system proxy says
+                    .pool_max_idle_per_host(64)
+                    .tcp_nodelay(true)
+                    .build()
+                    .expect("http client"),
+                token,
+            ),
             port_offset,
         }
     }
@@ -84,7 +87,7 @@ pub fn raft_addr(addr: &str, offset: u16) -> String {
 }
 
 pub struct Peer {
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     target: NodeId,
     addr: String,
 }
@@ -283,6 +286,7 @@ impl Isolation {
         listener: std::net::TcpListener,
         raft: Raft,
         catchup: Arc<CatchUp>,
+        token: crate::node_control::LinkToken,
     ) -> anyhow::Result<()> {
         let Some(runtime) = &self.runtime else {
             anyhow::bail!("raft shares the node's listener");
@@ -291,7 +295,7 @@ impl Isolation {
         let listener = tokio::net::TcpListener::from_std(listener)?;
         runtime.spawn(async move {
             if let Err(error) =
-                axum::serve(listener, router(raft, catchup).into_make_service()).await
+                axum::serve(listener, router(raft, catchup, token).into_make_service()).await
             {
                 tracing::error!(%error, "raft listener stopped");
             }
@@ -311,7 +315,11 @@ impl Drop for Isolation {
 /// Raft's routes. Their state is the Raft handle and what this node heard
 /// from its leader (`catchup.rs`), so a listener on Raft's own threads holds
 /// nothing that keeps the node alive.
-pub fn router(raft: Raft, catchup: Arc<CatchUp>) -> axum::Router {
+pub fn router(
+    raft: Raft,
+    catchup: Arc<CatchUp>,
+    token: crate::node_control::LinkToken,
+) -> axum::Router {
     use axum::routing::post;
     axum::Router::new()
         .route("/raft/append", post(append))
@@ -326,6 +334,11 @@ pub fn router(raft: Raft, catchup: Arc<CatchUp>) -> axum::Router {
         // The shard's network is trusted.
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state((raft, catchup))
+        // THREAT[TM-AUTH-043]: Raft RPC is protected on either listener.
+        .layer(axum::middleware::from_fn_with_state(
+            token,
+            crate::node_control::require_link_token,
+        ))
 }
 
 type RaftState = axum::extract::State<(Raft, Arc<CatchUp>)>;
@@ -400,7 +413,7 @@ mod tests {
         );
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let peer = Peer {
-            http: reqwest::Client::new(),
+            http: crate::shard_http::ShardHttp::new(reqwest::Client::new(), None),
             target: 1,
             addr: addr.to_string(),
         };

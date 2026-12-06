@@ -300,16 +300,20 @@ pub(crate) async fn session(
 
 /// What the inspector reads from the fleet.
 pub struct Inspector {
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     topology: Topology,
 }
 
 impl Inspector {
     pub fn new(topology: Topology) -> anyhow::Result<Self> {
         Ok(Self {
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(5))
-                .build()?,
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .timeout(Duration::from_secs(5))
+                    .build()?,
+                crate::node_control::link_token().map(Arc::from),
+            ),
             topology,
         })
     }

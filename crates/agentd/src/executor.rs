@@ -70,6 +70,9 @@ pub struct ExecutorConfig {
     /// injected servers are at the well-known addresses under it
     /// (`injected_server_url`), whatever a session's create named.
     pub control_plane: Option<String>,
+    /// Bearer token on internal shard requests; standalone passes its
+    /// generated token, hosted executors use `AGENTD_DP_TOKEN`.
+    pub link_token: Option<String>,
 }
 
 pub struct Executor {
@@ -108,11 +111,14 @@ impl Executor {
             crate::remote::EXECUTOR_IDS
         );
         let remote = Remote::new(cfg.id, cfg.store.clone())?;
+        remote.set_link_token(cfg.link_token.clone());
         remote.set_shards(cfg.topology.read()?.shards);
         let hosting = RaftHosting::remote(remote.clone());
         let sandboxes = Arc::new(crate::sandbox::OrgSandboxes::default());
         hosting.set_sandboxes(sandboxes.clone());
-        hosting.set_gateway(crate::gateway::Gateway::new(cfg.topology.clone()));
+        let gateway = crate::gateway::Gateway::new(cfg.topology.clone());
+        gateway.set_link_token(cfg.link_token.clone());
+        hosting.set_gateway(gateway);
         let orgs = Arc::new(crate::providers::OrgProviders::default());
         let mcp = Arc::new(crate::mcp::OrgMcp::from_env());
         let services = crate::host::OrgServices {

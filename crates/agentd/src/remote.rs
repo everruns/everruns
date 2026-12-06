@@ -223,7 +223,7 @@ pub struct Remote {
     pub id: ExecutorId,
     /// The mirror: the sessions this executor runs (or ran recently).
     pub shared: Arc<Shared>,
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     /// Each shard's members, from the topology.
     shards: parking_lot::RwLock<BTreeMap<ShardId, BTreeMap<NodeId, String>>>,
     /// Each shard's leader, as last heard.
@@ -248,11 +248,14 @@ const DEADLINE: Duration = Duration::from_secs(20);
 
 impl Remote {
     pub fn new(id: ExecutorId, store: crate::store::Store) -> anyhow::Result<Arc<Self>> {
-        let http = reqwest::Client::builder()
-            .no_proxy()
-            .pool_max_idle_per_host(256)
-            .tcp_nodelay(true)
-            .build()?;
+        let http = crate::shard_http::ShardHttp::new(
+            reqwest::Client::builder()
+                .no_proxy()
+                .pool_max_idle_per_host(256)
+                .tcp_nodelay(true)
+                .build()?,
+            crate::node_control::link_token().map(Arc::from),
+        );
         Ok(Arc::new(Self {
             id,
             shared: Shared::new(store, ShardId::MAX),
@@ -265,6 +268,10 @@ impl Remote {
             calls: Default::default(),
             deliver: Default::default(),
         }))
+    }
+
+    pub(crate) fn set_link_token(&self, token: Option<String>) {
+        self.http.set_token(token.map(Arc::from));
     }
 
     /// Set the shards this executor serves and their members.
@@ -645,7 +652,11 @@ impl Remote {
             return;
         };
         let seeds = self.targets(shard);
-        if self.deliver.send(&self.http, shard, &seeds, batch).await {
+        if self
+            .deliver
+            .send_shard(&self.http, shard, &seeds, batch)
+            .await
+        {
             self.calls.inc(&[("call", "live")]);
         }
     }

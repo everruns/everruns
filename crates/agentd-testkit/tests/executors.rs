@@ -242,6 +242,66 @@ async fn raft_on_its_own_listener_takes_large_snapshot_chunks() {
     assert_eq!(response.status().as_u16(), 400);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn fleet_token_protects_shard_metrics_and_dedicated_raft_routes() {
+    let fleet = Fleet::start_isolated_with_token("fleet-secret").await;
+    let (_, addr) = fleet.addrs(0).into_iter().next().unwrap();
+    let raft = everruns_agentd::network::raft_addr(&addr, 1);
+    let anonymous = reqwest::Client::builder().no_proxy().build().unwrap();
+
+    for url in [
+        format!("http://{addr}/shard/stats"),
+        format!("http://{addr}/metrics"),
+    ] {
+        let response = anonymous.get(url).send().await.unwrap();
+        assert_eq!(response.status().as_u16(), 401);
+    }
+    assert_eq!(
+        anonymous
+            .post(format!("http://{raft}/raft/snapshot"))
+            .body(vec![0u8; 3 << 20])
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        401
+    );
+    assert_eq!(
+        anonymous
+            .get(format!("http://{addr}/health"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        200
+    );
+    assert_eq!(
+        fleet
+            .http
+            .get(format!("http://{addr}/shard/stats"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        200
+    );
+    let response = fleet
+        .http
+        .post(format!("http://{raft}/raft/snapshot"))
+        .body(vec![0u8; 3 << 20])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status().as_u16(),
+        400,
+        "auth passed body validation"
+    );
+}
+
 /// Only the leader's "not found" is final. A follower answers from its own
 /// copy, and one that rejoined behind (EKS run 43803384547) said "not found"
 /// for sessions created while it was down, failing their first message. A
