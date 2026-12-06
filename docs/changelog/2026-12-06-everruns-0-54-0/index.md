@@ -129,5 +129,6 @@ release: "0.54.0"
 - [agentd reads its own cgroup memory limit](/changelog/2026-12-05-agentd-cgroup-memory-limits/)
 - [Explicit agents get one reminder when an answer stays in notes](/changelog/2026-12-05-explicit-agents-reminded-to-send/)
 - [Answering one question in Slack keeps the others' buttons](/changelog/2026-12-06-slack-buttons-per-question/)
+- [Modal sandboxes start again after a Modal change](/changelog/2026-12-06-modal-sandboxes-start-again/)
 
 [GitHub release](https://github.com/everruns/everruns/releases/tag/v0.54.0) · [Full release notes](https://github.com/everruns/everruns/blob/v0.54.0/CHANGELOG.md#0540---2026-12-06)

@@ -5,6 +5,7 @@ date: 2026-12-06
 kind: fix
 significance: notable
 products: [platform, framework]
+release: "0.54.0"
 surfaces: [operations]
 links:
   docs: [/features/sandbox-templates/]

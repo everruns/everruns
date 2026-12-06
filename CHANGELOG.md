@@ -29,6 +29,7 @@ Changelog: https://everruns.com/docs/changelog/2026-12-06-everruns-0-54-0/
 
 ### What's Changed
 
+- fix(integrations): Modal image builder 2025.06 and refreshed Daytona specs ([#5900](https://github.com/everruns/everruns/pull/5900)) by [@chaliy](https://github.com/chaliy)
 - fix(agentd): bound gateway placement cache ([#5896](https://github.com/everruns/everruns/pull/5896)) by [@chaliy](https://github.com/chaliy)
 - fix(triggers): deliver CI results on the agent's own pushes ([#5897](https://github.com/everruns/everruns/pull/5897)) by [@chaliy](https://github.com/chaliy)
 - feat(agentd): advertise Raft protocol range ([#5888](https://github.com/everruns/everruns/pull/5888)) by [@chaliy](https://github.com/chaliy)
