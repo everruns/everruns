@@ -437,6 +437,34 @@ fn a_slot_hand_over_keeps_the_newer_placement() {
 }
 
 #[test]
+fn delayed_slot_cleanup_cannot_drop_a_readopted_copy() {
+    let session = SessionId::new();
+    let slot = slot_of(session);
+    let placed = Placed {
+        shard: A,
+        generation: 1,
+    };
+    let mut source = ShardState::default();
+    source.directory.insert(session, placed);
+    ok(apply(&mut source, Command::SealSlot { slot, to: B }));
+    ok(apply(&mut source, Command::DropSlot { slot }));
+    ok(apply(&mut source, Command::DropSlot { slot }));
+    assert!(!source.directory.contains_key(&session));
+
+    ok(apply(
+        &mut source,
+        Command::Adopt {
+            slot,
+            entries: vec![(session, placed)],
+        },
+    ));
+    // A delayed task or the recovery loop can retry the old cleanup.
+    ok(apply(&mut source, Command::DropSlot { slot }));
+    assert_eq!(source.directory.get(&session), Some(&placed));
+    assert!(!source.sealed.contains_key(&slot));
+}
+
+#[test]
 fn a_running_move_is_never_retargeted() {
     // Found by the protocol simulation: the directory committed A's move
     // to B, then a late freeze "to A" retargeted the leaving copy, and the

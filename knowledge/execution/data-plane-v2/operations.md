@@ -175,6 +175,12 @@ sessions out, running turns included, a share per round. `DELETE` on the same pa
 3. At zero sessions the shard can retire (`DELETE /v1/shards/{shard}`). Its directory slots move to
    the other shards first.
 
+After a directory slot is copied and reassigned, its old shard keeps a seal while
+gateways learn the new owner. The old shard's leader compares its sealed slots
+with a freshly read directory registry and reissues `DropSlot` after the grace
+period. This finishes cleanup even when the directory leader dies before its
+delayed cleanup task runs. If the registry cannot be read, cleanup waits.
+
 An executor drains on SIGTERM: it stops pulling, hands every running epoch back at its next step,
 and exits once none runs, or after 60 s when a turn cannot hand off (its shard does not answer);
 that turn resumes elsewhere once its claim expires. Another executor resumes each turn from the journal. Deleting an

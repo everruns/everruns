@@ -23,6 +23,10 @@
   surviving replica's newer snapshot to overlap the shipped log at its tip
   before restore accepts that snapshot.
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) let a
+  source shard's leader finish delayed directory slot cleanup after the
+  assigning leader restarts, using a fresh registry view and grace period.
+
 - [Segment packs](execution/data-plane-v2/segment-packs.md) seed pack and
   restore-pin IDs randomly per process, avoiding object-name reuse after a
   restart with a backward clock while preserving the existing ID format.

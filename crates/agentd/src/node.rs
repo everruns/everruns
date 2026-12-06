@@ -24,6 +24,7 @@ use crate::wal::Wal;
 
 mod health;
 mod scheduler;
+mod slots;
 use scheduler::LoadCounts;
 
 /// How long a prepared copy waits for its source's move before asking the
@@ -362,6 +363,7 @@ impl Node {
         tokio::spawn(self.clone().catchup_loop());
         tokio::spawn(self.clone().register_loop());
         tokio::spawn(self.clone().rebalance_loop());
+        tokio::spawn(self.clone().slot_cleanup_loop());
         tokio::spawn(self.clone().control_loop());
         tokio::spawn(self.clone().tenants_loop());
         tokio::spawn(self.clone().restore_points_loop());
