@@ -67,7 +67,23 @@ impl PartialEq for Files {
     }
 }
 
+/// Which copy of a workspace a reader holds: its version and its latest
+/// commit (a commit that changed nothing still records its reply).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub version: u64,
+    #[serde(default)]
+    pub last_op: Option<String>,
+}
+
 impl Files {
+    pub fn mark(&self) -> Mark {
+        Mark {
+            version: self.version,
+            last_op: self.ops.back().map(|(op, _)| op.clone()),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty() && self.ops.is_empty() && self.version == 0
     }
