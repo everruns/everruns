@@ -133,6 +133,7 @@ fs2 = "0.4"
 mimalloc = "0.1"
 tikv-jemallocator = "0.7"
 tikv-jemalloc-ctl = { version = "0.7", features = ["stats"] }
+tikv-jemalloc-sys = "0.7"
 
 # HTTP framework
 axum = { version = "0.8", features = ["macros"] }

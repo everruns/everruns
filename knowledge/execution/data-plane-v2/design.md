@@ -2556,6 +2556,10 @@ peak memory in same-commit soaks and cost 6-7% shard CPU, so the defaults
 stay. The next memory lever is live heap: the journal's event copies are
 about 60% of it at the peak.
 
+After unloading events or purging a Raft log, the shard asks jemalloc to
+purge freed pages from all arenas on a blocking thread. The process uses
+jemalloc, so glibc's `malloc_trim` does not return those pages to the OS.
+
 Every replica now calibrates resident event size from sparse committed-event
 samples outside the shard state lock. Followers do not write segment packs,
 so without applied samples their estimate stayed at its startup default even
