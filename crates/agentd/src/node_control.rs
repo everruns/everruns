@@ -29,7 +29,7 @@
 //!   exhausted, and the loop keeps asking now and then.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -144,6 +144,58 @@ pub async fn require_link_token(
     next.run(request).await
 }
 
+/// Whether peer routes take a request that carries no token at all, for one
+/// rolling restart onto fleet-token authentication (`AGENTD_PEER_TOKEN_OPTIONAL`).
+///
+/// Decision (prod 2026-12-06): a node that requires the fleet token on
+/// `/raft/*` cannot take appends from peers still on a build that sends
+/// none, so the first restarted node of a rolling update never caught up
+/// and the roll stopped with one replica down. With this set, the new
+/// nodes accept tokenless peer calls (a wrong token is still refused) and
+/// send the token themselves; once every node runs the new build, the next
+/// roll drops the setting and the routes are strict again.
+pub fn peer_token_optional() -> bool {
+    static OPTIONAL: OnceLock<bool> = OnceLock::new();
+    *OPTIONAL.get_or_init(|| {
+        let optional = std::env::var("AGENTD_PEER_TOKEN_OPTIONAL")
+            .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "yes"));
+        if optional {
+            tracing::warn!(
+                "AGENTD_PEER_TOKEN_OPTIONAL is set: peer routes accept calls without the \
+                 fleet token until the next roll"
+            );
+        }
+        optional
+    })
+}
+
+/// [`require_link_token`] for peer routes (`/raft/*`, `/shard/*`,
+/// `/metrics`): while [`peer_token_optional`], a call with no
+/// `Authorization` header passes.
+pub async fn require_peer_token(
+    axum::extract::State(token): axum::extract::State<LinkToken>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    peer_token_check(peer_token_optional(), token, request, next).await
+}
+
+async fn peer_token_check(
+    optional: bool,
+    token: LinkToken,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if optional
+        && !request
+            .headers()
+            .contains_key(axum::http::header::AUTHORIZATION)
+    {
+        return next.run(request).await;
+    }
+    require_link_token(axum::extract::State(token), request, next).await
+}
+
 /// Apply the fleet link token to node-only routes on the shared listener.
 /// Public gateway routes retain their own org or install authentication.
 // THREAT[TM-AUTH-043]: shard mutations and metrics require fleet authority.
@@ -154,7 +206,7 @@ pub async fn require_shard_token(
 ) -> axum::response::Response {
     let path = request.uri().path();
     if path == "/shard" || path.starts_with("/shard/") || path == "/metrics" {
-        require_link_token(axum::extract::State(token), request, next).await
+        require_peer_token(axum::extract::State(token), request, next).await
     } else {
         next.run(request).await
     }
@@ -165,6 +217,41 @@ mod tests {
     use super::*;
     use axum::{Router, http::StatusCode, routing::get};
     use tower::ServiceExt;
+
+    /// prod 2026-12-06: a node on the new build must take appends from a
+    /// peer that sends no token while the roll is under way, and only then.
+    #[tokio::test]
+    async fn an_optional_peer_token_admits_tokenless_calls_but_never_a_wrong_token() {
+        for (optional, authorization, expected) in [
+            (true, None, StatusCode::OK),
+            (true, Some("Bearer link-secret"), StatusCode::OK),
+            (true, Some("Bearer wrong"), StatusCode::UNAUTHORIZED),
+            (false, None, StatusCode::UNAUTHORIZED),
+            (false, Some("Bearer link-secret"), StatusCode::OK),
+        ] {
+            let app = Router::new()
+                .route("/raft/append", get(|| async { StatusCode::OK }))
+                .layer(axum::middleware::from_fn(
+                    move |request: axum::extract::Request, next: axum::middleware::Next| {
+                        peer_token_check(
+                            optional,
+                            Some(Arc::<str>::from("link-secret")),
+                            request,
+                            next,
+                        )
+                    },
+                ));
+            let mut request = axum::http::Request::builder().uri("/raft/append");
+            if let Some(value) = authorization {
+                request = request.header(axum::http::header::AUTHORIZATION, value);
+            }
+            let response = app
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{optional} {authorization:?}");
+        }
+    }
 
     #[tokio::test]
     async fn link_token_only_accepts_authorization_bearer() {
