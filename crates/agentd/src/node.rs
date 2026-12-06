@@ -655,7 +655,9 @@ impl Node {
         loop {
             tick.tick().await;
             if std::mem::take(&mut trim) {
-                release_free_pages();
+                // Purging every jemalloc arena can take time; keep it off
+                // the shard's async runtime after a snapshot or unload.
+                let _ = tokio::task::spawn_blocking(release_free_pages).await;
             }
             // Decision: the Raft log keeps every entry in memory until a
             // snapshot lets it purge them, and entries carry the events. So
@@ -1444,13 +1446,35 @@ impl Drop for Running {
     }
 }
 
-/// Hand freed heap pages (unloaded events, purged log) back to the OS, or
-/// unloading would only show inside the allocator. glibc keeps them
-/// otherwise; elsewhere (macOS, musl) the allocator returns them itself.
+/// Hand freed heap pages (unloaded events, purged log) back to the OS.
+/// `agentd` and `agentd-testnode` use jemalloc, so glibc's `malloc_trim`
+/// cannot release their arenas. Run this on a blocking thread.
 fn release_free_pages() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: malloc_trim only releases free heap pages.
+    let result = purge_all_arenas();
+    if result != 0 {
+        tracing::debug!(errno = result, "jemalloc arena purge failed");
+    }
+}
+
+fn purge_all_arenas() -> libc::c_int {
+    // SAFETY: `arena.4096.purge` is a void mallctl action. All four data
+    // pointers are null and its input length is zero, as jemalloc requires.
+    // 4096 is MALLCTL_ARENAS_ALL in the pinned jemalloc 5.3.1.
     unsafe {
-        libc::malloc_trim(0);
+        tikv_jemalloc_sys::mallctl(
+            c"arena.4096.purge".as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    }
+}
+
+#[cfg(test)]
+mod jemalloc_tests {
+    #[test]
+    fn all_arena_purge_accepts_void_mallctl() {
+        assert_eq!(super::purge_all_arenas(), 0);
     }
 }
