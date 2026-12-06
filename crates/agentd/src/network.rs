@@ -120,6 +120,7 @@ impl Peer {
         let response = self
             .http
             .post(url)
+            .header(crate::protocol::HEADER, crate::protocol::supported_range())
             .json(body)
             .timeout(ttl)
             .send()
@@ -196,6 +197,7 @@ impl RaftNetwork<TypeConfig> for Peer {
         let response = self
             .http
             .post(format!("http://{}/raft/snapshot", self.addr))
+            .header(crate::protocol::HEADER, crate::protocol::supported_range())
             .header(SNAPSHOT_HEADER, header)
             .body(rpc.data)
             .timeout(option.hard_ttl().max(Duration::from_secs(30)))
@@ -334,11 +336,25 @@ pub fn router(
         // The shard's network is trusted.
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state((raft, catchup))
+        .layer(axum::middleware::from_fn(protocol_header))
         // THREAT[TM-AUTH-043]: Raft RPC is protected on either listener.
         .layer(axum::middleware::from_fn_with_state(
             token,
             crate::node_control::require_peer_token,
         ))
+}
+
+async fn protocol_header(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut response = next.run(request).await;
+    if let Ok(value) = crate::protocol::supported_range().parse() {
+        response
+            .headers_mut()
+            .insert(crate::protocol::HEADER, value);
+    }
+    response
 }
 
 type RaftState = axum::extract::State<(Raft, Arc<CatchUp>)>;
@@ -409,7 +425,16 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let app = axum::Router::new().route(
             "/raft/test",
-            axum::routing::post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
+            axum::routing::post(|headers: axum::http::HeaderMap| async move {
+                let supported = crate::protocol::supported_range();
+                assert_eq!(
+                    headers
+                        .get(crate::protocol::HEADER)
+                        .and_then(|value| value.to_str().ok()),
+                    Some(supported.as_str())
+                );
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            }),
         );
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let peer = Peer {
@@ -427,6 +452,30 @@ mod tests {
             .unwrap_err();
         assert!(matches!(error, RPCError::Network(_)), "{error}");
         assert!(error.to_string().contains("503"), "{error}");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn raft_responses_advertise_the_readable_protocol_range() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route("/raft/test", axum::routing::get(|| async { "ok" }))
+            .layer(axum::middleware::from_fn(protocol_header));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/raft/test"))
+            .send()
+            .await
+            .unwrap();
+        let supported = crate::protocol::supported_range();
+        assert_eq!(
+            response
+                .headers()
+                .get(crate::protocol::HEADER)
+                .and_then(|value| value.to_str().ok()),
+            Some(supported.as_str())
+        );
         server.abort();
     }
 
