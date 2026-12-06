@@ -30,6 +30,7 @@
 //!   The gate measures it in the shard suite (`FakeCp::feed_lag`); a metric
 //!   comes with step 10's per-shard dashboards.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
@@ -39,6 +40,47 @@ use everruns_core::EventListener;
 use super::{ControlPlane, org_internal};
 use crate::domains::budgets::{BudgetService, DataPlaneUsage};
 use crate::storage::{DpSessionSummary, ShardBatchCounters, ShardMinuteReport};
+
+#[derive(Default)]
+pub(super) struct WarehouseEvents {
+    pub(super) fetched: HashMap<(u64, u32), Vec<serde_json::Value>>,
+    pub(super) enabled: HashMap<i64, bool>,
+    bytes: usize,
+}
+
+/// Keep the extra copy of event ranges small across concurrent feed batches.
+const MAX_FETCHED_EVENTS_BYTES: usize = 4 << 20;
+
+#[derive(Default)]
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl WarehouseEvents {
+    fn retain(&mut self, position: (u64, u32), events: Vec<serde_json::Value>) {
+        let remaining = MAX_FETCHED_EVENTS_BYTES.saturating_sub(self.bytes);
+        if remaining == 0 {
+            return;
+        }
+        let mut bytes = ByteCount::default();
+        for event in &events {
+            if serde_json::to_writer(&mut bytes, event).is_err() || bytes.0 > remaining {
+                return;
+            }
+        }
+        self.bytes += bytes.0;
+        self.fetched.insert(position, events);
+    }
+}
 
 /// How long one batch is stored for at most (see [`ingest`]).
 const INGEST_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
@@ -68,6 +110,10 @@ pub async fn ingest(
         .map_or((0, 0), |(i, o)| (i as u64, o as u32));
     let start = through;
     let mut counters = ShardBatchCounters::default();
+    // Reuse pointer reads for the warehouse after listener delivery. The
+    // cache lives only for this feed batch, holds export-enabled orgs, and
+    // stops retaining ranges after its byte limit.
+    let mut warehouse_events = WarehouseEvents::default();
     // Decision: a batch is stored for at most `INGEST_BUDGET`, then the
     // position through what was stored is answered and the shard sends the
     // rest next. Tapped events are read back from the shard's history
@@ -82,7 +128,16 @@ pub async fn ingest(
         if std::time::Instant::now() >= deadline {
             break;
         }
-        if let Err(error) = store(cp, budgets, listeners, &batch, record, &mut counters).await
+        if let Err(error) = store(
+            cp,
+            budgets,
+            listeners,
+            &batch,
+            record,
+            &mut counters,
+            &mut warehouse_events,
+        )
+        .await
             && !park(cp, &batch, record, &error).await
         {
             break;
@@ -96,7 +151,7 @@ pub async fn ingest(
     {
         tracing::warn!(source = %batch.source, %error, "feed counters not added to monitoring");
     }
-    super::warehouse::export(cp, &batch, start, through).await?;
+    super::warehouse::export(cp, &batch, start, through, &mut warehouse_events).await?;
     if through > start {
         cp.db
             .dp_set_feed_position(
@@ -200,6 +255,7 @@ async fn store(
     batch: &FeedBatch,
     record: &FeedRecord,
     counters: &mut ShardBatchCounters,
+    warehouse_events: &mut WarehouseEvents,
 ) -> anyhow::Result<()> {
     if let Record::Health { .. } = &record.record {
         if let Err(error) = store_health(cp, batch, record).await {
@@ -350,8 +406,22 @@ async fn store(
             to,
             types,
         } => {
-            super::event_tap::deliver_range(cp, listeners, org_id, session_id, *from, *to, types)
-                .await?;
+            let events = super::event_tap::deliver_range(
+                cp, listeners, org_id, session_id, *from, *to, types,
+            )
+            .await?;
+            let enabled = match warehouse_events.enabled.get(&org_id) {
+                Some(enabled) => *enabled,
+                None => {
+                    let enabled =
+                        super::warehouse::enabled(&super::event_tap::policy(&cp.db, org_id).await?);
+                    warehouse_events.enabled.insert(org_id, enabled);
+                    enabled
+                }
+            };
+            if enabled {
+                warehouse_events.retain((record.index, record.ordinal), events);
+            }
         }
         Record::TaskTransition {
             session_id,
@@ -457,4 +527,21 @@ async fn store_health(
         tracing::debug!(source = %batch.source, "shard minute already reported");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warehouse_event_cache_has_a_batch_byte_limit() {
+        let mut cache = WarehouseEvents::default();
+        let half = "x".repeat(MAX_FETCHED_EVENTS_BYTES / 2);
+        cache.retain((1, 0), vec![serde_json::json!({ "data": half.clone() })]);
+        assert!(cache.fetched.contains_key(&(1, 0)));
+        cache.retain((2, 0), vec![serde_json::json!({ "data": half })]);
+        assert!(!cache.fetched.contains_key(&(2, 0)));
+        cache.retain((3, 0), vec![serde_json::json!({ "data": "small" })]);
+        assert!(cache.fetched.contains_key(&(3, 0)));
+    }
 }
