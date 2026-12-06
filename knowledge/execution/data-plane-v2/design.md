@@ -1360,6 +1360,10 @@ found:
   calls at once belongs with the per-model maximum in step 7.
   Forgiving an expired epoch publishes a session change when it makes the
   session runnable again, so the scheduler sees the hand-back promptly.
+  The leader's short-lived running-count cache now counts both holders and
+  tenants in one pass over session state. Tenant turn-limit checks reuse that
+  count and record each dispatch until the next recount, so a scheduler tick
+  with group caps does not scan every session for every candidate.
 
   Still open: an executor's long-poll for changes also returns on its own
   writes, about 9 reads per chat turn; waiting for other writers' changes
