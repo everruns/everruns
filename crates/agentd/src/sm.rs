@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{self, Cursor, Write};
+use std::io::{self, Cursor};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -604,68 +604,11 @@ pub fn decode_archived(bytes: &[u8]) -> anyhow::Result<ShardState> {
 
 pub(crate) type Meta = SnapshotMeta<NodeId, openraft::BasicNode>;
 
-/// The header of a stored snapshot (the node's file and the archived copy):
-/// the metadata as one JSON line. The shard state's JSON follows as it is.
-///
-/// Decision: no envelope around the state. Wrapping it in a JSON document
-/// escaped every quote (a 45% larger file) and serializing the envelope
-/// copied the state twice more. With 40 000 sessions a shard state is about
-/// 120 MB, and those copies, made every few seconds, are what pushed nodes
-/// out of memory in the 75 000-session run.
-fn snapshot_header(meta: &Meta) -> io::Result<Vec<u8>> {
-    let mut header = serde_json::to_vec(meta)?;
-    header.push(b'\n');
-    Ok(header)
-}
-
-/// A stored snapshot's metadata and where its state starts. Compact JSON
-/// has no raw newline, so the first one ends the header.
-pub(crate) fn split_snapshot(bytes: &[u8]) -> io::Result<(Meta, usize)> {
-    let end = bytes
-        .iter()
-        .position(|b| *b == b'\n')
-        .ok_or_else(|| io::Error::other("snapshot without a header"))?;
-    Ok((serde_json::from_slice(&bytes[..end])?, end + 1))
-}
-
-/// Write `data` (a shard state's JSON) as the current snapshot in `dir`, a
-/// node's snapshot directory: what a node opens on start.
-pub(crate) fn write_snapshot_file(
-    dir: &std::path::Path,
-    meta: &Meta,
-    data: &[u8],
-) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    let tmp = dir.join("current.snap.tmp");
-    let mut file = fs::File::create(&tmp)?;
-    file.write_all(&snapshot_header(meta)?)?;
-    file.write_all(data)?;
-    file.sync_all()?;
-    fs::rename(&tmp, dir.join("current.snap"))?;
-    fs::File::open(dir)?.sync_all()?;
-    Ok(())
-}
-
-/// The header and body of an archived snapshot of `state`, as
-/// `put_snapshot` stores it.
-pub(crate) fn archived_parts(meta: &Meta, data: bytes::Bytes) -> io::Result<[bytes::Bytes; 2]> {
-    Ok([bytes::Bytes::from(snapshot_header(meta)?), data])
-}
-
-/// The current snapshot in `dir`, a node's snapshot directory: its
-/// metadata and state. The state is the file's own buffer with the header
-/// cut off, not a copy.
-pub(crate) fn read_snapshot_file(dir: &std::path::Path) -> io::Result<Option<(Meta, Vec<u8>)>> {
-    match fs::read(dir.join("current.snap")) {
-        Ok(mut bytes) => {
-            let (meta, at) = split_snapshot(&bytes)?;
-            bytes.drain(..at);
-            Ok(Some((meta, bytes)))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
+mod snapshot_format;
+use snapshot_format::snapshot_header;
+pub(crate) use snapshot_format::{
+    archived_parts, read_snapshot_file, split_snapshot, write_snapshot_file,
+};
 
 /// One snapshot copy waiting for the object store.
 #[derive(Clone)]
@@ -757,7 +700,7 @@ impl Shared {
         if !self.leading.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(header) = snapshot_header(meta) else {
+        let Ok(header) = snapshot_header(meta, &data) else {
             return;
         };
         *self.archiver.next.lock() = Some(Copy {
@@ -946,16 +889,7 @@ impl StateMachine {
     /// [`write_current`](Self::write_current) of `state`, encoded as it is
     /// written rather than into memory first.
     fn write_current_from(&self, meta: &Meta, state: &ShardState) -> io::Result<()> {
-        fs::create_dir_all(&self.dir)?;
-        let tmp = self.dir.join("current.snap.tmp");
-        let mut file = io::BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?);
-        file.write_all(&snapshot_header(meta)?)?;
-        serde_json::to_writer(&mut file, state)?;
-        let file = file.into_inner().map_err(|e| e.into_error())?;
-        file.sync_all()?;
-        fs::rename(&tmp, self.dir.join("current.snap"))?;
-        fs::File::open(&self.dir)?.sync_all()?;
-        Ok(())
+        snapshot_format::write_snapshot_from(&self.dir, meta, state)
     }
 
     /// The shard state as a snapshot holds it: metadata and segment lists,

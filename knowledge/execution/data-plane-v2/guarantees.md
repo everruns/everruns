@@ -79,6 +79,11 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 - A replica installs a snapshot on local disk before publishing its state to
   readers. Session-change waiters track the exact applied log index, including
   when several entries apply in one batch or a snapshot replaces the state.
+- New local and archived snapshots carry a versioned header with the state
+  body's length and a SHA-256 of metadata and body. Truncation or corruption
+  fails before replay or installation. Older metadata-only snapshots remain
+  readable for restore; older readers ignore the additive header fields during
+  a mixed-version run.
 - Workspace file and SQL database reads are linearizable: any node answers,
   after catching up to the leader's read index (`api_files.rs`).
 - A session's event stream resumes from its cursor (`since_id`) with no gap
