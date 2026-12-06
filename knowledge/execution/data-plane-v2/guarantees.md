@@ -31,6 +31,9 @@ its own durability figures do not carry over to agentd's.
 On restart, an active WAL segment may lose an uncommitted torn suffix, but
 recovery refuses to open it if the fsynced committed log ID is missing or
 corrupt. It does not truncate an acknowledged record into apparent success.
+If a live WAL write, rewrite, metadata save or fsync fails, that process
+fences the WAL immediately: Raft and the shipper cannot read its speculative
+in-memory entries or append again. A restart reopens only intact disk records.
 
 Three kinds of write must survive more than a quorum commit, because losing
 them would break a promise below rather than just lose recent history: a

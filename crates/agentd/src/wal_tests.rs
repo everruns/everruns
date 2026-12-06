@@ -230,6 +230,10 @@ async fn a_crash_anywhere_in_a_rewrite_keeps_every_entry_before_the_truncation()
             .truncate(openraft::LogId::new(CommittedLeaderId::new(1, 1), 30))
             .await;
         assert!(truncated.is_err(), "{point}: the crash point fired");
+        assert!(
+            store.try_get_log_entries(..).await.is_err(),
+            "{point}: a failed rewrite must fence speculative in-memory entries"
+        );
         drop(store);
         drop(wal);
         let after = held(&open(dir, 300)).await;
@@ -251,6 +255,23 @@ async fn a_crash_anywhere_in_a_rewrite_keeps_every_entry_before_the_truncation()
         assert_eq!(after.keys().next_back(), Some(&expected_last), "{point}");
         assert!(!dir.join(REWRITE_TMP).exists() && !dir.join(REWRITE_READY).exists());
     }
+}
+
+#[tokio::test]
+async fn a_failed_fsync_fences_speculative_entries_and_future_appends() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wal = open(dir.path(), SEGMENT_BYTES);
+    wal.inner.lock().fail_next_sync = true;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    wal.write_entries(vec![entry(1, 1)], Ack::Test(tx))
+        .expect("buffer append");
+    let error = rx.await.expect("flusher answers").expect_err("sync failed");
+    assert!(error.to_string().contains("injected WAL sync error"));
+    let mut reader = wal.clone();
+    assert!(reader.try_get_log_entries(..).await.is_err());
+    assert!(reader.get_log_state().await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(wal.write_entries(vec![entry(1, 2)], Ack::Test(tx)).is_err());
 }
 
 #[tokio::test]
