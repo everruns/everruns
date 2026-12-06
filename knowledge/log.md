@@ -2,9 +2,8 @@
 
 ## 2026-12-05
 
-- [Data plane v2 testing](execution/data-plane-v2/testing.md) adds ordered
-  object-store 503, 429, and lost-PUT-reply faults to test-node builds and
-  verifies retry, persistence, and shard-log recovery in tests.
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) bounds the
+  leader's pending proposal queue and backpressures senders during a Raft stall.
 
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) serialize
   shard membership changes through learner catch-up and voter promotion, and
@@ -17,6 +16,10 @@
 - [Data plane v2 design](execution/data-plane-v2/design.md) shares one cached
   count of running holders and tenants across scheduler candidates, removing
   the per-candidate session scan under tenant turn limits.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) adds ordered
+  object-store 503, 429, and lost-PUT-reply faults to test-node builds and
+  verifies retry, persistence, and shard-log recovery in tests.
 
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) write
   versioned SHA-256 snapshot headers, reject corrupt local and archived
