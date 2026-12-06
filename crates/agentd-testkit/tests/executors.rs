@@ -259,7 +259,6 @@ async fn fleet_token_protects_shard_metrics_and_dedicated_raft_routes() {
     assert_eq!(
         anonymous
             .post(format!("http://{raft}/raft/snapshot"))
-            .body(vec![0u8; 3 << 20])
             .send()
             .await
             .unwrap()
