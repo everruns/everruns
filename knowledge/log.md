@@ -112,6 +112,10 @@
   ranges fetched for feed listeners during warehouse export, avoiding a
   second shard fetch for the same feed position.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the shard
+  recovery drill against SeaweedFS S3 with a stopped survivor alongside the
+  file-store recovery mode, including on drill changes.
+
 ## 2026-12-04
 
 - Preserve driver request and history-summary policy through the opt-in
