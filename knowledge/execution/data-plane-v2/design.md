@@ -1173,7 +1173,10 @@ the storage decision below requires. What it checks and what it found:
   shipped log after it, and refuses a log with a hole. Only the leader
   copies its snapshots to the store (its current one as it starts
   leading, so a log gap its snapshot purged is covered), one upload at a
-  time with only the newest waiting: in EKS run 43827766384 every
+  time with only the newest waiting. Losing leadership cancels an in-flight
+  upload and drops its waiting copy; a new leader starts from its current
+  snapshot, so a former leader does not keep retrying or retaining old
+  snapshot buffers. In EKS run 43827766384 every
   replica's copy went out, the upload used up the NAT's burst, and S3
   timeouts stopped shipping in every shard at once.
   The shard simulation

@@ -12,6 +12,9 @@
   under pre-SHA-256 definition keys are re-keyed from their own definition
   and their missing-build suspension lifted, instead of staying suspended.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) stops snapshot
+  archive retries and releases queued copies when a replica loses leadership.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the
   follower-rejoin proof during S3-backed load in the scheduled recovery
   workflow and saves its catch-up and turn-completion results.
