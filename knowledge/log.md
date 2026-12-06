@@ -42,6 +42,10 @@
   WAL commit hint's file and directory off the Raft runtime thread so a
   restart is less likely to replay a large committed batch at once.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) calibrates the
+  resident-event size estimate on followers using sparse applied-event
+  samples outside the state lock.
+
 - [Python Code Mode](execution/python-code-mode.md) keeps an incremental
   settled-result size for agentd's private code journal quota and computes it
   once when loading an older snapshot.
