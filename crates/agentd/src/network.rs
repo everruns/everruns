@@ -337,7 +337,7 @@ pub fn router(
         // THREAT[TM-AUTH-043]: Raft RPC is protected on either listener.
         .layer(axum::middleware::from_fn_with_state(
             token,
-            crate::node_control::require_link_token,
+            crate::node_control::require_peer_token,
         ))
 }
 
