@@ -61,6 +61,10 @@ when unloading is not enough. The gauges are `agentd_shard_memory_pressure` (sha
 `agentd_shard_overload_level` (0, 1, 2) and the `agentd_shard_shed_sessions_total` and `agentd_shard_shed_inputs_total`
 counters; a level change is logged at WARN.
 
+The node also sweeps its local last-touched and change-index maps once a
+minute. Entries for sessions no longer on this shard expire while recent
+publications stay until a newer state view can account for them.
+
 At 98% of its limit, or after 30 seconds at emergency pressure, a node
 announces a restart for three seconds. It restarts only while every Raft voter
 answers and no other voter is restarting, catching up, or first in the

@@ -548,6 +548,27 @@ impl Shared {
         self.watchers.lock().retain(|_, tx| tx.receiver_count() > 0);
     }
 
+    /// Remove local timestamps and change indexes for sessions that left
+    /// this shard. Keep publications newer than the state snapshot taken
+    /// above, so a concurrent apply cannot lose its read-your-writes index.
+    pub fn sweep_local_indexes(&self) {
+        let (live, applied): (HashSet<_>, _) = {
+            let state = self.state.read();
+            (
+                state.sessions.keys().copied().collect(),
+                state.last_applied.map_or(0, |id| id.index),
+            )
+        };
+        self.changed
+            .lock()
+            .retain(|id, index| live.contains(id) || *index > applied);
+        // A publication may land after the live-ID snapshot. Give it one
+        // sweep interval to become visible before discarding its timestamp.
+        self.touched
+            .lock()
+            .retain(|id, at| live.contains(id) || at.elapsed() < Duration::from_secs(60));
+    }
+
     /// Announce an applied change.
     pub fn publish(&self, change: Change) {
         self.publish_at(change, *self.applied.borrow() + 1);
@@ -1178,6 +1199,45 @@ mod tests {
         assert_eq!(staggered(20_000, 3), 24_000);
         // Large ids stay within twice the interval.
         assert_eq!(staggered(20_000, 1_000), 38_000);
+    }
+
+    #[test]
+    fn local_indexes_sweep_departed_sessions_but_keep_recent_publications() {
+        use crate::state::{Change, SessionState};
+        use crate::store::Store;
+        use everruns_contracts::typed_id::SessionId;
+
+        let shared = super::Shared::new(Store::open("memory://").unwrap(), 0);
+        let live = SessionId::new();
+        let departed = SessionId::new();
+        let published_after_snapshot = SessionId::new();
+        {
+            let mut state = shared.state.write();
+            state.sessions.insert(live, SessionState::default());
+            state.last_applied = Some(openraft::LogId::new(
+                openraft::CommittedLeaderId::new(1, 1),
+                10,
+            ));
+        }
+        shared.publish_at(Change::Session(live), 10);
+        shared.publish_at(Change::Session(departed), 5);
+        shared.publish_at(Change::Session(published_after_snapshot), 11);
+        for id in [live, departed] {
+            shared
+                .touched
+                .lock()
+                .insert(id, std::time::Instant::now() - Duration::from_secs(120));
+        }
+
+        shared.sweep_local_indexes();
+        let touched = shared.touched.lock();
+        let changed = shared.changed.lock();
+        assert!(touched.contains_key(&live));
+        assert!(changed.contains_key(&live));
+        assert!(!touched.contains_key(&departed));
+        assert!(!changed.contains_key(&departed));
+        assert!(touched.contains_key(&published_after_snapshot));
+        assert!(changed.contains_key(&published_after_snapshot));
     }
 
     /// An applied event is not kept alive by the shard-wide change channel:
