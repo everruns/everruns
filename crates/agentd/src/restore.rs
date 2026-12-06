@@ -188,6 +188,7 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
         .await
         .map_err(|error| anyhow::anyhow!("read the survivor's log: {error}"))?;
     let mut last = restored.last;
+    let shipped_id = restored.state.last_applied;
     // The survivor's own id for the entry at `last`, where it still has one.
     let held_at = |index: u64, wal: &mut crate::wal::Wal| {
         let mut wal = wal.clone();
@@ -206,8 +207,25 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
     if let Some((meta, data)) = crate::sm::read_snapshot_file(&dir.join("snapshots"))?
         && meta.last_log_id.is_some_and(|id| id.index > last)
     {
+        // A newer local snapshot must descend from the object store's last
+        // shipped entry. Once that entry has been purged locally, there is no
+        // overlap to prove the join; do not replace the store's state.
+        if last > 0 {
+            match held_at(last, &mut wal).await? {
+                Some(id) if Some(id) == shipped_id => {}
+                Some(id) => anyhow::bail!(
+                    "the survivor's entry {last} is {id}, the shipped log's {shipped_id:?}: it is not this shard's log"
+                ),
+                None => anyhow::bail!(
+                    "the survivor no longer holds shipped entry {last}; snapshot ancestry cannot be verified"
+                ),
+            }
+        }
         let mut state: ShardState = serde_json::from_slice(&data)?;
         state.resolve_definitions();
+        if state.last_applied != meta.last_log_id {
+            anyhow::bail!("the survivor's snapshot metadata and state disagree on the last log ID");
+        }
         if state.incarnation != restored.state.incarnation {
             anyhow::bail!(
                 "the survivor is incarnation {}, the object store's newest {}",
@@ -686,6 +704,25 @@ mod tests {
         dir
     }
 
+    fn survivor_snapshot(dir: &std::path::Path, term: u64, index: u64) {
+        let id = crate::wal::tests::entry(term, index).log_id;
+        let state = ShardState {
+            last_applied: Some(id),
+            ..Default::default()
+        };
+        let meta = SnapshotMeta {
+            last_log_id: Some(id),
+            last_membership: state.membership.clone(),
+            snapshot_id: format!("survivor-{index}"),
+        };
+        crate::sm::write_snapshot_file(
+            &dir.join("snapshots"),
+            &meta,
+            &serde_json::to_vec(&state).unwrap(),
+        )
+        .unwrap();
+    }
+
     async fn shipped(store: &Store, term: u64, last: u64) {
         let log: Vec<Entry> = (1..=last)
             .map(|i| crate::wal::tests::entry(term, i))
@@ -735,6 +772,40 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("holds no node"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_newer_survivor_snapshot_must_join_the_shipped_log() {
+        use openraft::storage::RaftLogStorage;
+
+        let store = Store::open("memory:///").unwrap();
+        shipped(&store, 2, 4).await;
+        let dir = survivor(1, 9).await;
+        survivor_snapshot(dir.path(), 1, 7);
+        let error = with_survivor(&store, 7, dir.path()).await.unwrap_err();
+        assert!(
+            error.to_string().contains("not this shard's log"),
+            "{error}"
+        );
+
+        let store = Store::open("memory:///").unwrap();
+        shipped(&store, 1, 4).await;
+        let restored = with_survivor(&store, 7, dir.path()).await.unwrap();
+        assert_eq!((restored.last, restored.from_survivor), (9, 2));
+
+        // After local compaction removes the overlap, the snapshot alone
+        // cannot establish ancestry with the object store's shipped tip.
+        let mut wal = crate::wal::Wal::open(dir.path().join("wal")).unwrap();
+        wal.purge(crate::wal::tests::entry(1, 7).log_id)
+            .await
+            .unwrap();
+        let error = with_survivor(&store, 7, dir.path()).await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("snapshot ancestry cannot be verified"),
+            "{error}"
+        );
     }
 
     #[tokio::test]
