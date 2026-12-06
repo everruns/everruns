@@ -2,12 +2,17 @@ packages: []
 overrides:
   # hono 4.13.18 / @hono/node-server 2.1.8 fix the validator, bodyLimit, mount,
   # serveStatic and node-server advisories (every hono <= 4.13.15, node-server
-  # < 2.1.6). glob 14.0.2 / minimatch 11.0.1 are the first releases outside
-  # the ReDoS advisories covering glob 9..14.0.1 and minimatch 7..11.0.0;
-  # all are transitive (MCP SDK server deps, jest tooling).
+  # < 2.1.6). minimatch 11.0.1 is the first release outside the ReDoS advisory
+  # covering minimatch 7..11.0.0; all are transitive (MCP SDK server deps,
+  # jest tooling).
   hono: 4.13.18
   '@hono/node-server': 2.1.8
-  'glob@>=9.0.0 <=14.0.1': 14.0.2
+  # glob 14.0.6 is the fix for GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c
+  # (glob <= 14.0.5); the newer glob requires minimatch ^11.0.5, which the
+  # workspace-wide minimatch pin below no longer reaches, so pin that edge
+  # too: 11.0.10 is the first release outside every minimatch advisory.
+  'glob@>=9.0.0 <=14.0.5': 14.0.6
+  'glob>minimatch': 11.0.10
   'minimatch@>=7.0.0 <11.0.1': 11.0.1
   zod: 4.6.7
   source-map-js: 1.2.2
@@ -48,6 +53,8 @@ minimumReleaseAgeExclude:
   - "maplibre-gl@6.4.1"
   - "body-parser@2.4.0"
   - "fast-uri@3.1.9"
+  # Security fix for the minimatch advisories, published inside the age window.
+  - "minimatch@11.0.10"
   # A2UI 1.0 standard catalog selected for shared chat rendering.
   - "@copilotkit/a2ui-renderer@1.83.0"
   - "@copilotkit/core@1.83.0"
