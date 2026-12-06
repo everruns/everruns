@@ -22,6 +22,10 @@
   pass a snapshot thinned after listing its sidecar while still stopping
   deletion for a live snapshot with missing pack references.
 
+- [Segment packs](execution/data-plane-v2/segment-packs.md) record SHA-256 for
+  each new events and context range and verify ranged reads before decoding;
+  older references remain readable.
+
 - Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
   to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and
   GHSA-qm7q-q8h9-jg8q. Same shape as the earlier apps/ui fix; the advisory alone

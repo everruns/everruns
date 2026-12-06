@@ -144,6 +144,81 @@ async fn a_session_reads_the_same_history_from_packs_and_legacy_segments() {
     assert!(cached.cache_stats().0 >= 2);
 }
 
+#[tokio::test]
+async fn packed_ranges_reject_corruption_and_old_references_still_read() {
+    let store = Store::open("memory://").unwrap();
+    let session = SessionId::new();
+    let mut pack = PackBuilder::new(PackId::new(0, 0, 1));
+    let seg = pack.add(&events(session, 1, 6), 0).unwrap();
+    store.put_pack(pack).await.unwrap();
+    let key = store.pack_key(seg.pack.unwrap());
+    let original = store.get(key.clone()).await.unwrap();
+    assert_eq!(seg.pack_format, 2);
+    assert!(seg.events_sha256.is_some());
+    assert!(seg.context_sha256.is_some());
+    assert_eq!(store.segment_events(session, seg).await.unwrap().len(), 6);
+    assert!(
+        !store
+            .segment_context(session, seg)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    for range in [seg.events, seg.context] {
+        let mut changed = original.to_vec();
+        let start = range.0 as usize;
+        let end = start + range.1 as usize;
+        let at = (start..end)
+            .find(|&at| changed[at].is_ascii_digit())
+            .unwrap();
+        changed[at] = if changed[at] == b'0' { b'1' } else { b'0' };
+        store.put(key.clone(), changed).await.unwrap();
+        let read = if range == seg.events {
+            store.segment_events(session, seg).await
+        } else {
+            store.segment_context(session, seg).await
+        };
+        assert!(
+            read.unwrap_err()
+                .to_string()
+                .contains("SHA-256 verification")
+        );
+    }
+
+    store.put(key.clone(), original.to_vec()).await.unwrap();
+    let mut short = seg;
+    short.events.1 -= 1;
+    assert!(store.segment_events(session, short).await.is_err());
+    store
+        .put(key.clone(), original[..original.len() - 1].to_vec())
+        .await
+        .unwrap();
+    assert!(store.segment_context(session, seg).await.is_err());
+    store.put(key.clone(), original.to_vec()).await.unwrap();
+    let mut missing = seg;
+    missing.events_sha256 = None;
+    assert!(store.segment_events(session, missing).await.is_err());
+    let mut unknown = seg;
+    unknown.pack_format = 3;
+    assert!(store.segment_events(session, unknown).await.is_err());
+    let mut legacy = seg;
+    legacy.pack_format = 0;
+    legacy.events_sha256 = None;
+    legacy.context_sha256 = None;
+    assert_eq!(
+        store.segment_events(session, legacy).await.unwrap().len(),
+        6
+    );
+    assert!(
+        !store
+            .segment_context(session, legacy)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// One store pass of many sessions writes one object, and the segments it
 /// returns read back what the sessions hold.
 #[tokio::test]

@@ -66,6 +66,43 @@ pub struct SegRef {
     /// `(offset, length)` of its context events in its pack.
     #[serde(rename = "c", default, skip_serializing_if = "is_empty_range")]
     pub context: (u32, u32),
+    /// Version 2 records SHA-256 for each independently fetched range.
+    #[serde(rename = "v", default, skip_serializing_if = "is_zero_u8")]
+    pub pack_format: u8,
+    #[serde(rename = "eh", default, skip_serializing_if = "Option::is_none")]
+    pub events_sha256: Option<RangeDigest>,
+    #[serde(rename = "ch", default, skip_serializing_if = "Option::is_none")]
+    pub context_sha256: Option<RangeDigest>,
+}
+
+/// SHA-256 of one pack range, kept compact in replicated segment references.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RangeDigest([u8; 32]);
+
+impl RangeDigest {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
+        use sha2::Digest;
+        Self(sha2::Sha256::digest(bytes).into())
+    }
+
+    fn verify(self, bytes: &[u8]) -> bool {
+        self == Self::of(bytes)
+    }
+}
+
+impl Serialize for RangeDigest {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&hex::encode(self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for RangeDigest {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        let mut bytes = [0; 32];
+        hex::decode_to_slice(value, &mut bytes).map_err(serde::de::Error::custom)?;
+        Ok(Self(bytes))
+    }
 }
 
 impl SegRef {
@@ -84,8 +121,41 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
+fn is_zero_u8(n: &u8) -> bool {
+    *n == 0
+}
+
 fn is_empty_range(range: &(u32, u32)) -> bool {
     *range == (0, 0)
+}
+
+// Verify the exact ranged GET before decoding events during normal reads or restore.
+fn verify_pack_range(
+    seg: SegRef,
+    range: (u32, u32),
+    expected: Option<RangeDigest>,
+    bytes: &[u8],
+    kind: &str,
+) -> anyhow::Result<()> {
+    match seg.pack_format {
+        0 => anyhow::ensure!(
+            seg.events_sha256.is_none() && seg.context_sha256.is_none(),
+            "legacy pack reference unexpectedly has checksums"
+        ),
+        2 => {
+            anyhow::ensure!(
+                seg.events_sha256.is_some() && seg.context_sha256.is_some(),
+                "pack reference is missing a checksum"
+            );
+            anyhow::ensure!(
+                bytes.len() == range.1 as usize && expected.is_some_and(|hash| hash.verify(bytes)),
+                "pack {:?} {kind} range failed SHA-256 verification",
+                seg.pack
+            );
+        }
+        version => anyhow::bail!("unsupported pack reference format {version}"),
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -546,6 +616,9 @@ impl Store {
             }
             None => self.get_immutable(self.segment_key(session, seg)).await?,
         };
+        if seg.pack.is_some() {
+            verify_pack_range(seg, seg.events, seg.events_sha256, &bytes, "events")?;
+        }
         Ok(serde_json::from_slice(&bytes)?)
     }
 
@@ -561,6 +634,7 @@ impl Store {
             let bytes = self
                 .get_immutable_range(self.pack_key(pack), seg.context)
                 .await?;
+            verify_pack_range(seg, seg.context, seg.context_sha256, &bytes, "context")?;
             return Ok(serde_json::from_slice(&bytes)?);
         }
         match self.get_immutable(self.messages_key(session, seg)).await {
