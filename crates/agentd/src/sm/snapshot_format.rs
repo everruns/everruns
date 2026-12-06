@@ -219,3 +219,13 @@ pub(super) fn write_snapshot_from(dir: &Path, meta: &Meta, state: &ShardState) -
     fs::File::open(dir)?.sync_all()?;
     Ok(())
 }
+
+/// An archived snapshot copy (`Store::put_snapshot`) as the shard state it
+/// holds.
+pub fn decode_archived(bytes: &[u8]) -> anyhow::Result<ShardState> {
+    let (_, at) = split_snapshot(bytes)?;
+    let mut state: ShardState = serde_json::from_slice(&bytes[at..])?;
+    crate::protocol::ensure_supported(state.active_protocol_version())?;
+    state.resolve_definitions();
+    Ok(state)
+}
