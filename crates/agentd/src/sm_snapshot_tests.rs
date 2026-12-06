@@ -88,7 +88,9 @@ fn versioned_snapshots_verify_local_and_archived_bodies_but_read_legacy_headers(
 
 #[test]
 fn versioned_snapshot_reads_populated_raft_membership() {
-    use super::{Meta, read_snapshot_file, write_snapshot_file};
+    use super::{Meta, Shared, StateMachine, read_snapshot_file, write_snapshot_file};
+    use crate::state::ShardState;
+    use crate::store::Store;
     use std::collections::BTreeSet;
 
     let dir = tempfile::tempdir().unwrap();
@@ -98,10 +100,22 @@ fn versioned_snapshot_reads_populated_raft_membership() {
         last_membership: openraft::StoredMembership::new(None, membership),
         snapshot_id: "members".into(),
     };
-    write_snapshot_file(dir.path(), &meta, b"{}").unwrap();
+    let state = ShardState::default();
+    let data = serde_json::to_vec(&state).unwrap();
+    write_snapshot_file(dir.path(), &meta, &data).unwrap();
     let (read_meta, body) = read_snapshot_file(dir.path()).unwrap().unwrap();
     assert_eq!(read_meta.last_membership, meta.last_membership);
-    assert_eq!(body, b"{}");
+    assert_eq!(body, data);
+
+    let machine = StateMachine::open(
+        dir.path(),
+        Shared::new(Store::open("memory://").unwrap(), 0),
+    )
+    .unwrap();
+    machine.write_current_from(&meta, &state).unwrap();
+    let (read_meta, body) = read_snapshot_file(dir.path()).unwrap().unwrap();
+    assert_eq!(read_meta.last_membership, meta.last_membership);
+    assert_eq!(body, data);
 }
 
 #[tokio::test]
