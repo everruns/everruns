@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use everruns::hosting::services::{HostProviders, HostServices};
+use everruns::hosting::services::{DriverRegistry, HostProviders, HostServices};
 use everruns::{Agent, AgentPackage, FunctionTool, Model};
 use serde_json::Value;
 
@@ -105,10 +105,17 @@ pub trait Host: Send + Sync + 'static {
     fn tools(&self) -> Vec<Value> {
         Vec::new()
     }
+
+    /// Add the model drivers this build brings beyond the open-source set,
+    /// for org providers whose type names one (`providers::drivers`).
+    fn register_drivers(&self, drivers: &mut DriverRegistry) {
+        let _ = drivers;
+    }
 }
 
 type ToolFactory = Arc<dyn Fn() -> FunctionTool + Send + Sync>;
 type ModelFactory = Arc<dyn Fn(&str) -> Option<Model> + Send + Sync>;
+type DriverFactory = Arc<dyn Fn(&mut DriverRegistry) + Send + Sync>;
 
 /// A host built from named tools and model providers.
 ///
@@ -122,6 +129,8 @@ pub struct StandardHost {
     providers: BTreeMap<String, ModelFactory>,
     /// The agents' outbound boundary, when not the Framework's own.
     egress: Option<Arc<dyn everruns_core::EgressService>>,
+    /// Model drivers beyond the open-source set.
+    drivers: Vec<DriverFactory>,
 }
 
 impl StandardHost {
@@ -153,6 +162,25 @@ impl StandardHost {
                 .to_owned(),
             Arc::new(factory),
         );
+        self
+    }
+
+    /// Serve org providers of the types `register` adds to the registry, as
+    /// a distribution's own binary does for its managed models.
+    ///
+    /// ```
+    /// use everruns_agentd::StandardHost;
+    ///
+    /// let host = StandardHost::new().drivers(|registry| {
+    ///     everruns_llmsim::register_driver(registry);
+    /// });
+    /// # let _ = host;
+    /// ```
+    pub fn drivers(
+        mut self,
+        register: impl Fn(&mut DriverRegistry) + Send + Sync + 'static,
+    ) -> Self {
+        self.drivers.push(Arc::new(register));
         self
     }
 
@@ -356,6 +384,12 @@ impl Host for StandardHost {
             .map_err(|e| e.to_string())
     }
 
+    fn register_drivers(&self, drivers: &mut DriverRegistry) {
+        for register in &self.drivers {
+            register(drivers);
+        }
+    }
+
     fn tools(&self) -> Vec<Value> {
         self.tool_definitions()
     }
@@ -457,7 +491,7 @@ mod tests {
             "instructions": "Help the user."
         });
         let orgs = OrgServices {
-            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
             controller: None,
         };
@@ -478,7 +512,7 @@ mod tests {
             "instructions": ""
         });
         let orgs = OrgServices {
-            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
             controller: None,
         };

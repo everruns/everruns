@@ -184,14 +184,8 @@ impl OrgProviders {
     }
 
     /// As the Engine takes them, with every driver this build has.
-    pub fn host_providers(self: &Arc<Self>) -> HostProviders {
-        let mut drivers = DriverRegistry::new();
-        everruns_drivers::register_drivers(&mut drivers);
-        // Decision: the worker's deterministic LlmSim driver too, so an org's
-        // LlmSim provider (a self-hosted install's keyless first agent, the
-        // Compose smoke test) answers on a shard as it does on a worker.
-        everruns_llmsim::register_driver(&mut drivers);
-        HostProviders::shared(self.clone(), drivers)
+    pub fn host_providers(self: &Arc<Self>, host: &dyn crate::host::Host) -> HostProviders {
+        HostProviders::shared(self.clone(), drivers(host))
     }
 
     fn material(&self) -> Option<Arc<dyn OrgMaterial>> {
@@ -238,6 +232,28 @@ impl OrgProviders {
             .insert(slot, (Instant::now(), config.clone()));
         Ok(config)
     }
+}
+
+/// The drivers an org's provider can name here: the open-source set, LlmSim,
+/// and the ones `host` adds.
+///
+/// Decision: the worker's deterministic LlmSim driver too, so an org's LlmSim
+/// provider (a self-hosted install's keyless first agent, the Compose smoke
+/// test) answers on a shard as it does on a worker.
+///
+/// Decision: a distribution's own provider types (a hosted service's managed
+/// models) come from its host ([`Host::register_drivers`]), registered last
+/// so they may replace a built-in. Without them an org whose provider has
+/// that type fails every turn with "No driver registered" on v2 while the
+/// same org ran on the worker, which registers them (prod 2026-12-05).
+///
+/// [`Host::register_drivers`]: crate::host::Host::register_drivers
+pub fn drivers(host: &dyn crate::host::Host) -> DriverRegistry {
+    let mut drivers = DriverRegistry::new();
+    everruns_drivers::register_drivers(&mut drivers);
+    everruns_llmsim::register_driver(&mut drivers);
+    host.register_drivers(&mut drivers);
+    drivers
 }
 
 fn unavailable(error: impl std::fmt::Display) -> AgentLoopError {
@@ -290,6 +306,31 @@ impl ProviderStore for OrgProviders {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use everruns_contracts::provider::DriverId;
+
+    /// prod 2026-12-05: an org on the hosted `everruns` provider failed its
+    /// turn on the executor with "No driver registered for provider type
+    /// 'everruns'"; the binary had only the open-source drivers.
+    #[test]
+    fn a_hosts_own_provider_type_has_a_driver() {
+        let hosted = DriverId::external("hosted-models");
+        let stock = drivers(&crate::host::StandardHost::new());
+        assert!(stock.has_driver(&DriverId::LlmSim));
+        assert!(!stock.has_driver(&hosted));
+
+        let host = crate::host::StandardHost::new().drivers(|registry| {
+            registry.register_external("hosted-models", |_config| {
+                Box::new(everruns_llmsim::LlmSimDriver::default_driver())
+                    as everruns_contracts::BoxedChatDriver
+            });
+        });
+        let with_host = drivers(&host);
+        assert!(with_host.has_driver(&hosted));
+        assert!(
+            with_host.has_driver(&DriverId::LlmSim),
+            "keeps the built-ins"
+        );
+    }
 
     #[tokio::test]
     async fn an_unconfigured_model_never_resolves_provider_credentials() {
