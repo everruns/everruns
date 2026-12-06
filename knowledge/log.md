@@ -96,6 +96,10 @@
   memory pressure and reports node limits from the process's own cgroup v2
   hierarchy; RSS converts pages using the host page size.
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) sweeps
+  local session touch and change indexes for sessions that leave a shard,
+  retaining publications newer than the sweep's state view.
+
 - [Control/data plane protocol](execution/data-plane-v2/cp-dp-protocol.md)
   refuses hosted node, edge, and install-gateway startup when their required
   link or org-token configuration is absent.
