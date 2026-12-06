@@ -2,6 +2,9 @@
 
 ## 2026-12-05
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) bounds and expires
+  gateway placement hints while preserving directory lookup and move correction.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) exercises
   directed Raft network partitions in the seeded shard simulation.
 

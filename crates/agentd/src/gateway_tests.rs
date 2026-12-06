@@ -99,7 +99,7 @@ async fn tenant_lookup_uses_committed_assignment_not_lagging_replica() {
         },
     );
     let (gateway, _dir) = gateway(Arc::new(Mutex::new(state))).await;
-    gateway.cache.lock().insert(session, 0);
+    gateway.cache.insert(session, 0);
     let tenant = gateway.session_tenant(session).await.unwrap();
     assert_eq!(tenant.as_deref(), Some("org-a"));
     let mut claims = OrgTokenClaims {
@@ -125,7 +125,7 @@ async fn tenant_lookup_does_not_cache_before_assignment() {
         .sessions
         .insert(session, SessionState::default());
     let (gateway, _dir) = gateway(state.clone()).await;
-    gateway.cache.lock().insert(session, 0);
+    gateway.cache.insert(session, 0);
     assert_eq!(gateway.session_tenant(session).await.unwrap(), None);
     state.lock().apply(
         Command::Assign {

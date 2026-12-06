@@ -78,7 +78,7 @@ pub struct Gateway {
     /// rebalancer read it.
     loads: Mutex<BTreeMap<ShardId, crate::api::ShardLoad>>,
     pub(crate) http: crate::shard_http::ShardHttp,
-    cache: Mutex<HashMap<SessionId, ShardId>>,
+    cache: moka::sync::Cache<SessionId, ShardId>,
     next: AtomicUsize,
     /// Messages admitted (`accepted`, `duplicate`) and sessions created.
     pub admitted: crate::prom::Counters,
@@ -118,7 +118,12 @@ impl Gateway {
                     .expect("http client"),
                 crate::node_control::link_token().map(Arc::from),
             ),
-            cache: Mutex::default(),
+            // Placement is a hint: moves correct stale entries on use. Cap
+            // the hint across long-lived gateways and expire old placements.
+            cache: moka::sync::Cache::builder()
+                .max_capacity(100_000)
+                .time_to_live(Duration::from_secs(30 * 60))
+                .build(),
             next: AtomicUsize::new(0),
             admitted: Default::default(),
             admit_window: Default::default(),
@@ -519,7 +524,7 @@ impl Gateway {
 
     /// The shard a session lives in, from the cache or the directory.
     pub async fn locate(&self, session: SessionId) -> Result<ShardId, ApiError> {
-        let cached = self.cache.lock().get(&session).copied();
+        let cached = self.cache.get(&session);
         if let Some(shard) = cached {
             // A cached shard that has since retired is stale.
             if self.topology()?.shards.contains_key(&shard) {
@@ -551,7 +556,7 @@ impl Gateway {
                     Ok(response) if response.status() == StatusCode::OK => {
                         match response.json::<Option<Placed>>().await {
                             Ok(Some(Placed { shard, .. })) => {
-                                self.cache.lock().insert(session, shard);
+                                self.cache.insert(session, shard);
                                 return Ok(shard);
                             }
                             Ok(None) => {}
@@ -575,7 +580,7 @@ impl Gateway {
     }
 
     pub(crate) fn forget(&self, session: SessionId) {
-        self.cache.lock().remove(&session);
+        self.cache.invalidate(&session);
     }
 
     /// Run `f` against the session's shard, following moves.
@@ -594,7 +599,7 @@ impl Gateway {
             match f(shard).await? {
                 Lookup::Here(value) => return Ok(value),
                 Lookup::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                 }
                 Lookup::Missing => {
                     self.forget(session);
@@ -717,13 +722,13 @@ impl Gateway {
                 }
                 // A known session that moved since: it exists.
                 ShardReply::Moved { shard } if known.is_some() => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                     return Ok(json!({ "id": session, "agent": agent, "shard": shard }));
                 }
                 other => return Err((StatusCode::CONFLICT, format!("{other:?}"))),
             }
         }
-        self.cache.lock().insert(session, shard);
+        self.cache.insert(session, shard);
         if known.is_none() {
             self.created.inc(&[]);
         }
@@ -808,7 +813,7 @@ impl Gateway {
             match reply {
                 ShardReply::Ok { value } => return Ok(value),
                 ShardReply::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                 }
                 ShardReply::Frozen if Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -864,7 +869,7 @@ impl Gateway {
                 .await?;
             match view {
                 Lookup::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                     break;
                 }
                 Lookup::Missing => return Err((StatusCode::NOT_FOUND, "session left".into())),
