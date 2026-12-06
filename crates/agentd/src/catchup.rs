@@ -163,11 +163,15 @@ pub async fn guard(
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
     let path = request.uri().path();
-    if path == "/health" && node.catchup.behind() {
+    // A newly elected leader has authoritative state before the periodic
+    // catch-up check has run. Only followers need leader evidence.
+    let behind = node.raft.metrics().borrow().state != openraft::ServerState::Leader
+        && node.catchup.behind();
+    if path == "/health" && behind {
         return (StatusCode::SERVICE_UNAVAILABLE, "catching up").into_response();
     }
     if let Some(rest) = path.strip_prefix("/shard/sessions/") {
-        if node.catchup.behind() {
+        if behind {
             return (
                 StatusCode::MISDIRECTED_REQUEST,
                 "this member is catching up; ask another",
