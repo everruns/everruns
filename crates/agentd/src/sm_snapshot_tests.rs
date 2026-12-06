@@ -257,3 +257,82 @@ async fn batch_changes_keep_their_own_log_indices() {
     assert_eq!(shared.changed_at(first), 3);
     assert_eq!(shared.changed_at(second), 4);
 }
+
+/// Only the leader copies its snapshots to the object store: the
+/// current one when it starts leading, then each it builds, one upload
+/// at a time with only the newest waiting.
+#[tokio::test]
+async fn only_the_leader_copies_its_snapshots_one_at_a_time() {
+    use openraft::RaftSnapshotBuilder;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let store = crate::store::Store::open("memory://").unwrap();
+    let shared = super::Shared::new(store.clone(), 0);
+    let dir = tempfile::tempdir().unwrap();
+    let mut machine = super::StateMachine::open(dir.path(), shared.clone()).unwrap();
+    let copies = || async {
+        let mut ids: Vec<String> = store
+            .snapshot_copies(0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| format!("{c:?}"))
+            .collect();
+        ids.sort();
+        ids
+    };
+    let settle = || async {
+        for _ in 0..200 {
+            if !shared.archiver.busy.load(Ordering::Acquire) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+
+    machine.build_snapshot().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        copies().await.is_empty(),
+        "a follower keeps its snapshot local"
+    );
+
+    shared.set_leading(true);
+    for _ in 0..200 {
+        if copies().await.len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    settle().await;
+    assert_eq!(
+        copies().await.len(),
+        1,
+        "a new leader copies its current snapshot"
+    );
+
+    // An upload in flight: later snapshots wait, the newest replacing
+    // the older.
+    shared.archiver.busy.store(true, Ordering::Release);
+    let second = machine.build_snapshot().await.unwrap().meta.snapshot_id;
+    let third = machine.build_snapshot().await.unwrap().meta.snapshot_id;
+    let waiting = shared.archiver.next.lock().as_ref().map(|c| c.id.clone());
+    assert_eq!(waiting, Some(third), "only the newest waits, not {second}");
+    assert_eq!(
+        copies().await.len(),
+        1,
+        "nothing uploads while one is in flight"
+    );
+
+    shared.archiver.busy.store(false, Ordering::Release);
+    machine.build_snapshot().await.unwrap();
+    settle().await;
+    assert_eq!(copies().await.len(), 2, "the leader copies what it builds");
+    assert!(shared.archiver.next.lock().is_none());
+
+    shared.set_leading(false);
+    machine.build_snapshot().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(copies().await.len(), 2, "no copies once it stops leading");
+}
