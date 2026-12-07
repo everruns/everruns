@@ -80,7 +80,7 @@ ARG TARGETPLATFORM
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-${TARGETPLATFORM} \
     --mount=type=cache,target=/usr/local/cargo/git,id=cargo-git-${TARGETPLATFORM} \
     --mount=type=cache,target=/app/target,id=target-${TARGETPLATFORM} \
-    xx-cargo build --release -p everruns-server -p everruns-worker && \
+    xx-cargo build --release -p everruns-server -p everruns-worker -p everruns-egress-proxy && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-server /app/everruns-server && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-worker /app/everruns-worker && \
     cp target/$(xx-cargo --print-target-triple)/release/reencrypt-secrets /app/reencrypt-secrets && \
@@ -98,7 +98,7 @@ WORKDIR /app
 
 COPY --from=builder-all /app/everruns-server /app/everruns-server
 # Optional tenant egress proxy; run with `/app/everruns-egress-proxy` as the
-# command (ports 4750 proxy, 4751 health). See crates/server/src/egress_proxy.
+# command (ports 4750 proxy, 4751 health). See crates/egress-proxy.
 COPY --from=builder-all /app/everruns-egress-proxy /app/everruns-egress-proxy
 
 EXPOSE 9000

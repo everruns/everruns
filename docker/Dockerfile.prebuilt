@@ -34,7 +34,7 @@ WORKDIR /app
 # arrive as 0644). Requires BuildKit (enabled via the syntax directive above).
 COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
 # Optional tenant egress proxy; run with `/app/everruns-egress-proxy` as the
-# command (ports 4750 proxy, 4751 health). See crates/server/src/egress_proxy.
+# command (ports 4750 proxy, 4751 health). See crates/egress-proxy.
 COPY --chmod=0755 bin/${TARGETARCH}/everruns-egress-proxy /app/everruns-egress-proxy
 
 EXPOSE 9000

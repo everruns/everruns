@@ -4442,6 +4442,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "everruns-egress-proxy"
+version = "0.54.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "everruns-core",
+ "http",
+ "httparse",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "everruns-example-demo"
 version = "0.1.0"
 dependencies = [
@@ -4847,7 +4867,6 @@ dependencies = [
  "hmac 0.13.0",
  "hostname",
  "http-body-util",
- "httparse",
  "hyper",
  "hyper-util",
  "image",
