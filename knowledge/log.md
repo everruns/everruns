@@ -47,6 +47,9 @@
   from the shard state lock; [testing](execution/data-plane-v2/testing.md)
   covers multi-change rollback and accounting.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) shares one
+  gateway across standalone serve's node, executor, and public listener.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a scheduled
   ten-minute S3-compatible store-outage proof, with a shorter PR run, and
   saves catch-up and store-only rebuild results.

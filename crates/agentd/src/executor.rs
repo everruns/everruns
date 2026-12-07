@@ -105,6 +105,17 @@ pub struct Executor {
 
 impl Executor {
     pub fn start(cfg: ExecutorConfig, host: Arc<dyn Host>) -> anyhow::Result<Arc<Self>> {
+        let gateway = crate::gateway::Gateway::new(cfg.topology.clone());
+        Self::start_with_gateway(cfg, host, gateway)
+    }
+
+    /// Standalone `serve` shares its gateway's topology and load polling
+    /// with the node and public listener.
+    pub(crate) fn start_with_gateway(
+        cfg: ExecutorConfig,
+        host: Arc<dyn Host>,
+        gateway: Arc<crate::gateway::Gateway>,
+    ) -> anyhow::Result<Arc<Self>> {
         anyhow::ensure!(
             cfg.id >= crate::remote::EXECUTOR_IDS,
             "executor ids start at {}",
@@ -116,7 +127,6 @@ impl Executor {
         let hosting = RaftHosting::remote(remote.clone());
         let sandboxes = Arc::new(crate::sandbox::OrgSandboxes::default());
         hosting.set_sandboxes(sandboxes.clone());
-        let gateway = crate::gateway::Gateway::new(cfg.topology.clone());
         gateway.set_link_token(cfg.link_token.clone());
         hosting.set_gateway(gateway);
         let orgs = Arc::new(crate::providers::OrgProviders::default());
