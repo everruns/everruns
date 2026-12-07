@@ -11,9 +11,9 @@
 //!   service only says which tools a session gets and with which
 //!   [`ToolContext`], so moving a capability to injection does not rewrite it.
 
-use crate::MCP_PROTOCOL_VERSION_2025_06;
 use crate::tool_context::ToolContext;
 use crate::tools::Tool;
+use crate::{MCP_PROTOCOL_VERSION_2025_03, MCP_PROTOCOL_VERSION_2025_06};
 use anyhow::Result;
 use async_trait::async_trait;
 use everruns_contracts::runtime::capabilities::Fact;
@@ -208,8 +208,15 @@ async fn dispatch(
                 .get("protocolVersion")
                 .and_then(Value::as_str)
                 .unwrap_or(MCP_PROTOCOL_VERSION_2025_06);
+            // This stateless injected server implements the 2025-03 and
+            // 2025-06 method sets. Do not echo a future request version and
+            // make a newer data plane assume unsupported methods exist.
+            let negotiated = match requested {
+                MCP_PROTOCOL_VERSION_2025_03 | MCP_PROTOCOL_VERSION_2025_06 => requested,
+                _ => MCP_PROTOCOL_VERSION_2025_06,
+            };
             let mut result = json!({
-                "protocolVersion": requested,
+                "protocolVersion": negotiated,
                 "capabilities": {
                     "tools": {},
                     "resources": {},
@@ -572,6 +579,31 @@ mod tests {
             json!(["write_file"])
         );
         assert!(extensions.get(UI_EXTENSION).is_none());
+    }
+
+    #[tokio::test]
+    async fn initialize_does_not_claim_an_unsupported_future_protocol() {
+        let service = EchoService::new(false);
+        let future = call(
+            &service,
+            "initialize",
+            json!({"protocolVersion": "2026-07-28"}),
+        )
+        .await;
+        assert_eq!(
+            future["result"]["protocolVersion"],
+            MCP_PROTOCOL_VERSION_2025_06
+        );
+        let previous = call(
+            &service,
+            "initialize",
+            json!({"protocolVersion": MCP_PROTOCOL_VERSION_2025_03}),
+        )
+        .await;
+        assert_eq!(
+            previous["result"]["protocolVersion"],
+            MCP_PROTOCOL_VERSION_2025_03
+        );
     }
 
     #[tokio::test]

@@ -50,6 +50,7 @@ Served by the data plane, called by the control plane:
 
 | Method and path | Body → reply | Notes |
 | --- | --- | --- |
+| `GET /dp/v1/capabilities` | → `LinkCapabilities` | Authenticated feature discovery. An older data plane answers 404; the control plane treats that as the baseline feature set. New secret source kinds are sent only after the data plane advertises them. |
 | `PUT /dp/v1/orgs/{org}/config/{epoch}/{version}` | `ConfigUpdate` → `ConfigAck` | One call per tenant change set, in order; idempotent by `(org, epoch, version)` |
 | `GET /dp/v1/orgs/{org}/config` | → `{ "epoch": u64, "applied_version": u64 }` | Resume the outbox after a restart, detect gaps |
 | `POST /dp/v1/orgs/{org}/sessions` | `{ id, agent_ref }` → the session | The control plane's `POST /v1/platform/sessions` for a v2 org: it writes the session's record, delivers the agent, then creates the running session under the record's id at the agent's current revision. Idempotent by `id`; an agent the org does not have answers 404 |
@@ -71,6 +72,7 @@ Served by the control plane, called by the data plane:
 
 | Method and path | Body → reply | Notes |
 | --- | --- | --- |
+| `GET /dp/v1/capabilities` | → `LinkCapabilities` | Authenticated feature discovery for future data-plane callers. An older control plane's 404 means baseline `/dp/v1`. |
 | `POST /dp/v1/feed` | `FeedBatch` → `FeedAck` | At least once; deduplicated by `(source, incarnation, index, ordinal)` |
 | `POST /dp/v1/tenants/{org}/allowances` | `AllowanceRequest` → `AllowanceGrant` | A shard asks for spend allowance when low and settles earlier grants; idempotent by `request_id` |
 | `POST /v1/injected/{name}/mcp` (well-known, under the data plane's `AGENTD_CONTROL_PLANE`) | MCP JSON-RPC with a session token → MCP reply | What a session's tools ask the control plane at call time: its injected servers (`injected::CONTROLLER_SERVERS`: credentials, platform commands, the person's MCP servers, Memory files). The executor signs the token; it names the session's org and, from the session's own record, the person who sent the turn the call acts for. The control plane runs the v1 worker command behind each call (`domains/data_plane/calls.rs`). Org settings never cross this way: they come with the org's pushed config |
@@ -262,6 +264,16 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
 - **Bounded reads.** No single read may hold a long session's history in memory, on either plane (2026-12-04: one events read of a 400 MB session ran a server pod out of memory). The `events` and `log` session reads stop at 1000 rows and about 4 MiB (one larger row comes back alone) and, asked with `paged=1`, answer `{events, more}` (`SessionEventPage` in [dataplane.rs](../../../crates/contracts/src/dataplane.rs)); readers continue after the last sequence while `more`. Reads that fold the whole log (`trace`, `cost`, `spend`) walk the shard a byte-bounded page at a time and keep only their narrow rows. On the control plane every events list is a byte-bounded page that says when it stopped (`has_more`, `X-Has-More`), forks read only messages and turn ends, and an export refuses a history over 64 MiB (`session_too_large_to_export`) rather than loading it.
   The data plane's subagent platform store walks those same shard pages. It retains at most 100 recent messages (ten by default) and folds turn outcome across pages; an idle wait resumes from its last read sequence instead of loading the full history on every poll.
 - **Evolution.** Additive changes only within `/dp/v1`: new fields, new tagged variants, new values, and readers ignore what they don't know. A breaking change means `/dp/v2`, with both served during the switch. These are the same rules as the session protocol.
+  `LinkCapabilities.features` names optional behavior. A missing discovery route
+  means baseline support, so old peers continue serving existing config and
+  feed traffic. Before pushing an `env` or `resolve` secret source, the control
+  plane checks the data plane's advertised feature; otherwise it keeps that
+  update in the retrying outbox until the data plane rolls forward. Ordinary
+  stored-secret and agent updates do not need a discovery round trip. For
+  `/v1/injected/{name}/mcp`, MCP `initialize` already negotiates protocol
+  version and advertises optional methods in `capabilities.extensions`; clients
+  use that response rather than assuming every injected server has every
+  extension.
 - **Security.**
   - mTLS between the planes.
   - Plaintext secrets never cross: the control plane seals them, and only executors unseal.
