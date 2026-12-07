@@ -636,8 +636,13 @@ impl OrgMcp {
             Acting::NoOne => (None, None),
         };
         let turn = turn.map(|message| message.uuid().to_string());
-        self.signer(&material)?
-            .sign_for_turn(request, Some(org), actor, turn)
+        self.signer(&material)?.sign_for_turn_with_labels(
+            request,
+            Some(org),
+            actor,
+            turn,
+            material.session_labels(session),
+        )
     }
 }
 

@@ -3085,13 +3085,21 @@ the legacy lookup route. What each former call became:
   session's org and, from the session's own record, the person who sent
   the turn it acts for (THREAT[TM-AGENT-017]); the control plane runs the
   v1 worker command behind it
-  (`crates/server/src/domains/data_plane/calls.rs`). Knowledge, Poppy and
+  (`crates/server/src/domains/data_plane/calls.rs`). The token also carries the session's
+  recorded labels as signed context for the declared capability server;
+  minting refuses labels whose JSON encoding exceeds 4 KiB. Knowledge, Poppy and
   Slack actions are hosted capabilities injected the same way.
 
 A shard with no control plane (standalone agentd) gets no injected
 servers, so those lookups answer "none" and the tools that need them
 report it, rather than failing the turn. The control plane keeps the old
 host-call receipts table, never purged; nothing writes it.
+Operators may name HTTP(S) service roots with repeated `--service NAME=URL`
+on `serve`, `node` or `executor`. During agent hydration, a capability or MCP URL
+that begins `${services.NAME}` expands against that operator-owned root;
+unknown or malformed names fail hydration. Other definition fields do not
+expand. This gives standalone capabilities a portable service URL without
+making the shard own a Console or control-plane endpoint.
 `scripts/lib/check-agentd-control-plane-calls.sh` still fails on a
 control plane request outside the link module. The capability matrix
 (`agentd-testkit/tests/capabilities.rs`) no longer lists host calls; with

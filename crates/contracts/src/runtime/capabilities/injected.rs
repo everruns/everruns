@@ -329,13 +329,13 @@ pub fn reject_session_token_servers<'a>(
 /// Claims of a session token.
 ///
 /// The data plane signs one per call to an injected capability's server. The
-/// server verifies signature, `typ`, `aud` (its own URL) and expiry, then acts
+/// server verifies signature, `typ`, the declared `aud` and expiry, then acts
 /// for `sub` in `grp`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionTokenClaims {
     /// Data plane that signed it (its base URL or install id).
     pub iss: String,
-    /// The injected capability's server URL.
+    /// The declared audience for injected capability calls.
     pub aud: String,
     /// Session id.
     pub sub: String,
@@ -345,6 +345,10 @@ pub struct SessionTokenClaims {
     /// in an Everruns deployment). Absent on installs without a group label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grp: Option<String>,
+    /// Labels recorded at session creation. They are signed context for the
+    /// declared capability server; the group remains a separate claim.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
     /// The person whose message opened the session's turn, as the data
     /// plane recorded it (RFC 8693 `act`). Absent when no person did (a
     /// channel message, a trigger). A server that acts as a person rechecks
@@ -517,6 +521,7 @@ mod tests {
             sub: "ses_1".into(),
             cap: "injected:knowledge".into(),
             grp: None,
+            labels: BTreeMap::new(),
             act: None,
             turn: None,
             iat: 1,
@@ -525,6 +530,7 @@ mod tests {
         };
         let wire = serde_json::to_value(&claims).unwrap();
         assert!(wire.get("grp").is_none());
+        assert!(wire.get("labels").is_none());
         assert!(wire.get("act").is_none());
         assert_eq!(
             serde_json::from_value::<SessionTokenClaims>(wire).unwrap(),

@@ -32,6 +32,7 @@
 //!   detected provider key is pushed as an install secret bound to its
 //!   provider, read by the executor at the turn.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -59,6 +60,8 @@ pub struct ServeConfig {
     /// Turns run at once.
     pub slots: usize,
     pub memory_budget_mb: u64,
+    /// Operator-named MCP service roots.
+    pub services: BTreeMap<String, String>,
     /// TLS for the public port (`install_tls.rs`).
     pub tls: Option<crate::install_tls::TlsFiles>,
 }
@@ -281,6 +284,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             jwks_url: None,
             dp_key: Some(DpKey(dp_key)),
         }),
+        services: cfg.services.clone(),
     };
     let node_host = host.clone();
     let executor = crate::executor::Executor::start_with_gateway(
@@ -294,6 +298,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             dream_sweep: Duration::from_secs(60),
             memory_limit: 0,
             control_plane: None,
+            services: cfg.services.clone(),
             link_token: Some(link_token.clone()),
         },
         host,

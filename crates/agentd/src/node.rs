@@ -70,6 +70,8 @@ pub struct NodeConfig {
     /// The control plane this shard reports to and asks for allowances
     /// (`None`: grants come through the shard API).
     pub control_plane: Option<crate::node_control::ControlPlane>,
+    /// Operator-named MCP service roots used when hydrating definitions.
+    pub services: BTreeMap<String, String>,
 }
 
 /// Who runs a shard's turns.
@@ -286,6 +288,7 @@ impl Node {
                 providers: orgs.host_providers(host.as_ref()),
                 mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
                 controller: cfg.control_plane.as_ref().map(|cp| cp.url.clone()),
+                services: cfg.services.clone(),
             };
             let engine = engine(hosting.clone(), host.clone(), Some(services));
             Self {

@@ -15,6 +15,7 @@
 //! A node also serves the gateway API, so a single node is a complete local
 //! runtime.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -108,6 +109,9 @@ enum Mode {
         /// its origin for injected capabilities and Memory (`run`).
         #[arg(long, env = "AGENTD_CONTROL_PLANE")]
         control_plane: Option<String>,
+        /// Named MCP service root: `--service catalog=https://example.com`.
+        #[arg(long = "service", value_name = "NAME=URL")]
+        services: Vec<String>,
     },
     /// Run an executor: pull turns from every shard and run them.
     Executor {
@@ -135,6 +139,9 @@ enum Mode {
         /// container's.
         #[arg(long, env = "AGENTD_EXECUTOR_MEMORY_LIMIT_MB", default_value = "0")]
         memory_limit_mb: u64,
+        /// Named MCP service root: `--service catalog=https://example.com`.
+        #[arg(long = "service", value_name = "NAME=URL")]
+        services: Vec<String>,
     },
     /// Run the edge router: one public URL for the control plane and the
     /// data plane (`edge.rs`).
@@ -266,6 +273,9 @@ enum Mode {
         slots: usize,
         #[arg(long, env = "AGENTD_MEMORY_BUDGET_MB", default_value = "1024")]
         memory_budget_mb: u64,
+        /// Named MCP service root: `--service catalog=https://example.com`.
+        #[arg(long = "service", value_name = "NAME=URL")]
+        services: Vec<String>,
         /// PEM certificate chain and key: serve TLS.
         #[arg(long, env = "AGENTD_TLS_CERT", requires = "tls_key")]
         tls_cert: Option<PathBuf>,
@@ -446,6 +456,40 @@ fn ordinal(host: &str) -> Option<u64> {
     host.rsplit_once('-')?.1.parse().ok()
 }
 
+fn parse_services(specs: &[String]) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut services = BTreeMap::new();
+    for spec in specs {
+        let (name, root) = spec
+            .split_once('=')
+            .ok_or_else(|| anyhow::anyhow!("--service must be NAME=URL"))?;
+        anyhow::ensure!(
+            !name.is_empty()
+                && name.len() <= 64
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+            "invalid service name: {name}"
+        );
+        let parsed = reqwest::Url::parse(root)?;
+        anyhow::ensure!(
+            matches!(parsed.scheme(), "http" | "https")
+                && parsed.host().is_some()
+                && parsed.username().is_empty()
+                && parsed.password().is_none()
+                && parsed.query().is_none()
+                && parsed.fragment().is_none(),
+            "--service {name} needs an HTTP(S) root without credentials, query, or fragment"
+        );
+        anyhow::ensure!(
+            services
+                .insert(name.to_owned(), root.trim_end_matches('/').to_owned())
+                .is_none(),
+            "duplicate --service {name}"
+        );
+    }
+    Ok(services)
+}
+
 pub fn init_tracing() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
@@ -503,6 +547,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             listen,
             executor_cap,
             control_plane,
+            services,
         } => {
             if let Some(url) = control_plane.as_deref() {
                 anyhow::ensure!(
@@ -552,6 +597,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                     }
                 },
                 control_plane: control_plane.map(crate::node_control::ControlPlane::new),
+                services: parse_services(&services)?,
             };
             // A node out of memory restarts itself (`pressure`, level 4).
             crate::pressure::enable_restart();
@@ -574,6 +620,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             cache_mb,
             listen,
             memory_limit_mb,
+            services,
         } => {
             let id = match id {
                 Some(id) => id,
@@ -591,6 +638,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 control_plane: std::env::var("AGENTD_CONTROL_PLANE")
                     .ok()
                     .filter(|url| !url.is_empty()),
+                services: parse_services(&services)?,
                 link_token: crate::node_control::link_token(),
             };
             serve_executor(cfg, host, listen).await
@@ -722,6 +770,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             dev,
             slots,
             memory_budget_mb,
+            services,
             tls_cert,
             tls_key,
             client_ca,
@@ -748,6 +797,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 auth: options.auth(dev)?,
                 slots,
                 memory_budget_mb,
+                services: parse_services(&services)?,
                 tls,
             };
             let mut served = crate::serve::start(cfg, host).await?;
@@ -1214,9 +1264,36 @@ mod tests {
     use clap::Parser;
 
     use super::{
-        Cli, InstallOptions, Mode, require_data_plane, require_hosted_security,
+        Cli, InstallOptions, Mode, parse_services, require_data_plane, require_hosted_security,
         require_install_link, require_shard_listener_token,
     };
+
+    #[test]
+    fn service_roots_are_named_and_operator_configured() {
+        let parsed = Cli::try_parse_from([
+            "agentd",
+            "serve",
+            "--dev",
+            "--service",
+            "catalog=https://catalog.example/api",
+        ])
+        .unwrap();
+        let Mode::Serve { services, .. } = parsed.command else {
+            panic!("serve command");
+        };
+        assert_eq!(
+            parse_services(&services).unwrap()["catalog"],
+            "https://catalog.example/api"
+        );
+        for spec in [
+            "missing",
+            "bad name=https://example.com",
+            "cp=file:///etc",
+            "cp=https://user:pass@example.com",
+        ] {
+            assert!(parse_services(&[spec.to_owned()]).is_err(), "{spec}");
+        }
+    }
 
     #[test]
     fn inspect_accepts_url_without_topology_and_rejects_both() {

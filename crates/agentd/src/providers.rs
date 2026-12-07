@@ -68,6 +68,11 @@ impl SettingsExt for Settings {
 pub trait OrgMaterial: Send + Sync {
     /// The org a session belongs to.
     fn tenant(&self, session: SessionId) -> Option<String>;
+    /// Immutable labels of a session, for a declared capability's signed
+    /// session context. Implementations without labels return none.
+    fn session_labels(&self, _session: SessionId) -> std::collections::BTreeMap<String, String> {
+        Default::default()
+    }
     /// The scopes narrower than its org that a session's model keys may
     /// be bound in, narrowest first (`install::scoped`).
     fn scopes(&self, _session: SessionId) -> Vec<String> {

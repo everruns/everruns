@@ -27,6 +27,7 @@ async fn failed_pipe_still_proposes_release_and_forgiveness() {
             keep_log: 256,
             executors: Default::default(),
             control_plane: None,
+            services: Default::default(),
         },
         Arc::new(crate::StandardHost::new()),
     )
