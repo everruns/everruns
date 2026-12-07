@@ -484,6 +484,7 @@ impl World {
                         node: 1,
                         ttl_ms: TTL_MS,
                         now_ms,
+                        claim_id: None,
                     },
                 )
             }
