@@ -7,6 +7,9 @@
   off the heartbeat runtime; [testing](execution/data-plane-v2/testing.md)
   covers the stream and checksum boundary.
 
+- [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  bounds subagent message and idle-outcome reads to shard event pages.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a scheduled
   ten-minute S3-compatible store-outage proof, with a shorter PR run, and
   saves catch-up and store-only rebuild results.
