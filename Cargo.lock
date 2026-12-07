@@ -3903,6 +3903,7 @@ dependencies = [
  "indicatif",
  "jsonwebtoken",
  "libc",
+ "lru",
  "mime_guess",
  "moka",
  "object_store 0.14.2",

@@ -312,6 +312,7 @@ metrics = "0.24"
 
 # In-process caching
 moka = { version = "0.12", features = ["future", "sync"] }
+lru = "0.18.5"
 
 # Fault injection & HTTP testing
 fail = "0.5"

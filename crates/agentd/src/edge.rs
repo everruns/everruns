@@ -27,7 +27,7 @@
 //! - The CLI's command transport (`POST /v1/commands/{name}`) is routed the
 //!   same way for a session's running calls (`edge_commands.rs`).
 
-use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -47,13 +47,18 @@ use serde_json::Value;
 use crate::edge_commands;
 use crate::gateway::Gateway;
 use crate::org_token::OrgTokens;
+use lru::LruCache;
 
 /// How long "not on a data plane" is believed.
 const NOT_V2_FOR: Duration = Duration::from_secs(60);
 /// How long "the data plane does not know this session" is believed.
 const UNKNOWN_FOR: Duration = Duration::from_secs(30);
-/// Exchanged tokens kept at most; past it, expired ones are dropped.
+/// Maximum exchanged tokens and unknown-session lookups kept by one edge.
 const CACHE: usize = 10_000;
+
+fn cache_capacity() -> NonZeroUsize {
+    NonZeroUsize::new(CACHE).unwrap_or(NonZeroUsize::MIN)
+}
 
 pub struct Edge {
     gateway: Arc<Gateway>,
@@ -65,8 +70,8 @@ pub struct Edge {
     prefix: String,
     http: reqwest::Client,
     tokens: Arc<OrgTokens>,
-    exchanged: Mutex<HashMap<[u8; 32], Exchanged>>,
-    unknown: Mutex<HashMap<SessionId, Instant>>,
+    exchanged: Mutex<LruCache<[u8; 32], Exchanged>>,
+    unknown: Mutex<LruCache<SessionId, Instant>>,
     /// Requests by route, for the bench.
     pub routed: crate::prom::Counters,
 }
@@ -160,8 +165,8 @@ impl Edge {
                 .build()
                 .unwrap_or_default(),
             tokens,
-            exchanged: Mutex::default(),
-            unknown: Mutex::default(),
+            exchanged: Mutex::new(LruCache::new(cache_capacity())),
+            unknown: Mutex::new(LruCache::new(cache_capacity())),
             routed: Default::default(),
         })
     }
@@ -194,14 +199,7 @@ impl Edge {
                     Exchanged::Token { token, .. } => Some(token.clone()),
                     Exchanged::NotV2 { .. } => None,
                 };
-                let mut exchanged = self.exchanged.lock();
-                if exchanged.len() >= CACHE {
-                    exchanged.retain(|_, e| match e {
-                        Exchanged::Token { expires, .. } => *expires > now,
-                        Exchanged::NotV2 { until } => Instant::now() < *until,
-                    });
-                }
-                exchanged.insert(key, fresh);
+                self.exchanged.lock().put(key, fresh);
                 token
             }
             // The control plane did not answer: a token that has not
@@ -278,11 +276,7 @@ impl Edge {
         match self.gateway.locate(session).await {
             Ok(_) => Ok(true),
             Err((StatusCode::NOT_FOUND, _)) => {
-                let mut unknown = self.unknown.lock();
-                if unknown.len() >= CACHE {
-                    unknown.retain(|_, at| at.elapsed() < UNKNOWN_FOR);
-                }
-                unknown.insert(session, Instant::now());
+                self.unknown.lock().put(session, Instant::now());
                 Ok(false)
             }
             Err(error) => Err(error.into_response()),
@@ -672,7 +666,7 @@ mod tests {
             edge.on_data_plane(session).await.unwrap_err().status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
-        assert!(!edge.unknown.lock().contains_key(&session));
+        assert!(!edge.unknown.lock().contains(&session));
         state.store(3, Ordering::Relaxed);
         assert_eq!(
             edge.on_data_plane(session).await.unwrap_err().status(),
@@ -684,7 +678,7 @@ mod tests {
         let missing = SessionId::new();
         state.store(1, Ordering::Relaxed);
         assert!(!edge.on_data_plane(missing).await.unwrap());
-        assert!(edge.unknown.lock().contains_key(&missing));
+        assert!(edge.unknown.lock().contains(&missing));
         state.store(2, Ordering::Relaxed);
         assert!(!edge.on_data_plane(missing).await.unwrap());
     }
