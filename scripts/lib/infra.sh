@@ -307,19 +307,8 @@ case "$cmd" in
     echo "✅ Services reset (data removed)!"
     ;;
 
-  logs)
-    echo "=== PostgreSQL log ==="
-    tail -50 "$PG_LOGFILE" 2>/dev/null || echo "(no log)"
-    echo ""
-    echo "=== Valkey log ==="
-    tail -50 "$VALKEY_LOGFILE" 2>/dev/null || echo "(no log)"
-    echo ""
-    echo "=== NATS log ==="
-    tail -50 "$NATS_LOGFILE" 2>/dev/null || echo "(no log)"
-    ;;
-
   *)
-    echo "Usage: $0 {start|stop|reset|logs}"
+    echo "Usage: $0 {start|stop|reset}"
     exit 1
     ;;
 esac

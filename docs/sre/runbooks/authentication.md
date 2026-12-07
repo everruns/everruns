@@ -283,8 +283,7 @@ it. The proxy also owns two behaviours of `/` itself: a `Link` header pointing
 at the discovery documents, and `Accept: text/markdown` answered with
 `/llms.txt`, since the console renders nothing without JavaScript.
 
-The bundled [local proxy](https://github.com/everruns/everruns/blob/main/local/Caddyfile),
-[Railway proxy](https://github.com/everruns/everruns/blob/main/infra/railway/caddy/Caddyfile), and
+The bundled [local proxy](https://github.com/everruns/everruns/blob/main/local/Caddyfile) and
 [Docker Compose stack](https://github.com/everruns/everruns/blob/main/infra/docker-compose/docker-compose.yaml)
 already include it. For a custom proxy,
 add these rules next to wherever `/.well-known/*` is routed:

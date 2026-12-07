@@ -138,10 +138,8 @@ into a workspace another session shares.
 | `archived_at` / `deleted_at` | TIMESTAMPTZ? |                                                     |
 
 `UNIQUE(public_id)` (globally), `UNIQUE(org_id, public_id)`, and
-`UNIQUE(org_id, name) WHERE status != 'deleted'`. The global `public_id`
-uniqueness backs `get_workspace_organization_id`, which resolves the owning
-org from the opaque `wsp_<32-hex>` alone (used by routes that take a
-workspace_id without an org context).
+`UNIQUE(org_id, name) WHERE status != 'deleted'`. Global `public_id` uniqueness
+keeps opaque `wsp_<32-hex>` identifiers unambiguous across organizations.
 
 ### `sessions`
 

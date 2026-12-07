@@ -225,34 +225,6 @@ impl WorkerServiceImpl {
         Ok(Response::new(response))
     }
 
-    pub(crate) async fn handle_list_commands(
-        &self,
-        _request: Request<ListCommandsRequest>,
-    ) -> Result<Response<ListCommandsResponse>, Status> {
-        let mut commands: Vec<CommandCatalogEntry> =
-            inventory::iter::<crate::domains::common::CommandDescriptor>
-                .into_iter()
-                .map(|desc| {
-                    let meta = (desc.meta)();
-                    let positional_arg = (desc.positional_arg)();
-                    CommandCatalogEntry {
-                        name: meta.name.to_string(),
-                        api_version: COMMAND_API_VERSION_V1.to_string(),
-                        category: meta.category.to_string(),
-                        description: meta.description.to_string(),
-                        method: meta.method.to_string(),
-                        path: meta.path.to_string(),
-                        schema_hash: command_schema_hash(&meta, positional_arg),
-                        positional_arg: positional_arg.map(str::to_string),
-                    }
-                })
-                .collect();
-
-        commands.sort_by(|a, b| a.name.cmp(&b.name));
-
-        Ok(Response::new(ListCommandsResponse { commands }))
-    }
-
     /// Whether the session's effective capability set carries `platform`.
     ///
     /// Resolves exactly as the worker does when it decides to install the

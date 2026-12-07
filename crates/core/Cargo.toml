@@ -164,7 +164,6 @@ aws-lc-rs = "1"
 wiremock.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile.workspace = true
-insta = { version = "1.40", features = ["json", "redactions"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true, optional = true }

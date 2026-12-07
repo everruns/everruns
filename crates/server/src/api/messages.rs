@@ -44,11 +44,7 @@ use crate::domains::messages::MessageService;
 use crate::domains::sessions::SessionService;
 
 // Re-export core types with ToSchema for OpenAPI
-#[allow(unused_imports)]
-pub use everruns_core::{
-    ContentPart, ContentType, Controls, ImageContentPart, ImageFileContentPart, InputContentPart,
-    ReasoningConfig, TextContentPart, ToolCallContentPart, ToolResultContentPart,
-};
+pub use everruns_core::{ContentPart, Controls, InputContentPart, ReasoningConfig};
 
 // ============================================
 // Message API Contracts

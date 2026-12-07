@@ -202,39 +202,6 @@ case "$cmd" in
   dp-enable)
     data_plane_local_enable "${1:-}"
     ;;
-  server)
-    echo "🌐 Starting server..."
-    export HTTP_ADDR=${HTTP_ADDR:-${ADDR:-$HTTP_ADDR_DEFAULT}}
-    export SERVER_GRPC_BIND_ADDR=${SERVER_GRPC_BIND_ADDR:-${WORKER_GRPC_ADDR:-$SERVER_GRPC_BIND_ADDR_DEFAULT}}
-    export CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-$PROXY_URL_DEFAULT}
-    export PUBLIC_APP_URL=${PUBLIC_APP_URL:-$PROXY_URL_DEFAULT}
-    export APP_URL=${APP_URL:-$PUBLIC_APP_URL}
-    cargo run -p everruns-server
-    ;;
-
-  worker)
-    echo "⚙️  Starting worker..."
-    export SERVER_GRPC_ADDRESS=${SERVER_GRPC_ADDRESS:-${WORKER_GRPC_ADDRESS:-$SERVER_GRPC_ADDRESS_DEFAULT}}
-    cargo run -p everruns-worker
-    ;;
-
-  watch-server)
-    echo "👀 Starting server with auto-reload..."
-    require_command cargo-watch "Run: just init"
-    export HTTP_ADDR=${HTTP_ADDR:-${ADDR:-$HTTP_ADDR_DEFAULT}}
-    export SERVER_GRPC_BIND_ADDR=${SERVER_GRPC_BIND_ADDR:-${WORKER_GRPC_ADDR:-$SERVER_GRPC_BIND_ADDR_DEFAULT}}
-    export CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-$PROXY_URL_DEFAULT}
-    export PUBLIC_APP_URL=${PUBLIC_APP_URL:-$PROXY_URL_DEFAULT}
-    export APP_URL=${APP_URL:-$PUBLIC_APP_URL}
-    cargo watch -w crates -x 'run -p everruns-server'
-    ;;
-
-  watch-worker)
-    echo "👀 Starting worker with auto-reload..."
-    require_command cargo-watch "Run: just init"
-    export SERVER_GRPC_ADDRESS=${SERVER_GRPC_ADDRESS:-${WORKER_GRPC_ADDRESS:-$SERVER_GRPC_ADDRESS_DEFAULT}}
-    cargo watch -w crates -x 'run -p everruns-worker'
-    ;;
 
   start-dev)
     echo "🚀 Starting Everruns in DEV MODE (in-memory storage, no database required)..."
@@ -983,7 +950,7 @@ case "$cmd" in
     ;;
 
   *)
-    echo "Usage: $0 {server|worker|watch-server|watch-worker|start-dev|start-all|start-production|stop-all} [options]"
+    echo "Usage: $0 {dp-enable|start-dev|start-all|start-production|stop-all} [options]"
     echo ""
     echo "Options:"
     echo "  --no-watch    Don't use cargo-watch (faster startup, no auto-reload)"

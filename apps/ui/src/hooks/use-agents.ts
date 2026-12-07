@@ -14,8 +14,6 @@ import {
   importAgent,
   previewAgent,
   listAgentCredentials,
-  createAgentCredentialBinding,
-  deleteAgentCredentialBinding,
   pauseAgent,
   resumeAgent,
   getAgentMcpAttachments,
@@ -32,7 +30,6 @@ import type {
   PreviewAgentRequest,
   UpdateAgentRequest,
 } from "@/lib/api/types";
-import type { CreateAgentCredentialBindingRequest } from "@/lib/api/agents";
 import { queryKeys } from "@/lib/query-keys";
 import { createCrudHooks } from "./create-crud-hooks";
 import { useOrg } from "@/providers/org-provider";
@@ -95,29 +92,6 @@ export function useAgentCredentials(agentId: string | undefined) {
     queryKey: ["agent", agentId, "credentials"],
     queryFn: () => listAgentCredentials(agentId as string),
     enabled: !!agentId,
-  });
-}
-
-export function useCreateAgentCredentialBinding(agentId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (request: CreateAgentCredentialBindingRequest) =>
-      createAgentCredentialBinding(agentId, request),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["agent", agentId, "credentials"],
-      }),
-  });
-}
-
-export function useDeleteAgentCredentialBinding(agentId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (bindingId: string) => deleteAgentCredentialBinding(agentId, bindingId),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["agent", agentId, "credentials"],
-      }),
   });
 }
 

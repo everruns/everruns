@@ -305,13 +305,12 @@ jobs:
               - '.github/workflows/ci.yml'
             sdk_compat:
               - 'crates/server/Cargo.toml'
-              - 'crates/server/src/bin/export-openapi.rs'
+              - 'crates/server/src/bin/export_openapi.rs'
               - 'docs/api/openapi.json'
               - 'crates/server/src/api/**'
               - 'crates/server/src/domains/**'
               - 'crates/server/src/records/**'
               - 'crates/server/src/openapi/**'
-              - 'crates/server/src/openapi.rs'
               - 'crates/contracts/src/**'
               - '!crates/**/*.md'
               - '!crates/**/*.mdx'
@@ -377,7 +376,7 @@ jobs:
               - 'scripts/check_docs_catalogs.py'
               - 'crates/contracts/src/runtime/events/mod.rs'
               - 'crates/contracts/src/capability/presets.rs'
-              - 'crates/server/src/harnesses/platform_chat.rs'
+              - 'crates/server/src/platform_chat_agent/mod.rs'
               # scripts/test-no-everruns-runtime.sh scans these trees too.
               - 'knowledge/**'
               - 'skills/**'
@@ -388,7 +387,6 @@ jobs:
               - '.github/workflows/ci.yml'
             knowledge:
               - 'knowledge/**'
-              - 'crates/**/specs/**'
               - 'scripts/check_okf.py'
               - 'scripts/test-knowledge-okf.sh'
               - 'justfile'
@@ -412,7 +410,6 @@ jobs:
               - 'crates/server/src/domains/agent_channels/**'
               - 'crates/server/src/domains/budgets/**'
               - 'crates/server/src/storage/repositories/budgets/**'
-              - 'crates/server/migrations/legacy/027_channel_budgets.sql'
               - 'crates/server/migrations/legacy/137_endpoint_attribution.sql'
               - 'crates/server/migrations/legacy/166_agent_channels.sql'
               - '.github/workflows/ci.yml'
@@ -441,25 +438,17 @@ jobs:
             # surface and the durable engine stores. Keep this narrower than the
             # general Rust filter so unrelated crates do not start PostgreSQL.
             #
-            # `crates/provider` and `crates/drivers` stay listed because the
-            # server suites execute provider code paths, not because the live
-            # matrix lives here — it no longer does (EVE-938). The gate that
-            # decides whether provider wire protocols get live-tested is
-            # `provider_live` below.
+            # `crates/drivers` stays listed because the server suites execute
+            # driver code paths, not because the live matrix lives here — it no
+            # longer does (EVE-938). The gate that decides whether provider wire
+            # protocols get live-tested is `provider_live` below.
             postgres_integration:
               # Skill metadata and manifests are validated by server suites.
               - 'skills/**'
               - 'crates/server/**'
-              # The server domain suites drive platform capabilities directly;
-              # #4068 changed A2A policy here and the shards never ran.
-              - 'crates/platform/**'
-              # Durable's UpdateField; server storage uses it too.
-              - 'crates/db/**'
+              - 'crates/capabilities/**'
               - 'crates/durable/**'
               - 'crates/core/**'
-              - 'crates/config/**'
-              - 'crates/session-sqldb/**'
-              - 'crates/provider/**'
               - 'crates/contracts/**'
               - 'crates/drivers/**'
               - 'Cargo.toml'
@@ -474,14 +463,13 @@ jobs:
               - 'crates/server/src/storage/blob_store.rs'
               - 'crates/server/src/storage/repositories/session_files/**'
               - 'crates/server/src/storage/repositories/skills/**'
-              - 'crates/server/src/storage/backend.rs'
+              - 'crates/server/src/storage/backend/**'
               - 'crates/server/src/storage/repositories/mod.rs'
               - 'crates/server/migrations/**'
               - 'crates/server/tests/blob_offload_integration_test.rs'
               - 'crates/server/tests/test_harness.rs'
               - 'crates/serve/src/bucket.rs'
               - 'crates/serve/src/bucket/**'
-              - 'crates/config/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
@@ -2763,7 +2751,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: apps/ui/.next/cache
-          key: ${{ runner.os }}-nextjs-${{ hashFiles('apps/ui/pnpm-lock.yaml') }}-${{ hashFiles('apps/ui/src/**/*', 'apps/ui/app/**/*') }}
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('apps/ui/pnpm-lock.yaml') }}-${{ hashFiles('apps/ui/src/**/*') }}
           restore-keys: |
             ${{ runner.os }}-nextjs-${{ hashFiles('apps/ui/pnpm-lock.yaml') }}-
             ${{ runner.os }}-nextjs-

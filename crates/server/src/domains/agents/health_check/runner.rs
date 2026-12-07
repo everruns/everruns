@@ -12,7 +12,7 @@ use crate::kernel_imports::{
     UtilityLlmRequest, UtilityLlmService, contracts::driver_registry::Message,
     contracts::driver_registry::MessageRole,
 };
-use everruns_contracts::typed_id::{AgentId, SessionId};
+use everruns_contracts::typed_id::AgentId;
 use everruns_core::events::{TURN_COMPLETED, TURN_FAILED};
 use serde::Deserialize;
 use tokio::sync::Semaphore;
@@ -521,10 +521,6 @@ fn count_turns(events: &[crate::storage::EventRow]) -> u32 {
         .filter(|e| e.event_type == TURN_COMPLETED)
         .count() as u32
 }
-
-// SessionId import is used via session.id typing.
-#[allow(unused_imports)]
-use SessionId as _SessionId;
 
 #[cfg(test)]
 mod tests {

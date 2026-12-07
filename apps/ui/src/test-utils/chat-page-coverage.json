@@ -127,8 +127,6 @@
     "dashboard/page.tsx",
     "exposures/page.tsx",
     "harnesses/[harnessId]/edit/page.tsx",
-    "knowledge-indexes/[indexId]/page.tsx",
-    "knowledge-indexes/page.tsx",
     "plugins/page.tsx",
     "sessions/[sessionId]/chat/page.tsx",
     "sessions/[sessionId]/page.tsx",

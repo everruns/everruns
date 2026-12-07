@@ -41,9 +41,9 @@ use crate::storage::{EncryptionService, StorageBackend};
 use everruns_core::host::HostComposition;
 use everruns_core::permissions::PermissionResolver;
 use everruns_durable::{
-    CircuitBreakerConfig, CircuitState, DistributedCircuitBreaker, PostgresWorkflowEventStore,
-    StoreError, TaskFailureOutcome, WorkerInfo, WorkflowError, WorkflowEventStore, WorkflowStatus,
-    record_activity_completed, record_activity_failed, record_workflow_failed,
+    PostgresWorkflowEventStore, StoreError, TaskFailureOutcome, WorkerInfo, WorkflowError,
+    WorkflowEventStore, WorkflowStatus, record_activity_completed, record_activity_failed,
+    record_workflow_failed,
 };
 use everruns_internal_protocol::proto::{
     self,
@@ -56,20 +56,14 @@ use everruns_internal_protocol::proto::{
     // Budget operations
     CheckBudgetsForSessionRequest,
     CheckBudgetsForSessionResponse,
-    CheckCircuitBreakerRequest,
-    CheckCircuitBreakerResponse,
     CheckOutboundToolRateLimitRequest,
     CheckOutboundToolRateLimitResponse,
-    CircuitBreakerState as ProtoCircuitBreakerState,
     // Leased resource sweeper
     ClaimDueLeasedResourcesRequest,
     ClaimDueLeasedResourcesResponse,
     ClaimDurableTasksRequest,
     ClaimDurableTasksResponse,
-    CommandCatalogEntry,
     CommandError as ProtoCommandError,
-    CommitExecRequest,
-    CommitExecResponse,
     CompleteDurableTaskRequest,
     CompleteDurableTaskResponse,
     DeregisterDurableWorkerRequest,
@@ -116,8 +110,6 @@ use everruns_internal_protocol::proto::{
     InvokeScheduledChannelResponse,
     InvokeSlackActionRequest,
     InvokeSlackActionResponse,
-    ListCommandsRequest,
-    ListCommandsResponse,
     ListOrphanedSessionTasksRequest,
     ListOrphanedSessionTasksResponse,
     LoadMessagesRequest,
@@ -133,10 +125,6 @@ use everruns_internal_protocol::proto::{
     // Platform management types
     PruneTerminalSessionTasksRequest,
     PruneTerminalSessionTasksResponse,
-    RecordCircuitBreakerFailureRequest,
-    RecordCircuitBreakerFailureResponse,
-    RecordCircuitBreakerSuccessRequest,
-    RecordCircuitBreakerSuccessResponse,
     RegisterDurableWorkerRequest,
     RegisterDurableWorkerResponse,
     ReportDurableWorkerChecksRequest,

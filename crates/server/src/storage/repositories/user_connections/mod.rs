@@ -48,15 +48,6 @@ impl Database {
             .map(Into::into)
             .collect())
     }
-    pub async fn update_user_connection_oauth_tokens(
-        &self,
-        input: UpdateOAuthConnectionTokens,
-    ) -> Result<Option<UserConnectionRow>> {
-        Ok(self
-            .update_virtual_user_connection_oauth_tokens(input)
-            .await?
-            .map(Into::into))
-    }
     pub async fn delete_user_connection(&self, id: Uuid, provider: &str) -> Result<bool> {
         self.delete_virtual_user_connection(VirtualUserId::from_uuid(id), provider)
             .await
@@ -164,13 +155,6 @@ impl Database {
     pub async fn session_has_human_initiator(&self, _s: SessionId) -> Result<bool> {
         Ok(false)
     }
-    pub async fn get_owner_user_connection_for_session(
-        &self,
-        _s: SessionId,
-        _p: &str,
-    ) -> Result<Option<UserConnectionRow>> {
-        Ok(None)
-    }
     pub async fn get_connection_token_for_user(
         &self,
         id: Uuid,
@@ -196,8 +180,5 @@ impl Database {
             .get_virtual_user_connection_row_for_session(s, p)
             .await?
             .and_then(|r| r.installation_id))
-    }
-    pub async fn get_user_id_by_installation_id(&self, p: &str, id: i64) -> Result<Option<Uuid>> {
-        Ok(sqlx::query_scalar("SELECT virtual_user_id FROM virtual_user_connections WHERE provider=$1 AND installation_id=$2 ORDER BY created_at DESC LIMIT 1").bind(p).bind(id).fetch_optional(&self.pool).await?)
     }
 }

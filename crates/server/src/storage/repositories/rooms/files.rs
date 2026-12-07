@@ -77,17 +77,6 @@ impl Database {
         })
     }
 
-    /// The room a room-scoped Memory belongs to.
-    pub async fn room_of_memory(&self, memory_id: Uuid) -> Result<Option<RoomIdRef>> {
-        Ok(sqlx::query_scalar(
-            "SELECT owner_room_id FROM memories WHERE id = $1 AND scope = 'room'",
-        )
-        .bind(memory_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .flatten())
-    }
-
     /// The room's files as they are now, each with its latest version.
     pub async fn list_room_files(&self, store: RoomFileStore) -> Result<Vec<RoomFileRow>> {
         Ok(sqlx::query_as::<_, RoomFileRow>(

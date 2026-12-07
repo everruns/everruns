@@ -286,7 +286,7 @@ case "$cmd" in
     # Check API is healthy
     if ! curl -s "$API_URL/health" > /dev/null 2>&1; then
       echo "❌ API not reachable at $API_URL"
-      echo "   Start the server first: just server"
+      echo "   Start the server first: just start-dev (or just start-all)"
       exit 1
     fi
 
@@ -347,12 +347,8 @@ case "$cmd" in
     fi
     ;;
 
-  seed)
-    exec "$PROJECT_ROOT/scripts/patch-provider-keys.sh" "$@"
-    ;;
-
   *)
-    echo "Usage: $0 {init|upload-agents|seed}"
+    echo "Usage: $0 {init|upload-agents}"
     exit 1
     ;;
 esac

@@ -1,3 +1,7 @@
 # Build artifacts
 target/
 Cargo.lock
+
+# Generated datasets and evaluation reports
+datasets/
+results/

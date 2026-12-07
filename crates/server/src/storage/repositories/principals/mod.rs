@@ -147,27 +147,6 @@ impl Database {
         Ok(rows)
     }
 
-    pub async fn list_principals_by_resolved_user(
-        &self,
-        org_id: i64,
-        user_id: Uuid,
-    ) -> Result<Vec<PrincipalRow>> {
-        let rows = sqlx::query_as::<_, PrincipalRow>(sql!(
-            r#"
-            SELECT {PrincipalRow}
-            FROM principals
-            WHERE org_id = $1 AND resolved_user_id = $2 AND status != 'deleted'
-            ORDER BY created_at ASC
-            "#
-        ))
-        .bind(org_id)
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await?;
-
-        Ok(rows)
-    }
-
     pub async fn update_principal(
         &self,
         org_id: i64,

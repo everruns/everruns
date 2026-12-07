@@ -73,7 +73,7 @@ uses it.
   [`CodeBlock`](../../apps/ui/src/components/ui/code-block.tsx) uses the same highlighter.
 - **Diagrams** use Pele through Words' Mermaid plugin, with links and images off because
   diagrams are agent-written. Pele's palette variables map to design tokens in
-  [`markdown-message.css`](../../apps/ui/src/components/markdown/markdown-message.css).
+  [`workspace-ui/src/markdown.css`](../../apps/ui/workspace-ui/src/markdown.css).
 - **Raw HTML** goes through Words' `allowedHtml`, which also strips `on*` attributes and
   unsafe URL schemes. `<details>` is the reason it exists: GFM has no syntax for a
   collapsible block and agents use one for long output. `skipHtml` callers (work logs,

@@ -3992,7 +3992,6 @@ dependencies = [
  "parking_lot 0.13.0",
  "rand 0.10.4",
  "reqwest",
- "serde",
  "serde_json",
  "tar",
  "tempfile",
@@ -4292,7 +4291,6 @@ dependencies = [
  "globset",
  "http",
  "ignore",
- "insta",
  "jsonschema 0.64.1",
  "jsonwebtoken",
  "landlock",
@@ -4784,9 +4782,6 @@ dependencies = [
  "everruns",
  "everruns-durable-object",
  "everruns-serve",
- "reqwest",
- "serde_json",
- "tempfile",
  "tokio",
 ]
 

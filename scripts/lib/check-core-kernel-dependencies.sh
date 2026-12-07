@@ -123,7 +123,6 @@ fi
 
 DEV_DEPENDENCIES=$(printf '%s' "$CORE_PACKAGE" | jq -r '.dependencies[] | select(.kind == "dev") | .name' | LC_ALL=C sort -u)
 EXPECTED_DEV='aws-lc-rs
-insta
 tempfile
 tokio
 wiremock'

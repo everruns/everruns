@@ -258,38 +258,7 @@ pub(crate) fn command_error_to_status(error: crate::domains::common::CommandErro
     }
 }
 
-pub(crate) fn command_schema_hash(
-    meta: &crate::domains::common::CommandMeta,
-    positional_arg: Option<&str>,
-) -> String {
-    use sha2::{Digest, Sha256};
-
-    let mut hasher = Sha256::new();
-    hasher.update(meta.name.as_bytes());
-    hasher.update([0]);
-    hasher.update(meta.category.as_bytes());
-    hasher.update([0]);
-    hasher.update(meta.description.as_bytes());
-    hasher.update([0]);
-    hasher.update(meta.method.as_bytes());
-    hasher.update([0]);
-    hasher.update(meta.path.as_bytes());
-    hasher.update([0]);
-    if let Some(positional_arg) = positional_arg {
-        hasher.update(positional_arg.as_bytes());
-    }
-    hex::encode(hasher.finalize())
-}
-
 // Helper functions for status conversion
-
-pub(crate) fn circuit_state_to_proto(state: CircuitState) -> ProtoCircuitBreakerState {
-    match state {
-        CircuitState::Closed => ProtoCircuitBreakerState::Closed,
-        CircuitState::Open => ProtoCircuitBreakerState::Open,
-        CircuitState::HalfOpen => ProtoCircuitBreakerState::HalfOpen,
-    }
-}
 
 pub(crate) fn workflow_status_to_proto(status: WorkflowStatus) -> DurableWorkflowStatus {
     match status {

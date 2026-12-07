@@ -13,25 +13,6 @@ impl Database {
     // Session Git Objects
     // ============================================
 
-    pub async fn write_git_object(&self, input: CreateSessionGitObject) -> Result<()> {
-        sqlx::query(
-            r#"
-            INSERT INTO session_git_objects (session_id, oid, obj_type, size, data)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (session_id, oid) DO NOTHING
-            "#,
-        )
-        .bind(input.session_id)
-        .bind(&input.oid)
-        .bind(input.obj_type)
-        .bind(input.size)
-        .bind(&input.data)
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
-    }
-
     /// Write multiple git objects in a single transaction.
     pub async fn write_git_objects_batch(
         &self,
@@ -61,27 +42,6 @@ impl Database {
         Ok(())
     }
 
-    /// Read a git object by OID.
-    pub async fn read_git_object(
-        &self,
-        session_id: Uuid,
-        oid: &[u8],
-    ) -> Result<Option<SessionGitObjectRow>> {
-        let row = sqlx::query_as::<_, SessionGitObjectRow>(sql!(
-            r#"
-            SELECT {SessionGitObjectRow}
-            FROM session_git_objects
-            WHERE session_id = $1 AND oid = $2
-            "#
-        ))
-        .bind(session_id)
-        .bind(oid)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row)
-    }
-
     /// Load all git objects for a session in a single query (avoids N+1).
     pub async fn load_all_git_objects(&self, session_id: Uuid) -> Result<Vec<SessionGitObjectRow>> {
         let rows = sqlx::query_as::<_, SessionGitObjectRow>(sql!(
@@ -96,47 +56,6 @@ impl Database {
         .await?;
 
         Ok(rows)
-    }
-
-    /// Check if a git object exists.
-    pub async fn git_object_exists(&self, session_id: Uuid, oid: &[u8]) -> Result<bool> {
-        let result: Option<(bool,)> = sqlx::query_as(
-            "SELECT TRUE FROM session_git_objects WHERE session_id = $1 AND oid = $2 LIMIT 1",
-        )
-        .bind(session_id)
-        .bind(oid)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(result.is_some())
-    }
-
-    /// Read a git object's header (type + size) without fetching data.
-    pub async fn read_git_object_header(
-        &self,
-        session_id: Uuid,
-        oid: &[u8],
-    ) -> Result<Option<(i16, i64)>> {
-        let row: Option<(i16, i64)> = sqlx::query_as(
-            "SELECT obj_type, size FROM session_git_objects WHERE session_id = $1 AND oid = $2",
-        )
-        .bind(session_id)
-        .bind(oid)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row)
-    }
-
-    /// List all git object OIDs for a session.
-    pub async fn list_git_object_oids(&self, session_id: Uuid) -> Result<Vec<Vec<u8>>> {
-        let rows: Vec<(Vec<u8>,)> =
-            sqlx::query_as("SELECT oid FROM session_git_objects WHERE session_id = $1")
-                .bind(session_id)
-                .fetch_all(&self.pool)
-                .await?;
-
-        Ok(rows.into_iter().map(|(oid,)| oid).collect())
     }
 
     /// Copy all git objects from one session to another (for fork).
