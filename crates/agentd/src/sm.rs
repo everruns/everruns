@@ -172,8 +172,8 @@ impl Shared {
     /// (`payload.rs`), for readers that hand events out. A session that
     /// never held one is not scanned.
     pub async fn resolved(&self, session: SessionId, events: &mut [Event]) -> anyhow::Result<()> {
-        if self.holds_blobs(session) {
-            crate::payload::resolve(&self.store, events).await?;
+        if let Some(owner) = self.blob_owner(session) {
+            crate::payload::resolve(&self.store, owner.as_deref(), events).await?;
         }
         Ok(())
     }
@@ -184,18 +184,21 @@ impl Shared {
         session: SessionId,
         events: &mut [Arc<Event>],
     ) -> anyhow::Result<()> {
-        if self.holds_blobs(session) {
-            crate::payload::resolve_shared(&self.store, events).await?;
+        if let Some(owner) = self.blob_owner(session) {
+            crate::payload::resolve_shared(&self.store, owner.as_deref(), events).await?;
         }
         Ok(())
     }
 
-    pub(crate) fn holds_blobs(&self, session: SessionId) -> bool {
+    /// `Some(owner)` when `session` holds payloads by reference: the org its
+    /// blobs belong to (`Store::put_blob`).
+    pub(crate) fn blob_owner(&self, session: SessionId) -> Option<Option<String>> {
         self.state
             .read()
             .sessions
             .get(&session)
-            .is_some_and(|s| s.blobs)
+            .filter(|s| s.blobs)
+            .map(|s| s.tenant.clone())
     }
 
     /// What an executor needs of the session's log, among sequences

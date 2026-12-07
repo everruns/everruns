@@ -851,7 +851,15 @@ impl Node {
                 tracing::info!(target: "everruns_agentd::prof", ?v, "proposals");
             }
         }
-        let mut command = crate::payload::offload(&self.shared.store, command).await?;
+        let owners = |session: SessionId| {
+            self.shared
+                .state
+                .read()
+                .sessions
+                .get(&session)
+                .and_then(|s| s.tenant.clone())
+        };
+        let mut command = crate::payload::offload(&self.shared.store, &owners, command).await?;
         let deadline = started + Duration::from_secs(15);
         let mut backoff = Duration::from_millis(10);
         loop {

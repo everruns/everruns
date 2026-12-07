@@ -32,7 +32,7 @@ impl Shared {
         to: i32,
         max_bytes: usize,
     ) -> Option<anyhow::Result<EventPage>> {
-        let blobs = self.holds_blobs(session);
+        let blobs = self.blob_owner(session);
         let mut page = EventPage::default();
         let mut bytes = 0usize;
         let mut cursor = after.max(0);
@@ -84,9 +84,13 @@ impl Shared {
             let resident_round = cursor >= offloaded;
             let total = chunk.len();
             for (i, mut event) in chunk.into_iter().enumerate() {
-                if blobs
-                    && let Err(error) =
-                        crate::payload::resolve(&self.store, std::slice::from_mut(&mut event)).await
+                if let Some(owner) = &blobs
+                    && let Err(error) = crate::payload::resolve(
+                        &self.store,
+                        owner.as_deref(),
+                        std::slice::from_mut(&mut event),
+                    )
+                    .await
                 {
                     return Some(Err(error));
                 }

@@ -301,7 +301,7 @@ async fn put(
     change: impl FnOnce(crate::files::Content) -> Change,
     content: &str,
 ) -> everruns_contracts::error::Result<Value> {
-    let staged = files.stage(content).await?;
+    let staged = files.stage(session, content).await?;
     files.commit(session, vec![change(staged)]).await
 }
 
@@ -367,7 +367,7 @@ async fn run(
                 out.push(json!({
                     "path": path,
                     "encoding": entry.encoding,
-                    "content": files.content(entry).await?.unwrap_or_default(),
+                    "content": files.content(session, entry).await?.unwrap_or_default(),
                     "readonly": entry.readonly,
                 }));
             }
@@ -383,7 +383,7 @@ async fn run(
                 Some(entry) => done(json!({
                     "name": FileInfo::name_from_path(&path),
                     "encoding": entry.encoding,
-                    "content": files.content(&entry).await?.unwrap_or_default(),
+                    "content": files.content(session, &entry).await?.unwrap_or_default(),
                 })),
             }
         }
@@ -472,7 +472,7 @@ async fn run(
             if let Some(expected) = &expected_content {
                 let encoding = expected_encoding.as_deref().unwrap_or("text");
                 if entry.encoding != encoding
-                    || files.content(&entry).await?.as_deref() != Some(expected.as_str())
+                    || files.content(session, &entry).await?.as_deref() != Some(expected.as_str())
                 {
                     return Ok(failed(
                         StatusCode::CONFLICT,
@@ -642,7 +642,7 @@ async fn run(
                 changes.push(Change::Put {
                     path,
                     encoding: file.encoding,
-                    content: files.stage(&file.content).await?,
+                    content: files.stage(session, &file.content).await?,
                     size,
                     readonly: file.is_readonly,
                     if_absent: true,

@@ -429,7 +429,7 @@ impl Call<'_> {
                 .await
                 .map_err(tool_error)?;
             let content = files
-                .content(entry)
+                .content(self.context.session_id, entry)
                 .await
                 .map_err(tool_error)?
                 .unwrap_or_default();

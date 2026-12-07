@@ -317,15 +317,38 @@ impl Store {
             .map_or((0, 0), |c| (c.hits.load(Relaxed), c.misses.load(Relaxed)))
     }
 
-    fn blob_key(&self, sha256: &str) -> Path {
-        self.key(&format!("blobs/{sha256}"))
+    /// Where blob `sha256` of `owner` lives: `orgs/<owner>/blobs/<sha256>`,
+    /// or `blobs/<sha256>` for a session with no tenant.
+    ///
+    /// Decision (session files redesign, 2026-12-07): blobs are kept per org,
+    /// so one org's content is never named, deduplicated or served through
+    /// another's, and an org's objects can be listed, exported or moved by
+    /// prefix. Blobs written before this stay at `blobs/` and are read from
+    /// there when the org's copy is missing ([`get_blob`](Self::get_blob));
+    /// nothing is copied or deleted (data rule).
+    fn blob_key(&self, owner: Option<&str>, sha256: &str) -> anyhow::Result<Path> {
+        Ok(match owner {
+            Some(org) => {
+                anyhow::ensure!(
+                    !org.is_empty()
+                        && org.len() <= 128
+                        && org
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+                    "not a blob owner: {org:?}"
+                );
+                self.key(&format!("orgs/{org}/blobs/{sha256}"))
+            }
+            None => self.key(&format!("blobs/{sha256}")),
+        })
     }
 
-    /// Store `bytes` by their SHA-256 (hex), which names them. Idempotent.
-    pub async fn put_blob(&self, bytes: Vec<u8>) -> anyhow::Result<String> {
+    /// Store `bytes` for `owner` (the session's tenant) by their SHA-256
+    /// (hex), which names them. Idempotent.
+    pub async fn put_blob(&self, owner: Option<&str>, bytes: Vec<u8>) -> anyhow::Result<String> {
         use sha2::Digest;
         let sha256 = hex::encode(sha2::Sha256::digest(&bytes));
-        self.put(self.blob_key(&sha256), bytes).await?;
+        self.put(self.blob_key(owner, &sha256)?, bytes).await?;
         Ok(sha256)
     }
 
@@ -477,13 +500,23 @@ impl Store {
         Ok(out)
     }
 
-    /// The blob named `sha256`.
-    pub async fn get_blob(&self, sha256: &str) -> anyhow::Result<bytes::Bytes> {
+    /// `owner`'s blob named `sha256`; for an org, a blob written before
+    /// blobs were kept per org is read from where it was written.
+    pub async fn get_blob(
+        &self,
+        owner: Option<&str>,
+        sha256: &str,
+    ) -> anyhow::Result<bytes::Bytes> {
         use sha2::Digest;
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             anyhow::bail!("not a blob name: {sha256}");
         }
-        let bytes = self.get_immutable(self.blob_key(sha256)).await?;
+        let bytes = match self.get_immutable(self.blob_key(owner, sha256)?).await {
+            Err(error) if owner.is_some() && is_not_found(&error) => {
+                self.get_immutable(self.blob_key(None, sha256)?).await?
+            }
+            other => other?,
+        };
         anyhow::ensure!(
             hex::encode(sha2::Sha256::digest(&bytes)) == sha256,
             "blob {sha256} failed SHA-256 verification"
@@ -985,20 +1018,76 @@ mod tests {
             cache: None,
         };
         let bytes = b"retry-safe blob";
-        let name = store.put_blob(bytes.to_vec()).await.unwrap();
-        assert_eq!(store.get_blob(&name).await.unwrap().as_ref(), bytes);
+        let name = store.put_blob(None, bytes.to_vec()).await.unwrap();
+        assert_eq!(store.get_blob(None, &name).await.unwrap().as_ref(), bytes);
     }
 
     #[tokio::test]
     async fn a_blob_with_bytes_other_than_its_name_is_rejected() {
         let store = Store::open("memory://").unwrap();
-        let name = store.put_blob(b"original".to_vec()).await.unwrap();
+        let name = store.put_blob(None, b"original".to_vec()).await.unwrap();
         store
             .inner
-            .put(&store.blob_key(&name), PutPayload::from("corrupt"))
+            .put(
+                &store.blob_key(None, &name).unwrap(),
+                PutPayload::from("corrupt"),
+            )
             .await
             .unwrap();
-        assert!(store.get_blob(&name).await.is_err());
+        assert!(store.get_blob(None, &name).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn blobs_are_kept_per_org_and_old_shared_ones_still_read() {
+        let store = Store::open("memory://").unwrap();
+        let name = store
+            .put_blob(Some("org_a"), b"a's notes".to_vec())
+            .await
+            .unwrap();
+        let listed = |prefix: &'static str| {
+            let store = store.clone();
+            async move {
+                use futures::TryStreamExt;
+                let path = Path::from(prefix);
+                store
+                    .inner
+                    .list(Some(&path))
+                    .map_ok(|m| m.location.to_string())
+                    .try_collect::<Vec<_>>()
+                    .await
+                    .unwrap()
+            }
+        };
+        assert_eq!(
+            listed("orgs/org_a/blobs").await,
+            vec![format!("orgs/org_a/blobs/{name}")]
+        );
+        assert!(
+            listed("blobs").await.is_empty(),
+            "nothing lands in the shared prefix"
+        );
+        assert_eq!(
+            store.get_blob(Some("org_a"), &name).await.unwrap().as_ref(),
+            b"a's notes"
+        );
+        assert!(
+            store.get_blob(Some("org_b"), &name).await.is_err(),
+            "another org cannot read it by name"
+        );
+
+        // Written before blobs were kept per org: still readable by its org.
+        let old = store.put_blob(None, b"older".to_vec()).await.unwrap();
+        assert_eq!(
+            store.get_blob(Some("org_a"), &old).await.unwrap().as_ref(),
+            b"older"
+        );
+
+        for bad in ["", "../x", "a/b", "org a"] {
+            assert!(
+                store.put_blob(Some(bad), b"x".to_vec()).await.is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]
@@ -1032,6 +1121,7 @@ mod tests {
         assert_eq!(kind("shards/3/packrefs/i0-n9-t1-x.json"), "snapshot");
         assert_eq!(kind("feed/0/1/a.json"), "feed");
         assert_eq!(kind("blobs/abc"), "blob");
+        assert_eq!(kind("live/orgs/org_a/blobs/abc"), "blob");
         assert_eq!(kind("retired/0000000001/s1/1-9.json"), "retired");
         assert_eq!(kind("exports/org.json"), "other");
     }
