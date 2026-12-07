@@ -12,6 +12,10 @@
   [design](execution/data-plane-v2/design.md) records the leader scheduler's
   own due-work discovery time for schedule attribution.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) keeps the shard
+  wiring check independent of live Parallel MCP tool discovery while retaining
+  its local capability and service checks.
+
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
   session value take replies by request id across lost responses and lease
   expiry, without consuming a later write.

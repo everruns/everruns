@@ -3516,31 +3516,13 @@
         "service:UtilityLlmService"
       ],
       "offered": [
-        "list_mcp_resources",
-        "mcp_parallel__find_verticals",
-        "mcp_parallel__image_search",
-        "mcp_parallel__search_vertical",
-        "mcp_parallel__send_feedback",
-        "mcp_parallel__web_decisions",
-        "mcp_parallel__web_fetch",
-        "mcp_parallel__web_search",
-        "query_history",
-        "read_mcp_resource"
+        "query_history"
       ],
       "outcome": "runs",
       "tools": [
         "get_current_time",
-        "list_mcp_resources",
-        "mcp_parallel__find_verticals",
-        "mcp_parallel__image_search",
-        "mcp_parallel__search_vertical",
-        "mcp_parallel__send_feedback",
-        "mcp_parallel__web_decisions",
-        "mcp_parallel__web_fetch",
-        "mcp_parallel__web_search",
         "no_reply",
         "query_history",
-        "read_mcp_resource",
         "send_message",
         "write_todos"
       ]
