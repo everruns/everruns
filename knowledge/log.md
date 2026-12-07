@@ -42,6 +42,9 @@
   proposal fallback during mixed-version rollout; [threat model](security/threat-model.md)
   TM-TENANT-023 records the linearizable authorization boundary.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) bounds standalone
+  cross-shard session listings with per-shard pages and a stable cursor.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) moves WAL disk
   mutations off Raft's async threads while preserving their order after a
   cancelled waiter; the [storage proofs](execution/data-plane-v2/testing.md)
