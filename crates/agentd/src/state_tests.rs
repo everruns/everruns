@@ -3,6 +3,68 @@
 use super::*;
 
 #[test]
+fn protocol_ratchet_checks_the_committed_member_set() {
+    use std::collections::BTreeSet;
+
+    let nodes: BTreeMap<NodeId, BasicNode> = [
+        (
+            1,
+            BasicNode {
+                addr: "node-1".into(),
+            },
+        ),
+        (
+            2,
+            BasicNode {
+                addr: "node-2".into(),
+            },
+        ),
+    ]
+    .into();
+    let mut state = ShardState {
+        membership: StoredMembership::new(
+            None,
+            openraft::Membership::new(vec![BTreeSet::from([1, 2])], nodes),
+        ),
+        ..Default::default()
+    };
+    let mut changes = Vec::new();
+    assert!(matches!(
+        state.apply(
+            Command::BumpProtocol {
+                version: 2,
+                members: vec![1]
+            },
+            &mut changes
+        ),
+        Response::Rejected { .. }
+    ));
+    assert_eq!(state.active_protocol_version(), 1);
+    assert!(matches!(
+        state.apply(
+            Command::BumpProtocol {
+                version: 2,
+                members: vec![1, 2]
+            },
+            &mut changes
+        ),
+        Response::Ok
+    ));
+    assert_eq!(state.active_protocol_version(), 2);
+    assert!(matches!(
+        state.apply(
+            Command::BumpProtocol {
+                version: 2,
+                members: vec![1, 2]
+            },
+            &mut changes
+        ),
+        Response::Rejected { .. }
+    ));
+    assert!(changes.is_empty());
+}
+
+#[test]
 fn definition_snapshot_preserves_distinct_values_and_reads_legacy_keys() {
     let first = SessionId::new();
     let second = SessionId::new();

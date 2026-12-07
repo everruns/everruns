@@ -322,8 +322,9 @@ pub fn router(
     catchup: Arc<CatchUp>,
     token: crate::node_control::LinkToken,
 ) -> axum::Router {
-    use axum::routing::post;
+    use axum::routing::{get, post};
     axum::Router::new()
+        .route("/raft/protocol", get(|| async { "ok" }))
         .route("/raft/append", post(append))
         .route("/raft/vote", post(vote))
         .route("/raft/snapshot", post(snapshot))

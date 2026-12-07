@@ -52,7 +52,8 @@ page is the state of it.
 | --- | --- | --- | --- | --- |
 | Storage proofs | `crates/agentd/src/wal_tests.rs`, `sm_snapshot_tests.rs`, `store.rs`, `restore_points.rs`, `restore.rs` tests | Every PR | Lost acknowledged entries after a crash at named points and torn tails (200 seeds, each replays exactly); refusal to truncate a torn committed record; failed fsync and rewrite fencing speculative in-memory entries; nonblocking Raft runtime and ordered vote writes after cancellation; snapshot metadata or body corruption and truncation; content-addressed blob digest mismatch; retention and restore edge cases | Faults outside the write-ahead log; real store behavior |
 | Raft simulation | `crates/agentd/tests/raft_simulation.rs` | Every agentd PR | Acknowledged placement writes surviving seeded message loss, delays, directed partitions, node shutdowns, and store-only restore | Deterministic task interleavings, sudden process crashes, and other command types |
-| Stored format | `crates/agentd/src/state_format_tests.rs` | Every PR | A rename in Rust that renames a shard command or snapshot field on disk, so a node of the new build cannot read the log an older one wrote | Engine-owned records (session events), which keep their own format |
+| Stored format | `crates/agentd/src/state_format_tests.rs`, `wal_tests.rs`, `sm_snapshot_tests.rs`, `tests/fixtures/protocol-v1/` | Every agentd PR | Renamed shard commands or snapshot fields; failure to read a real pre-ratchet WAL segment or snapshot | Published previous-release binaries running together; engine-owned records keep their own format |
+| Protocol ratchet | `crates/agentd-testkit/tests/protocol_upgrade.rs` | Every agentd PR | A three-node shard failing to commit the next protocol or to finish turns across ratchet activation | Mixed binaries and control-plane/data-plane roll order |
 | Snapshot visibility | `crates/agentd/src/sm.rs` tests | Every PR | Failed local snapshot persistence leaving the old live state visible; a batch or installed snapshot announcing an index ahead of, or behind, its applied entry; streamed transfer round trip and refusal to serve a corrupt stored body | Disk faults outside the injected failure point |
 | Sealed turn outcomes | `crates/agentd/src/gateway_wait.rs`, `api_session.rs`, `stream.rs`, `control.rs` tests | Every PR | A sealed turn left waiting sends, cancel, stream deltas or the control plane feed in a running or idle state | End-to-end timeout timing under load |
 | Snapshot memory | `crates/agentd/tests/snapshot_memory.rs` | Every PR | A snapshot build that holds more than about one copy of the unstored events on top of the live state, the shape that ran every replica of a shard out of memory at once on the 75k run (2026-11-22) | Memory of the rest of the node; the 75k run before a release covers that |
@@ -133,11 +134,9 @@ Known, in the order we would close them:
 6. **The survivor path at scale.** `restore --survivor` is covered by fleet
    tests and the weekly 200-session SeaweedFS drill; a full-size survivor
    recovery run remains to be qualified.
-7. **Upgrade from a real older log.** The stored-format test pins today's
-   JSON; it was added after the cell-to-shard rename renamed commands on
-   disk and the live test fleet could not restart on its own log
-   (2026-11-22). Snapshot tests now reject a newer active protocol and
-   inspection reads older responses, but nothing yet replays a log written
-   by the previous release or runs mixed-version voters.
+7. **Mixed-release upgrade.** A checked-in pre-ratchet binary's WAL and
+   snapshot now replay, and a three-node fleet runs turns across ratchet
+   activation. CI still needs a published previous-release binary running
+   alongside current voters through leader changes and CP/DP roll order.
 8. **Cross-region restore.** Bucket replication and the second-region drill
    wait on the production bucket setup.

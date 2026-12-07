@@ -924,6 +924,10 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         )
         .route("/v1/shards/{shard}/nodes", post(add_node))
         .route(
+            "/v1/shards/{shard}/protocol/finalize",
+            post(finalize_protocol),
+        )
+        .route(
             "/v1/shards/{shard}/nodes/{node}",
             axum::routing::delete(remove_node),
         )
@@ -1228,6 +1232,19 @@ async fn add_node(
 ) -> Result<Json<Value>, ApiError> {
     Ok(Json(
         gateway.call(shard, "/shard/members", Some(&body)).await?,
+    ))
+}
+
+/// Activate a new shard format only after every member advertises support.
+async fn finalize_protocol(
+    State(gateway): State<Arc<Gateway>>,
+    Path(shard): Path<ShardId>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(
+        gateway
+            .call(shard, "/shard/protocol/finalize", Some(&body))
+            .await?,
     ))
 }
 
