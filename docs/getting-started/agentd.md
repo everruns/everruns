@@ -311,3 +311,10 @@ executor and `--memory-budget-mb` per shard node. The API, keys and commands
 are the same as for one pod. An install is one shape or the other from its
 first `up`: they keep their data differently, so a one-pod install does not
 switch to `--ha`; install the HA one under another `--name`.
+
+### Session response version
+
+Session detail (`GET /v1/sessions/{id}`) and wait responses include
+`"api_version": "v1"`. Existing session diagnostics keep their field names.
+The public response is defined separately from shard storage types, so internal
+state changes do not silently add response fields.
