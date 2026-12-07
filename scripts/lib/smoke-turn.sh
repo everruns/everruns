@@ -104,17 +104,19 @@ smoke_turn() {
   echo "$session_id"
 }
 
-# Check the data plane that ran the turns: $1 v1 or v2, then a command that
-# runs `psql` against the install's database and takes SQL as its last
-# argument. A v2 organization's sessions live in the shard, never in the
-# server's `sessions` table; a v1 install places no organization.
+# Check the data plane that ran the turns: $1 v2, then a command that runs
+# `psql` against the install's database and takes SQL as its last argument.
+# The control plane keeps session records for v2; execution events and actor
+# leases belong to the shard, not its PostgreSQL tables.
 smoke_check_plane() {
   local plane="$1"; shift
-  local placed sessions
+  local placed events actors
   placed="$("$@" "SELECT count(*) FROM dp_orgs" | tr -d '[:space:]')" || fail "could not read dp_orgs"
-  sessions="$("$@" "SELECT count(*) FROM sessions" | tr -d '[:space:]')" || fail "could not read sessions"
+  events="$("$@" "SELECT count(*) FROM events" | tr -d '[:space:]')" || fail "could not read events"
+  actors="$("$@" "SELECT count(*) FROM session_actors" | tr -d '[:space:]')" || fail "could not read session_actors"
   [ "$plane" = v2 ] || fail "only data plane v2 is installed, not $plane"
   [ "${placed:-0}" -ge 1 ] || fail "v2: no organization was placed on the data plane"
-  [ "${sessions:-0}" = 0 ] || fail "v2: $sessions session(s) ran on the workers (v1), not on the shard"
-  echo "ok: the turn ran on $plane (placed orgs: $placed, server sessions: $sessions)"
+  [ "${events:-0}" = 0 ] || fail "v2: $events execution event(s) were written on the control plane"
+  [ "${actors:-0}" = 0 ] || fail "v2: $actors actor lease(s) ran on the control-plane workers"
+  echo "ok: the turn ran on $plane (placed orgs: $placed, control-plane events: $events, actors: $actors)"
 }

@@ -6,6 +6,11 @@
   authenticated install gateway run read-only shard inspection for
   `agentd inspect --url`.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) checks control-plane
+  execution events and actor leases instead of session records in published
+  install smoke, and uses LlmSim for standalone turns so the provider SSRF
+  guard continues to block private-network model URLs.
+
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) shares
   terminal presentation through an optional `everruns-cli-contract` module
   instead of a cross-crate source include.
