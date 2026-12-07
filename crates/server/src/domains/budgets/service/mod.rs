@@ -52,6 +52,24 @@ pub enum FireGate {
     },
 }
 
+/// What the budgets say about an event trigger starting a run now.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EventTriggerGate {
+    Pass,
+    /// The trigger's own daily budget is spent.
+    TriggerBudgetSpent {
+        limit_usd: f64,
+    },
+    /// One of the agent's budgets is spent.
+    AgentBudgetSpent {
+        limit_usd: f64,
+    },
+    /// The org's daily unattended budget is spent.
+    OrgUnattendedSpent {
+        limit_usd: f64,
+    },
+}
+
 struct BudgetScope {
     session_subject_id: String,
     agent_subject_id: Option<String>,
@@ -225,9 +243,22 @@ impl BudgetService {
         _session_subject_id: &str,
         agent_id_override: Option<&str>,
     ) -> Result<BudgetScope, anyhow::Error> {
-        let trigger_subject_id = session
-            .trigger_id
-            .map(|id| TriggerId::from_uuid(id).to_string());
+        let root_session_id = session.root_session_id.unwrap_or(session.id);
+        // Design Decision (2026-12-07): work a triggered session delegates
+        // (subagents, threads) is as unattended as the session itself and
+        // spends from the same trigger budget. Reading only the spending
+        // session's own `trigger_id` let a trigger's delegated sessions escape
+        // both the trigger budget and the org's daily unattended cap.
+        let trigger_id = match session.trigger_id {
+            Some(id) => Some(id),
+            None if root_session_id != session.id => self
+                .db
+                .get_session_config(session.org_id, root_session_id)
+                .await?
+                .and_then(|root| root.trigger_id),
+            None => None,
+        };
+        let trigger_subject_id = trigger_id.map(|id| TriggerId::from_uuid(id).to_string());
         let channel_subject_id = match session.channel_id {
             Some(channel_id) => {
                 self.db
@@ -236,7 +267,6 @@ impl BudgetService {
             }
             None => None,
         };
-        let root_session_id = session.root_session_id.unwrap_or(session.id);
         // An eval case session (or one it delegated to) also spends from its
         // run's cap. Only eval sessions pay for the lookup.
         let eval_run_subject_id =
@@ -264,7 +294,7 @@ impl BudgetService {
             agent_id: session.agent_id.map(|id| id.uuid()),
             harness_id: session.harness_id.map(|id| id.uuid()),
             schedule_subject_id: None,
-            unattended: session.trigger_id.is_some(),
+            unattended: trigger_id.is_some(),
             eval_run_subject_id,
             monitoring: false,
         })
@@ -993,6 +1023,87 @@ impl BudgetService {
                 FireGate::Fire
             }
         }
+    }
+
+    /// Whether an event trigger may start a run now: its own daily budget
+    /// (created on first use with `trigger_daily_usd`), the agent's budgets
+    /// and the org's daily unattended budget must all have money left. Like
+    /// the schedule gate, a budget store that cannot be read lets the event
+    /// through.
+    pub async fn event_trigger_gate(
+        &self,
+        org_id: i64,
+        trigger_public_id: &str,
+        agent_public_id: Option<&str>,
+        trigger_daily_usd: Option<f64>,
+    ) -> EventTriggerGate {
+        let spent = |budget: &BudgetRow| budget.status == "exhausted" || budget.balance <= 0.0;
+        let trigger_budgets = match trigger_daily_usd {
+            Some(daily) => {
+                self.db
+                    .ensure_event_trigger_budget(org_id, trigger_public_id, daily)
+                    .await
+            }
+            None => {
+                self.db
+                    .event_trigger_budgets(org_id, trigger_public_id)
+                    .await
+            }
+        };
+        match trigger_budgets {
+            Ok(rows) => {
+                for row in rows {
+                    let row = self.maybe_reset_period(row).await;
+                    if spent(&row) {
+                        return EventTriggerGate::TriggerBudgetSpent {
+                            limit_usd: row.limit,
+                        };
+                    }
+                }
+            }
+            Err(error) => error!(org_id, error = %error, "Failed to read a trigger's budget"),
+        }
+        if let Some(agent) = agent_public_id {
+            let lookup = BudgetSubjectLookup {
+                session_id: None,
+                agent_id: Some(agent),
+                user_id: None,
+                org_public_id: None,
+                trigger_id: None,
+                channel_id: None,
+                schedule_id: None,
+                org_unattended_id: None,
+                eval_run_id: None,
+            };
+            match self.db.list_budgets_for_subjects(org_id, lookup).await {
+                Ok(rows) => {
+                    for row in rows {
+                        let row = self.maybe_reset_period(row).await;
+                        if row.currency == "usd" && spent(&row) {
+                            return EventTriggerGate::AgentBudgetSpent {
+                                limit_usd: row.limit,
+                            };
+                        }
+                    }
+                }
+                Err(error) => error!(org_id, error = %error, "Failed to read an agent's budgets"),
+            }
+        }
+        match self.db.ensure_org_unattended_budget(org_id).await {
+            Ok(Some(row)) => {
+                let row = self.maybe_reset_period(row).await;
+                if spent(&row) {
+                    return EventTriggerGate::OrgUnattendedSpent {
+                        limit_usd: row.limit,
+                    };
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                error!(org_id, error = %error, "Failed to read the org's unattended budget")
+            }
+        }
+        EventTriggerGate::Pass
     }
 
     fn spent_amount(&self, budget: &BudgetRow) -> f64 {

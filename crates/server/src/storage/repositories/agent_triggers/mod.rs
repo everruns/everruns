@@ -239,6 +239,46 @@ impl Database {
         Ok(row)
     }
 
+    /// Deliveries of a trigger with one of `statuses` since `since`. The
+    /// event-trigger limits read it on every event (hourly ceiling, pause).
+    pub async fn count_agent_trigger_deliveries_since(
+        &self,
+        trigger_id: TriggerId,
+        statuses: &[&str],
+        since: chrono::DateTime<chrono::Utc>,
+    ) -> Result<i64> {
+        let statuses: Vec<&str> = statuses.to_vec();
+        Ok(sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*) FROM agent_trigger_deliveries
+            WHERE trigger_id = $1 AND status = ANY($2::TEXT[]) AND created_at >= $3
+            "#,
+        )
+        .bind(trigger_id)
+        .bind(&statuses)
+        .bind(since)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// When the trigger last dispatched a run for `subject`, if it ever did.
+    pub async fn last_agent_trigger_dispatch_for_subject(
+        &self,
+        trigger_id: TriggerId,
+        subject: &str,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>> {
+        Ok(sqlx::query_scalar(
+            r#"
+            SELECT MAX(created_at) FROM agent_trigger_deliveries
+            WHERE trigger_id = $1 AND subject = $2 AND status = 'dispatched'
+            "#,
+        )
+        .bind(trigger_id)
+        .bind(subject)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     pub async fn finish_agent_trigger_delivery(
         &self,
         id: Uuid,

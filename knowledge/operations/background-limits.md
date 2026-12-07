@@ -72,6 +72,37 @@ the session.
 Source: `crates/server/src/domains/budgets/service/mod.rs` (`attach_unattended`,
 `unattended_fire_gate`), `crates/server/src/storage/background_limits.rs`.
 
+- **Whole tree.** A session an unattended session delegates to (a subagent, a
+  thread) counts as unattended and charges the root session's trigger and
+  schedule budgets: `scope_from_session` reads the trigger from the root
+  session's config. Before 2026-12-07 it read only the spending session, so a
+  trigger's delegated work escaped both its budget and the org cap.
+
+### Event triggers
+
+Webhook, GitHub and MCP event deliveries had no gate until 2026-12-07, when a
+CI-failure trigger started 29 runs in two hours and spent the org's provider
+key. Each such event now passes, in order, before a session is touched
+(`crates/server/src/domains/agent_triggers/limits.rs`, called from
+`events.rs` after filtering and deduplication):
+
+1. **Coalesce CI results per subject.** A GitHub CI result (`workflow_run`,
+   `check_suite`, `check_run`, `status`) whose subject (repository, branch,
+   workflow) started a run in the last 10 minutes is recorded `coalesced`.
+   The run already going looks at the branch's current state. Pushes and
+   comments carry new content, so they are never coalesced.
+2. **Hourly ceiling.** At 12 dispatched runs in the hour, events are
+   `skipped` and `trigger.runaway` opens; at 36 events (dispatched, skipped or
+   coalesced) the trigger is disabled. Only a person turns it back on.
+3. **Budgets.** An `agent_trigger` budget ($2/day, `metadata.created_by =
+   background_limits`, one per trigger by partial unique index) is created on
+   the first event; then the agent's dollar budgets and the `org_unattended`
+   budget. A spent one skips the event.
+
+Held events are delivery rows with the reason, never queued. Manual fires
+(source `manual`) are not held: a person chose to run them. Lookups that fail
+let the event through, like the other gates.
+
 Unverified historical sandbox intervals are unpriced and do not consume a dollar
 policy. An append-only correction reverses any earlier estimate and its debit,
 including an exhausted policy's debit, without changing the configured limit.
@@ -88,6 +119,8 @@ for unattended work that goes wrong. Each is about one subject, kept in
 |---|---|---|---|
 | `schedule.runaway` | schedule | its runs ended the same way 24 times in a row | a run ends differently, or a person resumes or cancels it |
 | `schedule.budget_exhausted` | schedule | the scheduler stops it at its budget | a person resumes or cancels it |
+| `trigger.runaway` | trigger | an event trigger reached 12 runs in an hour (or was disabled at 36 events) | it is back under the ceiling and enabled, or deleted |
+| `trigger.budget_exhausted` | trigger | an event trigger's daily budget is spent | the budget has room, or its period is over a day old |
 | `org.unattended_budget` | org | today's unattended budget is spent | the next day, the cap is raised, or an invalid estimate is reversed |
 | `agent.unattended_spend_spike` | agent | its unattended spend over 24 hours passed $5 and 3× its average day over the six days before | the condition no longer holds |
 | `session.context_bloat` | session | its last 20 model calls averaged more than 200k prompt tokens with under 10% cached | the condition no longer holds, or it has no calls for an hour |
@@ -249,6 +282,8 @@ The window is fixed at 10 messages. Source:
 | Largest schedule budget an agent may set | $10 | any positive |
 | Unattended spend per org per day | $20 | any positive, or no cap |
 | Identical runs before warning / stop | 24 / 48 | no |
+| Event trigger: subject cooldown / runs per hour / disable at events per hour | 10 min / 12 / 36 | no |
+| Event trigger daily budget | $2 | per trigger, on its budget |
 | Spend spike floor / factor | $5 / 3× | no |
 | Context bloat: calls / tokens / cached | 20 / 200k / 10% | no |
 

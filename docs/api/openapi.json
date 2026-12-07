@@ -88361,7 +88361,9 @@
           "dispatched",
           "filtered",
           "duplicate",
-          "failed"
+          "failed",
+          "skipped",
+          "coalesced"
         ]
       },
       "TriggerEventFilter": {

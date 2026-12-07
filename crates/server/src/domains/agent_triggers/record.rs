@@ -217,6 +217,10 @@ pub enum TriggerDeliveryStatus {
     Duplicate,
     /// Accepted but the run could not be started.
     Failed,
+    /// Held by an hourly ceiling or a spent budget; no session started.
+    Skipped,
+    /// Its subject started a run within the cooldown; no session started.
+    Coalesced,
 }
 
 impl TriggerDeliveryStatus {
@@ -226,6 +230,8 @@ impl TriggerDeliveryStatus {
             Self::Filtered => "filtered",
             Self::Duplicate => "duplicate",
             Self::Failed => "failed",
+            Self::Skipped => "skipped",
+            Self::Coalesced => "coalesced",
         }
     }
 }
@@ -239,6 +245,8 @@ impl std::str::FromStr for TriggerDeliveryStatus {
             "filtered" => Ok(Self::Filtered),
             "duplicate" => Ok(Self::Duplicate),
             "failed" => Ok(Self::Failed),
+            "skipped" => Ok(Self::Skipped),
+            "coalesced" => Ok(Self::Coalesced),
             other => anyhow::bail!("unknown trigger delivery status {other}"),
         }
     }

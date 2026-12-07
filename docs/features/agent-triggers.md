@@ -62,7 +62,21 @@ An `event` holds:
 | `repository`, `pull_request`, `action` | GitHub | A pull request to build the `pull_request` event from, instead of a `payload` |
 | `id` | all | Idempotency key. Leave it out to always run; repeat an id to test deduplication |
 
-The response's `status` is `dispatched`, `filtered` (with the `reason`: the condition the event missed) or `duplicate`. An event the trigger does not listen to, or a field that does not apply to its type, is refused with an explanation.
+The response's `status` is `dispatched`, `filtered` (with the `reason`: the condition the event missed) or `duplicate`. A manual fire is never held by the [limits on event triggers](#limits-on-event-triggers). An event the trigger does not listen to, or a field that does not apply to its type, is refused with an explanation.
+
+## Limits on event triggers
+
+Webhook, GitHub and MCP event triggers run without a person watching, so each event passes a few limits before it starts a run. Firing a trigger by hand skips them.
+
+| Limit | What happens |
+|---|---|
+| One CI result per branch every 10 minutes | A GitHub CI result (`check_suite`, `check_run`, `workflow_run`, `status`) for a branch and workflow that already started a run in the last 10 minutes is recorded as `coalesced`. Reruns and checks finishing one after another become one run. Pushes, comments and other events are never coalesced. |
+| 12 runs an hour | Past 12 runs in the last hour, events are recorded as `skipped` and a **Trigger hit its hourly limit** item appears in Health. |
+| 36 events an hour | The trigger turns itself off. Something upstream is probably looping, such as the agent's own pushes firing its trigger again. Turn it back on once the cause is fixed. |
+| $2 a day per trigger | On its first event a trigger gets a daily budget that counts its sessions and every subagent or thread they start. When it is spent, events are `skipped` until the next day. Raise or lower it on the trigger's budget. |
+| Agent and organization budgets | An event is also `skipped` while the agent's budget or the organization's daily limit on unattended work is spent. |
+
+Held events start nothing and are not queued for later. The trigger's delivery history shows each one with the reason.
 
 ## API
 
