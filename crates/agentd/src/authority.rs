@@ -173,6 +173,10 @@ pub struct Authority {
     /// Session values and secrets (Everruns `SessionStorageStore`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, String>,
+    /// Recent TakeValue replies survive lost proposal responses. Bounded so
+    /// a long-running session cannot retain every consumed value.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub take_replies: VecDeque<(EventId, Option<String>)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secrets: BTreeMap<String, String>,
     /// When each value and secret was first set and last changed, in ms
@@ -884,6 +888,22 @@ impl crate::state::SessionState {
         Some(a.runnable)
     }
 
+    /// The first reply to a retried value take, including an absent value.
+    /// Look it up before lease fencing: the original epoch may have ended.
+    pub(crate) fn replay_take(&self, op: &WriteOp) -> Option<Value> {
+        let WriteOp::TakeValue {
+            op_id: Some(id), ..
+        } = op
+        else {
+            return None;
+        };
+        self.authority
+            .take_replies
+            .iter()
+            .find(|(old, _)| old == id)
+            .map(|(_, reply)| json!(reply))
+    }
+
     /// A Framework write under epoch `fence`: a receipt, suspension, timer,
     /// session value, session record or compaction state.
     pub fn write(&mut self, fence: u64, op: WriteOp, now_ms: i64) -> Applied {
@@ -926,9 +946,16 @@ impl crate::state::SessionState {
                 a.values.insert(key, value);
                 Value::Null
             }
-            WriteOp::TakeValue { key } => {
+            WriteOp::TakeValue { key, op_id } => {
                 a.unstamp(false, &key);
-                json!(a.values.remove(&key))
+                let reply = a.values.remove(&key);
+                if let Some(id) = op_id {
+                    a.take_replies.push_back((id, reply.clone()));
+                    while a.take_replies.len() > 4 {
+                        a.take_replies.pop_front();
+                    }
+                }
+                json!(reply)
             }
             WriteOp::DeleteValue { key } => {
                 a.unstamp(false, &key);
@@ -1032,6 +1059,8 @@ pub enum WriteOp {
     },
     TakeValue {
         key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        op_id: Option<EventId>,
     },
     DeleteValue {
         key: String,
@@ -1215,6 +1244,60 @@ mod tests {
         );
         assert_eq!(s.authority.holder.as_ref().unwrap().fence, next_fence);
         assert_eq!(s.authority.consumed, 0);
+    }
+
+    #[test]
+    fn a_retried_take_returns_its_first_value_without_consuming_a_new_one() {
+        use crate::state::{Command, Response, ShardState};
+
+        let session = SessionId::new();
+        let mut state = ShardState::default();
+        let mut owned = owed();
+        let (fence, _) = claim(&mut owned, 1);
+        state.sessions.insert(session, owned);
+        let mut changes = Vec::new();
+        let write = |change, now_ms| Command::Write {
+            session,
+            fence,
+            change,
+            now_ms,
+        };
+        state.apply(
+            write(
+                WriteOp::SetValue {
+                    key: "k".into(),
+                    value: "first".into(),
+                },
+                2,
+            ),
+            &mut changes,
+        );
+        let id = EventId::new();
+        let take = || WriteOp::TakeValue {
+            key: "k".into(),
+            op_id: Some(id),
+        };
+        assert!(matches!(
+            state.apply(write(take(), 3), &mut changes),
+            Response::Value { value } if value == json!("first")
+        ));
+        state.apply(
+            write(
+                WriteOp::SetValue {
+                    key: "k".into(),
+                    value: "next".into(),
+                },
+                4,
+            ),
+            &mut changes,
+        );
+        changes.clear();
+        assert!(matches!(
+            state.apply(write(take(), TTL + 2), &mut changes),
+            Response::Value { value } if value == json!("first")
+        ));
+        assert!(changes.is_empty());
+        assert_eq!(state.sessions[&session].authority.values["k"], "next");
     }
 
     /// A dream's metadata-only events append with no epoch, beside a turn
