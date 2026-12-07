@@ -2075,6 +2075,13 @@ inspector, so the CLI needs neither the seed topology nor the internal fleet
 token; `--topology` still permits direct node inspection when the gateway is
 unavailable.
 
+A standalone install lists sessions across shards with a bounded page on
+each shard. The gateway queries shards concurrently and merges by descending
+`(created_ms, session_id)`; `next_cursor` carries the last returned pair.
+The session ID breaks timestamp ties so pages do not skip equal-time sessions.
+Older shard nodes ignore the new page query during a rolling upgrade, and the
+gateway filters and truncates their replies until all nodes are upgraded.
+
 **11.6 continued: attachments and the Work tab.** Uploads stay org records
 on the control plane. A message that refers to one (`image_file`, `file`)
 goes through the control plane: the edge looks at the body of a v2

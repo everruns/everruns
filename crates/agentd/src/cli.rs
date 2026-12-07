@@ -289,6 +289,22 @@ enum Mode {
         #[arg(long)]
         prune: bool,
     },
+    /// Create a session for a pushed agent and run one prompt.
+    Run {
+        /// A previously pushed agent id.
+        agent: String,
+        /// Prompt text, or `-` to read all of standard input.
+        prompt: String,
+        #[command(flatten)]
+        client: crate::run_chat::ClientOptions,
+    },
+    /// Create a session for a pushed agent and chat until EOF.
+    Chat {
+        /// A previously pushed agent id.
+        agent: String,
+        #[command(flatten)]
+        client: crate::run_chat::ClientOptions,
+    },
     /// Run agentd in a Kubernetes cluster with its Helm chart (`k8s.rs`).
     #[command(subcommand)]
     K8s(crate::k8s::K8sCommand),
@@ -755,6 +771,12 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             }
             Ok(())
         }
+        Mode::Run {
+            agent,
+            prompt,
+            client,
+        } => crate::run_chat::run(&agent, &prompt, client).await,
+        Mode::Chat { agent, client } => crate::run_chat::chat(&agent, client).await,
         // Blocking: it only waits on kubectl and helm.
         Mode::K8s(command) => tokio::task::spawn_blocking(move || crate::k8s::run(command)).await?,
     }

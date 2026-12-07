@@ -115,6 +115,20 @@ already running keep the revision they started with.
 Create a session of an agent, with labels: any names and values your app
 uses to find sessions again.
 
+For a quick terminal run, use a pushed agent id. `run` sends one prompt;
+`chat` keeps the same session open for prompts until Ctrl-D. Both accept
+`--url`, `--api-key` (`AGENTD_URL`, `AGENTD_API_KEY`) and repeated
+`--label name=value` flags. Include the install's group label if it has one.
+
+```bash
+agentd run helper "What is agentd?" --label customer=c-42 --api-key "$AGENTD_KEY"
+agentd chat helper --label customer=c-42 --api-key "$AGENTD_KEY"
+```
+
+For a prompt from standard input, pass `-` to `run`. The commands print the
+agent's text and report failed or timed-out turns as errors. `chat` prints
+the new session id on standard error so you can inspect it later.
+
 ```bash
 curl -fsS -X POST http://localhost:7700/v1/sessions \
   -H "Authorization: Bearer $AGENTD_KEY" -H 'content-type: application/json' \
