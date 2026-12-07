@@ -254,9 +254,14 @@ until mixed releases are checked in CI:
   and snapshot installation reject a version newer than the binary supports.
   Raft requests and responses also advertise the readable range in
   `x-agentd-protocol` as `<min>-<max>`; older peers omit it. Legacy snapshots
-  count as version one. This is readiness visibility and a
-  fail-fast guard; leaders must not ratchet the version until every voter can
-  read the next version and a mixed-release replay gate proves the transition.
+  count as version one. Version two is decoded before it can be written. An
+  admin may `POST /v1/shards/{shard}/protocol/finalize` with `{"version":2}`
+  only after every current Raft member, including learners, advertises the
+  new range; a committed membership change invalidates a stale check. New
+  learners must decode the active version before joining. Other command
+  writes are checked against the shard's committed active version.
+  Mixed-release replay CI and control-plane capability negotiation remain
+  prerequisites before removing the matched-pair upgrade procedure below.
 
 - **The control plane and shards upgrade as a matched pair, with v2 writes
   paused.** Neither order works on its own: a newer control plane refuses

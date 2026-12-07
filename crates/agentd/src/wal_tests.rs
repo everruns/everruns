@@ -84,6 +84,19 @@ async fn a_cancelled_vote_waiter_cannot_reorder_persisted_votes() {
     );
 }
 
+#[tokio::test]
+async fn previous_release_wal_still_decodes() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/protocol-v1/wal");
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["meta.json", "committed.json", "00000000000000000000.seg"] {
+        std::fs::copy(fixture.join(name), dir.path().join(name)).unwrap();
+    }
+    let mut wal = Wal::open(dir.path()).unwrap();
+    let entries = wal.try_get_log_entries(..).await.unwrap();
+    assert!(entries.len() >= 100, "previous release WAL truncated");
+    assert_eq!(entries[0].log_id.index, 0);
+}
+
 /// A small deterministic generator (xorshift64*), so a seed replays exactly
 /// without a dependency.
 struct Rng(u64);

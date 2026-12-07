@@ -18,6 +18,10 @@
   mutations off Raft's async threads while preserving their order after a
   cancelled waiter; the [storage proofs](execution/data-plane-v2/testing.md)
   cover runtime responsiveness and vote persistence.
+- [Data plane v2 design](execution/data-plane-v2/design.md) records the
+  member-checked Raft protocol ratchet and its remaining mixed-release gate.
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a
+  pre-ratchet WAL and snapshot compatibility fixture and a live ratchet test.
 
 ## 2026-12-06
 

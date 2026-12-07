@@ -12,7 +12,7 @@ fn future_protocol_snapshot_fails_before_a_node_opens() {
     let legacy = serde_json::to_value(&state).unwrap();
     assert!(legacy.get("active_protocol_version").is_none());
 
-    state.active_protocol_version = 2;
+    state.active_protocol_version = crate::protocol::MAX_PROTOCOL_VERSION + 1;
     let meta = Meta {
         last_log_id: None,
         last_membership: Default::default(),
@@ -27,7 +27,7 @@ fn future_protocol_snapshot_fails_before_a_node_opens() {
     .err()
     .unwrap();
     assert!(
-        error.to_string().contains("protocol version 2 is outside"),
+        error.to_string().contains("protocol version 3 is outside"),
         "{error}"
     );
     let parts = archived_parts(&meta, body.into()).unwrap();
@@ -452,4 +452,16 @@ async fn losing_leadership_cancels_an_inflight_snapshot_copy() {
     })
     .await
     .expect("the new leader must copy its current snapshot");
+}
+
+#[test]
+fn previous_release_snapshot_still_decodes() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-v1/snapshots");
+    let (meta, bytes) = super::read_snapshot_file(&fixture).unwrap().unwrap();
+    let state: crate::state::ShardState = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(state.active_protocol_version(), 1);
+    assert_eq!(state.sessions.len(), 10);
+    assert_eq!(meta.last_log_id.unwrap().index, 135);
+    crate::protocol::ensure_supported(state.active_protocol_version()).unwrap();
 }

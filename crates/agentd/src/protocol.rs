@@ -7,7 +7,7 @@ use std::io;
 use crate::state::ShardState;
 
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
-pub const MAX_PROTOCOL_VERSION: u32 = 1;
+pub const MAX_PROTOCOL_VERSION: u32 = 2;
 
 /// Raft peers advertise their readable range on requests and responses.
 /// The active write version is separately committed in `ShardState`.
@@ -15,6 +15,17 @@ pub const HEADER: &str = "x-agentd-protocol";
 
 pub fn supported_range() -> String {
     format!("{MIN_PROTOCOL_VERSION}-{MAX_PROTOCOL_VERSION}")
+}
+
+/// A missing or malformed advertisement cannot authorize a format ratchet.
+pub fn supports(header: Option<&str>, version: u32) -> bool {
+    let Some((min, max)) = header.and_then(|value| value.split_once('-')) else {
+        return false;
+    };
+    match (min.parse::<u32>(), max.parse::<u32>()) {
+        (Ok(min), Ok(max)) => min > 0 && min <= version && version <= max,
+        _ => false,
+    }
 }
 
 pub const fn version_one() -> u32 {
@@ -43,4 +54,23 @@ pub fn ensure_supported(active: u32) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn malformed_or_missing_peer_range_cannot_ratchet() {
+        for range in [
+            None,
+            Some(""),
+            Some("1"),
+            Some("2-1"),
+            Some("1-x"),
+            Some("0-2"),
+        ] {
+            assert!(!super::supports(range, 2));
+        }
+        assert!(!super::supports(Some("1-1"), 2));
+        assert!(super::supports(Some("1-2"), 2));
+    }
 }
