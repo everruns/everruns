@@ -1075,6 +1075,9 @@ impl ShardState {
                 let Some(state) = self.sessions.get_mut(&session) else {
                     return self.missing(session);
                 };
+                if let Some(value) = state.replay_take(&change) {
+                    return Response::Value { value };
+                }
                 let before = state.turns_completed();
                 let applied = state.write(fence, change, now_ms);
                 if state.turns_completed() > before {
