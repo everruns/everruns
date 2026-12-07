@@ -16,6 +16,13 @@
   follower-rejoin proof during S3-backed load in the scheduled recovery
   workflow and saves its catch-up and turn-completion results.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) requires a live
+  execution holder and fence for new detached-call records while preserving
+  replay of older committed detach commands.
+
+- [Security threat model](security/threat-model.md) records the stale agentd
+  executor detach risk and the rolling-upgrade boundary of its mitigation.
+
 ## 2026-12-05
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) bounds and expires

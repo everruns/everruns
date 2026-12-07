@@ -46,24 +46,6 @@ use crate::node::{Node, now_ms};
 use crate::state::{Checkpoint, Command, Response, SessionState};
 use crate::user_mcp;
 
-/// `backends` with the session's SQL databases for the `sql_database`
-/// tools (`hosting_sqldb.rs`), on every shard, with or without a control
-/// plane.
-fn attach_databases(mut backends: HostBackends, databases: sqldb::ShardSqlDb) -> HostBackends {
-    use everruns_contracts::session_sqldb::SessionSqlDbStoreExt;
-    let store = Arc::new(SessionSqlDbStoreExt(Arc::new(databases)));
-    let embedder = backends.tool_context_extensions_factory.take();
-    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
-        let mut extensions = embedder
-            .as_ref()
-            .map(|factory| factory(org, session))
-            .unwrap_or_default();
-        extensions.insert(store.clone());
-        extensions
-    }));
-    backends
-}
-
 /// The agent behavior version sessions are bound to. Decision: this is NOT
 /// the binary's version. Engine's `AgentBuild::build_id` names retained Agent
 /// behavior "independent of deployment revisions", and a session's behavior
@@ -476,24 +458,36 @@ impl SessionHosting for RaftHosting {
     ) -> Result<HostBackends> {
         let backends = actors::with_allowance(self.inner.clone(), session, backends);
         let backends = crate::platform_store::attach(backends, Port(self.inner.clone()));
-        let backends = self
-            .inner
-            .detached
-            .get_or_init(|| crate::detach::Runner::start(Port(self.inner.clone())))
-            .attach(session, backends);
-        let backends = crate::subagents::attach(session, backends, Port(self.inner.clone())).await;
-        // The session's Memory, in the control plane (`memory.rs`), and the
-        // read-only files its capabilities bring (`capability_files.rs`).
-        let (memory, definition, servers) = self
+        // Read the lease proof with the material already needed for this
+        // activation, so a remote executor makes only one mirror read here.
+        let (holder, memory, definition, servers) = self
             .inner
             .read(session, |s| {
                 (
+                    s.authority
+                        .holder
+                        .as_ref()
+                        .filter(|holder| holder.fence == fence)
+                        .map(|holder| holder.name.clone()),
                     SessionMemory::of(&s.platform),
                     s.definition.clone(),
                     s.platform.servers.clone(),
                 )
             })
             .await?;
+        let holder = holder.ok_or_else(|| store_err("the execution epoch is no longer held"))?;
+        let backends = self
+            .inner
+            .detached
+            .get_or_init(|| crate::detach::Runner::start(Port(self.inner.clone())))
+            .attach(
+                session,
+                crate::detach::DetachLease { holder, fence },
+                backends,
+            );
+        let backends = crate::subagents::attach(session, backends, Port(self.inner.clone())).await;
+        // The session's Memory, in the control plane (`memory.rs`), and the
+        // read-only files its capabilities bring (`capability_files.rs`).
         let backends = crate::capability_files::attach(backends, &definition);
         let material = self.inner.material.get();
         let servers = crate::platform::current_servers(material, session, servers);
@@ -515,7 +509,8 @@ impl SessionHosting for RaftHosting {
             session,
             &definition,
         );
-        let backends = attach_databases(backends, self.databases().for_epoch(session, fence));
+        let backends =
+            sqldb::attach_databases(backends, self.databases().for_epoch(session, fence));
         Ok(match self.inner.sandboxes.get() {
             Some(sandboxes) => sandboxes.attach(
                 session,
