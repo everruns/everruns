@@ -2538,6 +2538,13 @@ and peak node memory 10.1 to 11.5 GB (80% of 14 GiB, down from 13.7 GB);
 one-shard soak (`scripts/agentd/shard_soak.py`) is how the next change of
 this kind is caught before a 75k run.
 
+Raft transfers snapshot bodies through temporary files. A receiving replica
+parses and persists the body on a blocking worker, then exposes the replacement
+state only after the file is durable. Serving a snapshot verifies the existing
+versioned checksum while copying into an unlinked file; legacy metadata-only
+headers remain readable. This avoids retaining the whole transfer body in the
+Raft runtime and keeps disk work off its heartbeat workers.
+
 **Inline workspace accounting (2026-12-05).** The shard's memory ledger now
 counts inline file content separately from event history and the Raft log.
 The count follows file commits and is rebuilt when a snapshot is loaded;

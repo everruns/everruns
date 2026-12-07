@@ -101,11 +101,12 @@ tikv-jemallocator.workspace = true
 tikv-jemalloc-ctl.workspace = true
 tikv-jemalloc-sys.workspace = true
 
+tempfile.workspace = true
+
 [[bin]]
 name = "agentd"
 path = "src/main.rs"
 
 [dev-dependencies]
-tempfile.workspace = true
 everruns = { workspace = true, features = ["hosting-conformance"] }
 tokio = { workspace = true, features = ["test-util"] }

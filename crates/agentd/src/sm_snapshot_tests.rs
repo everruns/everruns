@@ -154,13 +154,62 @@ fn versioned_snapshot_reads_populated_raft_membership() {
 }
 
 #[tokio::test]
+async fn snapshot_stream_round_trips_and_rejects_corrupt_stored_body() {
+    use super::{Meta, Shared, StateMachine, write_snapshot_file};
+    use crate::state::ShardState;
+    use crate::store::Store;
+    use openraft::storage::RaftStateMachine;
+    use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+
+    let source_dir = tempfile::tempdir().unwrap();
+    let target_dir = tempfile::tempdir().unwrap();
+    let state = ShardState::default();
+    let body = serde_json::to_vec(&state).unwrap();
+    let meta = Meta {
+        last_log_id: None,
+        last_membership: Default::default(),
+        snapshot_id: "streamed".into(),
+    };
+    write_snapshot_file(source_dir.path(), &meta, &body).unwrap();
+    let mut source = StateMachine::open(
+        source_dir.path(),
+        Shared::new(Store::open("memory://").unwrap(), 0),
+    )
+    .unwrap();
+    let mut target = StateMachine::open(
+        target_dir.path(),
+        Shared::new(Store::open("memory://").unwrap(), 0),
+    )
+    .unwrap();
+    let mut outgoing = source.get_current_snapshot().await.unwrap().unwrap();
+    assert_eq!(outgoing.meta, meta);
+    let mut received = target.begin_receiving_snapshot().await.unwrap();
+    tokio::io::copy(&mut outgoing.snapshot, &mut received)
+        .await
+        .unwrap();
+    received.flush().await.unwrap();
+    received.rewind().await.unwrap();
+    target.install_snapshot(&meta, received).await.unwrap();
+    let mut installed = target.get_current_snapshot().await.unwrap().unwrap();
+    let mut copied = Vec::new();
+    installed.snapshot.read_to_end(&mut copied).await.unwrap();
+    assert_eq!(copied, body);
+
+    let path = source_dir.path().join("current.snap");
+    let mut bytes = std::fs::read(&path).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    assert!(source.get_current_snapshot().await.is_err());
+}
+
+#[tokio::test]
 async fn a_failed_snapshot_install_keeps_the_live_state_and_applied_index() {
     use super::{Shared, StateMachine};
     use crate::state::{SessionState, ShardState};
     use crate::store::Store;
     use everruns_contracts::typed_id::SessionId;
     use openraft::storage::RaftStateMachine;
-    use std::io::Cursor;
+    use std::io::{Seek, Write};
 
     let dir = tempfile::tempdir().unwrap();
     let shared = Shared::new(Store::open("memory://").unwrap(), 0);
@@ -188,9 +237,15 @@ async fn a_failed_snapshot_install_keeps_the_live_state_and_applied_index() {
     };
     let data = serde_json::to_vec(&replacement).unwrap();
     std::fs::create_dir(dir.path().join("current.snap.tmp")).unwrap();
+    let received = |bytes: &[u8]| {
+        let mut file = tempfile::tempfile_in(dir.path()).unwrap();
+        file.write_all(bytes).unwrap();
+        file.rewind().unwrap();
+        Box::new(tokio::fs::File::from_std(file))
+    };
     assert!(
         machine
-            .install_snapshot(&meta, Box::new(Cursor::new(data.clone())))
+            .install_snapshot(&meta, received(&data))
             .await
             .is_err()
     );
@@ -202,7 +257,7 @@ async fn a_failed_snapshot_install_keeps_the_live_state_and_applied_index() {
 
     std::fs::remove_dir(dir.path().join("current.snap.tmp")).unwrap();
     machine
-        .install_snapshot(&meta, Box::new(Cursor::new(data)))
+        .install_snapshot(&meta, received(&data))
         .await
         .unwrap();
     assert!(!shared.state.read().sessions.contains_key(&old));

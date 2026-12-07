@@ -2,6 +2,11 @@
 
 ## 2026-12-07
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) transfers Raft
+  snapshots through temporary files and moves install parsing and persistence
+  off the heartbeat runtime; [testing](execution/data-plane-v2/testing.md)
+  covers the stream and checksum boundary.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a scheduled
   ten-minute S3-compatible store-outage proof, with a shorter PR run, and
   saves catch-up and store-only rebuild results.
