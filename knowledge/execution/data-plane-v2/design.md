@@ -2344,6 +2344,11 @@ session lookup lets MCP credential requests find them while that activation
 is live; ending it drops the grants. Starting another session cannot clear
 grants for any active turn.
 
+The shard reports a missing personal MCP grant with the provider and user
+subject, leaving the Console setup route to the control plane. A missing
+model uses the structured `model_not_configured` error classification rather
+than shard-owned Console copy.
+
 **Parity, Phase B: a session's SQL databases live in its shard
 (2026-11-19).** Decision 2A: session state belongs with the session, so
 the `session_sql_db` host call is gone. Each database is one SQLite file in
