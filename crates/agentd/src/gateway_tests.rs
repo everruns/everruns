@@ -162,6 +162,74 @@ fn tenant_lookup_preserves_missing_and_moved_sessions() {
     ));
 }
 
+#[tokio::test]
+async fn tenant_and_placement_reads_do_not_propose() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let session = SessionId::new();
+    let mut state = ShardState::default();
+    state.sessions.insert(
+        session,
+        SessionState {
+            tenant: Some("org-a".into()),
+            ..Default::default()
+        },
+    );
+    let state = Arc::new(Mutex::new(state));
+    let proposals = Arc::new(AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let app = Router::new()
+        .route(
+            "/shard/query",
+            post(
+                |State((state, _)): State<(Arc<Mutex<ShardState>>, Arc<AtomicUsize>)>,
+                 Json(command): Json<Command>| async move {
+                    let state = state.lock();
+                    Json(match command {
+                        Command::Tenant { session } => state.tenant_response(session),
+                        Command::Locate { session } => state.locate_response(session),
+                        _ => panic!("query must be read-only"),
+                    })
+                },
+            ),
+        )
+        .route(
+            "/shard/propose",
+            post(
+                |State((state, proposals)): State<(Arc<Mutex<ShardState>>, Arc<AtomicUsize>)>,
+                 Json(command): Json<Command>| async move {
+                    proposals.fetch_add(1, Ordering::Relaxed);
+                    Json(Proposed {
+                        response: state.lock().apply(command, &mut Vec::new()),
+                        index: 1,
+                    })
+                },
+            ),
+        )
+        .with_state((state, proposals.clone()));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("topology.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&crate::cluster::Topology {
+            directory_shard: 0,
+            shards: BTreeMap::from([(0, BTreeMap::from([(1, addr)]))]),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let gateway = Gateway::new(TopologySource { path });
+    gateway.cache.insert(session, 0);
+    assert_eq!(
+        gateway.session_tenant(session).await.unwrap().as_deref(),
+        Some("org-a")
+    );
+    assert!(gateway.placement(session).await.unwrap().is_none());
+    assert_eq!(proposals.load(Ordering::Relaxed), 0);
+}
+
 /// A wait whose shard does not answer still answers by its deadline, with
 /// "not yet" (G1 on the Mac mini: one wait ran past a minute).
 #[tokio::test]

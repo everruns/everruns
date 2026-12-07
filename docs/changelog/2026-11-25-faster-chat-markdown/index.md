@@ -3,6 +3,7 @@ title: "Chat replies stream with 3.5x less CPU"
 description: "The console now renders agent Markdown with Words, a WebAssembly renderer: streaming replies use about 3.5x less CPU and long sessions reopen 3x faster."
 date: "2026-11-25"
 products: [platform, cloud]
+release: "0.54.0"
 kind: improvement
 significance: minor
 surfaces: [ui]

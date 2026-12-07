@@ -5,6 +5,7 @@ date: 2026-11-17
 kind: fix
 significance: minor
 products: [platform]
+release: "0.54.0"
 surfaces: [api]
 links:
   docs: [/features/agent-triggers/]

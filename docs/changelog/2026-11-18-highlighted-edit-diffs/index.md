@@ -5,6 +5,7 @@ date: 2026-11-18
 kind: improvement
 significance: minor
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [ui]
 links:
   docs: [/built-ins/read-tools/]

@@ -5,6 +5,7 @@ date: 2026-11-24
 kind: fix
 significance: minor
 products: [framework, platform]
+release: "0.54.0"
 surfaces: [code, agent]
 links:
   docs: [/framework/session-controls/]

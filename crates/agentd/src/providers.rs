@@ -20,7 +20,6 @@
 //!   build the same agents executors run, and nothing outside a session
 //!   can call a model with an org's key.
 
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -168,13 +167,23 @@ pub trait OrgMaterial: Send + Sync {
 }
 
 /// (org, key) -> the provider, opened, and when.
-type Opened = HashMap<(String, String), (Instant, Option<ProviderConfig>)>;
+type Opened = lru::LruCache<(String, String), (Instant, Option<ProviderConfig>)>;
 
 /// The providers of the orgs whose turns run here.
-#[derive(Default)]
 pub struct OrgProviders {
     material: OnceLock<Weak<dyn OrgMaterial>>,
     opened: Mutex<Opened>,
+}
+
+impl Default for OrgProviders {
+    fn default() -> Self {
+        Self {
+            material: OnceLock::new(),
+            opened: Mutex::new(Opened::new(
+                std::num::NonZeroUsize::new(10_000).unwrap_or(std::num::NonZeroUsize::MIN),
+            )),
+        }
+    }
 }
 
 impl OrgProviders {
@@ -229,7 +238,7 @@ impl OrgProviders {
         };
         self.opened
             .lock()
-            .insert(slot, (Instant::now(), config.clone()));
+            .put(slot, (Instant::now(), config.clone()));
         Ok(config)
     }
 }

@@ -44,6 +44,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use everruns_contracts::dataplane_seal as seal;
+use futures::StreamExt;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -374,6 +375,7 @@ async fn pushing(
 /// The push API, mounted on a gateway that runs an install.
 pub fn routes() -> Router<Arc<Gateway>> {
     Router::new()
+        .merge(crate::inspect::routes())
         .route("/v1/agents", get(list_agents))
         .route(
             "/v1/agents/{agent}",
@@ -957,6 +959,8 @@ pub struct ListQuery {
     pub label: Vec<String>,
     #[serde(default)]
     pub limit: Option<usize>,
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 /// One session in a list.
@@ -967,6 +971,54 @@ pub struct Listed {
     pub labels: BTreeMap<String, String>,
     pub created_ms: i64,
     pub running: bool,
+}
+
+/// Stable descending order for a session list, including equal timestamps.
+fn list_key(session: &Listed) -> (i64, &str) {
+    (session.created_ms, &session.id)
+}
+
+fn parse_list_cursor(value: &str) -> Result<(i64, String), ApiError> {
+    let (created, id) = value.split_once(':').ok_or((
+        StatusCode::BAD_REQUEST,
+        "cursor must be created_ms:session_id".into(),
+    ))?;
+    let created = created.parse::<i64>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "cursor has an invalid timestamp".into(),
+        )
+    })?;
+    everruns_contracts::typed_id::SessionId::parse(id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "cursor has an invalid session id".into(),
+        )
+    })?;
+    Ok((created, id.to_owned()))
+}
+
+/// Keep only the highest `limit + 1` keys while scanning a shard (or
+/// combining replies from old shard nodes that do not understand paging).
+fn select_list_page(
+    sessions: impl IntoIterator<Item = Listed>,
+    cursor: Option<&(i64, String)>,
+    limit: usize,
+) -> (Vec<Listed>, bool) {
+    let mut top = BTreeMap::new();
+    for session in sessions {
+        if cursor.is_some_and(|(created, id)| list_key(&session) >= (*created, id.as_str())) {
+            continue;
+        }
+        top.insert((session.created_ms, session.id.clone()), session);
+        if top.len() > limit.saturating_add(1) {
+            top.pop_first();
+        }
+    }
+    let more = top.len() > limit;
+    let mut page: Vec<_> = top.into_values().rev().collect();
+    page.truncate(limit);
+    (page, more)
 }
 
 pub async fn list_sessions(
@@ -980,18 +1032,45 @@ pub async fn list_sessions(
         .and_then(|(_, v)| v.parse::<usize>().ok())
         .unwrap_or(100)
         .min(1000);
+    let cursor = query
+        .iter()
+        .find(|(k, _)| k == "cursor")
+        .map(|(_, value)| parse_list_cursor(value))
+        .transpose()?;
+    if limit == 0 {
+        return Ok(Json(json!({ "data": [], "next_cursor": null })));
+    }
     let filter = serde_json::to_value(&labels).map_err(internal)?;
     let shards: Vec<_> = gateway.topology()?.shards.keys().copied().collect();
-    let mut found: Vec<Listed> = Vec::new();
-    for shard in shards {
-        let page: Vec<Listed> = gateway
-            .call(shard, "/shard/sessions/labelled", Some(&filter))
-            .await?;
-        found.extend(page);
+    let path = match &cursor {
+        Some((created, id)) => format!(
+            "/shard/sessions/labelled?limit={}&cursor={created}:{id}",
+            limit + 1
+        ),
+        None => format!("/shard/sessions/labelled?limit={}", limit + 1),
+    };
+    let mut pages = futures::stream::iter(
+        shards
+            .into_iter()
+            .map(|shard| gateway.call::<Vec<Listed>>(shard, &path, Some(&filter))),
+    )
+    .buffer_unordered(8);
+    let mut found = Vec::new();
+    while let Some(page) = pages.next().await {
+        found.extend(page?);
+        // Older nodes ignore page query parameters; bound each reply before
+        // fetching the next wave of shards.
+        found = select_list_page(found, cursor.as_ref(), limit + 1).0;
     }
-    found.sort_by_key(|s| std::cmp::Reverse(s.created_ms));
-    found.truncate(limit);
-    Ok(Json(json!({ "data": found })))
+    let (found, more) = select_list_page(found, cursor.as_ref(), limit);
+    let next = if more {
+        found
+            .last()
+            .map(|last| format!("{}:{}", last.created_ms, last.id))
+    } else {
+        None
+    };
+    Ok(Json(json!({ "data": found, "next_cursor": next })))
 }
 
 /// `label=k=v` pairs from a query.
@@ -1013,14 +1092,16 @@ pub fn label_filter(query: &[(String, String)]) -> Result<BTreeMap<String, Strin
 /// The shard side: this shard's sessions whose labels hold `filter`.
 pub async fn shard_labelled(
     State(node): State<Arc<crate::node::Node>>,
+    Query(query): Query<ShardListQuery>,
     Json(filter): Json<BTreeMap<String, String>>,
 ) -> Result<Json<Vec<Listed>>, ApiError> {
     if !node.is_leader() {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "not the leader".into()));
     }
     let now = crate::node::now_ms();
+    let cursor = query.cursor.as_deref().map(parse_list_cursor).transpose()?;
     let state = node.shared.state.read();
-    let out = state
+    let entries = state
         .sessions
         .iter()
         .filter(|(_, s)| s.placement == crate::state::Placement::Live)
@@ -1031,9 +1112,19 @@ pub async fn shard_labelled(
             labels: s.labels.clone(),
             created_ms: s.created_ms,
             running: s.authority.executing(now),
-        })
-        .collect();
-    Ok(Json(out))
+        });
+    let Some(limit) = query.limit else {
+        // Old gateways send no query parameters during a rolling upgrade.
+        return Ok(Json(entries.collect()));
+    };
+    let (page, _) = select_list_page(entries, cursor.as_ref(), limit.min(1001));
+    Ok(Json(page))
+}
+
+#[derive(Default, Deserialize)]
+pub struct ShardListQuery {
+    limit: Option<usize>,
+    cursor: Option<String>,
 }
 
 /// The policy an install group runs under: every session event is tapped
@@ -1047,4 +1138,52 @@ fn install_policy() -> TenantPolicy {
 
 fn is_policy(change: &Value) -> bool {
     change.get("kind").and_then(Value::as_str) == Some("Policy")
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    #[test]
+    fn pages_do_not_skip_sessions_with_equal_timestamps() {
+        let sessions: Vec<Listed> = [20, 20, 20, 19, 18]
+            .into_iter()
+            .map(|created_ms| Listed {
+                id: everruns_contracts::typed_id::SessionId::new().to_string(),
+                agent: "test".into(),
+                labels: BTreeMap::new(),
+                created_ms,
+                running: false,
+            })
+            .collect();
+        let (full, _) = select_list_page(sessions.clone(), None, sessions.len());
+        let (first, more) = select_list_page(sessions.clone(), None, 2);
+        assert!(more);
+        let last = first.last().unwrap();
+        let cursor = parse_list_cursor(&format!("{}:{}", last.created_ms, last.id)).unwrap();
+        let (second, more) = select_list_page(sessions.clone(), Some(&cursor), 2);
+        assert!(more);
+        let last = second.last().unwrap();
+        let cursor = parse_list_cursor(&format!("{}:{}", last.created_ms, last.id)).unwrap();
+        let (third, more) = select_list_page(sessions, Some(&cursor), 2);
+        assert!(!more);
+        let ids: Vec<_> = first
+            .into_iter()
+            .chain(second)
+            .chain(third)
+            .map(|session| session.id)
+            .collect();
+        assert_eq!(
+            ids,
+            full.into_iter()
+                .map(|session| session.id)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn malformed_session_list_cursor_is_refused() {
+        assert!(parse_list_cursor("not-a-cursor").is_err());
+        assert!(parse_list_cursor("1:not-a-session").is_err());
+    }
 }
