@@ -99,6 +99,7 @@ async fn failed_pipe_still_proposes_release_and_forgiveness() {
             hand_off: false,
             receipts: Vec::new(),
             now_ms: now_ms(),
+            release_id: None,
         })
         .await
         .expect("release reaches Raft");

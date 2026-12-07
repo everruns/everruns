@@ -119,6 +119,10 @@ pub struct Authority {
     /// busy. A lost proposal reply must not hand out another epoch.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     pub claim_replies: VecDeque<(EventId, Option<Value>)>,
+    /// Recent release replies, including a lost-lease answer. Replaying a
+    /// release must not change a newer holder or finish a turn twice.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub release_replies: VecDeque<(EventId, Option<bool>)>,
     /// The newest epoch handed out.
     #[serde(default)]
     pub fence: u64,
@@ -815,6 +819,40 @@ impl crate::state::SessionState {
 
     /// Give `name`'s epoch back. With `hand_off`, mid-turn: the session stays
     /// runnable so the next epoch resumes the open turn at once.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the arguments match the stored Release command and its retry key"
+    )]
+    pub fn release_with_id(
+        &mut self,
+        name: &str,
+        fence: u64,
+        consumed: i64,
+        hand_off: bool,
+        receipts: Vec<(String, Value)>,
+        now_ms: i64,
+        release_id: Option<&EventId>,
+    ) -> (Option<bool>, bool) {
+        if let Some(id) = release_id
+            && let Some((_, reply)) = self
+                .authority
+                .release_replies
+                .iter()
+                .find(|(old, _)| old == id)
+        {
+            return (*reply, false);
+        }
+        let reply = self.release(name, fence, consumed, hand_off, receipts, now_ms);
+        if let Some(id) = release_id {
+            self.authority.release_replies.push_back((*id, reply));
+            while self.authority.release_replies.len() > 4 {
+                self.authority.release_replies.pop_front();
+            }
+        }
+        (reply, true)
+    }
+
+    /// Give an epoch back without a retry key (legacy stored commands).
     pub fn release(
         &mut self,
         name: &str,
@@ -1140,6 +1178,43 @@ mod tests {
             s.claim_with_id("other", 2, TTL, TTL + 3, Some(&new))
                 .is_some()
         );
+    }
+
+    #[test]
+    fn a_retried_release_does_not_release_the_next_epoch() {
+        let mut s = owed();
+        let first = s.claim("first", 1, TTL, 1).unwrap();
+        let old_fence = first["fence"].as_u64().unwrap();
+        let release_id = EventId::new();
+        assert_eq!(
+            s.release_with_id(
+                "first",
+                old_fence,
+                0,
+                true,
+                Vec::new(),
+                2,
+                Some(&release_id)
+            ),
+            (Some(true), true)
+        );
+        let next = s.claim("next", 2, TTL, 3).unwrap();
+        let next_fence = next["fence"].as_u64().unwrap();
+        assert!(next_fence > old_fence);
+        assert_eq!(
+            s.release_with_id(
+                "first",
+                old_fence,
+                999,
+                false,
+                Vec::new(),
+                4,
+                Some(&release_id)
+            ),
+            (Some(true), false)
+        );
+        assert_eq!(s.authority.holder.as_ref().unwrap().fence, next_fence);
+        assert_eq!(s.authority.consumed, 0);
     }
 
     /// A dream's metadata-only events append with no epoch, beside a turn

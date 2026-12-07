@@ -115,7 +115,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   live owners, and a late message of an earlier move changes nothing
   (`Moves` model). A claim carries a retry id and the shard retains a bounded
   set of its replies, so a lost reply returns the original epoch instead of
-  creating another one or reporting a successful claim as busy.
+  creating another one or reporting a successful claim as busy. A release
+  likewise retains its reply, so a repeated release does not affect a newer
+  holder or finish the turn again.
 - **Turns outlive processes.** A turn continues after its executor dies or
   its shard's leader changes, from the session's log (`turn_resume.rs`).
   A turn whose holders keep dying without progress is sealed after a few
