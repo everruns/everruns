@@ -560,6 +560,13 @@ fn code_journal_size_cache_survives_old_and_new_snapshots() {
             },
             T0,
         );
+        assert!(
+            state.sessions[&session]
+                .platform
+                .records
+                .code_bytes
+                .is_some()
+        );
         assert_eq!(
             apply(
                 state,
@@ -585,7 +592,11 @@ fn code_journal_size_cache_survives_old_and_new_snapshots() {
     legacy.as_object_mut().unwrap().remove("code_bytes");
     state.sessions.get_mut(&session).unwrap().platform.records =
         serde_json::from_value(legacy).unwrap();
-    assert_eq!(state.sessions[&session].platform.records.code_bytes, None);
+    assert_eq!(
+        state.sessions[&session].platform.records.code_bytes,
+        Some(first.to_string().len()),
+        "legacy snapshots hydrate the cache before Raft apply"
+    );
 
     settle(&mut state, "second", uuid::Uuid::new_v4(), second.clone());
     assert_eq!(

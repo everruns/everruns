@@ -6,6 +6,10 @@
   [threat model](security/threat-model.md) sign recorded session labels into
   injected capability tokens, with a 4 KiB JSON limit.
 
+- [Threat model](security/threat-model.md) hydrates the private code
+  journal's settled-result byte total while decoding legacy snapshots, before
+  Raft apply takes the state write lock.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) extends the
   three-node Raft simulation with session creation, input, claim, and fenced
   writes, checking acknowledged records after rejoin and store-only restore.
