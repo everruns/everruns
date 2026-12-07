@@ -362,6 +362,10 @@ fn an_expired_lease_is_claimed_once_and_released() {
     );
     let records = &state.sessions[&session].platform.records;
     assert_eq!(records.due_leases(at(T0 + 61_000), 300).count(), 1);
+    assert_eq!(
+        crate::lease_sweep::due(&state, at(T0 + 61_000))[0].0,
+        session
+    );
 
     let claimed = claim(&mut state, session, T0 + 61_000);
     assert_eq!(claimed["status"], "cleaning");
@@ -394,6 +398,25 @@ fn an_expired_lease_is_claimed_once_and_released() {
         leases_fed, 3,
         "upsert, claim and release are each on the feed"
     );
+}
+
+#[test]
+fn an_evicted_executor_mirror_cannot_hide_a_due_shard_lease() {
+    let (mut shard, session) = session();
+    apply(
+        &mut shard,
+        session,
+        RecordOp::UpsertLease {
+            input: lease(session, 60),
+            id: LeasedResourceId::new(),
+        },
+        T0,
+    );
+    let mirror = ShardState::default(); // an executor after eviction or restart
+    assert!(mirror.sessions.is_empty());
+    let due = crate::lease_sweep::due(&shard, at(T0 + 61_000));
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].0, session);
 }
 
 /// A failed release is due again after its retry; a claim nobody finished

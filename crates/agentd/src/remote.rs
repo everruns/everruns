@@ -319,6 +319,15 @@ impl Remote {
         self.shards.read().keys().copied().collect()
     }
 
+    /// Ask a leader for due leases across all its sessions, including ones
+    /// this executor has never mirrored or has evicted.
+    pub async fn due_leases(
+        &self,
+        shard: ShardId,
+    ) -> anyhow::Result<Vec<(SessionId, everruns_contracts::runtime::LeasedResource)>> {
+        self.post(shard, "/shard/leases/due", &(), ATTEMPT).await
+    }
+
     /// `session` runs from `shard`.
     ///
     /// Decision: a session that moved drops its mirror. Applied indices
