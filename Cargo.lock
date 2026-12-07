@@ -3890,6 +3890,7 @@ dependencies = [
  "dialoguer",
  "everruns",
  "everruns-capabilities",
+ "everruns-cli-contract",
  "everruns-contracts",
  "everruns-core",
  "everruns-drivers",
@@ -4092,6 +4093,9 @@ name = "everruns-cli-contract"
 version = "0.54.0"
 dependencies = [
  "clap",
+ "console",
+ "dialoguer",
+ "indicatif",
  "serde",
  "serde_json",
 ]

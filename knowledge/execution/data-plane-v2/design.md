@@ -1460,6 +1460,9 @@ grants or feed, and nothing changes for it. What it covers:
   `/.well-known/jwks.json`. With `AGENTD_JWKS_URL` set, a gateway requires
   them: `sessions:write` creates and drives the org's own sessions, another
   org's session answers as missing, and everything else needs `admin`.
+  A standalone HA install authenticates clients at its install gateway; its
+  shard nodes require the fleet link token and data-plane id but need no
+  control-plane JWKS. Externally hosted nodes require all three at startup.
 - **Org admin and the link.** Enable, suspend and resume, export, delete
   and command status are served behind the link's bearer token. A
   suspended org starts no new turns. The operator CLI `everruns-dataplane`

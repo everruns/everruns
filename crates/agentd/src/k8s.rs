@@ -26,8 +26,7 @@
 //!   `everruns` CLI: whoever runs agentd on its own has this binary and
 //!   nothing else.
 //! - It looks and asks like `everruns k8s up`: the same banner, sections,
-//!   marks, spinner and closing box, from the same file
-//!   (`crates/cli/src/ui.rs`, included by path so no crate is added). A
+//!   marks, spinner and closing box from the CLI contract's terminal UI. A
 //!   first install asks for the context when there are several, confirms the
 //!   target, then asks what the flags leave open; `--yes` asks nothing.
 
@@ -41,9 +40,7 @@ use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
 // The `everruns` CLI's terminal look, shared rather than copied.
-#[path = "../../cli/src/ui.rs"]
-#[allow(dead_code)]
-mod ui;
+use everruns_cli_contract::ui;
 
 const CHART_OCI: &str = "oci://ghcr.io/everruns/charts/agentd";
 const API_PORT: u16 = 7700;

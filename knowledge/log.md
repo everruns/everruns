@@ -6,6 +6,20 @@
   authenticated install gateway run read-only shard inspection for
   `agentd inspect --url`.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) checks control-plane
+  execution events and actor leases instead of session records in published
+  install smoke, and uses LlmSim for standalone turns so the provider SSRF
+  guard continues to block private-network model URLs.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [threat model](security/threat-model.md) distinguish HA standalone install
+  nodes from externally hosted nodes for JWKS startup requirements; the fleet
+  link and data-plane identity remain required in both modes.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) shares
+  terminal presentation through an optional `everruns-cli-contract` module
+  instead of a cross-crate source include.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) serves the
   standalone session resources list from the shard's registered resources.
 
