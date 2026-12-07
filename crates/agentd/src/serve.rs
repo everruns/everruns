@@ -300,6 +300,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             control_plane: None,
             services: cfg.services.clone(),
             link_token: Some(link_token.clone()),
+            quarantine: false,
         },
         host,
         gateway.clone(),

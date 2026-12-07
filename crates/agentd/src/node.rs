@@ -1231,6 +1231,9 @@ impl Node {
             if !a.owed(now) || a.binding.is_none() {
                 return;
             }
+            if matches!(self.cfg.executors, ExecutorMode::Pull { .. }) {
+                self.dispatch.mark(session, a.attempts);
+            }
             if self.tenants.admit(s.tenant.as_deref()) != crate::tenants::Admit::Yes {
                 return; // suspended, deleted, or no word from the directory
             }
@@ -1346,8 +1349,7 @@ impl Node {
 
     /// Hand waiting sessions to the credits executors just offered.
     pub fn offer_waiting(self: &Arc<Self>) {
-        let free = self.dispatch.free_credits();
-        for session in self.dispatch.waiting(free) {
+        for session in self.dispatch.waiting_for_credits() {
             self.schedule(session);
         }
     }

@@ -320,7 +320,20 @@ only against a credit, so an executor can't be oversubscribed, and each
 shard has a **per-shard cap** on running turns so one hot shard can't take
 the whole pool. Dispatch has **soft affinity**: a shard offers a
 session's activation first to the executor that ran it last, if that
-executor has a credit, and otherwise to any. Affinity alone doesn't keep a
+executor has a credit, and otherwise to any. **Quarantine**: a turn whose
+holders died twice without progress gets its last claim before the poison
+guard seals it on a quarantine executor (`--quarantine`, one slot), where it
+can take down nothing but itself; ordinary turns never go there, and a
+fleet without one runs such a turn as before (`dispatch.rs`). What one
+turn will need can't be known up front, so containment, not estimation,
+limits the blast radius (prod 2026-12-07: one Developer turn killed two
+1 GiB executors 19 times, each kill ending about 60 other turns). What
+does bound an executor is that every way data enters it is capped per
+reply: MCP responses 16 MiB (`core/mcp/http/body.rs`), web fetches at
+fetchkit's body limit, workspace file reads 32 MiB, a session's history
+32 MiB (`MAX_EVENT_HISTORY_BYTES`), upstream error bodies 8 KiB, and shard
+reads paged. Sandbox file copy-out, the one uncapped way in, goes away
+with the session files redesign. Affinity alone doesn't keep a
 session warm, because Engine rebuilds its stored view per epoch, so each
 executor keeps a bounded cache of immutable context (history segments,
 checkpoints) across activations, and Engine's per-session handles on an

@@ -76,6 +76,9 @@ pub struct ExecutorConfig {
     /// Bearer token on internal shard requests; standalone passes its
     /// generated token, hosted executors use `AGENTD_DP_TOKEN`.
     pub link_token: Option<String>,
+    /// Take only quarantined turns (`dispatch.rs`, "quarantine"): run with
+    /// one slot, so such a turn can take down nothing but itself.
+    pub quarantine: bool,
 }
 
 pub struct Executor {
@@ -125,6 +128,7 @@ impl Executor {
             crate::remote::EXECUTOR_IDS
         );
         let remote = Remote::new(cfg.id, cfg.store.clone())?;
+        remote.set_quarantine(cfg.quarantine);
         remote.set_link_token(cfg.link_token.clone());
         remote.set_shards(cfg.topology.read()?.shards);
         let hosting = RaftHosting::remote(remote.clone());
