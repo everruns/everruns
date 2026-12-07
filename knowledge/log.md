@@ -136,6 +136,8 @@
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
   session value take replies by request id across lost responses and lease
   expiry, without consuming a later write.
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) tightens the
+  shard soak's unaccounted-memory gate to 45% after two green load runs.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) discovers due
   provider leases from shard leaders rather than executor mirrors, retaining

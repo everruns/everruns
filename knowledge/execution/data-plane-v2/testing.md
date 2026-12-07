@@ -172,6 +172,11 @@ release, look at what the release changed in `crates/agentd*`:
 
 Record the decision and its reason in the PR.
 
+The one-shard soak gates live heap not accounted for by the memory ledger at
+45% of the node limit, tightened from 50% after two December 7 runs peaked at
+40.1% and 39.0%. The design target remains 15%; the next reduction follows
+measurements of the remaining uncounted holders.
+
 ## Which check covers which promise
 
 | Guarantee | Checks |
