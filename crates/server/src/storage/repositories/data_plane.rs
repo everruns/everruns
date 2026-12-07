@@ -1,6 +1,8 @@
 // PostgreSQL repository: the control plane's side of /dp/v1 (data plane v2
 // step 7). See `domains::data_plane` and the `data_plane_control` migration.
 
+use std::collections::HashSet;
+
 use anyhow::Result;
 use serde_json::Value;
 
@@ -279,6 +281,20 @@ impl Database {
         .bind(org_id)
         .fetch_optional(&self.pool)
         .await?)
+    }
+
+    /// Live data-plane organizations in a feed batch, fetched in one query.
+    pub async fn dp_live_org_ids(&self, ids: &[i64]) -> Result<HashSet<i64>> {
+        if ids.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let found: Vec<i64> = sqlx::query_scalar(
+            "SELECT org_id FROM dp_orgs WHERE org_id = ANY($1) AND returned_at IS NULL",
+        )
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(found.into_iter().collect())
     }
 
     /// Put `org_id` on `data_plane_id` with its new data key. An org already
