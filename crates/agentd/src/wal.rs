@@ -77,6 +77,8 @@ struct Inner {
     failed: Option<String>,
     #[cfg(test)]
     fail_next_sync: bool,
+    #[cfg(test)]
+    crash_at: Option<&'static str>,
     /// Size at which the active segment rolls ([`SEGMENT_BYTES`]).
     segment_bytes: u64,
     stats: WalStats,
@@ -87,6 +89,8 @@ struct Inner {
 pub struct Wal {
     inner: Arc<Mutex<Inner>>,
     flush: Arc<Notify>,
+    /// Keeps blocking writes in call order even if their async waiter is cancelled.
+    io_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -236,15 +240,6 @@ pub(crate) mod crash {
     }
 }
 
-#[cfg(test)]
-use crash::point as crash_point;
-
-#[cfg(not(test))]
-#[inline(always)]
-fn crash_point(_name: &'static str) -> io::Result<()> {
-    Ok(())
-}
-
 impl Wal {
     /// Open (or create) the WAL in `dir`, recovering intact records.
     pub fn open(dir: impl AsRef<Path>) -> io::Result<Self> {
@@ -351,10 +346,13 @@ impl Wal {
                 failed: None,
                 #[cfg(test)]
                 fail_next_sync: false,
+                #[cfg(test)]
+                crash_at: None,
                 segment_bytes: SEGMENT_BYTES,
                 stats: WalStats::default(),
             })),
             flush: Arc::new(Notify::new()),
+            io_gate: Arc::new(tokio::sync::Mutex::new(())),
         };
         wal.spawn_flusher();
         Ok(wal)
@@ -390,6 +388,20 @@ impl Wal {
         drop(inner);
         self.flush.notify_one();
         Ok(())
+    }
+
+    async fn blocking<R: Send + 'static>(
+        &self,
+        action: impl FnOnce(Self) -> io::Result<R> + Send + 'static,
+    ) -> io::Result<R> {
+        let permit = self.io_gate.clone().lock_owned().await;
+        let wal = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            action(wal)
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 
     pub fn stats(&self) -> WalStats {
@@ -510,6 +522,21 @@ fn restart_committed(
 }
 
 impl Inner {
+    #[cfg(test)]
+    fn crash_point(&mut self, name: &'static str) -> io::Result<()> {
+        if self.crash_at == Some(name) {
+            self.crash_at = None;
+            return Err(io::Error::other(format!("crash at {name}")));
+        }
+        crash::point(name)
+    }
+
+    #[cfg(not(test))]
+    #[inline(always)]
+    fn crash_point(&mut self, _name: &'static str) -> io::Result<()> {
+        Ok(())
+    }
+
     fn ensure_healthy(&self) -> io::Result<()> {
         match &self.failed {
             Some(reason) => Err(io::Error::other(format!(
@@ -547,7 +574,7 @@ impl Inner {
         self.writer.get_ref().sync_data()?;
         let path = segment_path(&self.dir, first);
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        crash_point("roll:created")?;
+        self.crash_point("roll:created")?;
         sync_dir(&self.dir)?;
         self.writer = BufWriter::with_capacity(1 << 20, file);
         self.written = 0;
@@ -587,14 +614,15 @@ impl Inner {
         }
         file.flush()?;
         file.get_ref().sync_all()?;
-        crash_point("rewrite:tmp-synced")?;
+        self.crash_point("rewrite:tmp-synced")?;
         // The commit point: from here a crash finishes the rewrite on open.
         fs::rename(&tmp, &ready)?;
         sync_dir(&self.dir)?;
-        crash_point("rewrite:ready")?;
-        for segment in self.segments.drain(..) {
+        self.crash_point("rewrite:ready")?;
+        let retired = std::mem::take(&mut self.segments);
+        for segment in retired {
             fs::remove_file(&segment.path)?;
-            crash_point("rewrite:segment-removed")?;
+            self.crash_point("rewrite:segment-removed")?;
         }
         let path = segment_path(&self.dir, first);
         fs::rename(&ready, &path)?;
@@ -645,14 +673,19 @@ impl RaftLogStorage<TypeConfig> for Wal {
     }
 
     async fn save_vote(&mut self, vote: &Vote) -> Result<(), StorageError> {
-        let mut inner = self.inner.lock();
-        inner.ensure_healthy().map_err(io_err)?;
-        inner.vote = Some(*vote);
-        if let Err(error) = inner.save_meta() {
-            inner.fence(&error);
-            return Err(StorageIOError::write_vote(openraft::AnyError::new(&error)).into());
-        }
-        Ok(())
+        let vote = *vote;
+        self.blocking(move |wal| {
+            let mut inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            inner.vote = Some(vote);
+            if let Err(error) = inner.save_meta() {
+                inner.fence(&error);
+                return Err(error);
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|error| StorageIOError::write_vote(openraft::AnyError::new(&error)).into())
     }
 
     async fn read_vote(&mut self) -> Result<Option<Vote>, StorageError> {
@@ -710,48 +743,57 @@ impl RaftLogStorage<TypeConfig> for Wal {
         I: IntoIterator<Item = Entry> + OptionalSend,
         I::IntoIter: OptionalSend,
     {
-        self.write_entries(entries, Ack::Raft(callback))
+        let entries: Vec<_> = entries.into_iter().collect();
+        self.blocking(move |wal| wal.write_entries(entries, Ack::Raft(callback)))
+            .await
             .map_err(io_err)
     }
 
     async fn truncate(&mut self, log_id: LogId) -> Result<(), StorageError> {
-        let mut inner = self.inner.lock();
-        inner.ensure_healthy().map_err(io_err)?;
-        inner.entries.split_off(&log_id.index);
-        let dropped: u64 = inner.sizes.split_off(&log_id.index).values().sum();
-        inner.held -= dropped;
-        if let Err(error) = inner.rewrite_all() {
-            inner.fence(&error);
-            return Err(io_err(error));
-        }
-        Ok(())
+        self.blocking(move |wal| {
+            let mut inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            inner.entries.split_off(&log_id.index);
+            let dropped: u64 = inner.sizes.split_off(&log_id.index).values().sum();
+            inner.held -= dropped;
+            if let Err(error) = inner.rewrite_all() {
+                inner.fence(&error);
+                return Err(error);
+            }
+            Ok(())
+        })
+        .await
+        .map_err(io_err)
     }
 
     async fn purge(&mut self, log_id: LogId) -> Result<(), StorageError> {
-        let mut inner = self.inner.lock();
-        inner.ensure_healthy().map_err(io_err)?;
-        let result = (|| -> io::Result<()> {
-            inner.sync_now()?;
-            inner.purged = Some(log_id);
-            inner.save_meta()?;
-            crash_point("purge:meta-saved")?;
-            inner.entries.retain(|index, _| *index > log_id.index);
-            let kept = inner.sizes.split_off(&(log_id.index + 1));
-            let dropped: u64 = std::mem::replace(&mut inner.sizes, kept).values().sum();
-            inner.held -= dropped;
-            // A segment is wholly purged when the next one starts at or before
-            // the first entry we keep.
-            while inner.segments.len() > 1 && inner.segments[1].first <= log_id.index + 1 {
-                let segment = inner.segments.remove(0);
-                let _ = fs::remove_file(&segment.path);
+        self.blocking(move |wal| {
+            let mut inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            let result = (|| -> io::Result<()> {
+                inner.sync_now()?;
+                inner.purged = Some(log_id);
+                inner.save_meta()?;
+                inner.crash_point("purge:meta-saved")?;
+                inner.entries.retain(|index, _| *index > log_id.index);
+                let kept = inner.sizes.split_off(&(log_id.index + 1));
+                let dropped: u64 = std::mem::replace(&mut inner.sizes, kept).values().sum();
+                inner.held -= dropped;
+                // A segment is wholly purged when the next one starts at or before
+                // the first entry we keep.
+                while inner.segments.len() > 1 && inner.segments[1].first <= log_id.index + 1 {
+                    let segment = inner.segments.remove(0);
+                    let _ = fs::remove_file(&segment.path);
+                }
+                Ok(())
+            })();
+            if let Err(error) = &result {
+                inner.fence(error);
             }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            inner.fence(&error);
-            return Err(io_err(error));
-        }
-        Ok(())
+            result
+        })
+        .await
+        .map_err(io_err)
     }
 }
 
