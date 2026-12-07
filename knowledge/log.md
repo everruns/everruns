@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [threat model](security/threat-model.md) sign recorded session labels into
+  injected capability tokens, with a 4 KiB JSON limit.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) extends the
   three-node Raft simulation with session creation, input, claim, and fenced
   writes, checking acknowledged records after rejoin and store-only restore.

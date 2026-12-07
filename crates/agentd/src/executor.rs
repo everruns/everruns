@@ -924,6 +924,17 @@ impl crate::providers::OrgMaterial for Executor {
             .and_then(|s| s.tenant.clone())
     }
 
+    fn session_labels(&self, session: SessionId) -> std::collections::BTreeMap<String, String> {
+        self.remote
+            .shared
+            .state
+            .read()
+            .sessions
+            .get(&session)
+            .map(|s| s.labels.clone())
+            .unwrap_or_default()
+    }
+
     fn scopes(&self, session: SessionId) -> Vec<String> {
         let mut scopes = vec![crate::install::session_scope(&session.to_string())];
         if let Some(agent) = self

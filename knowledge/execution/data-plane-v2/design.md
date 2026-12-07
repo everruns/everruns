@@ -3085,7 +3085,9 @@ the legacy lookup route. What each former call became:
   session's org and, from the session's own record, the person who sent
   the turn it acts for (THREAT[TM-AGENT-017]); the control plane runs the
   v1 worker command behind it
-  (`crates/server/src/domains/data_plane/calls.rs`). Knowledge, Poppy and
+  (`crates/server/src/domains/data_plane/calls.rs`). The token also carries the session's
+  recorded labels as signed context for the declared capability server;
+  minting refuses labels whose JSON encoding exceeds 4 KiB. Knowledge, Poppy and
   Slack actions are hosted capabilities injected the same way.
 
 A shard with no control plane (standalone agentd) gets no injected

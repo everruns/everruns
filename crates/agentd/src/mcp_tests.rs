@@ -62,6 +62,10 @@ impl OrgMaterial for Directory {
         self.sessions.lock().get(&session).cloned()
     }
 
+    fn session_labels(&self, _session: SessionId) -> BTreeMap<String, String> {
+        BTreeMap::from([("team".into(), "blue".into())])
+    }
+
     fn data_plane_key(&self) -> Option<Key> {
         Some(KEY)
     }
@@ -464,6 +468,7 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
     let claims = verifier.verify(token, AUDIENCE, CAP).unwrap();
     assert_eq!(claims.sub, session.uuid().to_string());
     assert_eq!(claims.grp.as_deref(), Some(ORG));
+    assert_eq!(claims.labels.get("team").map(String::as_str), Some("blue"));
     assert_eq!(claims.act, None, "no person opened the turn");
     // The person who opened the turn, as the session's record has it.
     directory.senders.lock().insert(session, "usr_1".into());

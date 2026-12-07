@@ -539,6 +539,7 @@ mod tests {
             sub: id.to_string(),
             cap: injected_capability_id("echo"),
             grp: Some("org_1".into()),
+            labels: Default::default(),
             act: None,
             turn: None,
             iat: 0,
