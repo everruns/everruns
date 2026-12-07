@@ -189,6 +189,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         receipts: Vec<(String, serde_json::Value)>,
         now_ms: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release_id: Option<EventId>,
     },
     /// Append one canonical event under epoch `fence`. `expected` is the
     /// engine's conditional append (`None`: unconditional).
@@ -1043,25 +1045,10 @@ impl ShardState {
                 hand_off,
                 receipts,
                 now_ms,
-            } => {
-                let index = self.last_applied.map_or(0, |l| l.index);
-                let Some(state) = self.sessions.get_mut(&session) else {
-                    return self.missing(session);
-                };
-                let before = state.turns_completed();
-                let released = state.release(&holder, fence, consumed, hand_off, receipts, now_ms);
-                if state.turns_completed() > before {
-                    self.feed.turn_finished(index, &session.to_string(), state);
-                    self.turns_finished.extend(state.last_turn_ms());
-                }
-                changes.push(Change::Session(session));
-                match released {
-                    Some(runnable) => Response::Value {
-                        value: serde_json::json!(runnable),
-                    },
-                    None => Response::Fenced,
-                }
-            }
+                release_id,
+            } => self.apply_release(
+                session, &holder, fence, consumed, hand_off, receipts, now_ms, release_id, changes,
+            ),
             Command::Append {
                 session,
                 fence,

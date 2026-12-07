@@ -530,6 +530,7 @@ impl World {
                             hand_off,
                             receipts: Vec::new(),
                             now_ms,
+                            release_id: None,
                         },
                     )
                 }
