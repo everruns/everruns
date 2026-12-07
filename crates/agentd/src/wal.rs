@@ -619,7 +619,7 @@ impl Inner {
         fs::rename(&tmp, &ready)?;
         sync_dir(&self.dir)?;
         self.crash_point("rewrite:ready")?;
-        let retired: Vec<_> = self.segments.drain(..).collect();
+        let retired: Vec<_> = std::mem::take(&mut self.segments);
         for segment in retired {
             fs::remove_file(&segment.path)?;
             self.crash_point("rewrite:segment-removed")?;
