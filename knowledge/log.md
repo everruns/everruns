@@ -2,6 +2,10 @@
 
 ## 2026-12-06
 
+- [Threat model](security/threat-model.md) TM-TENANT-027: sessions bound
+  under pre-SHA-256 definition keys are re-keyed from their own definition
+  and their missing-build suspension lifted, instead of staying suspended.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the
   follower-rejoin proof during S3-backed load in the scheduled recovery
   workflow and saves its catch-up and turn-completion results.
