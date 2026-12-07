@@ -849,7 +849,7 @@ fn sqldb_error_to_status(e: everruns_contracts::session_sqldb::SessionSqlDbError
             Status::failed_precondition(e.to_string())
         }
         SessionSqlDbError::Internal(_) => {
-            tracing::error!("Internal sqldb error: {}", e);
+            tracing::error!(error = %e, "Internal sqldb error");
             Status::internal("Internal SQL database error")
         }
     }

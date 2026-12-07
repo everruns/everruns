@@ -116,7 +116,7 @@ impl MessageRetriever for DbMessageRetriever {
             match row_to_message(&event_row) {
                 Ok(message) => messages.push(message),
                 Err(e) => {
-                    tracing::warn!("Failed to parse message from event {}: {}", event_row.id, e);
+                    tracing::warn!(event_id = %event_row.id, error = %e, "Failed to parse message from event");
                 }
             }
         }
@@ -163,7 +163,7 @@ impl MessageRetriever for DbMessageRetriever {
                     messages.push(message);
                 }
                 Err(e) => {
-                    tracing::warn!("Failed to parse message from event {}: {}", event_row.id, e);
+                    tracing::warn!(event_id = %event_row.id, error = %e, "Failed to parse message from event");
                 }
             }
         }

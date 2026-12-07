@@ -66,7 +66,7 @@ impl WorkerServiceImpl {
             .get_for_worker(&internal_caller, session_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to get session: {}", e);
+                tracing::error!(error = %e, "Failed to get session");
                 Status::internal("Failed to get session")
             })?;
 
@@ -104,7 +104,7 @@ impl WorkerServiceImpl {
             .set_session_status(req.org_id, session_id, &req.status)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to update session status: {}", e);
+                tracing::error!(error = %e, "Failed to update session status");
                 Status::internal("Failed to update session status")
             })?;
         if !found {
@@ -149,7 +149,7 @@ impl WorkerServiceImpl {
             )
             .await
             .map_err(|e| {
-                tracing::error!("Failed to update session title: {}", e);
+                tracing::error!(error = %e, "Failed to update session title");
                 Status::internal("Failed to update session title")
             })?
             .ok_or_else(|| session_not_found_status(session_id))?;
@@ -174,7 +174,7 @@ impl WorkerServiceImpl {
             .resolve_model(req.org_id, model_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to resolve model: {}", e);
+                tracing::error!(error = %e, "Failed to resolve model");
                 Status::internal("Failed to resolve model")
             })?;
 
@@ -194,7 +194,7 @@ impl WorkerServiceImpl {
             .resolve_default_model(req.org_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to resolve default model: {}", e);
+                tracing::error!(error = %e, "Failed to resolve default model");
                 Status::internal("Failed to resolve default model")
             })?;
 

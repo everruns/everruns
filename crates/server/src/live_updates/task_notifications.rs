@@ -173,7 +173,7 @@ impl TaskNotificationBroadcaster {
 
             // Subscribe to the task_available channel
             if let Err(e) = listener.listen("task_available").await {
-                error!("Failed to LISTEN on task_available channel: {}", e);
+                error!(error = %e, "Failed to LISTEN on task_available channel");
                 tokio::select! {
                     _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => continue,
                     _ = shutdown_rx.recv() => {
@@ -204,7 +204,7 @@ impl TaskNotificationBroadcaster {
                                 let _ = sender.send(payload);
                             }
                             Err(e) => {
-                                warn!("Error receiving notification: {}", e);
+                                warn!(error = %e, "Error receiving notification");
                                 // Connection might be broken, restart the loop
                                 break;
                             }

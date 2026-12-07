@@ -538,7 +538,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .update_session(org_id, session_id_typed, update)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to update session title: {}", e);
+                tracing::error!(error = %e, "Failed to update session title");
                 store_error("Failed to update session title")
             })?;
 
@@ -565,7 +565,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .list_message_events(session_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to load message events: {}", e);
+                tracing::error!(error = %e, "Failed to load message events");
                 store_error("Failed to load messages")
             })?;
 
@@ -624,7 +624,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .resolve_model(org_id, model_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to resolve model: {}", e);
+                tracing::error!(error = %e, "Failed to resolve model");
                 store_error("Failed to resolve model")
             })?;
 
@@ -637,7 +637,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .resolve_default_model(org_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to resolve default model: {}", e);
+                tracing::error!(error = %e, "Failed to resolve default model");
                 store_error("Failed to resolve default model")
             })?;
 
@@ -686,7 +686,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
 
     async fn resolve_image(&self, org_id: i64, image_id: Uuid) -> Result<Option<ResolvedImage>> {
         let image_row = self.db.get_image(org_id, image_id).await.map_err(|e| {
-            tracing::error!("Failed to get image: {}", e);
+            tracing::error!(error = %e, "Failed to get image");
             store_error("Failed to get image")
         })?;
 
@@ -723,7 +723,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         let mut result = HashMap::new();
         for &file_id in file_ids {
             let file_row = self.db.get_file(org_id, file_id).await.map_err(|e| {
-                tracing::error!("Failed to get file: {}", e);
+                tracing::error!(error = %e, "Failed to get file");
                 store_error("Failed to get file")
             })?;
             if let Some(row) = file_row {
@@ -933,7 +933,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .resolve_by_prefix(&Caller::internal(org_id), server_prefix)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to resolve MCP server: {}", e);
+                tracing::error!(error = %e, "Failed to resolve MCP server");
                 store_error(format!("Failed to get MCP server: {}", e))
             })?
             .ok_or_else(|| store_error(format!("MCP server not found: {}", server_prefix)))?;
@@ -1000,7 +1000,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         let (agent, org_mcp_tool_definitions) = if let Some(agent_id) = session.agent_id {
             let agent_row = self.db.get_agent_config(org_id, agent_id).await;
             let agent_row = agent_row.map_err(|e| {
-                tracing::error!("Failed to get agent: {}", e);
+                tracing::error!(error = %e, "Failed to get agent");
                 store_error("Failed to get agent")
             })?;
 

@@ -247,7 +247,7 @@ impl<T> ApiPolicyResultExt<T> for Result<T, anyhow::Error> {
             } else if let Some(response) = classify_anyhow_error(&e) {
                 response
             } else {
-                tracing::error!("Failed to {}: {}", operation, e);
+                tracing::error!(operation, error = %e, "API operation failed");
                 ErrorResponse::internal_error()
             }
         })
@@ -265,7 +265,7 @@ impl<T> ApiPolicyResultExt<T> for Result<T, anyhow::Error> {
 ///
 /// // Before:
 /// let agent = state.service.get(id).await.map_err(|e| {
-///     tracing::error!("Failed to get agent: {}", e);
+///     tracing::error!(error = %e, "Failed to get agent");
 ///     StatusCode::INTERNAL_SERVER_ERROR
 /// })?;
 ///
@@ -290,7 +290,7 @@ pub trait ApiResultExt<T> {
 impl<T, E: std::fmt::Display> ApiResultExt<T> for Result<T, E> {
     fn log_internal_error(self, operation: &str) -> Result<T, StatusCode> {
         self.map_err(|e| {
-            tracing::error!("Failed to {}: {}", operation, e);
+            tracing::error!(operation, error = %e, "API operation failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })
     }
@@ -300,7 +300,7 @@ impl<T, E: std::fmt::Display> ApiResultExt<T> for Result<T, E> {
         operation: &str,
     ) -> Result<T, (StatusCode, Json<ErrorResponse>)> {
         self.map_err(|e| {
-            tracing::error!("Failed to {}: {}", operation, e);
+            tracing::error!(operation, error = %e, "API operation failed");
             ErrorResponse::internal_error()
         })
     }

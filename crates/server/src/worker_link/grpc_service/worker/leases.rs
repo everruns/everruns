@@ -23,7 +23,7 @@ impl WorkerServiceImpl {
             .claim_due_leased_resources(req.limit as i32, req.stale_after_seconds as i32)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to claim leased resources: {}", e);
+                tracing::error!(error = %e, "Failed to claim leased resources");
                 Status::internal("Failed to claim leased resources")
             })?;
 
@@ -35,7 +35,7 @@ impl WorkerServiceImpl {
             })
             .collect::<everruns_contracts::error::Result<Vec<_>>>()
             .map_err(|e| {
-                tracing::error!("Failed to map leased resources: {}", e);
+                tracing::error!(error = %e, "Failed to map leased resources");
                 Status::internal("Failed to map leased resources")
             })?;
 
@@ -62,7 +62,7 @@ impl WorkerServiceImpl {
             )
             .await
             .map_err(|e| {
-                tracing::error!("Failed to mark leased resource released: {}", e);
+                tracing::error!(error = %e, "Failed to mark leased resource released");
                 Status::internal("Failed to mark leased resource released")
             })?
             .is_some();
@@ -94,7 +94,7 @@ impl WorkerServiceImpl {
             )
             .await
             .map_err(|e| {
-                tracing::error!("Failed to mark leased resource cleanup failed: {}", e);
+                tracing::error!(error = %e, "Failed to mark leased resource cleanup failed");
                 Status::internal("Failed to mark leased resource cleanup failed")
             })?
             .is_some();
