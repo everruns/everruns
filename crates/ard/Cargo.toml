@@ -37,7 +37,6 @@ serde_json.workspace = true
 # Async
 async-trait.workspace = true
 tokio.workspace = true
-chrono.workspace = true
 url.workspace = true
 
 [features]
@@ -46,6 +45,7 @@ url.workspace = true
 ard-live-tests = []
 
 [dev-dependencies]
+chrono.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 wiremock.workspace = true
 

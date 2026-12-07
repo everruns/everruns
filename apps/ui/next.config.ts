@@ -33,6 +33,7 @@ const nextConfig: NextConfig = {
     return [
       // Retired entry points redirect before layouts can stream a successful response.
       { source: "/knowledge-indexes", destination: "/knowledge", permanent: true },
+      { source: "/knowledge-indexes/:path*", destination: "/knowledge", permanent: true },
       {
         source: "/agents/:agentId/endpoints/:path*",
         destination: "/agents/:agentId/channels/:path*",

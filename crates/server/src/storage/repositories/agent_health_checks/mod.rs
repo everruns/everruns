@@ -73,30 +73,6 @@ impl Database {
         Ok(rows)
     }
 
-    /// Latest run for a given agent + resolved config hash (badge / cache).
-    pub async fn latest_agent_health_check_run(
-        &self,
-        org_id: i64,
-        agent_id: Uuid,
-        config_hash: &str,
-    ) -> Result<Option<AgentHealthCheckRunRow>> {
-        let row = sqlx::query_as::<_, AgentHealthCheckRunRow>(sql!(
-            r#"
-            SELECT {AgentHealthCheckRunRow}
-            FROM agent_health_check_runs
-            WHERE org_id = $1 AND agent_id = $2 AND config_hash = $3
-            ORDER BY created_at DESC
-            LIMIT 1
-            "#
-        ))
-        .bind(org_id)
-        .bind(agent_id)
-        .bind(config_hash)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row)
-    }
-
     /// Mark every non-terminal run (`pending`/`running`) as `failed`. Called
     /// once on server boot: a fresh process has no run in flight, so any such
     /// row is an orphan left by a previous process that died mid-run and would

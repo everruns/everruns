@@ -8,16 +8,7 @@ start tag="latest":
     source scripts/lib/common.sh
     apply_port_prefix_defaults
     : "${EXAMPLE_PROXY_PORT:=$PROXY_PORT}"
-    export VICTORIAMETRICS_PORT
     : "${EXAMPLE_COMPOSE_PROJECT_NAME:=${COMPOSE_PROJECT_NAME}-example}"
-    # Check if local docker compose containers are running (not from example compose)
-    # We check the com.docker.compose.project label to distinguish local vs example containers
-    local_postgres=$(docker ps --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter "label=com.docker.compose.service=postgres" --format '{{"{{"}}.Names{{"}}"}}' 2>/dev/null || true)
-    if [[ -n "$local_postgres" ]]; then
-        echo "❌ Local docker compose appears to be running (project '$COMPOSE_PROJECT_NAME')."
-        echo "   Stop it first with: just stop-infra"
-        exit 1
-    fi
 
     # Set image tag
     export EVERRUNS_TAG="{{tag}}"
@@ -43,12 +34,11 @@ start tag="latest":
         export WORKER_GRPC_AUTH_TOKEN="$WORKER_GRPC_AUTH_TOKEN"
     fi
 
-    echo "✅ Local docker compose not running, starting example full stack..."
+    echo "✅ Starting example full stack..."
     cd infra/docker-compose
     docker compose --project-name "$EXAMPLE_COMPOSE_PROJECT_NAME" -f docker-compose.yaml up --pull always -d
     echo "✅ Example full stack started!"
     echo "   - UI: http://localhost:${EXAMPLE_PROXY_PORT}"
-    echo "   - VictoriaMetrics: http://localhost:${VICTORIAMETRICS_PORT:-8428}/vmui"
 
 # Stop example Docker Compose stack
 stop:

@@ -654,12 +654,6 @@ impl Database {
         &self.liveness_pool
     }
 
-    /// Renew leases on `pool` instead of the request pool.
-    pub fn with_liveness_pool(mut self, pool: PgPool) -> Self {
-        self.liveness_pool = pool;
-        self
-    }
-
     /// A view of this database whose queries run on the background pool.
     ///
     /// Every repository method takes `&self.pool`, so handing a background loop

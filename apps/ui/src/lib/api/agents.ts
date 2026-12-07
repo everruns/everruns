@@ -256,57 +256,11 @@ export async function listHealthCheckRuns(agentId: string): Promise<HealthCheckR
   return response.data;
 }
 
-/// Either an MCP tool parameter (`mcp_server_name`, `tool_name`,
-/// `parameter_name`) or an HTTP API the agent's shell calls (`env_name`,
-/// `url`, `auth`, `header_name`).
-export interface CreateAgentCredentialBindingRequest {
-  mcp_server_name?: string;
-  tool_name?: string;
-  parameter_name?: string;
-  env_name?: string;
-  url?: string;
-  auth?: "bearer" | "header";
-  header_name?: string;
-  label: string;
-  description?: string;
-}
-
 export async function listAgentCredentials(agentId: string): Promise<AgentCredentialBinding[]> {
   const response = await api.get<{ data: AgentCredentialBinding[] }>(
     `/v1/platform/agents/${agentId}/credentials`,
   );
   return response.data.data;
-}
-
-export async function createAgentCredentialBinding(
-  agentId: string,
-  request: CreateAgentCredentialBindingRequest,
-): Promise<AgentCredentialBinding> {
-  const response = await api.post<AgentCredentialBinding>(
-    `/v1/platform/agents/${agentId}/credentials`,
-    request,
-  );
-  return response.data;
-}
-
-export async function setAgentCredentialValue(
-  agentId: string,
-  bindingId: string,
-  value: string,
-  revision: number,
-): Promise<AgentCredentialBinding> {
-  const response = await api.put<AgentCredentialBinding>(
-    `/v1/platform/agents/${agentId}/credentials/${bindingId}`,
-    { value, revision },
-  );
-  return response.data;
-}
-
-export async function deleteAgentCredentialBinding(
-  agentId: string,
-  bindingId: string,
-): Promise<void> {
-  await api.delete(`/v1/platform/agents/${agentId}/credentials/${bindingId}`);
 }
 
 /// Pause agent (EVE-1007): stops its channels, triggers and schedules without

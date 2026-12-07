@@ -401,15 +401,6 @@ async fn scoped_reader_cannot_publish_claim_work_fetch_credentials_or_dispatch_c
             .code(),
         tonic::Code::PermissionDenied
     );
-    assert_eq!(
-        server
-            .client
-            .commit_exec(CommitExecRequest::default())
-            .await
-            .unwrap_err()
-            .code(),
-        tonic::Code::PermissionDenied
-    );
     assert!(
         db.get_session_actor(foreign)
             .await

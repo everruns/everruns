@@ -48,26 +48,6 @@ impl Database {
         Ok(rows)
     }
 
-    pub async fn get_agent_key(
-        &self,
-        org_id: i64,
-        channel_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<AgentKeyRow>> {
-        let row = sqlx::query_as::<_, AgentKeyRow>(sql!(
-            r#"
-            SELECT {AgentKeyRow} FROM agent_keys
-            WHERE org_id = $1 AND channel_id = $2 AND id = $3
-            "#
-        ))
-        .bind(org_id)
-        .bind(channel_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row)
-    }
-
     /// The live key a secret belongs to: its current secret, or the previous
     /// one inside the rotation overlap. Revoked and expired keys are not found.
     pub async fn find_agent_key_by_hash(&self, token_hash: &str) -> Result<Option<AgentKeyRow>> {

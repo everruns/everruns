@@ -51,11 +51,10 @@ delegate! {
         -> proto::SandboxPersistenceResponse;
     add_message => handle_add_message(AddMessageRequest) -> AddMessageResponse;
 
-    // Event emission and exec commits.
+    // Event emission.
     emit_event_stream => handle_emit_event_stream(Streaming<EmitEventRequest>)
         -> EmitEventStreamResponse;
     emit_event => handle_emit_event(EmitEventRequest) -> EmitEventResponse;
-    commit_exec => handle_commit_exec(CommitExecRequest) -> CommitExecResponse;
 
     // Agent, harness, session lookup and mutation, model resolution.
     get_agent => handle_get_agent(GetAgentRequest) -> GetAgentResponse;
@@ -89,14 +88,6 @@ delegate! {
         -> DeregisterDurableWorkerResponse;
     report_durable_worker_checks => handle_report_durable_worker_checks(ReportDurableWorkerChecksRequest)
         -> ReportDurableWorkerChecksResponse;
-
-    // Circuit breaker state.
-    check_circuit_breaker => handle_check_circuit_breaker(CheckCircuitBreakerRequest)
-        -> CheckCircuitBreakerResponse;
-    record_circuit_breaker_success => handle_record_circuit_breaker_success(RecordCircuitBreakerSuccessRequest)
-        -> RecordCircuitBreakerSuccessResponse;
-    record_circuit_breaker_failure => handle_record_circuit_breaker_failure(RecordCircuitBreakerFailureRequest)
-        -> RecordCircuitBreakerFailureResponse;
 
     // Task notification stream.
     subscribe_task_notifications => handle_subscribe_task_notifications(SubscribeTaskNotificationsRequest)
@@ -174,7 +165,6 @@ delegate! {
 
     // Generic domain command transport.
     execute_command => handle_execute_command(ExecuteCommandRequest) -> ExecuteCommandResponse;
-    list_commands => handle_list_commands(ListCommandsRequest) -> ListCommandsResponse;
     invoke_platform_command_surface => handle_invoke_platform_command_surface(InvokePlatformCommandSurfaceRequest)
         -> InvokePlatformCommandSurfaceResponse;
     invoke_user_mcp_store => handle_invoke_user_mcp_store(proto::InvokeUserMcpStoreRequest)

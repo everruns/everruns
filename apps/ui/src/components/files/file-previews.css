@@ -1,5 +1,5 @@
 /* File preview styles.
- * Markdown and code previews render through MarkdownMessage (markdown-message.css);
+ * Markdown and code previews render through MarkdownMessage (@everruns/workspace-ui/markdown.css);
  * this file holds only what differs in a preview pane. */
 
 /* A previewed file is the whole pane: no outer margin, no height cap on its code block. */

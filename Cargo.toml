@@ -262,7 +262,6 @@ everruns-sdk = "0.3.0"
 everruns-core = { path = "crates/core", version = "0.54.0", default-features = false }
 everruns-durable = { path = "crates/durable", version = "0.54.0" }
 everruns-llmsim = { path = "crates/drivers/llmsim", version = "0.54.0", default-features = false }
-everruns-test-support = { path = "crates/test-support", version = "0.54.0", default-features = false }
 everruns-capabilities = { path = "crates/capabilities", version = "0.54.0", default-features = false }
 everruns-contracts = { path = "crates/contracts", version = "0.54.0", default-features = false }
 everruns-ard = { path = "crates/ard", version = "0.54.0" }

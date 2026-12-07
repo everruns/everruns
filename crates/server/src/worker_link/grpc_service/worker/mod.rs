@@ -21,7 +21,6 @@ mod notifications;
 mod partial_streams;
 mod platform_sessions;
 mod policy;
-mod resilience;
 mod sandboxes;
 mod sessions;
 mod sqldb;

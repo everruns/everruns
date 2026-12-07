@@ -72,7 +72,6 @@ service WorkerService {
 
     // Event operations
     rpc EmitEvent(EmitEventRequest) returns (EmitEventResponse);
-    rpc CommitExec(CommitExecRequest) returns (CommitExecResponse);
 
     // LLM Provider operations
     rpc GetResolvedModel(GetResolvedModelRequest) returns (GetResolvedModelResponse);
@@ -113,20 +112,6 @@ service WorkerService {
     // The worker's checks on its own setup, sent after registration and
     // every few minutes; the system doctor shows them
     rpc ReportDurableWorkerChecks(ReportDurableWorkerChecksRequest) returns (ReportDurableWorkerChecksResponse);
-
-    // === Circuit breaker operations ===
-    // Served over everruns-durable's DistributedCircuitBreaker for workers to
-    // guard external calls. No worker calls them today: turn steps run
-    // without a breaker (see knowledge/project/dismissed-options.md).
-
-    // Check if a circuit breaker allows the call
-    rpc CheckCircuitBreaker(CheckCircuitBreakerRequest) returns (CheckCircuitBreakerResponse);
-
-    // Record a successful call (circuit breaker tracking)
-    rpc RecordCircuitBreakerSuccess(RecordCircuitBreakerSuccessRequest) returns (RecordCircuitBreakerSuccessResponse);
-
-    // Record a failed call (circuit breaker tracking)
-    rpc RecordCircuitBreakerFailure(RecordCircuitBreakerFailureRequest) returns (RecordCircuitBreakerFailureResponse);
 
     // === Push-based task notifications ===
     // Stream task availability notifications to workers for low-latency task pickup
@@ -278,7 +263,6 @@ service WorkerService {
 
     // Generic domain command transport for inventory-registered CRUD.
     rpc ExecuteCommand(ExecuteCommandRequest) returns (ExecuteCommandResponse);
-    rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
     rpc InvokePlatformCommandSurface(InvokePlatformCommandSurfaceRequest) returns (InvokePlatformCommandSurfaceResponse);
 
     // The user_mcp manage tools' store and login prompter
@@ -773,16 +757,6 @@ message EmitEventStreamResponse {
     repeated Event events = 3;
 }
 
-// Commit an execution ID to prevent duplicate processing on retry
-message CommitExecRequest {
-    Uuid session_id = 1;
-    Uuid exec_id = 2;
-}
-
-message CommitExecResponse {
-    bool committed = 1;  // true if this was a new commit, false if already committed
-}
-
 // ============================================================================
 // LLM Provider types
 // ============================================================================
@@ -1042,32 +1016,6 @@ message DeregisterDurableWorkerResponse {
 }
 
 // ============================================================================
-// Circuit breaker types
-// ============================================================================
-
-// Circuit breaker state enum
-enum CircuitBreakerState {
-    CIRCUIT_BREAKER_STATE_UNSPECIFIED = 0;
-    CIRCUIT_BREAKER_STATE_CLOSED = 1;
-    CIRCUIT_BREAKER_STATE_OPEN = 2;
-    CIRCUIT_BREAKER_STATE_HALF_OPEN = 3;
-}
-
-// === Check circuit breaker ===
-
-message CheckCircuitBreakerRequest {
-    // Key identifying the circuit breaker (e.g., "llm:openai", "llm:anthropic")
-    string key = 1;
-}
-
-message CheckCircuitBreakerResponse {
-    // Whether the call is allowed
-    bool allowed = 1;
-    // Current state of the circuit breaker
-    CircuitBreakerState state = 2;
-}
-
-// ============================================================================
 // Image resolution types
 // ============================================================================
 
@@ -1200,30 +1148,6 @@ message ResolvedImageData {
     string media_type = 2;
     // Short-lived signed URL; GET it for the image bytes.
     string url = 3;
-}
-
-// === Record success ===
-
-message RecordCircuitBreakerSuccessRequest {
-    string key = 1;
-}
-
-message RecordCircuitBreakerSuccessResponse {
-    // New state after recording success
-    CircuitBreakerState state = 1;
-}
-
-// === Record failure ===
-
-message RecordCircuitBreakerFailureRequest {
-    string key = 1;
-}
-
-message RecordCircuitBreakerFailureResponse {
-    // New state after recording failure
-    CircuitBreakerState state = 1;
-    // Whether the circuit is now open (tripped)
-    bool circuit_opened = 2;
 }
 
 // === Subscribe to task notifications ===
@@ -1758,23 +1682,6 @@ message ExecuteCommandResponse {
         bytes ok_json = 1;
         CommandError error = 2;
     }
-}
-
-message ListCommandsRequest {}
-
-message CommandCatalogEntry {
-    string name = 1;
-    string api_version = 2;
-    string category = 3;
-    string description = 4;
-    string method = 5;
-    string path = 6;
-    string schema_hash = 7;
-    optional string positional_arg = 8;
-}
-
-message ListCommandsResponse {
-    repeated CommandCatalogEntry commands = 1;
 }
 
 enum PlatformCommandSurfaceOperation {

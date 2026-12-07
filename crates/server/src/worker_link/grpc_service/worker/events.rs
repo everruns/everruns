@@ -142,14 +142,6 @@ impl WorkerServiceImpl {
             event: Some(schema_event_to_proto(&stored_event)),
         }))
     }
-
-    pub(crate) async fn handle_commit_exec(
-        &self,
-        _request: Request<CommitExecRequest>,
-    ) -> Result<Response<CommitExecResponse>, Status> {
-        // No-op for now - exec_id tracking for idempotency can be added later
-        Ok(Response::new(CommitExecResponse { committed: true }))
-    }
 }
 
 /// An emit failure as a gRPC status. A session deleted while the worker was

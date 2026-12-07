@@ -98,17 +98,9 @@ infrastructure triage. See [failure tracking](../../.github/scripts/ci/track_fai
 The accepted tradeoff is that cross-component regressions can be found after merge.
 Target ordinary PR wall time below ten minutes; measure it rather than infer savings
 from removed jobs. Compare warm runs with warm runs and record both wall time and
-runner minutes. The manual [test archive pilot](../../.github/workflows/ci-test-archive.yml) compiles
-one server libtest executable and runs identical verified bytes on native and durable
-PostgreSQL runners. The durable leg also verifies a committed write survives an
-abrupt restart of its disposable PostgreSQL service. Compare its compile/transfer/execute times before adopting it
-on the critical path. Broader workspace artifact caching and larger runners need
-warm-run benchmarks after workload reduction. The pilot compares dependency-only
-and workspace-crate caches with separate revision-scoped keys and identical build
-flags. Run it twice at the same revision, record exact hits/misses and cache sizes,
-and compare gzip speed/size alongside per-directory cleanup timings. Its gzip payload
-is uploaded without a second compression pass. Experiment keys must not become the
-normal CI cache baseline without evidence; account for repository cache pressure.
+runner minutes. Broader workspace artifact caching and larger runners need
+warm-run benchmarks after workload reduction; experiment keys must not become the
+normal CI cache baseline without evidence, accounting for repository cache pressure.
 
 ## Measured Baseline
 
@@ -237,14 +229,6 @@ durable 9.1m to 2-3m.
   as the twenty-minute job expired. Release-card checks never ran. The docs job
   allows thirty minutes for notebook compilation, the site and those final checks;
   successful site output alone is not complete validation.
-- **Benchmark optimization and concurrency separately.** The manual
-  [pilot](../../.github/workflows/ci-test-archive.yml) compares CI binary optimization
-  on a pinned runner image using empty targets followed by dependency-only warm
-  targets. It writes no experiment caches. A separate server trial compiles once
-  and repeats the same library executable at bounded concurrency in both orders,
-  preserving each test's private PostgreSQL database. Global-state integration
-  targets retain their serial policy. Profile choices require compile, archive and
-  execution evidence plus the existing downstream functional assertions.
 - **Rotate the key name when changing producers.** Immutability means a pinned producer
   cannot replace an entry written under the old race; the `-v2` suffixes exist for that
   reason. Bump the suffix again if a key is ever poisoned the same way.

@@ -245,15 +245,6 @@ impl Database {
         Ok(rows)
     }
 
-    pub async fn delete_skill_files(&self, skill_id: Uuid) -> Result<u64> {
-        let result = sqlx::query("DELETE FROM skill_files WHERE skill_id = $1")
-            .bind(skill_id)
-            .execute(&self.pool)
-            .await?;
-
-        Ok(result.rows_affected())
-    }
-
     // ============================================
     // Images
     // ============================================

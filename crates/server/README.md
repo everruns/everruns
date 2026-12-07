@@ -32,48 +32,11 @@ The API will be available at `http://localhost:9301`
 - **API**: http://localhost:9301/api/v1/...
 - **OpenAPI Spec**: http://localhost:9301/api-doc/openapi.json
 
-## Examples
-
-### Run the Example
-
-```bash
-# Make sure the API server is running first
-cargo run --example create_agent
-```
-
-This will:
-1. Create a new agent
-2. Retrieve the agent
-3. List all agents
-
-### Example Output
-
-```
-Creating agent...
-Created agent:
-   ID: agt_01234567890123456789012345
-   Name: My First Agent
-   Status: Active
-   Created at: 2025-12-13T06:30:00Z
-
-Retrieving agent...
-Retrieved agent:
-   ID: agt_01234567890123456789012345
-   Name: My First Agent
-   Description: A helpful AI assistant
-
-Listing all agents...
-Found 1 agent(s):
-   - My First Agent (agt_01234567890123456789012345)
-
-Example completed successfully!
-```
-
 ## Integration Tests
 
 ### Prerequisites
 
-1. Start the API server: `just api`
+1. Start local infrastructure and server (`just start-all`)
 2. Ensure the database is clean (or use a test database)
 
 ### Run Tests

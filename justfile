@@ -135,8 +135,8 @@ test-workflow:
 # Run LLM tests against real APIs (provider API keys required; MODEL_API_KEY covers Meta)
 # Skip providers: SKIP_LLM_INTEGRATION_TESTS_PROVIDERS=gemini just test-llm
 test-llm:
-    cargo test -p everruns-core --test agent_run_basic
-    cargo test -p everruns-core --test agent_run_with_thinking
+    cargo test -p everruns-llm-tests --test agent_run_basic
+    cargo test -p everruns-llm-tests --test agent_run_with_thinking
 
 # Run all formatters and linters (auto-fix)
 fmt:

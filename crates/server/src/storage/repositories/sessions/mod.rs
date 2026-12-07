@@ -756,29 +756,6 @@ impl Database {
         Ok(count)
     }
 
-    /// List child sessions (subagents) for a parent session.
-    pub async fn list_child_sessions(
-        &self,
-        parent_session_id: SessionId,
-    ) -> Result<Vec<SessionRow>> {
-        let rows = sqlx::query_as::<_, SessionRow>(
-            r#"
-            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
-                   total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id,
-                   forked_from_session_id, forked_from_sequence,
-                   blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
-            FROM sessions
-            WHERE parent_session_id = $1 AND deleted_at IS NULL
-            ORDER BY created_at ASC
-            "#,
-        )
-        .bind(parent_session_id)
-        .fetch_all(&self.pool)
-        .await?;
-
-        Ok(rows)
-    }
-
     /// Count sessions grouped by status for an organization.
     pub async fn count_sessions_by_status(&self, org_id: i64) -> Result<Vec<(String, i64)>> {
         let rows: Vec<(String, i64)> = sqlx::query_as(
@@ -1038,39 +1015,6 @@ impl Database {
         Ok(row)
     }
 
-    /// Find a single session matching ALL given tags within an org.
-    /// Used for singleton patterns like global chat (one session per user per org).
-    pub async fn find_session_by_tags(
-        &self,
-        org_id: i64,
-        tags: &[String],
-    ) -> Result<Option<SessionRow>> {
-        let row = sqlx::query_as::<_, SessionRow>(
-            r#"
-            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
-                   total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id,
-                   forked_from_session_id, forked_from_sequence,
-                   blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
-            FROM sessions
-            WHERE org_id = $1 AND tags @> $2 AND deleted_at IS NULL
-            ORDER BY created_at ASC
-            LIMIT 1
-            "#,
-        )
-        .bind(org_id)
-        .bind(tags)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row)
-    }
-
-    /// One page of the sessions carrying ALL `tags`, most recently updated
-    /// first, plus the total that match (A2A `ListTasks`).
-    ///
-    /// Keyset pagination on `(updated_at, id)`: `after` is the last row of
-    /// the previous page. `activities` filters on the derived activity (the
-    /// same `ACTIVITY_SQL` the sessions list uses); empty means any.
     /// Find a native endpoint session matching ALL given tags + owner within an org.
     pub async fn find_channel_session_by_tags_and_owner(
         &self,
@@ -1128,60 +1072,6 @@ impl Database {
         .await?;
 
         Ok(row)
-    }
-
-    /// Find a single session matching ALL given tags + owner within an org.
-    pub async fn find_session_by_tags_and_owner(
-        &self,
-        org_id: i64,
-        owner_principal_id: PrincipalId,
-        tags: &[String],
-    ) -> Result<Option<SessionRow>> {
-        let row = sqlx::query_as::<_, SessionRow>(
-            r#"
-            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
-                   total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id,
-                   forked_from_session_id, forked_from_sequence,
-                   blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
-            FROM sessions
-            WHERE org_id = $1 AND owner_principal_id = $2 AND tags @> $3 AND deleted_at IS NULL
-            ORDER BY created_at ASC
-            LIMIT 1
-            "#,
-        )
-        .bind(org_id)
-        .bind(owner_principal_id)
-        .bind(tags)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row)
-    }
-
-    /// Find active Slack sessions through trusted endpoint or archival ownership.
-    pub async fn find_active_slack_sessions(&self) -> Result<Vec<SessionRow>> {
-        let sql = format!(
-            r#"
-            SELECT {SESSION_COLUMNS}
-            FROM sessions s
-            WHERE s.status = 'active'
-              AND s.deleted_at IS NULL
-              AND (
-                EXISTS (
-                    SELECT 1 FROM agent_channels e JOIN agents a ON a.id = e.agent_id
-                    WHERE e.id = s.channel_id AND e.channel_type = 'slack'
-                        AND a.org_id = s.org_id AND a.id = s.agent_id
-                        AND e.enabled AND e.status = 'live'
-                )
-              )
-            "#,
-        );
-        // Only the static column projection is interpolated; no caller data.
-        let rows = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(sql.as_str()))
-            .fetch_all(&self.pool)
-            .await?;
-
-        Ok(rows)
     }
 
     /// Find timed-out parked turns and expired in-progress resolution leases.

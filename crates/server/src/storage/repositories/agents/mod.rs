@@ -197,29 +197,6 @@ impl Database {
         Ok(row)
     }
 
-    /// How a session's agent talks. Channel delivery reads this per turn so a
-    /// change to the agent applies to the very next message. A session with no
-    /// agent, or an agent that is gone, talks directly.
-    pub async fn get_agent_communication(
-        &self,
-        org_id: i64,
-        id: Option<AgentId>,
-    ) -> Result<everruns_core::conversation::Communication> {
-        let Some(id) = id else {
-            return Ok(Default::default());
-        };
-        let value: Option<String> =
-            sqlx::query_scalar("SELECT communication FROM agents WHERE org_id = $1 AND id = $2")
-                .bind(org_id)
-                .bind(id.uuid())
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(value
-            .as_deref()
-            .and_then(everruns_core::conversation::Communication::from_str_opt)
-            .unwrap_or_default())
-    }
-
     pub async fn get_agent(&self, org_id: i64, id: AgentId) -> Result<Option<AgentRow>> {
         let row = sqlx::query_as::<_, AgentRow>(sql!(
             r#"
@@ -424,17 +401,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
         Ok(())
-    }
-
-    /// Active agents created as part of `owner`, by name.
-    pub async fn list_owned_agents(&self, org_id: i64, owner: AgentId) -> Result<Vec<AgentRow>> {
-        Ok(sqlx::query_as::<_, AgentRow>(
-            "SELECT * FROM agents WHERE org_id = $1 AND owner_agent_id = $2 AND status = 'active' ORDER BY name",
-        )
-        .bind(org_id)
-        .bind(owner.uuid())
-        .fetch_all(&self.pool)
-        .await?)
     }
 
     pub async fn mark_agent_built_in(&self, org_id: i64, id: AgentId) -> Result<()> {
