@@ -1,4 +1,4 @@
-//! Framework Engine placement inside a Cloudflare or celld isolate.
+//! Framework Engine placement inside a Cloudflare Durable Object isolate.
 #![cfg(target_arch = "wasm32")]
 use everruns_contracts::rt::AssertSend;
 use everruns_contracts::runtime_provider::Provider;

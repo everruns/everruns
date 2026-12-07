@@ -15,8 +15,8 @@ Without hosting configuration, `Engine::builder().build()` uses in-memory hostin
 An embedded application needs no database, Durable Object or external hosting service.
 Its sessions live for the lifetime of that process. Durable hosting is an opt-in.
 
-The hosting SPI is experimental. Framework has no dependency on a Cloudflare or
-celld adapter. [Durable Object examples](/framework/durable-objects/) demonstrate
+The hosting SPI is experimental. Framework has no dependency on a Cloudflare
+adapter. [Durable Object examples](/framework/durable-objects/) demonstrate
 how an external implementation can use this boundary; they are source-only
 references, outside the product publish set.
 
@@ -176,9 +176,8 @@ local emulators alone do not establish production platform guarantees.
 
 Framework applications and serve both enter `everruns::Engine`; selecting a host
 does not change their Agent definitions. A DO application is the same Engine and
-Agent compiled to Wasm, with an object host and host-compatible tools. The celld
-example supplies that hosting integration, or a native executor when tools need
-processes and files.
+Agent compiled to Wasm, with an object host and host-compatible tools, or paired
+with a native executor when tools need processes and files.
 
 The full Everruns platform server has its own control plane and PostgreSQL actor
 host. It consumes the same Core actor driver directly, shares the Rust command

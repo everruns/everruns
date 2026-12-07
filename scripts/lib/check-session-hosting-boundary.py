@@ -39,7 +39,7 @@ def visit(directory):
     seen.add(directory)
     manifest = tomllib.loads((directory / "Cargo.toml").read_text())
     name = manifest["package"]["name"]
-    assert name not in {"everruns-durable-object", "everruns-serve-celld"}, (
+    assert name != "everruns-durable-object", (
         f"Framework depends on vendor hosting adapter {name}"
     )
     tables = [manifest, *manifest.get("target", {}).values()]

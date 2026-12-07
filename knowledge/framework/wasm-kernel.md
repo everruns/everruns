@@ -6,7 +6,6 @@ tags:
   - everruns
   - framework
   - wasm
-  - celld
   - experimental
 ---
 
@@ -15,13 +14,12 @@ tags:
 **Status: experimental.** The kernel crates build for
 `wasm32-unknown-unknown` with default features off, and
 `examples/durable-object-agent` runs the ordinary host and shared actor driver
-inside an object. `examples/celld-engine` reuses the same Framework Agent and
-Engine application with celld hosting. These surfaces remain experimental; the build guard
+inside an object. These surfaces remain experimental; the build guard
 (`scripts/lib/check-wasm-portability.sh`) and workerd tests protect their boundaries.
 
 ## Problem
 
-A Durable Object platform (celld, Cloudflare) gives each object a single
+A Durable Object platform (Cloudflare) gives each object a single
 owner, replicated SQLite and durable alarms: a natural home for one agent
 session. A native Engine beside the object and a Wasm Engine inside it both
 write canonical events through the same fenced authority and recover through

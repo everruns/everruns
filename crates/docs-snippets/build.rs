@@ -33,10 +33,6 @@ const SKIPPED_PAGES: &[(&str, &str)] = &[
         "serve-agentcore.md",
         "blocks need everruns-serve-agentcore; not yet doctest-shaped",
     ),
-    (
-        "serve-celld.md",
-        "blocks need everruns-serve-celld; not yet doctest-shaped",
-    ),
 ];
 
 const RUSTDOC_ATTRIBUTES: &[&str] = &["ignore", "no_run", "compile_fail", "should_panic"];

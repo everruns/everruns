@@ -171,9 +171,7 @@ to a bucket that a daemon on another machine can take over (see
 wire API is unauthenticated by default. Configure
 [serve authentication](/framework/serve/#authentication) or place it behind an
 authenticating host before exposing it. See
-[Serve on AgentCore](/framework/serve-agentcore/) for Amazon Bedrock AgentCore;
-the [celld adapter](/framework/serve-celld/) is a separate source-only reference,
-not a published deployment integration.
+[Serve on AgentCore](/framework/serve-agentcore/) for Amazon Bedrock AgentCore.
 
 Keep a plain Framework binary when the agent is embedded in an application
 that already owns its API, authentication, and storage.

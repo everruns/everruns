@@ -39,7 +39,7 @@ layer, never upward.
 |---|---|---|---|
 | Apps and hosts | `everruns-server` | management API, business logic, control-plane records, the control-plane database | no |
 | | `everruns-worker` | the execution process, orchestrated by the server | no |
-| | `everruns-serve` (+ `-macros`, `-build`, `-agentcore`, `-celld`) | serving one app as a service | yes |
+| | `everruns-serve` (+ `-macros`, `-build`, `-agentcore`) | serving one app as a service | yes |
 | | yolop | terminal coding agent, own repository | own repo |
 | Entry crates | `everruns` | the Framework facade; its features pick drivers, integrations, and capabilities, and it owns the default "batteries" wiring | yes |
 | Building blocks | `everruns-core` | engine, host runtime, builtins, MCP, A2A, AG-UI | yes |

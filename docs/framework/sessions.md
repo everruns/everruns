@@ -259,7 +259,7 @@ running session cannot disagree about the conversation.
 | --- | --- | --- | --- |
 | `Engine::new()` | Volatile coherent memory authority | One process | Embedding, tests and short-lived tools |
 | Engine with `SqliteHosting` | Transactional local session authority | The configured disk plus native supervisor | Durable single-node Framework services |
-| Engine with `ObjectHosting` | Per-session object authority | Platform storage and alarms | Native or Wasm execution on Cloudflare/celld |
+| Engine with `ObjectHosting` | Per-session object authority | Platform storage and alarms | Native or Wasm execution on Cloudflare |
 | Legacy `LocalConfig` | Local canonical events and catalog | One trusted application process | Existing local-store integrations |
 | Everruns Platform | PostgreSQL canonical events and actor authority | Distributed server and workers | Horizontal workers and remote clients |
 

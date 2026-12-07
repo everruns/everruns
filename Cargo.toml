@@ -34,7 +34,6 @@ members = [
     "crates/serve-macros",
     "crates/serve-build",
     "crates/serve-agentcore",
-    "crates/serve-celld",
     # Data plane v2 shards (unpublished): the storage engine and its testkit.
     "crates/agentd",
     "crates/agentd-testkit",
@@ -60,7 +59,6 @@ members = [
     "examples/serve/agentcore",
     "examples/serve/agentcore-workspace",
     "examples/serve/bashkit-workspace",
-    "examples/serve/celld",
     "examples/serve/hello",
     "examples/serve/revenue-analyst",
     "examples/serve/voice",
@@ -73,9 +71,8 @@ exclude = [
     "research/infinity_context",
     "research/lua-vs-bash",
     "examples/weekend-concierge-host",
-    # Shared Durable Object application (Cloudflare and celld placements; the
-    # celld-engine example holds no crate). Native-checkable, built for wasm32
-    # with worker-build.
+    # Shared Durable Object application (Cloudflare placement). Native-checkable,
+    # built for wasm32 with worker-build.
     "examples/durable-object-agent",
     "evals/platform-capability",
     "evals/generic",
@@ -276,7 +273,6 @@ everruns = { path = "crates/everruns", version = "0.54.0", default-features = fa
 everruns-macros = { path = "crates/macros", version = "0.54.0" }
 everruns-serve = { path = "crates/serve", version = "0.54.0" }
 everruns-serve-agentcore = { path = "crates/serve-agentcore", version = "0.54.0" }
-everruns-serve-celld = { path = "crates/serve-celld" }
 everruns-durable-object = { path = "crates/durable-object" }
 everruns-serve-build = { path = "crates/serve-build", version = "0.54.0" }
 everruns-serve-macros = { path = "crates/serve-macros", version = "0.54.0" }

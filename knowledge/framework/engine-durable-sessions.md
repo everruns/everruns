@@ -501,64 +501,15 @@ TM-DURABLE-012, remains the baseline. This proposal requires review of the new
 profile/registry boundary and durable callbacks before claiming its mitigations
 are implemented.
 
-## Celld examples and integration are part of the change
+## Celld examples and integration (removed)
 
-Celld and Cloudflare use the same Engine hosting contract and shared agent
-definition. Platform configuration, container provisioning and actual storage/
-alarm guarantees remain platform-specific and are qualified independently.
-Neither platform maintains its own agent execution or recovery implementation.
-
-The celld migration is required for this proposal's completion:
-
-| Existing surface | Required target |
-| --- | --- |
-| [celld-engine](../../examples/celld-engine/README.md) | A thin celld bootstrap of the shared Framework Agent/Engine application, replacing its custom cell step driver and direct Reason/Act orchestration |
-| [Shared DO application](../../examples/durable-object-agent/README.md) | The common Framework application module used by celld and Cloudflare, with platform-specific hosting configuration |
-| [serve-celld integration](../../crates/serve-celld/README.md) | A thin serve hosting adapter selecting the Engine DO profile and optional native executor/container services |
-| [serve/celld application and Worker](../../examples/serve/celld/README.md) | Ordinary serve declarations and the same `/v1` Engine path; replace snapshot plus HTTP-request replay as the session durability mechanism |
-| [Wasm guard](../../scripts/lib/check-wasm-portability.sh) and [recovery CI](../../.github/workflows/durable-object.yml) | Check the public Framework facade and qualify recovery through Engine/Session and serve, rather than accepting a kernel-only build or low-level authority-client proof |
-
-Remove the example-specific step machine once its replacement is qualified.
-Useful kernel assertions can move to focused internal tests; the maintained
-application example must not teach another runtime. Share the Agent module
-between platforms instead of copying agent/tool/provider composition into
-another celld-specific application.
-
-Use one DO authority per Framework session. The existing serve cell name scopes
-an application/container that can contain multiple sessions; it must not remain
-a second session authority around the new Engine profile. Session creation and
-gateway routing need stable tenant/session identities. App-level directories and
-session listings can be separate projections. Test multiple sessions and tenants,
-not just one named demo cell.
-
-Keep native containers when tools need processes or a real filesystem. They run
-the native Engine execution placement against the same DO authority. Container
-restart reconstructs the registered build and resumes claimed work; it does not
-restore an old canonical session log and replay `/v1` requests. Snapshot/restore
-may remain a separately specified workspace persistence or cache mechanism, but
-must not roll back authoritative commands, receipts or execution epochs. Tool
-results referring to files require an explicit durable workspace contract; a
-durable session journal alone does not preserve container files.
-
-The old cell can return a successful session-creation response with
-`x-celld-durable: pending` when it cannot snapshot while busy. The new target
-acknowledges creation only after authoritative binding commits. A busy executor
-must not weaken that acknowledgement or require a later snapshot for correctness.
-
-Replace the current celld E2E scenarios with shared Engine/serve conformance plus
-platform-specific faults: lose the owner node in the replicated fleet, kill the
-native executor independently, retry a lost creation or admission response,
-recover approval/tool waits and completion hooks, and reject late writes from
-the previous epoch. Observe through Engine or `/v1`; make no extra client request
-to trigger recovery. Count committed effects and canonical outcomes, rather than
-assuming an interrupted whole turn or tool batch must replay. Retain the
-qualification limits for the test bucket, alarm scan and deployment topology.
-
-Update the [public celld guide](../../docs/framework/serve-celld.md), example and
-crate READMEs, hosting documentation, manifests and CI together with executable
-migration. Until then they describe their existing weaker semantics; a design
-document does not upgrade those implementations. Do not leave the three current
-paths advertised as interchangeable Framework durability architectures.
+Celld previously shared the Engine hosting contract and
+[Shared DO application](../../examples/durable-object-agent/README.md) with
+Cloudflare via `everruns-serve-celld` and the celld examples. Those
+celld-specific crates, examples, docs, and fleet qualification jobs have since
+been removed; [Wasm guard](../../scripts/lib/check-wasm-portability.sh) and
+[recovery CI](../../.github/workflows/durable-object.yml) continue to qualify
+the Cloudflare Durable Object and workerd surfaces.
 
 ## Alternatives and migration
 
