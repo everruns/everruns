@@ -298,6 +298,10 @@ described under "Live streaming" below. No NATS. Org-wide session lists come fro
 The edge caches a missing session for 30 seconds only after every directory
 member explicitly answers that the session is absent. A timeout, malformed
 reply or unavailable directory returns 503 and is never cached as absence.
+Tenant authorization and directory placement queries use the shard's Raft
+read index and wait for the responding replica to apply it. They do not add
+read-only entries to the log. During a mixed-version rollout, the gateway
+falls back to the old proposal route when a node lacks the query route.
 
 ### Executors
 
