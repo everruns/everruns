@@ -13,6 +13,11 @@
 - [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
   bounds subagent message and idle-outcome reads to shard event pages.
 
+- [Data plane v2 workspaces](execution/data-plane-v2/fs.md) roll back only
+  paths touched by a refused file commit, removing whole-workspace cloning
+  from the shard state lock; [testing](execution/data-plane-v2/testing.md)
+  covers multi-change rollback and accounting.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a scheduled
   ten-minute S3-compatible store-outage proof, with a shorter PR run, and
   saves catch-up and store-only rebuild results.
