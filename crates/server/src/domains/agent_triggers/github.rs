@@ -453,6 +453,7 @@ pub(super) struct GitHubTarget<'a> {
 /// Hand one GitHub event to one trigger: repository scope, context, then the
 /// shared pipeline. A manual fire (`manual`) takes the same path, so it gets
 /// the same filter, message and per pull request session.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn dispatch_to_trigger(
     db: &Arc<StorageBackend>,
     session_service: &SessionService,
