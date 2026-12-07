@@ -2078,9 +2078,11 @@ shard never asks the control plane for them during a turn, and a node refuses
 a message naming an attachment its session does not hold. The Work tab:
 task cancel and a person's message to a task are shard commands with the
 control plane's rules; the work report is computed on the shard from the
-turn's events with the same reducer; a shard leases no resources, so the
-resources list is empty. Not served on v2 yet: task push-notification
-configs (no delivery on the data plane; the test org uses none).
+turn's events with the same reducer; the resources list reads the session's
+registered resources from replicated shard state, including resources
+registered by capabilities and leases. Not served on v2 yet: task
+push-notification configs (no delivery on the data plane; the test org uses
+none).
 
 **11.6 continued: the sandbox panel and schedule spend caps.** Pausing,
 resuming and deleting a v2 session's sandbox is the control plane's, with

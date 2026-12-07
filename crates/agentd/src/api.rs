@@ -61,6 +61,10 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/slots/{slot}/handoff", post(handoff_slot))
         .route("/shard/sessions/{session}", get(session))
         .route(
+            "/shard/sessions/{session}/resources",
+            get(crate::gateway_work::shard_resources),
+        )
+        .route(
             "/shard/sessions/{session}/events",
             get(crate::event_pages::events),
         )

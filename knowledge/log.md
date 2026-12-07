@@ -2,6 +2,9 @@
 
 ## 2026-12-07
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) serves the
+  standalone session resources list from the shard's registered resources.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) transfers Raft
   snapshots through temporary files and moves install parsing and persistence
   off the heartbeat runtime; [testing](execution/data-plane-v2/testing.md)
