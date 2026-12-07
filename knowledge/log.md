@@ -14,6 +14,10 @@
   off the heartbeat runtime; [testing](execution/data-plane-v2/testing.md)
   covers the stream and checksum boundary.
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) route
+  secret resolver calls through DNS-pinned egress and bound their responses
+  and cache; [TM-API-036](security/threat-model.md) records the SSRF boundary.
+
 - [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
   bounds subagent message and idle-outcome reads to shard event pages.
 
