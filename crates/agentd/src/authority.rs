@@ -115,6 +115,14 @@ pub struct Authority {
     pub next_input: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<Holder>,
+    /// Recent claim replies, including an empty reply when the session was
+    /// busy. A lost proposal reply must not hand out another epoch.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub claim_replies: VecDeque<(EventId, Option<Value>)>,
+    /// Recent release replies, including a lost-lease answer. Replaying a
+    /// release must not change a newer holder or finish a turn twice.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub release_replies: VecDeque<(EventId, Option<bool>)>,
     /// The newest epoch handed out.
     #[serde(default)]
     pub fence: u64,
@@ -645,6 +653,34 @@ impl crate::state::SessionState {
 
     /// Take a new epoch for `name` on `node`, if the session owes work and
     /// no unexpired epoch holds it. The reply is Engine's `LeasedActor`.
+    pub fn claim_with_id(
+        &mut self,
+        name: &str,
+        node: NodeId,
+        ttl_ms: i64,
+        now_ms: i64,
+        claim_id: Option<&EventId>,
+    ) -> Option<Value> {
+        if let Some(id) = claim_id
+            && let Some((_, reply)) = self
+                .authority
+                .claim_replies
+                .iter()
+                .find(|(old, _)| old == id)
+        {
+            return reply.clone();
+        }
+        let reply = self.claim(name, node, ttl_ms, now_ms);
+        if let Some(id) = claim_id {
+            self.authority.claim_replies.push_back((*id, reply.clone()));
+            while self.authority.claim_replies.len() > 4 {
+                self.authority.claim_replies.pop_front();
+            }
+        }
+        reply
+    }
+
+    /// Take a new epoch without a retry key (legacy stored commands).
     pub fn claim(&mut self, name: &str, node: NodeId, ttl_ms: i64, now_ms: i64) -> Option<Value> {
         self.adopt_current_build_key();
         let a = &mut self.authority;
@@ -783,6 +819,40 @@ impl crate::state::SessionState {
 
     /// Give `name`'s epoch back. With `hand_off`, mid-turn: the session stays
     /// runnable so the next epoch resumes the open turn at once.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the arguments match the stored Release command and its retry key"
+    )]
+    pub fn release_with_id(
+        &mut self,
+        name: &str,
+        fence: u64,
+        consumed: i64,
+        hand_off: bool,
+        receipts: Vec<(String, Value)>,
+        now_ms: i64,
+        release_id: Option<&EventId>,
+    ) -> (Option<bool>, bool) {
+        if let Some(id) = release_id
+            && let Some((_, reply)) = self
+                .authority
+                .release_replies
+                .iter()
+                .find(|(old, _)| old == id)
+        {
+            return (*reply, false);
+        }
+        let reply = self.release(name, fence, consumed, hand_off, receipts, now_ms);
+        if let Some(id) = release_id {
+            self.authority.release_replies.push_back((*id, reply));
+            while self.authority.release_replies.len() > 4 {
+                self.authority.release_replies.pop_front();
+            }
+        }
+        (reply, true)
+    }
+
+    /// Give an epoch back without a retry key (legacy stored commands).
     pub fn release(
         &mut self,
         name: &str,
@@ -1067,6 +1137,84 @@ mod tests {
             reply["fence"].as_u64().unwrap(),
             reply["attempts"].as_u64().unwrap(),
         )
+    }
+
+    #[test]
+    fn a_retried_claim_returns_its_first_reply_without_another_epoch() {
+        let mut s = owed();
+        let (claim_1, claim_2) = (EventId::new(), EventId::new());
+        let first = s.claim_with_id("exec", 1, TTL, 1, Some(&claim_1)).unwrap();
+        let fence = first["fence"].as_u64().unwrap();
+        assert_eq!(
+            s.claim_with_id("exec", 1, TTL, 2, Some(&claim_1)),
+            Some(first.clone())
+        );
+        assert_eq!(s.authority.fence, fence);
+        assert_eq!(s.authority.attempts, 1);
+
+        s.release("exec", fence, 0, true, Vec::new(), 3).unwrap();
+        assert_eq!(
+            s.claim_with_id("exec", 1, TTL, 4, Some(&claim_1)),
+            Some(first)
+        );
+        assert_eq!(s.authority.fence, fence);
+        let second = s.claim_with_id("exec", 1, TTL, 5, Some(&claim_2)).unwrap();
+        assert_eq!(second["fence"].as_u64(), Some(fence + 1));
+        assert_eq!(s.authority.attempts, 1);
+    }
+
+    #[test]
+    fn a_busy_claim_retry_stays_busy_after_the_lease_expires() {
+        let mut s = owed();
+        let (claim_1, busy, new) = (EventId::new(), EventId::new(), EventId::new());
+        let first = s.claim_with_id("exec", 1, TTL, 1, Some(&claim_1)).unwrap();
+        assert!(s.claim_with_id("other", 2, TTL, 2, Some(&busy)).is_none());
+        assert!(
+            s.claim_with_id("other", 2, TTL, TTL + 2, Some(&busy))
+                .is_none()
+        );
+        assert_eq!(Some(s.authority.fence), first["fence"].as_u64());
+        assert!(
+            s.claim_with_id("other", 2, TTL, TTL + 3, Some(&new))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_retried_release_does_not_release_the_next_epoch() {
+        let mut s = owed();
+        let first = s.claim("first", 1, TTL, 1).unwrap();
+        let old_fence = first["fence"].as_u64().unwrap();
+        let release_id = EventId::new();
+        assert_eq!(
+            s.release_with_id(
+                "first",
+                old_fence,
+                0,
+                true,
+                Vec::new(),
+                2,
+                Some(&release_id)
+            ),
+            (Some(true), true)
+        );
+        let next = s.claim("next", 2, TTL, 3).unwrap();
+        let next_fence = next["fence"].as_u64().unwrap();
+        assert!(next_fence > old_fence);
+        assert_eq!(
+            s.release_with_id(
+                "first",
+                old_fence,
+                999,
+                false,
+                Vec::new(),
+                4,
+                Some(&release_id)
+            ),
+            (Some(true), false)
+        );
+        assert_eq!(s.authority.holder.as_ref().unwrap().fence, next_fence);
+        assert_eq!(s.authority.consumed, 0);
     }
 
     /// A dream's metadata-only events append with no epoch, beside a turn

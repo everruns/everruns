@@ -8,10 +8,11 @@
 //!   control plane, leaked every sandbox a session left running. The
 //!   control plane now skips mirrored leases (`swept_by = data_plane`) and
 //!   keeps sweeping v1's.
-//! - Executors sweep, from the sessions they mirror: they hold what the
-//!   provider calls need (the org's credentials and sandbox keys). A lease
-//!   is claimed through its session's shard first, a compare-and-set on its
-//!   state, so of several executors one cleans it; a claim older than
+//! - Executors ask each shard leader for its oldest due leases, including
+//!   sessions absent from their mirrors after eviction or restart. They hold
+//!   what the provider calls need (the org's credentials and sandbox keys).
+//!   A lease is claimed through its session's shard first, a compare-and-set
+//!   on its state, so of several executors one cleans it; a claim older than
 //!   [`STALE_AFTER`] whose sweep never reported is due again.
 //! - The release itself is the worker's (`everruns_capabilities::
 //!   leased_cleanup`), so both planes stop a provider resource the same way.
@@ -23,6 +24,7 @@ use everruns_contracts::runtime::LeasedResource;
 use everruns_contracts::typed_id::SessionId;
 
 use crate::hosting::RaftHosting;
+use crate::state::ShardState;
 
 /// How often an executor looks for due leases.
 pub const EVERY: Duration = Duration::from_secs(60);
@@ -32,6 +34,32 @@ pub const BATCH: usize = 25;
 pub const STALE_AFTER: u32 = 5 * 60;
 /// How long a failed release waits before it is tried again.
 pub const RETRY_AFTER: u32 = 60;
+
+/// The oldest due leases in authoritative shard state. Keep only one batch
+/// while scanning so a shard with many sessions never builds a large reply.
+pub(crate) fn due(
+    state: &ShardState,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Vec<(SessionId, LeasedResource)> {
+    let mut out: Vec<(SessionId, LeasedResource)> = Vec::with_capacity(BATCH);
+    for (session, value) in &state.sessions {
+        for lease in value.platform.records.due_leases(now, STALE_AFTER) {
+            let candidate = (*session, lease.clone());
+            if out.len() < BATCH {
+                out.push(candidate);
+            } else if let Some((latest, _)) = out
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, (_, lease))| lease.lease_expires_at)
+                && lease.lease_expires_at < out[latest].1.lease_expires_at
+            {
+                out[latest] = candidate;
+            }
+        }
+    }
+    out.sort_by_key(|(_, lease)| lease.lease_expires_at);
+    out
+}
 
 /// What one pass did.
 #[derive(Debug, Default, PartialEq, Eq)]

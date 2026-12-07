@@ -8,6 +8,9 @@ description = "The `everruns` command-line contract: one grammar, shared by the 
 documentation = "https://docs.rs/everruns-cli-contract"
 readme = "README.md"
 
+[features]
+terminal-ui = ["dep:console", "dep:dialoguer", "dep:indicatif"]
+
 [dependencies]
 # The contract is a clap grammar, so it is expressed in clap rather than
 # described alongside it. `string` because a contract assembled from data owns
@@ -17,6 +20,9 @@ readme = "README.md"
 clap = { workspace = true, features = ["string", "color"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+console = { workspace = true, optional = true }
+dialoguer = { workspace = true, optional = true }
+indicatif = { workspace = true, optional = true }
 
 [lints]
 workspace = true

@@ -935,6 +935,7 @@ impl Gateway {
 #[path = "gateway_routes.rs"]
 mod routes;
 pub use routes::router;
+pub(crate) use routes::router_without_install;
 
 /// How a control plane session joins its shard, beyond its agent.
 #[derive(Debug, Clone, Default)]

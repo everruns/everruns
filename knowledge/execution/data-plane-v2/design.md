@@ -1460,6 +1460,9 @@ grants or feed, and nothing changes for it. What it covers:
   `/.well-known/jwks.json`. With `AGENTD_JWKS_URL` set, a gateway requires
   them: `sessions:write` creates and drives the org's own sessions, another
   org's session answers as missing, and everything else needs `admin`.
+  A standalone HA install authenticates clients at its install gateway; its
+  shard nodes require the fleet link token and data-plane id but need no
+  control-plane JWKS. Externally hosted nodes require all three at startup.
 - **Org admin and the link.** Enable, suspend and resume, export, delete
   and command status are served behind the link's bearer token. A
   suspended org starts no new turns. The operator CLI `everruns-dataplane`
@@ -2122,6 +2125,11 @@ what its latest run's model calls cost is added as their events commit,
 from the same cost the allowance settles, and the schedule stops with
 `budget_exhausted` when the cap is reached (`crates/agentd/src/platform.rs`).
 
+Standalone `serve` shares one gateway among its shard node, executor, and
+public API, so topology and load polling run once per process. The node's
+internal listener uses the shared gateway for routing but omits install push
+routes; those remain on the authenticated public listener.
+
 **11.6b: which capabilities a shard runs (2026-11-17).** A test names every
 capability in the hosted catalog (`docs/api/capability-catalog.json`) on
 an agent, builds it on the shard's host and runs a turn on a fleet
@@ -2380,6 +2388,12 @@ never leased the provider sandboxes it started, so none would have been
 reaped. A shard with no control plane has neither, as on a Framework host.
 Phase C must move the lease sweeper off the v1 worker before workers
 retire.
+The current shard lease records are authoritative for cleanup: each executor
+asks shard leaders for a bounded batch of their oldest due leases once a
+minute, including sessions evicted from that executor's mirror. The executor
+claims each candidate through Raft before calling the provider, so concurrent
+executors cannot both release it. A restarted executor can discover leases it
+never mirrored.
 
 **Parity, Phase B: dreaming (step 10, 2026-11-19).** Before this a shard
 kept dreaming's state (turn counters, the dream job, the daily budget a

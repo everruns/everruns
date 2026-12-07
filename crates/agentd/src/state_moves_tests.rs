@@ -90,6 +90,7 @@ fn a_move_installs_prepared_commits_in_the_directory_then_runs() {
         node: 1,
         ttl_ms: 1000,
         now_ms: 0,
+        claim_id: None,
     };
     assert!(matches!(apply(&mut b, claim), Response::Frozen));
 

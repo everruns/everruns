@@ -27,6 +27,11 @@ use (`--topology`, or `AGENTD_TOPOLOGY`), adds the shards registered since, and 
 `--json` prints the same as JSON. The answers come from `GET /shard/inspect` and
 `GET /shard/sessions/{id}/inspect` on the nodes (`inspect.rs`).
 
+`agentd k8s` and the main `everruns` CLI use the terminal UI module of
+`everruns-cli-contract`. That module is optional so server-side consumers of
+the command grammar do not pull in terminal dependencies. The binaries no
+longer include one another's source by filesystem path.
+
 ## SLO gauges
 
 Each node reports one-minute p99s as gauges next to its histograms, so a scraper that keeps

@@ -6,6 +6,30 @@ use crate::state::{Left, SessionState, ShardState};
 use tower::ServiceExt;
 
 #[tokio::test]
+async fn internal_gateway_does_not_expose_install_routes() {
+    let (gateway, _dir) = gateway(Arc::new(Mutex::new(ShardState::default()))).await;
+    gateway.set_install(crate::install::Install::new(
+        crate::install::INSTALL,
+        None,
+        everruns_contracts::dataplane_seal::random_key(),
+        None,
+        crate::install_auth::Auth::default(),
+    ));
+    let request = axum::http::Request::builder()
+        .uri("/v1/agents")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    assert_eq!(
+        router_without_install(gateway)
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn install_key_passes_even_when_org_jwks_is_configured() {
     let (gateway, _dir) = gateway(Arc::new(Mutex::new(ShardState::default()))).await;
     gateway.require_org_tokens(Arc::new(crate::org_token::OrgTokens::new(

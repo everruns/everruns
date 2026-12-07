@@ -15,7 +15,7 @@ mod events;
 mod output;
 #[cfg(test)]
 mod reference;
-mod ui;
+use everruns_cli_contract::ui;
 mod user_dirs;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
