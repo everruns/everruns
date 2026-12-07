@@ -46,6 +46,9 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+#[cfg(feature = "terminal-ui")]
+pub mod ui;
+
 use clap::builder::{BoolishValueParser, PossibleValuesParser};
 use clap::{Arg, ArgAction, ColorChoice, Command};
 use serde::{Deserialize, Serialize};

@@ -25,6 +25,7 @@ libc.workspace = true
 everruns = { workspace = true, features = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs", "mcp", "sql-database", "utility-llm"] }
 everruns-core = { workspace = true, features = ["host", "direct-egress", "session-token"] }
 everruns-contracts = { workspace = true, features = ["dataplane-seal", "http-body"] }
+everruns-cli-contract = { workspace = true, features = ["terminal-ui"] }
 # Managed sandboxes (step 11.3): the `session_sandbox` capability and the
 # same providers as the worker, so an agent's sandbox runs the same way on an
 # executor. The hosted catalog (step 11.6b): the capabilities the v1 worker
@@ -52,8 +53,7 @@ crc32fast = "1.4"
 anyhow.workspace = true
 async-trait.workspace = true
 clap.workspace = true
-# `agentd k8s up`'s questions, spinners and marks, shared with `everruns k8s
-# up` through crates/cli/src/ui.rs (k8s.rs).
+# `agentd k8s up` also uses dialoguer directly for questions.
 dialoguer.workspace = true
 console.workspace = true
 indicatif.workspace = true
