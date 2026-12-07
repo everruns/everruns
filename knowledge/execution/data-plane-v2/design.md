@@ -2122,6 +2122,11 @@ what its latest run's model calls cost is added as their events commit,
 from the same cost the allowance settles, and the schedule stops with
 `budget_exhausted` when the cap is reached (`crates/agentd/src/platform.rs`).
 
+Standalone `serve` shares one gateway among its shard node, executor, and
+public API, so topology and load polling run once per process. The node's
+internal listener uses the shared gateway for routing but omits install push
+routes; those remain on the authenticated public listener.
+
 **11.6b: which capabilities a shard runs (2026-11-17).** A test names every
 capability in the hosted catalog (`docs/api/capability-catalog.json`) on
 an agent, builds it on the shard's host and runs a turn on a fleet

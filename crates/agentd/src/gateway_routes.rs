@@ -3,14 +3,25 @@
 use super::*;
 
 pub fn router(gateway: Arc<Gateway>) -> Router {
+    router_with_install(gateway, true)
+}
+
+/// Internal node listeners share a gateway with standalone serve but must
+/// not expose the install push API on the fleet-token listener.
+pub(crate) fn router_without_install(gateway: Arc<Gateway>) -> Router {
+    router_with_install(gateway, false)
+}
+
+fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
     // Decision: the push API and the cross-shard session list exist only
     // where an install runs; the hosted edge lists sessions on the control
     // plane, per org.
-    let sessions = match gateway.install() {
+    let installed = include_install.then(|| gateway.install()).flatten();
+    let sessions = match installed.as_ref() {
         Some(_) => post(create).get(crate::install::list_sessions),
         None => post(create),
     };
-    let install = match gateway.install() {
+    let install = match installed {
         Some(install) => match install.store.clone() {
             Some(store) => crate::install::routes().merge(crate::install_stream::routes(store)),
             None => crate::install::routes(),

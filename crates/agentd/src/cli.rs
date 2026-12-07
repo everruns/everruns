@@ -976,6 +976,21 @@ pub async fn serve_node_with(
     join: bool,
     extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
 ) -> anyhow::Result<()> {
+    let gateway = Gateway::new(topology);
+    serve_node_with_gateway(cfg, host, listener, join, gateway, extra).await
+}
+
+/// Node listener with the gateway owned by a standalone install. Its route
+/// table deliberately excludes install push routes, even when the shared
+/// gateway is already configured for the public listener.
+pub(crate) async fn serve_node_with_gateway(
+    cfg: NodeConfig,
+    host: Arc<dyn Host>,
+    listener: tokio::net::TcpListener,
+    join: bool,
+    gateway: Arc<Gateway>,
+    extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
+) -> anyhow::Result<()> {
     let shard = cfg.shard;
     let id = cfg.node_id;
     let listen = listener.local_addr()?;
@@ -985,7 +1000,6 @@ pub async fn serve_node_with(
     )?;
     let node = Node::start(cfg, host).await?;
     let shard_token = node.shard_http.token();
-    let gateway = Gateway::new(topology);
     if let Some(cp) = &node.cfg.control_plane {
         if let Some(key) = &cp.dp_key {
             gateway.set_dp_key(Some(key.0));
@@ -1021,7 +1035,7 @@ pub async fn serve_node_with(
         .merge(crate::api_files::router(node.clone()))
         .merge(crate::sqldb::router(node.clone()))
         .merge(crate::gateway_dp::shard_router(node.clone()))
-        .merge(crate::gateway::router(gateway.clone()))
+        .merge(crate::gateway::router_without_install(gateway.clone()))
         .merge(extra(gateway))
         .layer(axum::middleware::from_fn_with_state(
             node.clone(),
