@@ -19,6 +19,7 @@ mod workspace_sync;
 mod workspace_sync_tests;
 pub use checkpoint::checkpoint_session_sandbox;
 use checkpoint::reconcile_session_sandbox_checkpoint;
+pub use sandbox_recovery::{REPLACEMENT_NOTICE, take_replacement_notice};
 pub use workspace_sync::{SandboxWorkspaceSync, SandboxWorkspaceSyncExt};
 
 use chrono::Utc;

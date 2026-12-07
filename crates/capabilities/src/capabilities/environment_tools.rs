@@ -17,7 +17,7 @@ use super::session_sandbox::{
 use crate::session_sandbox::{
     SessionSandboxConfig, SessionSandboxExecRequest, SessionSandboxExecResponse,
     SessionSandboxInstance, SessionSandboxReadFileResponse, checkpoint_session_sandbox,
-    ensure_session_sandbox_running, session_sandbox_tool_hints,
+    ensure_session_sandbox_running, session_sandbox_tool_hints, take_replacement_notice,
 };
 
 const DEFAULT_SEARCH_LIMIT: usize = 200;
@@ -162,6 +162,15 @@ pub(super) async fn exec(
         .map(|raw| canonicalize_workspace_output(&raw, &provider_root));
     if checkpoint {
         checkpoint_session_sandbox(context, provider.as_ref(), config, &mut state).await?;
+        // Only a command the agent reads in full (`bash`) carries the notice
+        // of a replaced sandbox; the parsed helpers (glob, grep, listing)
+        // would drop it, so it waits for the next command.
+        if let Some(notice) = take_replacement_notice(context, &mut state).await {
+            response.hint = Some(match response.hint.take() {
+                Some(hint) => format!("{notice}\n\n{hint}"),
+                None => notice.to_string(),
+            });
+        }
     }
     Ok(response)
 }

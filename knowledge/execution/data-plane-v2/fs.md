@@ -86,6 +86,10 @@ Only the root pointer and the delta need consistency, and both live in the shard
 
 ### Sandboxes (Daytona, E2B, Modal, boxd)
 
+**Superseded 2026-12-07 for sync mode** (owner decision, "session files and disposable machines"): nothing is copied back from a sandbox after a call. The session's files are pushed one way before a call; the sandbox's disk is disposable and is the truth for what the agent makes in it; the agent saves a file with `keep_file` (one file, up to 32 MiB, under a process-wide byte budget). A lost sandbox is replaced with the session's files and the agent's next command is told the rest is gone. Why: the per-call scan and bulk read ran both live executors out of memory on 2026-12-07, and a restore from the synced subset misled agents. Mount mode (below) is the planned way to make `/workspace` itself durable where FUSE works. Code: `crates/agentd/src/sandbox.rs`, `crates/capabilities/src/capabilities/environment_keep_tool.rs`.
+
+The original design, kept for the mount mode:
+
 A small binary, `everruns-fs`, runs inside the sandbox and owns `/workspace`. It works in one of two modes:
 
 - **Mount mode** (FUSE, where the provider allows it):

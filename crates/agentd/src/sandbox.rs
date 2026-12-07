@@ -10,16 +10,20 @@
 //!   session's org, and never for a credential the session's pinned
 //!   capability does not name (members cannot send a definition naming one:
 //!   `gateway.rs`).
-//! - The session's workspace in the shard stays the source of truth (`fs.md`
-//!   "sync mode"): before a sandbox call the sandbox catches up with the
-//!   workspace, after a mutating call the workspace takes what the sandbox
-//!   changed ([`ShardSandboxSync`]). A lost sandbox restores from the
-//!   workspace, so there are no provider checkpoints.
+//! - The session's files in the shard are pushed one way into the sandbox
+//!   before a sandbox call ([`ShardSandboxSync`]): what the workspace
+//!   changed goes in, nothing comes back. The sandbox's disk is disposable
+//!   and is the truth for what the agent makes in it; the agent keeps a file
+//!   with `keep_file`. A lost sandbox is replaced, gets the session's files
+//!   again, and the agent is told the rest is gone. No provider checkpoints.
 //!
-//! Decision: sync mode first, mount mode later (step 11 plan, decision 3A).
-//! Sync costs one `exec` round trip after a mutating call and nothing before
-//! a call when neither side changed; a mount would cost a round trip per
-//! file access inside the sandbox.
+//! Decision (owner, 2026-12-07, "session files and disposable machines"):
+//! no automatic copy back. The pull after every mutating call (read every
+//! changed file, 16 at a time, up to 16 MiB each, several copies) ran both
+//! live executors out of memory on 2026-12-07, and a restore from the
+//! synced subset misled agents about what survived. Every byte this module
+//! holds is now bounded by a hard number: one file at a time per push, and
+//! [`PUSH_BYTES_IN_FLIGHT`] across the process.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock, Weak};
@@ -38,52 +42,34 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::host::HostBackends;
 use everruns_core::tool_context::ToolContext;
 use everruns_core::tools::ToolExecutionResult;
-use futures::StreamExt;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use sha2::Digest;
 
-use crate::files::{Change, Content, Entry};
+use crate::files::Entry;
 use crate::hosting::files::ShardFiles;
 use crate::providers::OrgMaterial;
 
-/// Where a sandbox's record of its last sync lives, in its state's
-/// metadata: the workspace version and the sandbox time it matched.
+/// Where a sandbox's record of its last push lives, in its state's
+/// metadata: the workspace version the sandbox has.
 const RECORD: &str = "everruns_fs";
-/// Directories neither side copies: tool caches and checkouts that belong
-/// to the sandbox. Their files never reach the workspace, and the
-/// workspace's never go into them.
+/// Directories the push leaves alone: tool caches and checkouts that belong
+/// to the sandbox.
 const SKIPPED: &[&str] = &[".git", "node_modules", "target", ".venv", "__pycache__"];
-/// Files larger than this stay in the sandbox.
-const FILE_MAX: u64 = 16 * 1024 * 1024;
-/// Sandbox files read (and staged) at once when a call changed many.
-const READ_CONCURRENCY: usize = 16;
-/// Most changes one workspace commit carries.
-const COMMIT_CHANGES: usize = 256;
-/// Most bytes (inline contents and paths) one workspace commit carries. A
-/// commit is one Raft entry: kept well under what a shard takes in one
-/// request ([`crate::exec_api::PROPOSE_MAX`]).
-const COMMIT_BYTES: usize = 1024 * 1024;
-/// Changed files a scan lists inline; past this, the whole listing is read.
-const CHANGED_MAX: usize = 500;
-/// The scan's full listing of the workspace at `root`, inside the sandbox
-/// (one per workspace, so sandboxes sharing a machine keep their own).
-fn listing_path(root: &str) -> String {
-    let digest = hex::encode(sha2::Sha256::digest(root.as_bytes()));
-    format!("/tmp/.everruns-fs-{}", &digest[..16])
-}
+/// File bytes all pushes in this process hold at once. The rest wait.
+const PUSH_BYTES_IN_FLIGHT: u64 = 64 * 1024 * 1024;
+/// Permit granularity of [`PUSH_BYTES_IN_FLIGHT`]: one permit per KiB.
+const PERMIT_BYTES: u64 = 1024;
 /// How long an opened provider key is kept.
 const KEEP: Duration = Duration::from_secs(30);
 /// Sessions whose last sync this process remembers.
 const MARKS_MAX: usize = 50_000;
 
-/// What this process last saw a session's sandbox hold.
+/// What this process last pushed into a session's sandbox.
 #[derive(Clone)]
 struct Mark {
     sandbox: String,
     version: u64,
-    at: String,
-    /// The sandbox's synced files (session paths).
+    /// The session files the push left in the sandbox (session paths).
     paths: Arc<BTreeSet<String>>,
 }
 
@@ -93,11 +79,13 @@ pub struct OrgSandboxes {
     keys: Mutex<lru::LruCache<String, (Instant, Option<String>)>>,
     marks: Mutex<HashMap<SessionId, Mark>>,
     locks: Mutex<HashMap<SessionId, Weak<tokio::sync::Mutex<()>>>>,
-    /// Time a sync took, by `direction` (`push`, `pull`) and `kind`
-    /// (`skip`, `unchanged`, `warm`, `cold`, `fresh`).
+    /// Time a push took, by `direction` (`push`) and `kind` (`skip`,
+    /// `warm`, `cold`, `fresh`).
     pub sync: crate::prom::Histograms,
-    /// Files a sync copied, by `direction` and `op` (`write`, `delete`).
+    /// Files a push copied, by `direction` and `op` (`write`, `delete`).
     pub files: crate::prom::Counters,
+    /// File bytes pushes may hold at once ([`PUSH_BYTES_IN_FLIGHT`]).
+    transfer: tokio::sync::Semaphore,
     /// Sandboxes found orphaned before a create, and removed.
     pub orphans: crate::prom::Counters,
 }
@@ -114,6 +102,7 @@ impl Default for OrgSandboxes {
             sync: Default::default(),
             files: Default::default(),
             orphans: Default::default(),
+            transfer: tokio::sync::Semaphore::new((PUSH_BYTES_IN_FLIGHT / PERMIT_BYTES) as usize),
         }
     }
 }
@@ -235,7 +224,8 @@ impl OrgSandboxes {
 
     fn remember(&self, session: SessionId, mark: Mark) {
         let mut marks = self.marks.lock();
-        // A forgotten mark costs one listing on the session's next call.
+        // A forgotten mark costs a cold push (what changed since the
+        // record) on the session's next call.
         if marks.len() >= MARKS_MAX && !marks.contains_key(&session) {
             marks.clear();
         }
@@ -246,9 +236,7 @@ impl OrgSandboxes {
     fn warm(&self, session: SessionId, state: &SessionSandboxState) -> Option<Mark> {
         let record = Record::of(state)?;
         self.marks.lock().get(&session).cloned().filter(|mark| {
-            mark.sandbox == state.instance.external_id
-                && mark.version == record.version
-                && mark.at == record.at
+            mark.sandbox == state.instance.external_id && mark.version == record.version
         })
     }
 }
@@ -321,19 +309,17 @@ impl everruns_core::UserConnectionResolver for SandboxKeys {
     }
 }
 
-/// A sandbox's last sync, as its state records it.
+/// A sandbox's last push, as its state records it: the workspace version
+/// the sandbox has.
 #[derive(Debug, Clone, PartialEq)]
 struct Record {
     version: u64,
-    at: String,
 }
 
 impl Record {
     fn of(state: &SessionSandboxState) -> Option<Self> {
-        let record = &state.instance.metadata[RECORD];
         Some(Self {
-            version: record["version"].as_u64()?,
-            at: record["at"].as_str()?.to_owned(),
+            version: state.instance.metadata[RECORD]["version"].as_u64()?,
         })
     }
 
@@ -345,13 +331,13 @@ impl Record {
         if !state.instance.metadata.is_object() {
             state.instance.metadata = json!({});
         }
-        state.instance.metadata[RECORD] = json!({ "version": self.version, "at": self.at });
+        state.instance.metadata[RECORD] = json!({ "version": self.version });
         state.updated_at = chrono::Utc::now().to_rfc3339();
         save_session_sandbox_state(context, state).await
     }
 }
 
-/// Whether `path` (a session path) is one neither side copies.
+/// Whether `path` (a session path) is one the push leaves alone.
 fn skipped(path: &str) -> bool {
     path.split('/').any(|part| SKIPPED.contains(&part))
 }
@@ -375,121 +361,13 @@ fn root(state: &SessionSandboxState) -> String {
         .to_owned()
 }
 
-/// The digest a scan prints for a set of session paths: SHA-256 of the
-/// sorted paths relative to the workspace, one per line.
-fn digest<'a>(paths: impl IntoIterator<Item = &'a String>) -> String {
-    let mut hasher = sha2::Sha256::new();
-    for path in paths {
-        hasher.update(path.trim_start_matches('/').as_bytes());
-        hasher.update(b"\n");
-    }
-    hex::encode(hasher.finalize())
-}
-
-/// One file of a scan.
-#[derive(Debug, Clone, PartialEq)]
-struct Scanned {
-    size: u64,
-    changed_at: String,
-}
-
-/// What one scan of the sandbox found.
-#[derive(Debug, Default)]
-struct Scan {
-    /// The sandbox's time when the scan started.
-    now: String,
-    /// Whether the workspace directory exists in the sandbox.
-    present: bool,
-    /// Digest and count of every file's path.
-    digest: String,
-    count: usize,
-    /// Files changed since the scan's `since`, unless there were too many.
-    changed: Option<BTreeMap<String, Scanned>>,
-}
-
-/// The scan script: prints the sandbox's time, a digest of every file's
-/// path, and the files whose status changed after `since`. The full
-/// listing stays at [`listing_path`].
-fn scan_script(root: &str, since: &str) -> String {
-    let prune = SKIPPED
-        .iter()
-        .map(|name| format!("-name {}", shell_quote(name)))
-        .collect::<Vec<_>>()
-        .join(" -o ");
-    format!(
-        r#"now=$(date +%s.%N)
-echo "now $now"
-cd {root} 2>/dev/null || {{ echo missing; exit 0; }}
-find . -mindepth 1 \( {prune} \) -prune -o -type f -printf '%P\t%s\t%C@\n' 2>/dev/null | LC_ALL=C sort > {listing}
-echo "paths $(cut -f1 {listing} | sha256sum | cut -d' ' -f1) $(wc -l < {listing})"
-awk -F'\t' -v t={since} '$3 > t' {listing} | head -n {limit}
-"#,
-        root = shell_quote(root),
-        listing = shell_quote(&listing_path(root)),
-        since = shell_quote(since),
-        limit = CHANGED_MAX + 1,
-    )
-}
-
-/// `path\tsize\tctime` lines.
-fn parse_listing(text: &str) -> BTreeMap<String, Scanned> {
-    text.lines()
-        .filter_map(|line| {
-            let mut parts = line.split('\t');
-            let (path, size, changed_at) = (parts.next()?, parts.next()?, parts.next()?);
-            if parts.next().is_some() || path.is_empty() {
-                return None;
-            }
-            Some((
-                format!("/{path}"),
-                Scanned {
-                    size: size.parse().ok()?,
-                    changed_at: changed_at.to_owned(),
-                },
-            ))
-        })
-        .collect()
-}
-
-fn parse_scan(stdout: &str) -> std::result::Result<Scan, ToolExecutionResult> {
-    let mut lines = stdout.lines();
-    let now = lines
-        .next()
-        .and_then(|line| line.strip_prefix("now "))
-        .ok_or_else(|| tool_error("the sandbox did not report its time"))?
-        .to_owned();
-    let mut scan = Scan {
-        now,
-        ..Scan::default()
-    };
-    let Some(paths) = lines.next() else {
-        return Err(tool_error("the sandbox scan stopped early"));
-    };
-    if paths == "missing" {
-        scan.changed = Some(BTreeMap::new());
-        return Ok(scan);
-    }
-    let mut fields = paths.split(' ');
-    let (Some("paths"), Some(digest), Some(count)) = (fields.next(), fields.next(), fields.next())
-    else {
-        return Err(tool_error("the sandbox scan stopped early"));
-    };
-    scan.present = true;
-    scan.digest = digest.to_owned();
-    scan.count = count.trim().parse().map_err(tool_error)?;
-    let rest = lines.collect::<Vec<_>>().join("\n");
-    let changed = parse_listing(&rest);
-    scan.changed = (changed.len() <= CHANGED_MAX).then_some(changed);
-    Ok(scan)
-}
-
-/// Keeps a session's sandbox and its workspace in the shard together.
+/// Pushes a session's files into its sandbox.
 struct ShardSandboxSync {
     sandboxes: Arc<OrgSandboxes>,
     files: ShardFiles,
 }
 
-/// A sandbox call, for one sync.
+/// A sandbox call, for one push.
 struct Call<'a> {
     context: &'a ToolContext,
     provider: &'a dyn SessionSandboxProvider,
@@ -526,50 +404,30 @@ impl Call<'_> {
         Ok(response.stdout)
     }
 
-    async fn scan(
-        &self,
-        state: &SessionSandboxState,
-        since: &str,
-    ) -> std::result::Result<Scan, ToolExecutionResult> {
-        let stdout = self.exec(state, scan_script(&root(state), since)).await?;
-        parse_scan(&stdout)
-    }
-
-    /// Every file of the last scan.
-    async fn listing(
-        &self,
-        state: &SessionSandboxState,
-    ) -> std::result::Result<BTreeMap<String, Scanned>, ToolExecutionResult> {
-        let file = self
-            .provider
-            .read_file(
-                self.context,
-                self.config,
-                &state.instance,
-                &listing_path(&root(state)),
-            )
-            .await?;
-        let bytes = everruns_core::SessionFile::decode_content(&file.content, &file.encoding)
-            .map_err(tool_error)?;
-        Ok(parse_listing(&String::from_utf8_lossy(&bytes)))
-    }
-
-    /// Write the workspace's files at `paths` into the sandbox, remove
-    /// `deletes` and create `dirs`; the sandbox's time after.
+    /// Write the workspace's files the plan names into the sandbox, remove
+    /// its deletes and create its directories. One file at a time, each holding
+    /// permits for its size from the executor-wide budget
+    /// ([`PUSH_BYTES_IN_FLIGHT`]): however many sessions push at once, the
+    /// file bytes held stay under it.
     async fn write(
         &self,
         state: &SessionSandboxState,
+        sandboxes: &OrgSandboxes,
         files: &ShardFiles,
         entries: &BTreeMap<String, Entry>,
-        writes: &[String],
-        deletes: &[String],
-        dirs: &[String],
-    ) -> std::result::Result<String, ToolExecutionResult> {
+        plan: &Plan,
+    ) -> std::result::Result<(), ToolExecutionResult> {
         let root = root(state);
+        let (writes, deletes, dirs) = (&plan.writes, &plan.deletes, &plan.dirs);
         for path in writes {
             let Some(entry) = entries.get(path) else {
                 continue;
             };
+            let _permit = sandboxes
+                .transfer
+                .acquire_many(push_permits(entry.size))
+                .await
+                .map_err(tool_error)?;
             let content = files
                 .content(entry)
                 .await
@@ -577,6 +435,7 @@ impl Call<'_> {
                 .unwrap_or_default();
             let bytes = everruns_core::SessionFile::decode_content(&content, &entry.encoding)
                 .map_err(tool_error)?;
+            drop(content);
             self.provider
                 .write_file(
                     self.context,
@@ -587,10 +446,13 @@ impl Call<'_> {
                 )
                 .await?;
         }
+        if deletes.is_empty() && dirs.is_empty() {
+            return Ok(());
+        }
         let mut script = String::new();
         for path in deletes {
             script.push_str(&format!(
-                "rm -rf -- {}\n",
+                "rm -f -- {}\n",
                 shell_quote(&format!("{root}{path}"))
             ));
         }
@@ -600,13 +462,20 @@ impl Call<'_> {
                 shell_quote(&format!("{root}{path}"))
             ));
         }
-        script.push_str("date +%s.%N\n");
-        let stdout = self.exec(state, script).await?;
-        Ok(stdout.lines().last().unwrap_or_default().trim().to_owned())
+        self.exec(state, script).await?;
+        Ok(())
     }
 }
 
-/// The workspace's files (not directories) the sandbox mirrors.
+/// Permits a file of `size` bytes holds while it is pushed: one per KiB,
+/// never more than the whole budget (so a file larger than it still goes,
+/// alone).
+fn push_permits(size: u64) -> u32 {
+    let budget = PUSH_BYTES_IN_FLIGHT / PERMIT_BYTES;
+    size.div_ceil(PERMIT_BYTES).clamp(1, budget) as u32
+}
+
+/// The workspace's files (not directories) the push writes.
 fn synced_files(entries: &BTreeMap<String, Entry>) -> BTreeSet<String> {
     entries
         .iter()
@@ -615,56 +484,91 @@ fn synced_files(entries: &BTreeMap<String, Entry>) -> BTreeSet<String> {
         .collect()
 }
 
-fn change_path(change: &Change) -> &str {
-    match change {
-        Change::Put { path, .. } | Change::Delete { path, .. } => path,
-        _ => "",
-    }
+/// What one push does.
+#[derive(Debug, PartialEq)]
+struct Plan {
+    kind: &'static str,
+    writes: Vec<String>,
+    deletes: Vec<String>,
+    dirs: Vec<String>,
+    /// The session files the sandbox holds after it.
+    paths: BTreeSet<String>,
 }
 
-/// About what `change` adds to a commit's body.
-fn change_bytes(change: &Change) -> usize {
-    let content = match change {
-        Change::Put {
-            content: Content::Inline { data },
-            ..
-        } => data.len(),
-        _ => 0,
+/// One push of the workspace at `version` into a sandbox: `fresh` (just
+/// created, holds nothing), `warm` (this process pushed it last, at
+/// `mark`), or cold (`record`: the version its state says it has, if any).
+///
+/// Never deletes a file the sandbox made: deletes only ever name files an
+/// earlier push in this process wrote and the workspace has since removed.
+fn plan(
+    version: u64,
+    entries: &BTreeMap<String, Entry>,
+    fresh: bool,
+    mark: Option<&Mark>,
+    record: Option<&Record>,
+) -> Option<Plan> {
+    let wanted = synced_files(entries);
+    let dirs_after = |since: Option<u64>| {
+        entries
+            .iter()
+            .filter(|(path, e)| e.dir && !skipped(path) && since.is_none_or(|v| e.version > v))
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>()
     };
-    change_path(change).len() + content + 128
-}
-
-/// `changes` split into commits of at most [`COMMIT_CHANGES`] changes and
-/// [`COMMIT_BYTES`] bytes (a single larger change goes alone), in order.
-fn commit_batches(changes: Vec<Change>) -> Vec<Vec<Change>> {
-    let mut batches = Vec::new();
-    let mut batch = Vec::new();
-    let mut bytes = 0;
-    for change in changes {
-        let size = change_bytes(&change);
-        if !batch.is_empty() && (batch.len() >= COMMIT_CHANGES || bytes + size > COMMIT_BYTES) {
-            batches.push(std::mem::take(&mut batch));
-            bytes = 0;
-        }
-        bytes += size;
-        batch.push(change);
+    let writes_after = |since: Option<u64>| {
+        wanted
+            .iter()
+            .filter(|path| since.is_none_or(|v| entries.get(*path).is_some_and(|e| e.version > v)))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    if fresh {
+        return Some(Plan {
+            kind: "fresh",
+            writes: writes_after(None),
+            deletes: Vec::new(),
+            dirs: dirs_after(None),
+            paths: wanted,
+        });
     }
-    if !batch.is_empty() {
-        batches.push(batch);
-    }
-    batches
-}
-
-/// Whether the workspace's `entry` holds exactly `content` in `encoding`.
-fn same(entry: &Entry, content: &str, encoding: &str) -> bool {
-    entry.encoding == encoding
-        && match &entry.content {
-            Content::Inline { data } => data == content,
-            Content::Blob { sha256 } => {
-                *sha256 == hex::encode(sha2::Sha256::digest(content.as_bytes()))
-            }
-            Content::None => content.is_empty(),
+    if let Some(mark) = mark {
+        if mark.version == version {
+            return None;
         }
+        // The workspace changed since this process pushed: its newer files
+        // go in, and the files it pushed that the workspace removed go out.
+        return Some(Plan {
+            kind: "warm",
+            writes: writes_after(Some(mark.version)),
+            deletes: mark.paths.difference(&wanted).cloned().collect(),
+            dirs: dirs_after(Some(mark.version)),
+            paths: wanted,
+        });
+    }
+    // This process does not know what the sandbox holds (another executor
+    // pushed last, or this one restarted). The sandbox is the truth for its
+    // own files: what the workspace changed since the recorded version goes
+    // in, and nothing is deleted. Before 2026-12-07 a cold push listed the
+    // sandbox and deleted every file the workspace lacked, which removed
+    // what the agent made and never kept.
+    let since = record.map(|r| r.version);
+    if since == Some(version) {
+        return Some(Plan {
+            kind: "cold",
+            writes: Vec::new(),
+            deletes: Vec::new(),
+            dirs: Vec::new(),
+            paths: wanted,
+        });
+    }
+    Some(Plan {
+        kind: "cold",
+        writes: writes_after(since),
+        deletes: Vec::new(),
+        dirs: dirs_after(since),
+        paths: wanted,
+    })
 }
 
 impl ShardSandboxSync {
@@ -676,296 +580,34 @@ impl ShardSandboxSync {
     ) -> std::result::Result<&'static str, ToolExecutionResult> {
         let session = call.context.session_id;
         let (version, entries) = self.files.snapshot(session).await.map_err(tool_error)?;
-        let wanted = synced_files(&entries);
-        let dirs = || {
-            entries
-                .iter()
-                .filter(|(path, entry)| entry.dir && !skipped(path))
-                .map(|(path, _)| path.clone())
-                .collect::<Vec<_>>()
+        let mark = self.sandboxes.warm(session, state);
+        let record = Record::of(state);
+        let Some(plan) = plan(version, &entries, fresh, mark.as_ref(), record.as_ref()) else {
+            return Ok("skip");
         };
-        let warm = self.sandboxes.warm(session, state);
-        if fresh && wanted.is_empty() && dirs().is_empty() {
-            // An empty sandbox for an empty workspace: nothing to send, and
-            // everything the sandbox holds at the next pull is new.
-            self.sandboxes.remember(
-                session,
-                Mark {
-                    sandbox: state.instance.external_id.clone(),
-                    version,
-                    at: "0".into(),
-                    paths: Arc::default(),
-                },
-            );
-            Record {
-                version,
-                at: "0".into(),
-            }
-            .save(call.context, state)
+        call.write(state, &self.sandboxes, &self.files, &entries, &plan)
             .await?;
-            return Ok("fresh");
-        }
-        let (kind, writes, deletes, dirs, mut paths) = if fresh {
-            // An empty sandbox: everything goes in.
-            let writes = wanted.iter().cloned().collect::<Vec<_>>();
-            ("fresh", writes, Vec::new(), dirs(), BTreeSet::new())
-        } else if let Some(mark) = warm {
-            if mark.version == version {
-                return Ok("skip");
-            }
-            // Only the workspace changed since this process last synced:
-            // its newer files go in, its removed ones go out.
-            let writes = wanted
-                .iter()
-                .filter(|path| entries.get(*path).is_some_and(|e| e.version > mark.version))
-                .cloned()
-                .collect::<Vec<_>>();
-            let deletes = mark.paths.difference(&wanted).cloned().collect::<Vec<_>>();
-            let dirs = entries
-                .iter()
-                .filter(|(path, e)| e.dir && e.version > mark.version && !skipped(path))
-                .map(|(path, _)| path.clone())
-                .collect();
-            ("warm", writes, deletes, dirs, (*mark.paths).clone())
-        } else {
-            // This process does not know what the sandbox holds (another
-            // executor ran the session, or this one restarted): list it, and
-            // put back whatever differs from the workspace, including what
-            // a call that never finished changed.
-            let record = Record::of(state);
-            let since = record.as_ref().map_or("0", |r| r.at.as_str()).to_owned();
-            call.scan(state, &since).await?;
-            let listing = call.listing(state).await?;
-            let writes = wanted
-                .iter()
-                .filter(|path| {
-                    let Some(entry) = entries.get(*path) else {
-                        return false;
-                    };
-                    match (&record, listing.get(*path)) {
-                        (None, _) | (_, None) => true,
-                        (Some(record), Some(scanned)) => {
-                            entry.version > record.version || newer(&scanned.changed_at, &record.at)
-                        }
-                    }
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            let deletes = listing
-                .keys()
-                .filter(|path| !wanted.contains(*path))
-                .cloned()
-                .collect::<Vec<_>>();
-            let paths = listing.into_keys().collect();
-            ("cold", writes, deletes, dirs(), paths)
-        };
-        let at = call
-            .write(state, &self.files, &entries, &writes, &deletes, &dirs)
-            .await?;
+        drop(entries);
         self.sandboxes.files.add(
             &[("direction", "push"), ("op", "write")],
-            writes.len() as u64,
+            plan.writes.len() as u64,
         );
         self.sandboxes.files.add(
             &[("direction", "push"), ("op", "delete")],
-            deletes.len() as u64,
+            plan.deletes.len() as u64,
         );
-        for path in &deletes {
-            paths.remove(path);
-        }
-        paths.extend(writes);
-        let record = Record { version, at };
         self.sandboxes.remember(
             session,
             Mark {
                 sandbox: state.instance.external_id.clone(),
-                version: record.version,
-                at: record.at.clone(),
-                paths: Arc::new(paths),
+                version,
+                paths: Arc::new(plan.paths),
             },
         );
-        record.save(call.context, state).await?;
-        Ok(kind)
-    }
-
-    async fn pull_inner(
-        &self,
-        call: &Call<'_>,
-        state: &mut SessionSandboxState,
-    ) -> std::result::Result<&'static str, ToolExecutionResult> {
-        let session = call.context.session_id;
-        let record = Record::of(state);
-        let since = record.as_ref().map_or("0", |r| r.at.as_str()).to_owned();
-        let synced_version = record.as_ref().map_or(0, |r| r.version);
-        let warm = self.sandboxes.warm(session, state);
-        let scan = call.scan(state, &since).await?;
-        if !scan.present {
-            return Err(tool_error("the sandbox has no workspace directory"));
+        if record.as_ref().map(|r| r.version) != Some(version) {
+            Record { version }.save(call.context, state).await?;
         }
-        // Every file the sandbox holds now: what it held, plus what the
-        // call created, when the digest says nothing else changed.
-        let (listing, changed, kind) = match (&warm, scan.changed) {
-            (Some(mark), Some(changed)) => {
-                let mut expected = (*mark.paths).clone();
-                expected.extend(changed.keys().cloned());
-                if expected.len() == scan.count && digest(&expected) == scan.digest {
-                    (expected, changed, "warm")
-                } else {
-                    let listing = call.listing(state).await?;
-                    (listing.keys().cloned().collect(), changed, "cold")
-                }
-            }
-            (_, changed) => {
-                let listing = call.listing(state).await?;
-                let changed = changed.unwrap_or_else(|| {
-                    listing
-                        .iter()
-                        .filter(|(_, scanned)| newer(&scanned.changed_at, &since))
-                        .map(|(path, scanned)| (path.clone(), scanned.clone()))
-                        .collect()
-                });
-                (listing.keys().cloned().collect(), changed, "cold")
-            }
-        };
-        if kind == "warm" && changed.is_empty() {
-            // The sandbox holds exactly what it held: the record stands,
-            // and the next scan from it finds what changes after.
-            return Ok("unchanged");
-        }
-        let (version, entries) = self.files.snapshot(session).await.map_err(tool_error)?;
-        let root = root(state);
-        let wanted = changed
-            .iter()
-            .filter(|(path, scanned)| {
-                let entry = entries.get(*path);
-                if skipped(path) || entry.is_some_and(|e| e.dir || e.readonly) {
-                    return false;
-                }
-                if scanned.size > FILE_MAX {
-                    tracing::warn!(%session, path = %path, size = scanned.size, "a sandbox file too large for the workspace stays in the sandbox");
-                    return false;
-                }
-                true
-            })
-            .map(|(path, _)| path.clone())
-            .collect::<Vec<_>>();
-        // Read and stage concurrently: a fresh checkout is thousands of
-        // files, and one provider round trip each in turn took over ten
-        // minutes per tool call (prod, 2026-12-05).
-        let instance = &state.instance;
-        let staged = futures::stream::iter(wanted)
-            .map(|path| {
-                let entry = entries.get(&path);
-                let root = &root;
-                async move {
-                    let file = call
-                        .provider
-                        .read_file(
-                            call.context,
-                            call.config,
-                            instance,
-                            &format!("{root}{path}"),
-                        )
-                        .await?;
-                    let bytes =
-                        everruns_core::SessionFile::decode_content(&file.content, &file.encoding)
-                            .map_err(tool_error)?;
-                    let (content, encoding) = everruns_core::SessionFile::encode_content(&bytes);
-                    if entry.is_some_and(|e| same(e, &content, &encoding)) {
-                        return Ok(None);
-                    }
-                    let size = content.len() as u64;
-                    let content = self.files.stage(&content).await.map_err(tool_error)?;
-                    Ok::<_, ToolExecutionResult>(Some(Change::Put {
-                        path,
-                        encoding,
-                        content,
-                        size,
-                        readonly: false,
-                        if_absent: false,
-                        expected: None,
-                    }))
-                }
-            })
-            .buffer_unordered(READ_CONCURRENCY)
-            .collect::<Vec<_>>()
-            .await;
-        let mut changes = Vec::new();
-        for change in staged {
-            if let Some(change) = change? {
-                changes.push(change);
-            }
-        }
-        changes.sort_by(|a, b| change_path(a).cmp(change_path(b)));
-        let writes = changes.len() as u64;
-        // The workspace's files the sandbox no longer holds, unless the
-        // workspace changed them during the call (a person's upload wins).
-        let mut deletes = 0u64;
-        for (path, entry) in &entries {
-            if entry.dir
-                || entry.readonly
-                || skipped(path)
-                || entry.version > synced_version
-                || listing.contains(path)
-            {
-                continue;
-            }
-            changes.push(Change::Delete {
-                path: path.clone(),
-                recursive: false,
-            });
-            deletes += 1;
-        }
-        // In bounded commits: one commit of a whole checkout was larger than
-        // a shard accepts (413), so the sync failed after every call and
-        // started over at the next (prod, 2026-12-05). Each commit lands on
-        // its own; a later failure leaves the earlier ones, and the next
-        // pull skips what already matches.
-        let mut committed = version;
-        for batch in commit_batches(changes) {
-            let reply = self
-                .files
-                .commit(session, batch)
-                .await
-                .map_err(tool_error)?;
-            committed = reply["version"].as_u64().unwrap_or(committed);
-        }
-        self.sandboxes
-            .files
-            .add(&[("direction", "pull"), ("op", "write")], writes);
-        self.sandboxes
-            .files
-            .add(&[("direction", "pull"), ("op", "delete")], deletes);
-        // A workspace that also changed during the call keeps the version
-        // the sandbox matched, so the next push sends what changed.
-        let synced = if version == synced_version {
-            committed
-        } else {
-            synced_version
-        };
-        let record = Record {
-            version: synced,
-            at: scan.now,
-        };
-        self.sandboxes.remember(
-            session,
-            Mark {
-                sandbox: state.instance.external_id.clone(),
-                version: record.version,
-                at: record.at.clone(),
-                paths: Arc::new(listing.into_iter().filter(|p| !skipped(p)).collect()),
-            },
-        );
-        record.save(call.context, state).await?;
-        Ok(kind)
-    }
-}
-
-/// Whether sandbox time `a` is after `b` (`date +%s.%N` / `find %C@`).
-fn newer(a: &str, b: &str) -> bool {
-    match (a.parse::<f64>(), b.parse::<f64>()) {
-        (Ok(a), Ok(b)) => a > b,
-        _ => true,
+        Ok(plan.kind)
     }
 }
 
@@ -1037,28 +679,6 @@ impl SandboxWorkspaceSync for ShardSandboxSync {
         self.sandboxes
             .sync
             .observe(&[("direction", "push"), ("kind", kind)], started.elapsed());
-        Ok(())
-    }
-
-    async fn pull(
-        &self,
-        context: &ToolContext,
-        provider: &dyn SessionSandboxProvider,
-        config: &SessionSandboxConfig,
-        state: &mut SessionSandboxState,
-    ) -> std::result::Result<(), ToolExecutionResult> {
-        let started = Instant::now();
-        let lock = self.sandboxes.lock(context.session_id);
-        let _held = lock.lock().await;
-        let call = Call {
-            context,
-            provider,
-            config,
-        };
-        let kind = self.pull_inner(&call, state).await?;
-        self.sandboxes
-            .sync
-            .observe(&[("direction", "pull"), ("kind", kind)], started.elapsed());
         Ok(())
     }
 }

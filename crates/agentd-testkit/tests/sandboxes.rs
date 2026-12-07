@@ -1,9 +1,10 @@
-//! A session's managed sandbox on the data plane (data plane v2, step
-//! 11.3): the session's workspace in the shard stays the source of truth.
-//! Before a sandbox call the sandbox catches up with it, after a mutating
-//! call it takes what the sandbox changed; a lost sandbox, another
-//! executor or a killed one all come back to the same files, with one
-//! sandbox per session.
+//! A session's managed sandbox on the data plane ("session files and
+//! disposable machines", 2026-12-07): the session's files are pushed one
+//! way into the sandbox before a call; nothing the sandbox writes comes
+//! back unless the agent keeps it (`keep_file`). A lost sandbox is replaced
+//! with the session's files and the agent is told the rest is gone;
+//! another executor or a killed one never deletes what the sandbox made.
+//! One sandbox per session throughout.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -56,37 +57,44 @@ fn the_sandbox(session: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sandbox_and_its_workspace_stay_together() {
+async fn session_files_go_in_and_only_kept_files_come_out() {
     let mut fleet = Fleet::start().await;
     fleet.executor(1);
     let session = fleet.create("sandbox").await;
 
-    // A file the sandbox's file tool writes reaches the workspace.
+    // What the sandbox's own tools write stays in the sandbox.
     let answer = ask(&fleet, &session, 1, "write /notes/a.md hello").await;
     assert!(!answer.contains("rror"), "{answer}");
+    assert_eq!(file(&fleet, &session, "/notes/a.md").await, None);
+    let sandbox = the_sandbox(&session);
+
+    // Until the agent keeps it: then it is a session file.
+    let answer = ask(
+        &fleet,
+        &session,
+        2,
+        r#"call keep_file {"path":"/workspace/notes/a.md"}"#,
+    )
+    .await;
+    assert!(answer.contains("kept_as"), "{answer}");
     assert_eq!(
         file(&fleet, &session, "/notes/a.md").await.as_deref(),
         Some("hello")
     );
-    let sandbox = the_sandbox(&session);
 
-    // So does what a command makes, and what it removes leaves.
+    // What a command makes stays in the sandbox too, and removing a kept
+    // file in the sandbox does not remove the session file.
     ask(
         &fleet,
         &session,
-        2,
-        "sh echo built > /workspace/out.txt && rm /workspace/notes/a.md && mkdir -p /workspace/node_modules/x && echo cache > /workspace/node_modules/x/i.js",
+        3,
+        "sh echo built > /workspace/out.txt && rm /workspace/notes/a.md",
     )
     .await;
+    assert_eq!(file(&fleet, &session, "/out.txt").await, None);
     assert_eq!(
-        file(&fleet, &session, "/out.txt").await.as_deref(),
-        Some("built\n")
-    );
-    assert_eq!(file(&fleet, &session, "/notes/a.md").await, None);
-    assert_eq!(
-        file(&fleet, &session, "/node_modules/x/i.js").await,
-        None,
-        "tool caches stay in the sandbox"
+        file(&fleet, &session, "/notes/a.md").await.as_deref(),
+        Some("hello")
     );
 
     // A person's upload reaches the sandbox before its next call.
@@ -96,42 +104,44 @@ async fn a_sandbox_and_its_workspace_stay_together() {
             json!({ "content": "from a person" }),
         )
         .await;
-    let answer = ask(&fleet, &session, 3, "sh cat /workspace/in.txt").await;
+    let answer = ask(&fleet, &session, 4, "sh cat /workspace/in.txt").await;
     assert!(answer.contains("from a person"), "{answer}");
 
-    // A lost sandbox is replaced, and gets the workspace back.
+    // A lost sandbox is replaced: the session's files come back, what was
+    // never kept is gone, and the agent's next command says so.
     local_sandbox::lose(&sandbox);
-    let answer = ask(
-        &fleet,
-        &session,
-        4,
-        "sh cat /workspace/out.txt /workspace/in.txt",
-    )
-    .await;
+    let answer = ask(&fleet, &session, 5, "sh ls -R /workspace").await;
     assert!(
-        answer.contains("built") && answer.contains("from a person"),
-        "{answer}"
+        answer.contains("in.txt") && answer.contains("a.md"),
+        "session files are back: {answer}"
     );
+    assert!(!answer.contains("out.txt"), "never kept: {answer}");
+    assert!(answer.contains("sandbox was replaced"), "{answer}");
     let replaced = the_sandbox(&session);
     assert_ne!(replaced, sandbox);
+    // Told once.
+    let answer = ask(&fleet, &session, 6, "sh true").await;
+    assert!(!answer.contains("sandbox was replaced"), "{answer}");
 
-    // Another executor does not know what the sandbox holds: it lists it,
-    // and finds it as the workspace says.
+    // Another executor does not know what this process pushed: it sends
+    // what changed and deletes nothing the sandbox made.
     fleet.kill_executor(1);
     fleet.executor(2);
     std::fs::write(
-        local_sandbox::workspace(&replaced).join("stray.txt"),
-        "never synced",
+        local_sandbox::workspace(&replaced).join("made.txt"),
+        "made in the sandbox",
     )
     .unwrap();
-    let answer = ask(&fleet, &session, 5, "sh ls /workspace").await;
+    fleet
+        .post(
+            &format!("/v1/sessions/{session}/fs/later.txt"),
+            json!({ "content": "uploaded later" }),
+        )
+        .await;
+    let answer = ask(&fleet, &session, 7, "sh ls /workspace").await;
     assert!(
-        answer.contains("out.txt") && answer.contains("in.txt"),
+        answer.contains("made.txt") && answer.contains("later.txt") && answer.contains("in.txt"),
         "{answer}"
-    );
-    assert!(
-        !answer.contains("stray.txt"),
-        "a file the workspace never had is gone: {answer}"
     );
     assert_eq!(the_sandbox(&session), replaced);
     fleet.check();
@@ -149,16 +159,13 @@ async fn a_sandbox_a_dead_executor_created_is_removed_before_the_next() {
     ask(&fleet, &session, 1, "sh echo one > /workspace/one.txt").await;
     let sandbox = the_sandbox(&session);
     assert_ne!(sandbox, orphan, "the orphan is gone");
-    assert_eq!(
-        file(&fleet, &session, "/one.txt").await.as_deref(),
-        Some("one\n")
-    );
+    assert_eq!(file(&fleet, &session, "/one.txt").await, None, "not kept");
 }
 
 /// Engine does not run a cut-off call again (`bash` is at most once): the
-/// turn reports its outcome unknown. The session keeps its one sandbox,
-/// and the workspace stays as the last finished call left it: the next
-/// call finds the sandbox put back to it.
+/// turn reports its outcome unknown. The session keeps its one sandbox and
+/// what the cut-off command made in it; nothing reached the session's
+/// files.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_cut_off_with_its_executor_leaves_one_sandbox_and_the_workspace() {
     let mut fleet = Fleet::start().await;
@@ -192,12 +199,12 @@ async fn a_call_cut_off_with_its_executor_leaves_one_sandbox_and_the_workspace()
 
     let answer = ask(&fleet, &session, 3, "sh ls /workspace").await;
     assert!(answer.contains("ready.txt"), "{answer}");
-    assert!(!answer.contains("started.txt"), "{answer}");
-    assert_eq!(the_sandbox(&session), sandbox, "no second sandbox");
-    assert_eq!(
-        file(&fleet, &session, "/ready.txt").await.as_deref(),
-        Some("ready\n")
+    assert!(
+        answer.contains("started.txt"),
+        "the sandbox keeps what the command made: {answer}"
     );
+    assert_eq!(the_sandbox(&session), sandbox, "no second sandbox");
+    assert_eq!(file(&fleet, &session, "/ready.txt").await, None);
 }
 
 /// A session with the local provider taking `latency_ms` per call and
@@ -223,15 +230,15 @@ async fn last_tool_ms(fleet: &Fleet, session: &str) -> u64 {
 }
 
 /// Step 11.3's gate (design.md): a sandbox starts within 10% of v1, and
-/// syncing an unchanged workspace takes under 50 ms. Printed for the
-/// step's record (`-- --nocapture`).
+/// pushing an unchanged workspace takes under 50 ms. Printed for the step's
+/// record (`-- --nocapture`).
 ///
 /// Start: the provider takes 1.5 s to create and 50 ms per call, about
 /// Daytona's warm numbers. A v1 start calls create, then exec; on the data
-/// plane the first call also looks for an orphan before the create and
-/// scans after the command: two round trips more, and nothing else.
+/// plane the first call also looks for an orphan before the create: one
+/// round trip more. Nothing is read back after the command.
 #[tokio::test(flavor = "multi_thread")]
-async fn sandbox_start_and_unchanged_sync_costs() {
+async fn sandbox_start_and_unchanged_push_costs() {
     let mut fleet = Fleet::start().await;
     let executor = fleet.executor(1);
     const CREATE_MS: u64 = 1_500;
@@ -245,18 +252,18 @@ async fn sandbox_start_and_unchanged_sync_costs() {
         let calls = local_sandbox::calls_of(&session);
         assert_eq!(
             calls,
-            [("create", 1), ("exec", 2), ("list_owned", 1)]
+            [("create", 1), ("exec", 1), ("list_owned", 1)]
                 .into_iter()
                 .map(|(k, n)| (k.to_owned(), n))
                 .collect(),
-            "a first call: an orphan check, the create, the command, one scan"
+            "a first call: an orphan check, the create, the command"
         );
     }
     starts.sort_unstable();
     let start = starts[starts.len() / 2];
     // v1's provider time for the same call: create, then exec.
     let v1 = CREATE_MS + 2 * CALL_MS;
-    let v2 = v1 + 2 * CALL_MS;
+    let v2 = v1 + CALL_MS;
     println!(
         "start: median {start} ms; provider time v1 {v1} ms, v2 {v2} ms (+{:.1}%)",
         (v2 - v1) as f64 * 100.0 / v1 as f64
@@ -267,58 +274,61 @@ async fn sandbox_start_and_unchanged_sync_costs() {
         "{start} ms against {v2} ms of provider time"
     );
 
-    // Unchanged sync: a warm session with 1000 files in its workspace.
+    // Unchanged push: a warm session with 200 session files, and commands
+    // that make 1000 files in the sandbox, none of which is read back.
     let session = create_with(&fleet, 0, 0).await;
+    for i in 0..200 {
+        fleet
+            .post(
+                &format!("/v1/sessions/{session}/fs/src/f{i}.txt"),
+                json!({ "content": format!("{i}\n") }),
+            )
+            .await;
+    }
     let answer = ask(
         &fleet,
         &session,
         1,
-        "sh mkdir -p /workspace/src && for i in $(seq 1000); do echo $i > /workspace/src/f$i.txt; done",
+        "sh cat /workspace/src/f199.txt && mkdir -p /workspace/gen && for i in $(seq 1000); do echo $i > /workspace/gen/g$i.txt; done",
     )
     .await;
-    assert!(!answer.contains("rror"), "{answer}");
-    assert_eq!(
-        file(&fleet, &session, "/src/f1000.txt").await.as_deref(),
-        Some("1000\n")
-    );
+    assert!(answer.contains("199"), "{answer}");
     let push = |e: &everruns_agentd::executor::Executor| {
         e.sandboxes
             .sync
             .total(&[("direction", "push"), ("kind", "skip")])
     };
-    let pull = |e: &everruns_agentd::executor::Executor| {
-        e.sandboxes
-            .sync
-            .total(&[("direction", "pull"), ("kind", "unchanged")])
-    };
-    let (push_before, pull_before) = (push(&executor), pull(&executor));
-    let reads_before = local_sandbox::calls_of(&session).get("read_file").copied();
+    let before = push(&executor);
+    let calls_before = local_sandbox::calls_of(&session);
     for turn in 2..=11 {
         ask(&fleet, &session, turn, "sh true").await;
     }
     let (pushes, push_s) = push(&executor);
-    let (pulls, pull_s) = pull(&executor);
-    let push_ms = (push_s - push_before.1) * 1000.0 / (pushes - push_before.0) as f64;
-    let pull_ms = (pull_s - pull_before.1) * 1000.0 / (pulls - pull_before.0) as f64;
+    let push_ms = (push_s - before.1) * 1000.0 / (pushes - before.0) as f64;
     println!(
-        "unchanged 1000-file workspace: push {push_ms:.2} ms ({} calls), pull {pull_ms:.1} ms ({} calls)",
-        pushes - push_before.0,
-        pulls - pull_before.0,
+        "unchanged 200-file workspace: push {push_ms:.2} ms ({} calls)",
+        pushes - before.0,
+    );
+    assert_eq!(pushes - before.0, 10, "every push before a call is a skip");
+    let calls = local_sandbox::calls_of(&session);
+    assert_eq!(
+        calls.get("read_file"),
+        calls_before.get("read_file"),
+        "nothing is read back"
     );
     assert_eq!(
-        pushes - push_before.0,
+        calls.get("write_file"),
+        calls_before.get("write_file"),
+        "nothing is written"
+    );
+    assert_eq!(
+        calls.get("exec").copied().unwrap_or(0) - calls_before.get("exec").copied().unwrap_or(0),
         10,
-        "every push before a call is a skip"
+        "one exec per command, no scans"
     );
-    assert_eq!(
-        pulls - pull_before.0,
-        10,
-        "every pull after it finds nothing changed"
+    assert!(push_ms < 50.0);
+    assert!(
+        file(&fleet, &session, "/gen/g1.txt").await.is_none(),
+        "sandbox files stay in the sandbox"
     );
-    assert_eq!(
-        local_sandbox::calls_of(&session).get("read_file").copied(),
-        reads_before,
-        "an unchanged workspace reads no file"
-    );
-    assert!(push_ms < 50.0 && pull_ms < 50.0);
 }

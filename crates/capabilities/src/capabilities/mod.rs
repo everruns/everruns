@@ -17,6 +17,7 @@ pub mod citation_web;
 pub mod data_knowledge;
 pub mod delegation_result;
 mod environment_file_tools;
+mod environment_keep_tool;
 mod environment_tools;
 pub mod knowledge;
 pub mod knowledge_base;

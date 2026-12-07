@@ -67,6 +67,50 @@ async fn emit_lifecycle_event(
     }
 }
 
+/// Where a replaced sandbox's state holds the notice its agent has not seen
+/// yet. The next command the agent runs carries it (`take_replacement_notice`).
+pub(super) const REPLACED_NOTICE_KEY: &str = "replaced_notice";
+
+/// The agent's next command learns that the sandbox it knew is gone.
+///
+/// Decision (owner, 2026-12-07): restore is eventual. A lost sandbox is not
+/// rebuilt to look like the old one; a new one gets the session's files, and
+/// the agent is told what survived so it decides what to redo.
+fn mark_replaced(state: &mut SessionSandboxState, previous_instance_id: &str) {
+    if !state.instance.metadata.is_object() {
+        state.instance.metadata = serde_json::json!({});
+    }
+    state.instance.metadata[REPLACED_NOTICE_KEY] = serde_json::json!({
+        "previous_instance_id": previous_instance_id,
+        "at": now_rfc3339(),
+    });
+}
+
+/// What the agent is told after its sandbox was replaced.
+pub const REPLACEMENT_NOTICE: &str = "Your sandbox was replaced: the previous one was lost. \
+The session's files were put back into /workspace. Everything else the old sandbox held \
+is gone: installed packages, running processes, build outputs, and files you did not keep \
+with keep_file. Check what you still need and set it up again.";
+
+/// Take the pending replacement notice, if any, and record that the agent
+/// has seen it. Saved only when there was one.
+pub async fn take_replacement_notice(
+    context: &ToolContext,
+    state: &mut SessionSandboxState,
+) -> Option<&'static str> {
+    let metadata = state.instance.metadata.as_object_mut()?;
+    metadata.remove(REPLACED_NOTICE_KEY)?;
+    state.updated_at = now_rfc3339();
+    if let Err(error) = save_session_sandbox_state(context, state).await {
+        // Shown again on the next command rather than never.
+        tracing::warn!(
+            ?error,
+            "could not record the sandbox replacement notice as seen"
+        );
+    }
+    Some(REPLACEMENT_NOTICE)
+}
+
 pub(super) async fn resume_if_needed(
     context: &ToolContext,
     provider: &dyn SessionSandboxProvider,
@@ -100,6 +144,7 @@ pub(super) async fn resume_if_needed(
     if replaced && state.instance.metadata["recovered"] != true {
         state.init_completed_at = None;
         super::workspace_seed::mark_pending(&mut state.instance);
+        mark_replaced(state, &previous_instance_id);
     }
     state.status = SessionSandboxStatus::Running;
     state.last_init_error = None;
