@@ -94,7 +94,10 @@ funout:
 - **The Raft WAL is the only hot write,** group-committed across sessions
   (append commit p50 1.4 ms in funout on one VM; on a three-zone shard with
   EBS it will be several times that, which is why waited round trips per
-  turn are a budget).
+  turn are a budget). Appends and segment rolls, vote persistence, truncation,
+  and purging perform disk work on blocking workers, in call order even if
+  their async waiter is cancelled, so a slow disk does not occupy Raft's
+  heartbeat threads.
 - **History in S3**: immutable segments with messages-only companions,
   packed per store pass ([segment-packs.md](segment-packs.md)), tiered
   compaction, snapshots. Idle sessions keep ~20 KB of metadata in
