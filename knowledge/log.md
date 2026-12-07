@@ -6,6 +6,10 @@
   three-node Raft simulation with session creation, input, claim, and fenced
   writes, checking acknowledged records after rejoin and store-only restore.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) pages org export
+  session ids and events, streams tar/zstd through temporary files, and
+  uploads the archive in multipart chunks instead of retaining it in RAM.
+
 - [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
   resolves feed batch org membership in one query while keeping shard health
   reports best-effort.
