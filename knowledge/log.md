@@ -177,6 +177,10 @@
   live WAL after failed persistence so Raft and the shipper cannot read
   speculative in-memory entries; storage proofs inject fsync failure.
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) retain
+  bounded lease-claim replies by retry id so lost acknowledgements cannot
+  change the returned epoch or create a second one.
+
 - Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
   to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and
   GHSA-qm7q-q8h9-jg8q. Same shape as the earlier apps/ui fix; the advisory alone

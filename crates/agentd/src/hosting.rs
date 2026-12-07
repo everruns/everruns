@@ -645,6 +645,7 @@ impl SessionHosting for RaftHosting {
                     node: self.inner.holder_id()?,
                     ttl_ms: ttl.as_millis() as i64,
                     now_ms: now_ms(),
+                    claim_id: Some(everruns_contracts::typed_id::EventId::new()),
                 },
             )
             .await?;
