@@ -119,7 +119,7 @@ impl PostgresWorkflowEventStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
-            error!("Failed to load existing workflow task: {}", e);
+            error!(error = %e, "Failed to load existing workflow task");
             StoreError::Database(e.to_string())
         })?
         .ok_or_else(|| {
@@ -156,7 +156,7 @@ impl PostgresWorkflowEventStore {
         let task_id = insert_workflow_task(&mut tx, workflow_id, &task).await?;
 
         crate::commit_transaction(tx).await.map_err(|e| {
-            error!("Failed to commit initial workflow start: {}", e);
+            error!(error = %e, "Failed to commit initial workflow start");
             StoreError::Database(e.to_string())
         })?;
 
@@ -211,7 +211,7 @@ async fn insert_started_workflow(
     .fetch_optional(&mut **tx)
     .await
     .map_err(|e| {
-        error!("Failed to create started workflow: {}", e);
+        error!(error = %e, "Failed to create started workflow");
         StoreError::Database(e.to_string())
     })?;
 
@@ -235,7 +235,7 @@ async fn insert_started_workflow(
     .execute(&mut **tx)
     .await
     .map_err(|e| {
-        error!("Failed to write initial workflow events: {}", e);
+        error!(error = %e, "Failed to write initial workflow events");
         StoreError::Database(e.to_string())
     })?;
 
@@ -282,7 +282,7 @@ async fn insert_workflow_task(
     .execute(&mut **tx)
     .await
     .map_err(|e| {
-        error!("Failed to enqueue initial workflow task: {}", e);
+        error!(error = %e, "Failed to enqueue initial workflow task");
         StoreError::Database(e.to_string())
     })?;
 

@@ -195,7 +195,7 @@ impl BuiltinAuthBackend {
             .get_personal_access_token_by_hash(token_hash)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to fetch personal access token: {}", e);
+                tracing::error!(error = %e, "Failed to fetch personal access token");
                 AuthError::unavailable("Failed to validate personal access token")
             })?
             .ok_or_else(|| AuthError::unauthorized("Invalid personal access token"))?;
@@ -233,7 +233,7 @@ impl BuiltinAuthBackend {
             .get_user(token_row.user_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to fetch user for personal access token: {}", e);
+                tracing::error!(error = %e, "Failed to fetch user for personal access token");
                 AuthError::unavailable("Failed to validate personal access token")
             })?
             .ok_or_else(|| AuthError::unauthorized("User not found for personal access token"))?;
@@ -246,7 +246,7 @@ impl BuiltinAuthBackend {
             .list_user_organizations(user.id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to fetch orgs for personal access token user: {}", e);
+                tracing::error!(error = %e, "Failed to fetch orgs for personal access token user");
                 AuthError::unavailable("Failed to validate personal access token")
             })?;
 
@@ -295,7 +295,7 @@ impl BuiltinAuthBackend {
         // Enforce subject user still exists. Deleted users must not remain authenticated
         // with previously issued JWTs until token expiry.
         let user = self.db.get_user(user_id).await.map_err(|e| {
-            tracing::error!("Failed to fetch JWT user: {}", e);
+            tracing::error!(error = %e, "Failed to fetch JWT user");
             AuthError::unavailable("Failed to validate token user")
         })?;
         let Some(user) = user else {
@@ -488,7 +488,7 @@ pub(super) async fn fetch_user_organizations(
     user_id: Uuid,
 ) -> Result<Vec<OrgMembership>, AuthError> {
     let org_rows = db.list_user_organizations(user_id).await.map_err(|e| {
-        tracing::error!("Failed to fetch user organizations: {}", e);
+        tracing::error!(error = %e, "Failed to fetch user organizations");
         AuthError::unavailable("Failed to fetch organizations")
     })?;
 

@@ -68,7 +68,7 @@ impl WorkerServiceImpl {
             let core_event_request = match proto_event_request_to_schema(proto_event_request) {
                 Ok(e) => e,
                 Err(e) => {
-                    tracing::warn!("Failed to convert proto event request to core: {}", e);
+                    tracing::warn!(error = %e, "Failed to convert proto event request to core");
                     continue;
                 }
             };

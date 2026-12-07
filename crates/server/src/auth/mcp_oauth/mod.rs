@@ -450,7 +450,7 @@ async fn oauth_register(
         })
         .await
         .map_err(|e| {
-            tracing::error!("Failed to create OAuth client: {}", e);
+            tracing::error!(error = %e, "Failed to create OAuth client");
             OAuthErrorResponse {
                 error: "server_error".to_string(),
                 error_description: Some("Failed to register client".to_string()),
@@ -534,7 +534,7 @@ async fn oauth_authorize(
         .get_oauth_client_by_client_id(&query.client_id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to look up OAuth client: {}", e);
+            tracing::error!(error = %e, "Failed to look up OAuth client");
             AuthError::unauthorized("Invalid client_id")
         })?
         .ok_or_else(|| AuthError::unauthorized("Invalid client_id"))?;
@@ -561,7 +561,7 @@ async fn oauth_authorize(
         .jwt_service
         .generate_oauth_consent_token_for_resource(user.id, query.resource.clone())
         .map_err(|e| {
-            tracing::error!("Failed to mint OAuth consent token: {}", e);
+            tracing::error!(error = %e, "Failed to mint OAuth consent token");
             AuthError::unauthorized("Failed to start authorization")
         })?;
 
@@ -672,7 +672,7 @@ async fn validate_authorize_client(
         .get_oauth_client_by_client_id(&query.client_id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to look up OAuth client: {}", e);
+            tracing::error!(error = %e, "Failed to look up OAuth client");
             AuthError::unauthorized("Invalid client_id")
         })?
         .ok_or_else(|| AuthError::unauthorized("Invalid client_id"))?;
@@ -718,7 +718,7 @@ async fn issue_authorization_code(
         })
         .await
         .map_err(|e| {
-            tracing::error!("Failed to create authorization code: {}", e);
+            tracing::error!(error = %e, "Failed to create authorization code");
             AuthError::unauthorized("Failed to create authorization code")
         })?;
 

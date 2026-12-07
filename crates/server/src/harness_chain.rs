@@ -37,7 +37,7 @@ pub async fn resolve_effective_harness(
             .get_harness(org_id, current_harness_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to get harness: {}", e);
+                tracing::error!(error = %e, "Failed to get harness");
                 store_error("Failed to get harness")
             })?;
         let Some(row) = row else {

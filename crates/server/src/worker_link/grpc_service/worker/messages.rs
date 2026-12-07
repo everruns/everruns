@@ -22,7 +22,7 @@ impl WorkerServiceImpl {
             .get_for_worker(&internal_caller, session_id)
             .await
             .map_err(|e| {
-                tracing::error!("Failed to get session: {}", e);
+                tracing::error!(error = %e, "Failed to get session");
                 Status::internal("Failed to get session")
             })?
             .ok_or_else(|| session_not_found_status(session_id))?;
@@ -79,7 +79,7 @@ impl WorkerServiceImpl {
             )
             .await
             .map_err(|e| {
-                tracing::error!("Failed to get agent: {}", e);
+                tracing::error!(error = %e, "Failed to get agent");
                 Status::internal("Failed to get agent")
             })?
         } else {
@@ -94,7 +94,7 @@ impl WorkerServiceImpl {
         )
         .await
         .map_err(|e| {
-            tracing::error!("Failed to get harness: {}", e);
+            tracing::error!(error = %e, "Failed to get harness");
             Status::internal("Failed to get harness")
         })?;
 
@@ -153,7 +153,7 @@ impl WorkerServiceImpl {
                 .list_message_events_limited(session_id, Some(fetch_limit))
                 .await
                 .map_err(|e| {
-                    tracing::error!("Failed to list messages: {}", e);
+                    tracing::error!(error = %e, "Failed to list messages");
                     Status::internal("Failed to list messages")
                 })?
         };
@@ -239,7 +239,7 @@ impl WorkerServiceImpl {
                 .resolve_model(req.org_id, mid.uuid())
                 .await
                 .map_err(|e| {
-                    tracing::error!("Failed to resolve model: {}", e);
+                    tracing::error!(error = %e, "Failed to resolve model");
                     Status::internal("Failed to resolve model")
                 })?
                 .map(Self::resolved_model_to_proto)
@@ -249,7 +249,7 @@ impl WorkerServiceImpl {
                 .resolve_default_model(req.org_id)
                 .await
                 .map_err(|e| {
-                    tracing::error!("Failed to resolve default model: {}", e);
+                    tracing::error!(error = %e, "Failed to resolve default model");
                     Status::internal("Failed to resolve default model")
                 })?
                 .map(Self::resolved_model_to_proto)
@@ -682,7 +682,7 @@ impl WorkerServiceImpl {
 
         // Emit through the EventService
         let _stored_event = self.event_service.emit(event_request).await.map_err(|e| {
-            tracing::error!("Failed to create message event: {}", e);
+            tracing::error!(error = %e, "Failed to create message event");
             Status::internal("Failed to store message")
         })?;
 

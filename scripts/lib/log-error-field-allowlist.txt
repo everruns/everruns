@@ -10,32 +10,3 @@
 # A file that reaches zero must be removed from this list. Do not add an
 # entry by hand to admit a new site — use error = %e with a static
 # message instead (EVE-1073).
-crates/durable/src/persistence/postgres.rs
-crates/server/src/api/common/mod.rs
-crates/server/src/api/durable/mod.rs
-crates/server/src/api/events.rs
-crates/server/src/api/images.rs
-crates/server/src/api/notifications.rs
-crates/server/src/api/skills.rs
-crates/server/src/api/user_connections/mod.rs
-crates/server/src/api/user_preferences.rs
-crates/server/src/api/users.rs
-crates/server/src/auth/builtin.rs
-crates/server/src/auth/cli_auth.rs
-crates/server/src/auth/mcp_oauth/mod.rs
-crates/server/src/auth/personal_access_token_routes.rs
-crates/server/src/auth/routes/mod.rs
-crates/server/src/background/event_retention.rs
-crates/server/src/domains/budgets/service/mod.rs
-crates/server/src/domains/usage/tracking.rs
-crates/server/src/harness_chain.rs
-crates/server/src/live_updates/notification_notifications.rs
-crates/server/src/live_updates/task_notifications.rs
-crates/server/src/storage/runtime/message.rs
-crates/server/src/worker_link/direct_worker_adapters/mod.rs
-crates/server/src/worker_link/grpc_service/mod.rs
-crates/server/src/worker_link/grpc_service/worker/events.rs
-crates/server/src/worker_link/grpc_service/worker/leases.rs
-crates/server/src/worker_link/grpc_service/worker/messages.rs
-crates/server/src/worker_link/grpc_service/worker/sessions.rs
-crates/worker/src/unified_worker.rs

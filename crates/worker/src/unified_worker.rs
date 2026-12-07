@@ -475,7 +475,7 @@ where
                     );
                 }
                 Err(e) => {
-                    error!("Error polling tasks: {}", e);
+                    error!(error = %e, "Error polling tasks");
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
             }

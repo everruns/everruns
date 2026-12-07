@@ -70,7 +70,7 @@ impl NotificationNotificationBroadcaster {
             };
 
             if let Err(e) = listener.listen("notification_available").await {
-                error!("Failed to LISTEN on notification_available channel: {}", e);
+                error!(error = %e, "Failed to LISTEN on notification_available channel");
                 tokio::select! {
                     _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => continue,
                     _ = shutdown_rx.recv() => {
@@ -98,7 +98,7 @@ impl NotificationNotificationBroadcaster {
                                 }
                             }
                             Err(e) => {
-                                warn!("Error receiving notification payload: {}", e);
+                                warn!(error = %e, "Error receiving notification payload");
                                 break;
                             }
                         }

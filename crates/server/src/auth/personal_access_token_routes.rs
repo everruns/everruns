@@ -111,7 +111,7 @@ async fn list_personal_access_tokens(
         .list_personal_access_tokens_for_user(user.id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to list personal access tokens: {}", e);
+            tracing::error!(error = %e, "Failed to list personal access tokens");
             AuthError::internal("Failed to list personal access tokens")
         })?;
 
@@ -246,7 +246,7 @@ async fn create_personal_access_token(
         })
         .await
         .map_err(|e| {
-            tracing::error!("Failed to create personal access token: {}", e);
+            tracing::error!(error = %e, "Failed to create personal access token");
             AuthError::internal("Failed to create personal access token")
         })?;
 
@@ -299,7 +299,7 @@ async fn delete_personal_access_token(
         .delete_personal_access_token(token_id, user.id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to delete personal access token: {}", e);
+            tracing::error!(error = %e, "Failed to delete personal access token");
             AuthError::internal("Failed to delete personal access token")
         })?;
 

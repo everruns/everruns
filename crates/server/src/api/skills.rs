@@ -187,7 +187,7 @@ pub async fn upload_skill(
                 {
                     ErrorResponse::new(msg).into_response(StatusCode::UNPROCESSABLE_ENTITY)
                 } else {
-                    tracing::error!("Failed to upload skill: {}", e);
+                    tracing::error!(error = %e, "Failed to upload skill");
                     ErrorResponse::internal_error()
                 }
             })?;
