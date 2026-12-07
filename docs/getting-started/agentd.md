@@ -164,6 +164,13 @@ up. List sessions by label with `GET /v1/sessions?label=customer=c-42`.
 agentd adds one label itself, `agentd.agent`, naming the pushed agent a
 session was created from; label names starting with `agentd.` are agentd's.
 
+A standalone client can set, read, and delete one string value in the
+session's storage at `/v1/sessions/{id}/storage/values/{key}`. Each read
+returns only the named value; a missing key answers 404. Send
+`{"value":"..."}` with `PUT`, and use `DELETE` to remove it. Values are
+limited to 256 KiB. Session secrets use the separate
+`/v1/sessions/{id}/secrets/{name}` API and are never returned as values.
+
 ## Read the stream
 
 `GET /v1/stream` is everything that happened in the install, in order: every

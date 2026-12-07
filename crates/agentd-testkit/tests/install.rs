@@ -162,6 +162,50 @@ impl Client {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn standalone_session_values_round_trip_through_the_gateway() {
+    use reqwest::Method;
+
+    let data = tempfile::tempdir().unwrap();
+    let served = start(
+        config(data.path(), true, Auth::open()),
+        Arc::new(everruns_agentd::StandardHost::new()),
+    )
+    .await
+    .unwrap();
+    let client = Client::new(&served, None);
+    client
+        .ready(
+            Method::PUT,
+            "/v1/agents/plain",
+            json!({ "name": "plain", "instructions": "Answer.", "model": { "provider": "p", "model": "m" } }),
+        )
+        .await;
+    let created = client
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({ "agent_id": "plain", "labels": { "org": "o1" } }),
+        )
+        .await;
+    let session = created["id"].as_str().unwrap();
+    let path = format!("/v1/sessions/{session}/storage/values/turn%3Fkey");
+
+    assert_eq!(
+        client
+            .call(Method::PUT, &path, Some(json!({ "value": "kept" })))
+            .await,
+        (200, json!(true))
+    );
+    assert_eq!(
+        client.call(Method::GET, &path, None).await,
+        (200, json!({ "value": "kept" }))
+    );
+    assert_eq!(client.call(Method::DELETE, &path, None).await.0, 204);
+    assert_eq!(client.call(Method::GET, &path, None).await.0, 404);
+    assert_eq!(client.call(Method::DELETE, &path, None).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
     let (model_url, seen) = model_api().await;
     let data = tempfile::tempdir().unwrap();

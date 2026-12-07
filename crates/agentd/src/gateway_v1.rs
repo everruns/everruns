@@ -88,6 +88,7 @@ pub fn routes() -> Router<Arc<Gateway>> {
         )
         // The session's SQL databases (`sqldb.rs`).
         .merge(crate::sqldb::gateway_routes())
+        .merge(crate::gateway_storage::routes())
         .route("/v1/sessions/{session}/{*feature}", any(not_yet))
 }
 

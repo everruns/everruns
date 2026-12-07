@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -81,6 +81,10 @@ pub fn router(node: Arc<Node>) -> Router {
         .route(
             "/shard/sessions/{session}/storage",
             get(storage).post(change_storage),
+        )
+        .route(
+            "/shard/sessions/{session}/storage/value",
+            get(storage_value),
         )
         .route("/shard/sessions/{session}/secrets", get(secrets))
         .route("/shard/sessions/{session}/prompt-parts", get(prompt_parts))
@@ -550,6 +554,26 @@ async fn storage(
         id,
         crate::session_storage::listed,
     )))
+}
+
+/// Read one value without serializing the session's entire storage map.
+async fn storage_value(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Query(query): Query<StorageValueQuery>,
+) -> Result<Json<Lookup<Option<String>>>, ApiError> {
+    let id = parse(&session)?;
+    crate::api_files::read_barrier(&node)
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    Ok(Json(crate::api::lookup(&node, id, |state| {
+        state.authority.values.get(&query.key).cloned()
+    })))
+}
+
+#[derive(Deserialize)]
+struct StorageValueQuery {
+    key: String,
 }
 
 /// The session's secrets as stored, sealed (`session_storage.rs`), for

@@ -51,6 +51,7 @@ pub mod gateway_fs;
 pub mod gateway_input;
 pub mod gateway_reads;
 pub mod gateway_sse;
+mod gateway_storage;
 pub mod gateway_v1;
 mod gateway_wait;
 pub mod gateway_work;

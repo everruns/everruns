@@ -10,6 +10,10 @@
   journal's settled-result byte total while decoding legacy snapshots, before
   Raft apply takes the state write lock.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) exposes
+  standalone single-key session storage reads, writes, and deletes through
+  the shard's existing authority storage.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) extends the
   three-node Raft simulation with session creation, input, claim, and fenced
   writes, checking acknowledged records after rejoin and store-only restore.
