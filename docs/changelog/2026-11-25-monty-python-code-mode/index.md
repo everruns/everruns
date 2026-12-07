@@ -5,7 +5,6 @@ date: 2026-11-25
 kind: feature
 significance: notable
 products: [framework, platform]
-release: "0.54.0"
 surfaces: [code, agent]
 links:
   docs: [/framework/python-code-mode/, /framework/execution-options/]

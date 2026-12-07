@@ -5,7 +5,6 @@ date: 2026-11-20
 kind: improvement
 significance: notable
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui, api, agent]
 links:
   docs: [/features/dreaming/, /observability/monitoring/, /capabilities/knowledge/]

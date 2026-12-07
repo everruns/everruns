@@ -88,9 +88,10 @@ struct Mark {
 }
 
 /// The sandboxes of the sessions whose turns run here.
+#[derive(Default)]
 pub struct OrgSandboxes {
     material: OnceLock<Weak<dyn OrgMaterial>>,
-    keys: Mutex<lru::LruCache<String, (Instant, Option<String>)>>,
+    keys: Mutex<HashMap<String, (Instant, Option<String>)>>,
     marks: Mutex<HashMap<SessionId, Mark>>,
     locks: Mutex<HashMap<SessionId, Weak<tokio::sync::Mutex<()>>>>,
     /// Time a sync took, by `direction` (`push`, `pull`) and `kind`
@@ -100,22 +101,6 @@ pub struct OrgSandboxes {
     pub files: crate::prom::Counters,
     /// Sandboxes found orphaned before a create, and removed.
     pub orphans: crate::prom::Counters,
-}
-
-impl Default for OrgSandboxes {
-    fn default() -> Self {
-        Self {
-            material: OnceLock::new(),
-            keys: Mutex::new(lru::LruCache::new(
-                std::num::NonZeroUsize::new(10_000).unwrap_or(std::num::NonZeroUsize::MIN),
-            )),
-            marks: Mutex::default(),
-            locks: Mutex::default(),
-            sync: Default::default(),
-            files: Default::default(),
-            orphans: Default::default(),
-        }
-    }
 }
 
 impl OrgSandboxes {
@@ -217,7 +202,7 @@ impl OrgSandboxes {
             .map(|opened| String::from_utf8(opened.plain))
             .transpose()
             .map_err(|_| anyhow::anyhow!("the {provider} sandbox key is not text"))?;
-        self.keys.lock().put(slot, (Instant::now(), key.clone()));
+        self.keys.lock().insert(slot, (Instant::now(), key.clone()));
         Ok(key)
     }
 

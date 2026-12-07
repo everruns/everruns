@@ -5,7 +5,6 @@ date: 2026-11-16
 kind: improvement
 significance: minor
 products: [framework]
-release: "0.54.0"
 surfaces: [code]
 links:
   docs: [/framework/serve/]

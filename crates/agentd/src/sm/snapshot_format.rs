@@ -2,7 +2,7 @@
 //! headers remain readable for old restore points.
 
 use std::fs;
-use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use sha2::Digest;
@@ -98,21 +98,7 @@ pub(crate) fn split_snapshot(bytes: &[u8]) -> io::Result<(Meta, usize)> {
         .position(|b| *b == b'\n')
         .ok_or_else(|| io::Error::other("snapshot without a header"))?;
     let body = &bytes[end + 1..];
-    let (meta, seal) = parse_header(&bytes[..end])?;
-    if let Some((length, digest)) = seal {
-        let mut hash = snapshot_hasher(&meta)?;
-        hash.update(body);
-        if length != body.len() as u64 || digest != hex::encode(hash.finalize()) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "snapshot metadata or body failed SHA-256 or length verification",
-            ));
-        }
-    }
-    Ok((meta, end + 1))
-}
-
-fn parse_header(header_bytes: &[u8]) -> io::Result<(Meta, Option<(u64, String)>)> {
+    let header_bytes = &bytes[..end];
     // Deserialize Meta directly from JSON bytes. Round-tripping through
     // serde_json::Value breaks numeric keys in populated Raft membership.
     let probe: SnapshotProbe = serde_json::from_slice(header_bytes)?;
@@ -121,7 +107,7 @@ fn parse_header(header_bytes: &[u8]) -> io::Result<(Meta, Option<(u64, String)>)
         || probe.agentd_snapshot_sha256.is_some()
         || probe.agentd_snapshot_len.is_some();
     if !is_versioned {
-        return Ok((serde_json::from_slice(header_bytes)?, None));
+        return Ok((serde_json::from_slice(header_bytes)?, end + 1));
     }
     // Flattened deserialization also buffers membership map keys as strings.
     // Decode both the version fields and Meta from the original bytes.
@@ -147,89 +133,15 @@ fn parse_header(header_bytes: &[u8]) -> io::Result<(Meta, Option<(u64, String)>)
             ),
         ));
     }
-    Ok((meta, Some((length, digest))))
-}
-
-/// Copy the verified body into an unlinked file for OpenRaft's async stream.
-/// This runs on a blocking worker; only the small header is buffered.
-pub(super) fn read_snapshot_stream(dir: &Path) -> io::Result<Option<(Meta, fs::File)>> {
-    let file = match fs::File::open(dir.join("current.snap")) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    let mut input = io::BufReader::new(file);
-    let mut header = Vec::new();
-    input
-        .by_ref()
-        .take(64 * 1024)
-        .read_until(b'\n', &mut header)?;
-    if header.last() != Some(&b'\n') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "snapshot header too large or missing",
-        ));
-    }
-    header.pop();
-    let (meta, seal) = parse_header(&header)?;
-    let mut output = tempfile::tempfile_in(dir)?;
-    let mut writer = HashingWriter {
-        inner: &mut output,
-        hash: snapshot_hasher(&meta)?,
-        len: 0,
-    };
-    io::copy(&mut input, &mut writer)?;
-    if let Some((length, digest)) = seal
-        && (length != writer.len || digest != hex::encode(writer.hash.finalize()))
-    {
+    let mut hash = snapshot_hasher(&meta)?;
+    hash.update(body);
+    if length != body.len() as u64 || digest != hex::encode(hash.finalize()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "snapshot metadata or body failed SHA-256 or length verification",
         ));
     }
-    output.seek(SeekFrom::Start(0))?;
-    Ok(Some((meta, output)))
-}
-
-/// Persist a received body using the existing v2 header and checksum.
-pub(super) fn write_snapshot_stream(
-    dir: &Path,
-    meta: &Meta,
-    body: &mut fs::File,
-) -> io::Result<u64> {
-    fs::create_dir_all(dir)?;
-    body.seek(SeekFrom::Start(0))?;
-    let tmp = dir.join("current.snap.tmp");
-    let mut file = fs::File::create(&tmp)?;
-    let reserved = snapshot_header_with_digest(meta, "0".repeat(64), u64::MAX)?;
-    file.write_all(&reserved)?;
-    let mut writer = HashingWriter {
-        inner: io::BufWriter::with_capacity(1 << 20, crate::snapshot_file::Paced::new(file)),
-        hash: snapshot_hasher(meta)?,
-        len: 0,
-    };
-    io::copy(body, &mut writer)?;
-    let length = writer.len;
-    let header = snapshot_header_with_digest(meta, hex::encode(writer.hash.finalize()), length)?;
-    let mut file = writer
-        .inner
-        .into_inner()
-        .map_err(|e| e.into_error())?
-        .into_inner();
-    if header.len() > reserved.len() {
-        return Err(io::Error::other("snapshot header exceeded reserved length"));
-    }
-    let mut padded = vec![b' '; reserved.len()];
-    padded[..header.len() - 1].copy_from_slice(&header[..header.len() - 1]);
-    *padded
-        .last_mut()
-        .ok_or_else(|| io::Error::other("empty snapshot header"))? = b'\n';
-    file.seek(SeekFrom::Start(0))?;
-    file.write_all(&padded)?;
-    file.sync_all()?;
-    fs::rename(&tmp, dir.join("current.snap"))?;
-    fs::File::open(dir)?.sync_all()?;
-    Ok(length)
+    Ok((meta, end + 1))
 }
 
 /// Write `data` (a shard state's JSON) as the current snapshot in `dir`, a

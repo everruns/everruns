@@ -5,7 +5,6 @@ date: 2026-11-23
 kind: improvement
 significance: notable
 products: [platform, cloud, framework]
-release: "0.54.0"
 surfaces: [agent, code]
 links:
   docs: [/capabilities/prompt-caching/, /capabilities/completion-requirements/, /capabilities/gemini-stateless/]

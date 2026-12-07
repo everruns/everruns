@@ -138,9 +138,6 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   instructions. The hosted control plane refuses leading-NUL secret values.
   Resolver sources are disabled unless the operator opts in, and use only the
   configured resolver URL without following redirects or per-secret overrides.
-  Resolver traffic passes through the host egress boundary with DNS-pinned
-  private-address refusal, a five-second timeout, a 64 KiB response ceiling,
-  and a 256-entry expiring secret cache.
   Standalone env and resolver source records sealed with the former in-band
   marker need to be pushed again after upgrading.
 - Feed records reach the control plane exactly once by id, in order,

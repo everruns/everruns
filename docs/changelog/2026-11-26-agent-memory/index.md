@@ -5,7 +5,6 @@ date: "2026-11-26"
 kind: feature
 significance: major
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui, api, cli, agent]
 links:
   docs: [/features/memory-scopes/, /capabilities/memory/]

@@ -5,7 +5,6 @@ date: 2026-11-20
 kind: improvement
 significance: minor
 products: [platform, cloud, cli]
-release: "0.54.0"
 surfaces: [api, cli]
 links:
   docs: [/features/evals/]

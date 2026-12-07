@@ -20,7 +20,6 @@ use everruns_agentd::store::Store;
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 use everruns_core::events::{Event, EventContext, SessionActivatedData};
 use openraft::RaftSnapshotBuilder;
-use openraft::storage::RaftStateMachine;
 
 struct Counting;
 
@@ -102,15 +101,6 @@ async fn a_snapshot_costs_about_one_copy_of_the_unstored_events() {
     let held = LIVE.load(Ordering::Relaxed) - empty;
 
     let follower = added_by_build(&mut machine).await;
-    let before_stream = LIVE.load(Ordering::Relaxed);
-    PEAK.store(before_stream, Ordering::Relaxed);
-    let outgoing = machine.get_current_snapshot().await.unwrap().unwrap();
-    let streamed = PEAK.load(Ordering::Relaxed) - before_stream;
-    drop(outgoing);
-    assert!(
-        streamed < held / 5,
-        "serving a snapshot added {streamed} bytes over a {held}-byte state"
-    );
     // A new leader copies its current snapshot at once; wait until that
     // copy is stored (not a fixed sleep) so it is not counted against the
     // build.

@@ -5,7 +5,6 @@ date: 2026-11-25
 kind: improvement
 significance: notable
 products: [platform]
-release: "0.54.0"
 surfaces: [agent, api, cli, ui]
 links:
   docs: [/features/agent-triggers/]

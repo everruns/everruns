@@ -5,7 +5,6 @@ date: 2026-12-04
 kind: breaking
 significance: notable
 products: [platform]
-release: "0.54.0"
 surfaces: [api, cli]
 links:
   docs: [/reference/agentd-api/]

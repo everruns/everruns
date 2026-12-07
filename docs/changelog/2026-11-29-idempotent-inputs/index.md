@@ -5,7 +5,6 @@ date: 2026-11-29
 kind: feature
 significance: notable
 products: [framework]
-release: "0.54.0"
 surfaces: [code]
 links:
   docs: [/framework/sessions/]

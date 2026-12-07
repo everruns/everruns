@@ -5,7 +5,6 @@ date: 2026-12-01
 kind: feature
 significance: minor
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [agent]
 links:
   docs: [/how-to/publish-to-slack/]

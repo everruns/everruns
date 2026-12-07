@@ -5,7 +5,6 @@ date: 2026-11-17
 kind: feature
 significance: minor
 products: [platform]
-release: "0.54.0"
 surfaces: [api, cli]
 links:
   docs: [/features/sandbox-templates/]

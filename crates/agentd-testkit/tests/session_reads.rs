@@ -10,13 +10,7 @@
 
 mod support;
 
-use everruns_agentd::platform::Op;
-use everruns_agentd::session_records::RecordOp;
-use everruns_agentd::state::Command;
 use everruns_agentd_testkit::fake_cp::FakeCp;
-use everruns_contracts::runtime::session_resource::{
-    RegisterSessionResource, SessionResourceStatus,
-};
 use everruns_contracts::typed_id::{EventId, SessionId};
 use everruns_core::{EventContext, EventData, EventRequest, MessageReactionData};
 use reqwest::{Method, StatusCode};
@@ -49,51 +43,6 @@ fn reaction(session: &str, message: &str) -> EventRequest {
         EventContext::empty(),
         EventData::message_reaction(data, true),
     )
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn standalone_resources_read_the_shards_session_registry() {
-    let fleet = Fleet::start().await;
-    let session = fleet.create_in("echo", 0).await;
-    let id = SessionId::parse(&session).unwrap();
-    let path = format!("/v1/sessions/{session}/resources");
-    assert_eq!(fleet.get(&path).await, json!([]));
-
-    let entry = RegisterSessionResource {
-        session_id: id,
-        resource_id: "sandbox-1".into(),
-        kind: "sandbox".into(),
-        display_name: "Sandbox".into(),
-        status: SessionResourceStatus::Active,
-        metadata: json!({ "provider": "test" }),
-    };
-    let command = Command::Platform {
-        session: id,
-        action: Op::Records(RecordOp::RegisterResource { entry }),
-        now_ms: chrono::Utc::now().timestamp_millis(),
-        seed: EventId::new(),
-    };
-    let reply = fleet
-        .propose(0, serde_json::to_value(command).unwrap())
-        .await;
-    assert_eq!(reply["result"], "value", "{reply}");
-
-    fleet
-        .until(
-            "resource visible on the gateway's shard replica",
-            || async {
-                fleet
-                    .get(&path)
-                    .await
-                    .as_array()
-                    .is_some_and(|rows| rows.len() == 1)
-            },
-        )
-        .await;
-    let resources = fleet.get(&path).await;
-    assert_eq!(resources.as_array().unwrap().len(), 1, "{resources}");
-    assert_eq!(resources[0]["resource_id"], "sandbox-1");
-    assert_eq!(resources[0]["status"], "active");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -5,7 +5,6 @@ date: 2026-11-25
 kind: fix
 significance: minor
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui, api]
 links:
   docs: [/capabilities/slack/]

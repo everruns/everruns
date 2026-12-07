@@ -5,7 +5,6 @@ date: 2026-11-25
 kind: improvement
 significance: notable
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui]
 links:
   docs: [/features/costs/, /features/ui/]

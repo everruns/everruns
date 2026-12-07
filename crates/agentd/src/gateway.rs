@@ -174,7 +174,7 @@ impl Gateway {
         let _ = self.org_tokens.set(tokens);
     }
 
-    /// `session`'s tenant, read through a Raft read index, then cached once assigned.
+    /// `session`'s tenant, read through the log, then cached once assigned.
     pub(crate) async fn session_tenant(
         &self,
         session: SessionId,
@@ -184,10 +184,10 @@ impl Gateway {
         }
         // Create and Assign are separate commits. A follower's local view
         // may still be unassigned after create returned, so authorization
-        // must use a read barrier rather than cache that stale view.
+        // must read through the leader rather than cache that stale view.
         let tenant: Option<String> = self
             .with_shard(session, |shard| async move {
-                match self.read(shard, &Command::Tenant { session }).await? {
+                match self.propose(shard, &Command::Tenant { session }).await? {
                     Response::Value { value } => serde_json::from_value(value)
                         .map(Lookup::Here)
                         .map_err(unavailable),
@@ -450,45 +450,6 @@ impl Gateway {
         Ok(proposed.response)
     }
 
-    /// Read shard metadata after its Raft read barrier. During a rolling
-    /// upgrade, an old node returns 404 for `/shard/query`; use the old
-    /// idempotent proposal path until a new node is available.
-    async fn read(&self, shard: ShardId, command: &Command) -> Result<Response, ApiError> {
-        let nodes = self.nodes(shard)?;
-        let start = self.next.fetch_add(1, Ordering::Relaxed);
-        let mut old_node = false;
-        let mut last_error = String::new();
-        let deadline = Instant::now() + CALL_DEADLINE;
-        let mut attempt = 0usize;
-        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            let addr = &nodes[(start + attempt) % nodes.len()];
-            attempt += 1;
-            let url = format!("http://{addr}/shard/query");
-            match self
-                .http
-                .post(url)
-                .json(command)
-                .timeout(left.min(ATTEMPT_TIMEOUT))
-                .send()
-                .await
-            {
-                Ok(response) if response.status().is_success() => {
-                    return response.json().await.map_err(unavailable);
-                }
-                Ok(response) if response.status() == StatusCode::NOT_FOUND => old_node = true,
-                Ok(response) => last_error = format!("{addr}: {}", response.status()),
-                Err(error) => last_error = format!("{addr}: {error}"),
-            }
-            if attempt.is_multiple_of(nodes.len()) {
-                if old_node {
-                    return self.propose(shard, command).await;
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
-        Err(unavailable(last_error))
-    }
-
     /// Serve `install`'s push API (set before [`router`] is built).
     pub fn set_install(&self, install: Arc<crate::install::Install>) {
         let _ = self.install.set(install);
@@ -533,7 +494,7 @@ impl Gateway {
         self.directory_command(session, &command).await
     }
 
-    /// `session`'s directory entry, read through a Raft read index.
+    /// `session`'s directory entry, read through the log.
     pub async fn placement(&self, session: SessionId) -> Result<Option<Placed>, ApiError> {
         match self
             .directory_command(session, &Command::Locate { session })
@@ -553,12 +514,7 @@ impl Gateway {
     ) -> Result<Response, ApiError> {
         let mut owner = self.directory_of(session)?;
         for _ in 0..5 {
-            let response = if matches!(command, Command::Locate { .. }) {
-                self.read(owner, command).await?
-            } else {
-                self.propose(owner, command).await?
-            };
-            match response {
+            match self.propose(owner, command).await? {
                 Response::Moved { shard: next } => owner = next,
                 other => return Ok(other),
             }
@@ -968,10 +924,6 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         )
         .route("/v1/shards/{shard}/nodes", post(add_node))
         .route(
-            "/v1/shards/{shard}/protocol/finalize",
-            post(finalize_protocol),
-        )
-        .route(
             "/v1/shards/{shard}/nodes/{node}",
             axum::routing::delete(remove_node),
         )
@@ -1277,46 +1229,6 @@ async fn add_node(
     Ok(Json(
         gateway.call(shard, "/shard/members", Some(&body)).await?,
     ))
-}
-
-/// Activate a new shard format only after every member advertises support.
-async fn finalize_protocol(
-    State(gateway): State<Arc<Gateway>>,
-    Path(shard): Path<ShardId>,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
-    // The generic gateway call retries every non-2xx response for 45s. A
-    // leader's refusal (an old member cannot decode the target version) is
-    // final and should reach the operator immediately. During a mixed roll,
-    // an old member has no finalize route, so try the other members.
-    let mut last = "no upgraded shard leader answered".to_string();
-    for addr in gateway.nodes(shard)? {
-        let response = gateway
-            .http
-            .post(format!("http://{addr}/shard/protocol/finalize"))
-            .json(&body)
-            .timeout(Duration::from_secs(3))
-            .send()
-            .await;
-        match response {
-            Ok(response) if response.status().is_success() => {
-                return response.json().await.map(Json).map_err(unavailable);
-            }
-            Ok(response)
-                if response.status() == StatusCode::MISDIRECTED_REQUEST
-                    || response.status() == StatusCode::NOT_FOUND =>
-            {
-                last = format!("{addr}: {}", response.status());
-            }
-            Ok(response) if response.status().is_client_error() => {
-                let status = response.status();
-                return Err((status, response.text().await.unwrap_or_default()));
-            }
-            Ok(response) => last = format!("{addr}: {}", response.status()),
-            Err(error) => last = format!("{addr}: {error}"),
-        }
-    }
-    Err(unavailable(last))
 }
 
 /// `POST /v1/shards/{shard}/drain`: stop placing new sessions in `shard` and

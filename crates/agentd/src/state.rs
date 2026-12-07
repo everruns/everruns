@@ -30,8 +30,6 @@ pub type ShardId = u32;
     reason = "a command lives only between decode and apply; boxing the session command would add an allocation per apply for no saving"
 )]
 pub enum Command {
-    /// Activate a format version after every current member can decode it.
-    BumpProtocol { version: u32, members: Vec<NodeId> },
     /// Several commands in one Raft entry, applied in order. The leader's
     /// batcher builds these so one quorum write covers many sessions.
     Batch { commands: Vec<Command> },
@@ -397,9 +395,6 @@ impl Command {
     }
 }
 
-#[path = "state_protocol.rs"]
-mod protocol_gate;
-
 /// A command whose pieces are still arriving (see `Command::Part`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Assembly {
@@ -413,9 +408,19 @@ pub struct Assembly {
 /// proposer gave up and retried under a new id).
 const PART_TTL_MS: i64 = 10 * 60 * 1000;
 
-#[path = "state_checkpoint.rs"]
-mod checkpoint;
-pub use checkpoint::Checkpoint;
+/// A context compaction checkpoint (Everruns' `CompactionCheckpoint`):
+/// replacement model input for the history up to `source_sequence`. The
+/// engine reads it back on the next turn, so it is replicated with the
+/// session, not kept by the executor.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Checkpoint {
+    pub id: uuid::Uuid,
+    pub source_sequence: i64,
+    pub provider_type: String,
+    pub model: String,
+    pub format_version: u32,
+    pub payload: everruns_core::CompactionCheckpointPayload,
+}
 
 #[path = "state_response.rs"]
 mod response;
@@ -524,7 +529,7 @@ pub struct SessionState {
     /// The session's history branch: 0 until a restore takes it back to an
     /// earlier point, then a newer number no earlier branch of it used
     /// (`new_branch`). The segments it writes carry it (`store::SegRef`).
-    #[serde(default, skip_serializing_if = "branch::is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub branch: u64,
     /// The labels it was created with ([`Command::Assign`]); copied onto
     /// every feed record about it, so agentd's stream filters on them.
@@ -536,9 +541,17 @@ pub struct SessionState {
     pub blobs: bool,
 }
 
-#[path = "state_branch.rs"]
-mod branch;
-pub use branch::new_branch;
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// A history branch number for a restore at `now_ms`: the restore's time
+/// in seconds in the high half, so later branches order above earlier ones
+/// (`control::turn_finished`), and 32 random bits below, so two restores of
+/// one session never share a branch's segment names.
+pub fn new_branch(now_ms: i64) -> u64 {
+    ((now_ms.max(0) / 1000) as u64) << 32 | u64::from(rand::random::<u32>().max(1))
+}
 
 /// Everything a shard replicates.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -641,8 +654,6 @@ impl ShardState {
             {
                 s.definition = definition.clone();
             }
-            // Bindings and suspensions from before the SHA-256 keys.
-            s.recover_legacy_build_key();
         }
     }
 }
@@ -699,9 +710,6 @@ impl ShardState {
             self.clock_ms = at;
         }
         match command {
-            Command::BumpProtocol { version, members } => {
-                self.apply_protocol_bump(version, members)
-            }
             Command::AssignSlot { slot, to } => {
                 if self.slots.insert(slot, to) == Some(to) {
                     return Response::Duplicate;
@@ -887,7 +895,12 @@ impl ShardState {
                     value: value.unwrap_or_default(),
                 }
             }
-            Command::Tenant { session } => self.tenant_response(session),
+            Command::Tenant { session } => match self.sessions.get(&session) {
+                Some(state) => Response::Value {
+                    value: serde_json::json!(state.tenant),
+                },
+                None => self.missing(session),
+            },
             Command::Redefine {
                 session,
                 definition,
@@ -1119,7 +1132,14 @@ impl ShardState {
                 changes.push(Change::Session(session));
                 state.sqldb_commit(fence, op, change, now_ms)
             }
-            Command::Locate { session } => self.locate_response(session),
+            Command::Locate { session } => {
+                if let Some(to) = self.sealed.get(&slot_of(session)) {
+                    return Response::Moved { shard: *to };
+                }
+                Response::Placement {
+                    current: self.directory.get(&session).copied(),
+                }
+            }
             Command::Place {
                 session,
                 shard,
@@ -1452,9 +1472,6 @@ impl ShardState {
         }
     }
 }
-
-#[path = "state_lookup.rs"]
-mod lookup;
 
 #[path = "state_session.rs"]
 mod session;

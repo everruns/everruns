@@ -21,82 +21,6 @@ use openraft::{CommittedLeaderId, RaftLogReader};
 
 use super::*;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_slow_wal_write_does_not_block_the_raft_runtime() {
-    let dir = tempfile::tempdir().unwrap();
-    let wal = Wal::open(dir.path()).unwrap();
-    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
-    let inner = wal.inner.clone();
-    let held = tokio::task::spawn_blocking(move || {
-        let _guard = inner.lock();
-        let _ = locked_tx.send(());
-        std::thread::sleep(std::time::Duration::from_millis(900));
-    });
-    locked_rx.await.unwrap();
-
-    let mut writer = wal.clone();
-    let vote = tokio::spawn(async move { writer.save_vote(&Vote::new(1, 1)).await });
-    tokio::task::yield_now().await;
-    let started = std::time::Instant::now();
-    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-    assert!(
-        started.elapsed() < std::time::Duration::from_millis(300),
-        "the Raft runtime waited behind WAL disk work"
-    );
-    held.await.unwrap();
-    vote.await.unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn a_cancelled_vote_waiter_cannot_reorder_persisted_votes() {
-    let dir = tempfile::tempdir().unwrap();
-    let wal = Wal::open(dir.path()).unwrap();
-    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let inner = wal.inner.clone();
-    let held = tokio::task::spawn_blocking(move || {
-        let _guard = inner.lock();
-        let _ = locked_tx.send(());
-        release_rx.recv().unwrap();
-    });
-    locked_rx.await.unwrap();
-
-    let mut first = wal.clone();
-    let first_vote = tokio::spawn(async move { first.save_vote(&Vote::new(1, 1)).await });
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while wal.io_gate.try_lock().is_ok() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-    first_vote.abort();
-    let mut second = wal.clone();
-    let second_vote = tokio::spawn(async move { second.save_vote(&Vote::new(2, 1)).await });
-    release_tx.send(()).unwrap();
-    held.await.unwrap();
-    second_vote.await.unwrap().unwrap();
-    assert_eq!(wal.inner.lock().vote, Some(Vote::new(2, 1)));
-    drop(wal);
-    assert_eq!(
-        Wal::open(dir.path()).unwrap().inner.lock().vote,
-        Some(Vote::new(2, 1))
-    );
-}
-
-#[tokio::test]
-async fn previous_release_wal_still_decodes() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/protocol-v1/wal");
-    let dir = tempfile::tempdir().unwrap();
-    for name in ["meta.json", "committed.json", "00000000000000000000.seg"] {
-        std::fs::copy(fixture.join(name), dir.path().join(name)).unwrap();
-    }
-    let mut wal = Wal::open(dir.path()).unwrap();
-    let entries = wal.try_get_log_entries(..).await.unwrap();
-    assert!(entries.len() >= 100, "previous release WAL truncated");
-    assert_eq!(entries[0].log_id.index, 0);
-}
-
 /// A small deterministic generator (xorshift64*), so a seed replays exactly
 /// without a dependency.
 struct Rng(u64);
@@ -300,7 +224,7 @@ async fn a_crash_anywhere_in_a_rewrite_keeps_every_entry_before_the_truncation()
         let entries: Vec<Entry> = (1..=40).map(|index| entry(1, index)).collect();
         append_durable(&wal, entries.clone()).await;
         assert!(segments(dir).len() > 2, "the log spans segments");
-        wal.inner.lock().crash_at = Some(point);
+        crash::arm(point);
         let mut store = wal.clone();
         let truncated = store
             .truncate(openraft::LogId::new(CommittedLeaderId::new(1, 1), 30))
@@ -357,7 +281,7 @@ async fn a_crash_after_a_purge_is_recorded_keeps_what_follows_it() {
     let wal = open(dir, 300);
     let entries: Vec<Entry> = (1..=40).map(|index| entry(1, index)).collect();
     append_durable(&wal, entries.clone()).await;
-    wal.inner.lock().crash_at = Some("purge:meta-saved");
+    crash::arm("purge:meta-saved");
     let mut store = wal.clone();
     let purged = store
         .purge(openraft::LogId::new(CommittedLeaderId::new(1, 1), 20))

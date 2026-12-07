@@ -5,7 +5,6 @@ date: 2026-11-25
 kind: breaking
 significance: notable
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [api, ui]
 links:
   docs: [/features/channels/]

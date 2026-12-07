@@ -5,7 +5,6 @@ date: 2026-11-20
 kind: feature
 significance: minor
 products: [platform]
-release: "0.54.0"
 surfaces: [operations]
 links:
   docs: [/getting-started/kubernetes/#ingress-routing]

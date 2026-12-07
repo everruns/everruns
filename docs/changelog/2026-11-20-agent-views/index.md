@@ -5,7 +5,6 @@ date: 2026-11-20
 kind: feature
 significance: minor
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui, agent]
 links:
   docs: [/features/channels/]

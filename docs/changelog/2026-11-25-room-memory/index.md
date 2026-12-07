@@ -5,7 +5,6 @@ date: "2026-11-25"
 kind: feature
 significance: notable
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [api, cli, agent]
 links:
   docs: [/features/rooms/]

@@ -1,5 +1,7 @@
 //! Raft type configuration for a shard.
 
+use std::io::Cursor;
+
 /// A node within a shard.
 pub type NodeId = u64;
 
@@ -11,7 +13,7 @@ openraft::declare_raft_types!(
         NodeId = NodeId,
         Node = openraft::BasicNode,
         Entry = openraft::Entry<TypeConfig>,
-        SnapshotData = tokio::fs::File,
+        SnapshotData = Cursor<Vec<u8>>,
         AsyncRuntime = openraft::TokioRuntime,
 );
 

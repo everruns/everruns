@@ -5,7 +5,6 @@ date: 2026-11-21
 kind: breaking
 significance: minor
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui, api, cli]
 links:
   docs: [/providers/mistral/, /capabilities/container-sandbox/]

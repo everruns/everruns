@@ -25,7 +25,6 @@ fn session_case(json: &str) -> String {
 /// Commands whose shape is the shard's own (placement, registry, moves,
 /// claims), not the engine's.
 const COMMANDS: &[&str] = &[
-    r#"{"op":"bump_protocol","version":2,"members":[1,2,3]}"#,
     r#"{"op":"assign","session":"$S","tenant":"org_1"}"#,
     r#"{"op":"tenant","session":"$S"}"#,
     r#"{"op":"importing","session":"$S","on":true}"#,

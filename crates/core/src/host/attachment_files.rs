@@ -167,57 +167,16 @@ fn media_type_of(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// The image `bytes` hold, if they are one a model reads.
-///
-/// Decision: an image resolver never hands the model bytes under a type that
-/// is not an image. Prod, 2026-12-07: a session moved to data plane v2 read
-/// its Slack screenshot back as `text/plain`, and every later model call of
-/// the session was refused (`unsupported media type ... text/plain`), so one
-/// unreadable attachment stopped the agent for good. Bytes that are base64
-/// text of an image (a file stored as `text` that holds base64) are decoded
-/// once more; anything else is reported as not found, which the request
-/// shows as a short "[Image not found]" note instead of failing.
-fn image_of(id: &str, bytes: Vec<u8>) -> Option<ResolvedImage> {
-    let image = |bytes: &[u8]| {
-        sniff_media_type(bytes)
-            .filter(|media_type| IMAGE_TYPES.contains(media_type))
-            .map(|media_type| {
-                ResolvedImage::new(
-                    base64::engine::general_purpose::STANDARD.encode(bytes),
-                    media_type,
-                )
-            })
-    };
-    if let Some(resolved) = image(&bytes) {
-        return Some(resolved);
-    }
-    let decoded = std::str::from_utf8(&bytes)
-        .ok()
-        .and_then(|text| {
-            base64::engine::general_purpose::STANDARD
-                .decode(text.trim())
-                .ok()
-        })
-        .and_then(|decoded| image(&decoded));
-    if decoded.is_none() {
-        tracing::warn!(
-            image = %id,
-            bytes = bytes.len(),
-            media_type = media_type_of(&bytes),
-            "attachment is not an image a model reads; sent as not found"
-        );
-    }
-    decoded
-}
-
 #[async_trait]
 impl ImageResolver for SessionAttachmentFiles {
     async fn resolve_image(&self, image_id: Uuid) -> Result<Option<ResolvedImage>> {
         let id = ImageId::from_uuid(image_id).to_string();
-        Ok(self
-            .read(&id)
-            .await?
-            .and_then(|(bytes, _)| image_of(&id, bytes)))
+        Ok(self.read(&id).await?.map(|(bytes, _)| {
+            ResolvedImage::new(
+                base64::engine::general_purpose::STANDARD.encode(&bytes),
+                media_type_of(&bytes),
+            )
+        }))
     }
 }
 

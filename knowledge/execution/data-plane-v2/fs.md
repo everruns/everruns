@@ -109,7 +109,6 @@ Each call is one operation on the session's shard (`crates/agentd/src/api_files.
 - Reads are linearizable: the node that answers first takes the leader's read index and waits until its replica applied it, so an upload followed by a listing through another node sees the upload.
 - Writes are unfenced, like every gateway write: a person's upload is not an executor's write.
 - Create, move and copy refuse an existing target inside the commit, so of two writers racing for one path exactly one wins. Move and copy carry the content by reference; a blob is not copied.
-- A failed multi-change commit restores its prior entries and byte accounting. Apply keeps old copies only of paths the commit touched, so a one-file write no longer copies the whole workspace while the shard state lock is held.
 - Binary content is stored base64, as the control plane stores it, and an entry's size is the decoded size.
 - A session's own starter files (`initial_files` on `POST /v1/sessions`) go to the data plane with the create and are written only where absent, in one commit.
 

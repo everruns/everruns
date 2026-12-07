@@ -5,7 +5,6 @@ date: 2026-12-03
 kind: fix
 significance: notable
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui]
 cloud: 2026-12-04
 ---

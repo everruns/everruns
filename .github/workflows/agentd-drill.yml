@@ -22,7 +22,6 @@ on:
       - 'scripts/agentd/drill.py'
       - 'scripts/agentd/fleet.py'
       - 'scripts/agentd/prove_rejoin_under_load.py'
-      - 'scripts/agentd/prove_store_outage.py'
       - '.github/workflows/agentd-drill.yml'
   schedule:
     - cron: '17 9 * * 1'
@@ -71,9 +70,6 @@ jobs:
             inflight: '30'
           - mode: s3-rejoin
             sessions: '0'
-            inflight: '0'
-          - mode: s3-outage
-            sessions: '200'
             inflight: '0'
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
@@ -139,7 +135,7 @@ jobs:
           fi
 
       - name: Run the drill
-        if: matrix.mode == 'file' || matrix.mode == 's3-survivor'
+        if: matrix.mode != 's3-rejoin'
         env:
           MODE: ${{ matrix.mode }}
         run: |
@@ -159,15 +155,6 @@ jobs:
         run: |
           python3 scripts/agentd/prove_rejoin_under_load.py \
             --rate 3 --secs 240 --down 90 --turns 2 --think 2
-
-      - name: Prove recovery after an S3 store outage
-        if: matrix.mode == 's3-outage'
-        env:
-          AGENTD_STORE: s3://everruns-test/shard-outage
-          OUTAGE_S: ${{ github.event_name == 'pull_request' && '90' || '600' }}
-        run: |
-          python3 scripts/agentd/prove_store_outage.py \
-            --sessions "$SESSIONS" --outage "$OUTAGE_S"
 
       - name: Summarize
         if: always()
@@ -190,15 +177,6 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-          if [ -f .shard/store_outage.json ]; then
-            {
-              echo "### S3-backed store outage"
-              echo
-              echo '```json'
-              jq '{store_scheme, sessions, outage_s, acked_during_outage, refused_retried, caught_up_s, rebuild_s, accepted_not_completed, check, ok}' .shard/store_outage.json
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
 
       - name: Upload fleet logs
         if: always()
@@ -208,7 +186,6 @@ jobs:
           path: |
             .shard/drill.json
             .shard/rejoin.json
-            .shard/store_outage.json
             .shard/drive.log
             .shard/logs
           if-no-files-found: warn

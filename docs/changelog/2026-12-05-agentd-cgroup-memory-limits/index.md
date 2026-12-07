@@ -5,7 +5,6 @@ date: 2026-12-05
 kind: fix
 significance: notable
 products: [platform]
-release: "0.54.0"
 surfaces: [operations]
 links:
   docs: [/sre/agentd/]

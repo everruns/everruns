@@ -6,7 +6,6 @@
 //! app inspect --topology cluster.json shards
 //! app inspect --topology cluster.json session <id>
 //! app inspect --topology cluster.json moves
-//! app inspect --url https://agentd.example.com shards
 //! ```
 //!
 //! Decisions:
@@ -23,16 +22,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use everruns::SessionId;
 use serde::{Deserialize, Serialize};
 
 use crate::cluster::Topology;
-use crate::gateway::Gateway;
 use crate::node::Node;
 use crate::state::{Placed, Placement, ShardId};
 use crate::types::NodeId;
@@ -445,118 +441,6 @@ impl Inspector {
     }
 }
 
-/// The same read-only inspection, whether called directly with a topology
-/// file or through an install gateway.
-pub enum Target {
-    Shards,
-    Session(SessionId),
-    Moves,
-}
-
-pub async fn output(topology: Topology, json: bool, target: Target) -> anyhow::Result<String> {
-    let inspector = Inspector::new(topology)?;
-    Ok(match target {
-        Target::Shards => {
-            let reports = inspector.reports().await;
-            if json {
-                serde_json::to_string_pretty(&reports)?
-            } else {
-                render_shards(&reports)
-            }
-        }
-        Target::Session(session) => {
-            let placed = inspector.placed(session).await;
-            let report = match placed {
-                Some(p) => inspector.session(p.shard, session).await,
-                None => None,
-            };
-            if json {
-                serde_json::to_string_pretty(
-                    &serde_json::json!({"placed": placed, "session": report}),
-                )?
-            } else {
-                render_session(session, placed, report.as_ref())
-            }
-        }
-        Target::Moves => {
-            let reports = inspector.reports().await;
-            let mut placed = std::collections::HashMap::new();
-            for nodes in reports.values() {
-                for (_, report) in nodes {
-                    for moving in report.iter().flat_map(|report| &report.moves) {
-                        if let std::collections::hash_map::Entry::Vacant(entry) =
-                            placed.entry(moving.session)
-                        {
-                            entry.insert(inspector.placed(moving.session).await);
-                        }
-                    }
-                }
-            }
-            if json {
-                serde_json::to_string_pretty(&reports)?
-            } else {
-                render_moves(&reports, &placed)
-            }
-        }
-    })
-}
-
-/// Installed gateways expose the inspector without exposing their shard
-/// topology or fleet token to the CLI. The install's auth wraps these routes.
-pub fn routes() -> Router<Arc<Gateway>> {
-    Router::new()
-        .route("/v1/inspect/shards", get(serve_shards))
-        .route("/v1/inspect/session/{session}", get(serve_session))
-        .route("/v1/inspect/moves", get(serve_moves))
-}
-
-#[derive(Default, Deserialize)]
-struct Format {
-    #[serde(default)]
-    json: bool,
-}
-
-async fn serve_shards(
-    State(gateway): State<Arc<Gateway>>,
-    Query(format): Query<Format>,
-) -> Result<Response, (StatusCode, String)> {
-    serve(gateway, format.json, Target::Shards).await
-}
-
-async fn serve_session(
-    State(gateway): State<Arc<Gateway>>,
-    Path(session): Path<String>,
-    Query(format): Query<Format>,
-) -> Result<Response, (StatusCode, String)> {
-    let session =
-        SessionId::parse(&session).map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
-    serve(gateway, format.json, Target::Session(session)).await
-}
-
-async fn serve_moves(
-    State(gateway): State<Arc<Gateway>>,
-    Query(format): Query<Format>,
-) -> Result<Response, (StatusCode, String)> {
-    serve(gateway, format.json, Target::Moves).await
-}
-
-async fn serve(
-    gateway: Arc<Gateway>,
-    json: bool,
-    target: Target,
-) -> Result<Response, (StatusCode, String)> {
-    let topology = gateway.topology()?;
-    let body = output(topology, json, target)
-        .await
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    let content_type = if json {
-        "application/json"
-    } else {
-        "text/plain; charset=utf-8"
-    };
-    Ok(([(header::CONTENT_TYPE, content_type)], body).into_response())
-}
-
 /// The text the `shards` subcommand prints.
 pub fn render_shards(reports: &BTreeMap<ShardId, Vec<(NodeId, Option<ShardReport>)>>) -> String {
     let mut out = String::new();
@@ -727,54 +611,4 @@ pub fn render_session(
         ));
     }
     out
-}
-
-#[cfg(test)]
-mod route_tests {
-    use super::*;
-    use axum::body::Body;
-    use axum::http::{Request, header};
-    use tower::ServiceExt;
-
-    #[tokio::test]
-    async fn gateway_inspection_requires_an_install_credential() {
-        let dir = tempfile::tempdir().unwrap();
-        let topology = dir.path().join("topology.json");
-        std::fs::write(
-            &topology,
-            serde_json::to_vec(&Topology {
-                directory_shard: ShardId::default(),
-                shards: BTreeMap::new(),
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        let gateway = Gateway::new(crate::cluster::TopologySource { path: topology });
-        let secret = "12345678901234567890123456789012";
-        let auth = crate::install_auth::Auth::default()
-            .with_keys(&format!("ops:{secret}"))
-            .unwrap();
-        let app = routes()
-            .with_state(gateway)
-            .layer(axum::middleware::from_fn_with_state(
-                auth,
-                crate::install_auth::check,
-            ));
-        let request = || {
-            Request::builder()
-                .uri("/v1/inspect/shards?json=true")
-                .body(Body::empty())
-                .unwrap()
-        };
-        let refused = app.clone().oneshot(request()).await.unwrap();
-        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
-        let mut authorized = request();
-        authorized.headers_mut().insert(
-            header::AUTHORIZATION,
-            format!("Bearer {secret}").parse().unwrap(),
-        );
-        let response = app.oneshot(authorized).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
-    }
 }

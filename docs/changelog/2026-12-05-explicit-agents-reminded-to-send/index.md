@@ -5,7 +5,6 @@ date: 2026-12-05
 kind: fix
 significance: notable
 products: [platform, cloud, framework]
-release: "0.54.0"
 surfaces: [ui, agent]
 links:
   docs: [/features/explicit-communication/]

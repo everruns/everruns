@@ -30,7 +30,7 @@
 //!   the secret's next revision: every executor then uses the new token,
 //!   and the control plane gets it on the feed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -166,11 +166,7 @@ pub struct OpenedSecret {
     pub data_key_id: String,
 }
 
-type Kept<T> = Mutex<lru::LruCache<(String, String), (Instant, T)>>;
-
-fn cache_capacity() -> std::num::NonZeroUsize {
-    std::num::NonZeroUsize::new(10_000).unwrap_or(std::num::NonZeroUsize::MIN)
-}
+type Kept<T> = Mutex<HashMap<(String, String), (Instant, T)>>;
 
 /// One of the control plane's own servers (`injected::CONTROLLER_SERVERS`),
 /// called for one session with session tokens.
@@ -286,8 +282,8 @@ impl OrgMcp {
             material: OnceLock::new(),
             egress,
             holder: format!("mcp-{}", uuid::Uuid::new_v4().simple()),
-            bindings: Mutex::new(lru::LruCache::new(cache_capacity())),
-            tokens: Mutex::new(lru::LruCache::new(cache_capacity())),
+            bindings: Mutex::default(),
+            tokens: Mutex::default(),
             signer: Mutex::default(),
             resolve: Default::default(),
             refreshes: Default::default(),
@@ -336,7 +332,7 @@ impl OrgMcp {
             .map_err(|_| anyhow::anyhow!("MCP credential {binding} is not text"))?;
         self.bindings
             .lock()
-            .put(slot, (Instant::now(), value.clone()));
+            .insert(slot, (Instant::now(), value.clone()));
         Ok(value)
     }
 
@@ -372,7 +368,7 @@ impl OrgMcp {
             if fresh(&tokens) || tokens.refresh_token.is_none() {
                 self.tokens
                     .lock()
-                    .put(slot, (Instant::now(), tokens.clone()));
+                    .insert(slot, (Instant::now(), tokens.clone()));
                 return Ok(Some(tokens));
             }
             let lease = SecretOp::Lease {
@@ -385,7 +381,7 @@ impl OrgMcp {
                     let renewed = self.refresh(org, &secret_id, &opened, &tokens).await?;
                     self.tokens
                         .lock()
-                        .put(slot, (Instant::now(), renewed.clone()));
+                        .insert(slot, (Instant::now(), renewed.clone()));
                     return Ok(Some(renewed));
                 }
                 SecretReply::Missing => return Ok(None),

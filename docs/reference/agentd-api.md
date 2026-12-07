@@ -103,15 +103,3 @@ its kind. A cursor older than the 30 days the stream keeps answers `410`.
 ## Health
 
 `GET /health` answers `ok` without credentials.
-
-## Inspection
-
-The read-only install routes `GET /v1/inspect/shards`,
-`GET /v1/inspect/session/{id}` and `GET /v1/inspect/moves` run the shard
-inspector from the gateway. Add `?json=true` for JSON instead of text. They
-use the same install credential as other API routes and keep the fleet token
-on the server. For example:
-
-```bash
-agentd inspect --url https://agentd.example.com --api-key "$AGENTD_API_KEY" shards
-```

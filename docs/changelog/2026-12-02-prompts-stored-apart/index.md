@@ -5,7 +5,6 @@ date: 2026-12-02
 kind: improvement
 significance: notable
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [api, operations]
 cloud: 2026-12-02
 links:

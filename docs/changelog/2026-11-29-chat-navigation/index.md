@@ -6,7 +6,6 @@ cloud: 2026-11-29
 kind: improvement
 significance: minor
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui]
 links:
   docs: [/built-ins/harnesses/platform-chat/]

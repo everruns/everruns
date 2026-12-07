@@ -5,7 +5,6 @@ date: 2026-11-24
 kind: breaking
 significance: notable
 products: [framework, platform, cloud]
-release: "0.54.0"
 surfaces: [code, agent, operations]
 links:
   docs: [/framework/slack-services/]

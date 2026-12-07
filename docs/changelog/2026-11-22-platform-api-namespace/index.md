@@ -5,7 +5,6 @@ date: 2026-11-22
 kind: deprecation
 significance: notable
 products: [platform, cloud, cli, sdk]
-release: "0.54.0"
 surfaces: [api, ui]
 links:
   docs: [/features/cli/, /features/sdk/]

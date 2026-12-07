@@ -5,7 +5,6 @@ date: 2026-12-04
 kind: fix
 significance: minor
 products: [platform]
-release: "0.54.0"
 surfaces: [api]
 links:
   docs: [/reference/agentd-api/]

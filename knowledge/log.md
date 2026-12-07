@@ -1,79 +1,10 @@
 # Everruns Knowledge Update Log
 
-## 2026-12-07
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) lets an
-  authenticated install gateway run read-only shard inspection for
-  `agentd inspect --url`.
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) serves the
-  standalone session resources list from the shard's registered resources.
-
-- [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
-  bounds the edge's credential exchange and missing-session caches to 10,000
-  recently used entries each.
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) caps executor
-  provider, MCP and sandbox credential caches at 10,000 entries each.
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) transfers Raft
-  snapshots through temporary files and moves install parsing and persistence
-  off the heartbeat runtime; [testing](execution/data-plane-v2/testing.md)
-  covers the stream and checksum boundary.
-
-- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) route
-  secret resolver calls through DNS-pinned egress and bound their responses
-  and cache; [TM-API-036](security/threat-model.md) records the SSRF boundary.
-
-- [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
-  bounds subagent message and idle-outcome reads to shard event pages.
-
-- [Data plane v2 workspaces](execution/data-plane-v2/fs.md) roll back only
-  paths touched by a refused file commit, removing whole-workspace cloning
-  from the shard state lock; [testing](execution/data-plane-v2/testing.md)
-  covers multi-change rollback and accounting.
-
-- [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a scheduled
-  ten-minute S3-compatible store-outage proof, with a shorter PR run, and
-  saves catch-up and store-only rebuild results.
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) serves tenant
-  authorization and placement queries through a Raft read index, with a
-  proposal fallback during mixed-version rollout; [threat model](security/threat-model.md)
-  TM-TENANT-023 records the linearizable authorization boundary.
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) moves WAL disk
-  mutations off Raft's async threads while preserving their order after a
-  cancelled waiter; the [storage proofs](execution/data-plane-v2/testing.md)
-  cover runtime responsiveness and vote persistence.
-- [Data plane v2 design](execution/data-plane-v2/design.md) records the
-  member-checked Raft protocol ratchet and its remaining mixed-release gate.
-- [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a
-  pre-ratchet WAL and snapshot compatibility fixture and a live ratchet test.
-
-- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs a
-  mixed-binary rolling-upgrade proof on each agentd PR and checks that an old
-  follower blocks finalization until upgraded.
-
 ## 2026-12-06
-
-- [Threat model](security/threat-model.md) TM-TENANT-027: sessions bound
-  under pre-SHA-256 definition keys are re-keyed from their own definition
-  and their missing-build suspension lifted, instead of staying suspended.
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) stops snapshot
-  archive retries and releases queued copies when a replica loses leadership.
 
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) runs the
   follower-rejoin proof during S3-backed load in the scheduled recovery
   workflow and saves its catch-up and turn-completion results.
-
-- [Data plane v2 design](execution/data-plane-v2/design.md) requires a live
-  execution holder and fence for new detached-call records while preserving
-  replay of older committed detach commands.
-
-- [Security threat model](security/threat-model.md) records the stale agentd
-  executor detach risk and the rolling-upgrade boundary of its mitigation.
 
 ## 2026-12-05
 

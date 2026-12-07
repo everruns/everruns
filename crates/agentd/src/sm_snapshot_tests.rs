@@ -12,7 +12,7 @@ fn future_protocol_snapshot_fails_before_a_node_opens() {
     let legacy = serde_json::to_value(&state).unwrap();
     assert!(legacy.get("active_protocol_version").is_none());
 
-    state.active_protocol_version = crate::protocol::MAX_PROTOCOL_VERSION + 1;
+    state.active_protocol_version = 2;
     let meta = Meta {
         last_log_id: None,
         last_membership: Default::default(),
@@ -27,7 +27,7 @@ fn future_protocol_snapshot_fails_before_a_node_opens() {
     .err()
     .unwrap();
     assert!(
-        error.to_string().contains("protocol version 3 is outside"),
+        error.to_string().contains("protocol version 2 is outside"),
         "{error}"
     );
     let parts = archived_parts(&meta, body.into()).unwrap();
@@ -154,62 +154,13 @@ fn versioned_snapshot_reads_populated_raft_membership() {
 }
 
 #[tokio::test]
-async fn snapshot_stream_round_trips_and_rejects_corrupt_stored_body() {
-    use super::{Meta, Shared, StateMachine, write_snapshot_file};
-    use crate::state::ShardState;
-    use crate::store::Store;
-    use openraft::storage::RaftStateMachine;
-    use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-
-    let source_dir = tempfile::tempdir().unwrap();
-    let target_dir = tempfile::tempdir().unwrap();
-    let state = ShardState::default();
-    let body = serde_json::to_vec(&state).unwrap();
-    let meta = Meta {
-        last_log_id: None,
-        last_membership: Default::default(),
-        snapshot_id: "streamed".into(),
-    };
-    write_snapshot_file(source_dir.path(), &meta, &body).unwrap();
-    let mut source = StateMachine::open(
-        source_dir.path(),
-        Shared::new(Store::open("memory://").unwrap(), 0),
-    )
-    .unwrap();
-    let mut target = StateMachine::open(
-        target_dir.path(),
-        Shared::new(Store::open("memory://").unwrap(), 0),
-    )
-    .unwrap();
-    let mut outgoing = source.get_current_snapshot().await.unwrap().unwrap();
-    assert_eq!(outgoing.meta, meta);
-    let mut received = target.begin_receiving_snapshot().await.unwrap();
-    tokio::io::copy(&mut outgoing.snapshot, &mut received)
-        .await
-        .unwrap();
-    received.flush().await.unwrap();
-    received.rewind().await.unwrap();
-    target.install_snapshot(&meta, received).await.unwrap();
-    let mut installed = target.get_current_snapshot().await.unwrap().unwrap();
-    let mut copied = Vec::new();
-    installed.snapshot.read_to_end(&mut copied).await.unwrap();
-    assert_eq!(copied, body);
-
-    let path = source_dir.path().join("current.snap");
-    let mut bytes = std::fs::read(&path).unwrap();
-    *bytes.last_mut().unwrap() ^= 1;
-    std::fs::write(&path, bytes).unwrap();
-    assert!(source.get_current_snapshot().await.is_err());
-}
-
-#[tokio::test]
 async fn a_failed_snapshot_install_keeps_the_live_state_and_applied_index() {
     use super::{Shared, StateMachine};
     use crate::state::{SessionState, ShardState};
     use crate::store::Store;
     use everruns_contracts::typed_id::SessionId;
     use openraft::storage::RaftStateMachine;
-    use std::io::{Seek, Write};
+    use std::io::Cursor;
 
     let dir = tempfile::tempdir().unwrap();
     let shared = Shared::new(Store::open("memory://").unwrap(), 0);
@@ -237,15 +188,9 @@ async fn a_failed_snapshot_install_keeps_the_live_state_and_applied_index() {
     };
     let data = serde_json::to_vec(&replacement).unwrap();
     std::fs::create_dir(dir.path().join("current.snap.tmp")).unwrap();
-    let received = |bytes: &[u8]| {
-        let mut file = tempfile::tempfile_in(dir.path()).unwrap();
-        file.write_all(bytes).unwrap();
-        file.rewind().unwrap();
-        Box::new(tokio::fs::File::from_std(file))
-    };
     assert!(
         machine
-            .install_snapshot(&meta, received(&data))
+            .install_snapshot(&meta, Box::new(Cursor::new(data.clone())))
             .await
             .is_err()
     );
@@ -257,7 +202,7 @@ async fn a_failed_snapshot_install_keeps_the_live_state_and_applied_index() {
 
     std::fs::remove_dir(dir.path().join("current.snap.tmp")).unwrap();
     machine
-        .install_snapshot(&meta, received(&data))
+        .install_snapshot(&meta, Box::new(Cursor::new(data)))
         .await
         .unwrap();
     assert!(!shared.state.read().sessions.contains_key(&old));
@@ -321,147 +266,4 @@ fn replicas_of_one_shard_snapshot_apart() {
     assert_eq!(staggered(20_000, 3), 24_000);
     // Large ids stay within twice the interval.
     assert_eq!(staggered(20_000, 1_000), 38_000);
-}
-
-/// Only the leader copies its snapshots to the object store: the
-/// current one when it starts leading, then each it builds, one upload
-/// at a time with only the newest waiting.
-#[tokio::test]
-async fn only_the_leader_copies_its_snapshots_one_at_a_time() {
-    use super::{Shared, StateMachine};
-    use openraft::RaftSnapshotBuilder;
-    use std::sync::atomic::Ordering;
-    use std::time::Duration;
-
-    let store = crate::store::Store::open("memory://").unwrap();
-    let shared = Shared::new(store.clone(), 0);
-    let dir = tempfile::tempdir().unwrap();
-    let mut machine = StateMachine::open(dir.path(), shared.clone()).unwrap();
-    let copies = || async {
-        let mut ids: Vec<String> = store
-            .snapshot_copies(0)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|c| format!("{c:?}"))
-            .collect();
-        ids.sort();
-        ids
-    };
-    let settle = || async {
-        for _ in 0..200 {
-            if !shared.archiver.busy.load(Ordering::Acquire) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-
-    machine.build_snapshot().await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(
-        copies().await.is_empty(),
-        "a follower keeps its snapshot local"
-    );
-
-    shared.set_leading(true);
-    for _ in 0..200 {
-        if copies().await.len() == 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    settle().await;
-    assert_eq!(
-        copies().await.len(),
-        1,
-        "a new leader copies its current snapshot"
-    );
-
-    // An upload in flight: later snapshots wait, the newest replacing
-    // the older.
-    shared.archiver.busy.store(true, Ordering::Release);
-    let second = machine.build_snapshot().await.unwrap().meta.snapshot_id;
-    let third = machine.build_snapshot().await.unwrap().meta.snapshot_id;
-    let waiting = shared.archiver.next.lock().as_ref().map(|c| c.id.clone());
-    assert_eq!(waiting, Some(third), "only the newest waits, not {second}");
-    assert_eq!(
-        copies().await.len(),
-        1,
-        "nothing uploads while one is in flight"
-    );
-
-    shared.archiver.busy.store(false, Ordering::Release);
-    machine.build_snapshot().await.unwrap();
-    settle().await;
-    assert_eq!(copies().await.len(), 2, "the leader copies what it builds");
-    assert!(shared.archiver.next.lock().is_none());
-
-    shared.set_leading(false);
-    machine.build_snapshot().await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(copies().await.len(), 2, "no copies once it stops leading");
-}
-
-#[tokio::test]
-async fn losing_leadership_cancels_an_inflight_snapshot_copy() {
-    use super::{Shared, StateMachine};
-    use crate::store::Store;
-    use crate::store_throttle::Slow;
-    use openraft::RaftSnapshotBuilder;
-    use std::sync::Arc;
-    use std::sync::atomic::Ordering;
-    use std::time::Duration;
-
-    let store = Store::open("memory://").unwrap();
-    let mut slowed = store.clone();
-    slowed.inner = Arc::new(Slow::new(store.inner.clone(), Duration::from_millis(500)));
-    let shared = Shared::new(slowed, 0);
-    let dir = tempfile::tempdir().unwrap();
-    let mut machine = StateMachine::open(dir.path(), shared.clone()).unwrap();
-    machine.build_snapshot().await.unwrap();
-
-    shared.set_leading(true);
-    tokio::time::timeout(Duration::from_secs(1), async {
-        while !shared.archiver.busy.load(Ordering::Acquire) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    machine.build_snapshot().await.unwrap();
-    assert!(shared.archiver.next.lock().is_some());
-    shared.set_leading(false);
-    tokio::time::timeout(Duration::from_millis(200), async {
-        while shared.archiver.busy.load(Ordering::Acquire) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("the old upload must stop promptly");
-    assert!(shared.archiver.next.lock().is_none());
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert!(store.snapshot_copies(0).await.unwrap().is_empty());
-
-    shared.set_leading(true);
-    tokio::time::timeout(Duration::from_secs(4), async {
-        while store.snapshot_copies(0).await.unwrap().is_empty() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the new leader must copy its current snapshot");
-}
-
-#[test]
-fn previous_release_snapshot_still_decodes() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/protocol-v1/snapshots");
-    let (meta, bytes) = super::read_snapshot_file(&fixture).unwrap().unwrap();
-    let state: crate::state::ShardState = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(state.active_protocol_version(), 1);
-    assert_eq!(state.sessions.len(), 10);
-    assert_eq!(meta.last_log_id.unwrap().index, 135);
-    crate::protocol::ensure_supported(state.active_protocol_version()).unwrap();
 }

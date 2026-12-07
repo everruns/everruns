@@ -36,7 +36,7 @@
 //!   a node (its gateway) or an executor (one it keeps), so a child on
 //!   another shard is the same as one on this shard.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -234,6 +234,25 @@ impl ShardPlatformStore {
                         .call::<Lookup<SessionView>>(
                             shard,
                             &format!("/shard/sessions/{session}"),
+                            None,
+                        )
+                        .await
+                }
+            })
+            .await
+            .map_err(api)
+    }
+
+    async fn events(&self, session: SessionId) -> Result<Vec<Event>> {
+        let gateway = self.gateway.clone();
+        self.gateway
+            .with_shard(session, move |shard| {
+                let gateway = gateway.clone();
+                async move {
+                    gateway
+                        .call::<Lookup<Vec<Event>>>(
+                            shard,
+                            &format!("/shard/sessions/{session}/events?after=0"),
                             None,
                         )
                         .await
@@ -538,31 +557,10 @@ fn text_of(event: &Event) -> Option<String> {
     (!text.is_empty()).then(|| text.join("\n"))
 }
 
-/// Retain recent messages without retaining the shard's full event history.
-fn collect_messages(messages: &mut VecDeque<PlatformMessage>, page: Vec<Event>, limit: usize) {
-    for event in page {
-        let role = match event.event_type.as_str() {
-            "input.message" => "user",
-            "output.message.completed" => "agent",
-            _ => continue,
-        };
-        let Some(content) = text_of(&event) else {
-            continue;
-        };
-        messages.push_back(PlatformMessage {
-            role: role.to_owned(),
-            content,
-            created_at: event.ts,
-        });
-        if messages.len() > limit {
-            messages.pop_front();
-        }
-    }
-}
-
 /// The outcome of the latest finished turn, as the platform store contract
 /// reports it; `None` while one runs or before any finished.
-fn outcome(mut status: Option<&'static str>, events: &[Event]) -> Option<&'static str> {
+fn outcome(events: &[Event]) -> Option<&'static str> {
+    let mut status = None;
     for event in events {
         status = match event.event_type.as_str() {
             everruns_core::TURN_STARTED => None,
@@ -823,22 +821,28 @@ impl PlatformStore for ShardPlatformStore {
         limit: Option<usize>,
     ) -> Result<Vec<PlatformMessage>> {
         self.own(session_id).await?;
-        // The platform-store contract defaults to ten. Keep only the newest
-        // requested messages while the shard serves bounded event pages.
-        const MAX_MESSAGES: usize = 100;
-        let limit = limit.unwrap_or(10).min(MAX_MESSAGES);
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
-        let mut messages = VecDeque::new();
-        crate::gateway_v1::each_event_page(&self.gateway, session_id, 0, i32::MAX, |page| {
-            collect_messages(&mut messages, page, limit);
-            true
-        })
-        .await
-        .map_err(api)?;
+        let events = self.events(session_id).await?;
+        let mut messages: Vec<PlatformMessage> = events
+            .iter()
+            .filter_map(|event| {
+                let role = match event.event_type.as_str() {
+                    "input.message" => "user",
+                    "output.message.completed" => "agent",
+                    _ => return None,
+                };
+                Some(PlatformMessage {
+                    role: role.to_owned(),
+                    content: text_of(event)?,
+                    created_at: event.ts,
+                })
+            })
+            .collect();
         // Most recent first, as the platform store contract reads them.
-        Ok(messages.into_iter().rev().collect())
+        messages.reverse();
+        if let Some(limit) = limit {
+            messages.truncate(limit);
+        }
+        Ok(messages)
     }
 
     async fn wait_for_idle(
@@ -852,29 +856,13 @@ impl PlatformStore for ShardPlatformStore {
             .unwrap_or(LONGEST_WAIT)
             .min(LONGEST_WAIT);
         let deadline = Instant::now() + limit;
-        let mut after = 0;
-        let mut status = None;
         loop {
             let view = self.view(session_id).await?;
             // Idle: nothing holds it, nothing waits, no call is out.
             if view.active.is_none() && view.inbox == 0 && view.detached == 0 {
-                crate::gateway_v1::each_event_page(
-                    &self.gateway,
-                    session_id,
-                    after,
-                    view.last_sequence,
-                    |page| {
-                        if let Some(last) = page.last().and_then(|event| event.sequence) {
-                            after = last;
-                        }
-                        status = outcome(status, &page);
-                        true
-                    },
-                )
-                .await
-                .map_err(api)?;
+                let events = self.events(session_id).await?;
                 // Admitted but not started yet reads as running.
-                if let Some(outcome) = status {
+                if let Some(outcome) = outcome(&events) {
                     return Ok(outcome.to_owned());
                 }
                 if view.turns_completed > 0 {

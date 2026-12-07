@@ -6,7 +6,6 @@ cloud: 2026-11-30
 kind: feature
 significance: notable
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [ui, agent]
 links:
   docs: [/features/applications/#connect-an-application-as-an-mcp-app]

@@ -3858,7 +3858,7 @@ dependencies = [
 
 [[package]]
 name = "everruns"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3900,7 +3900,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-agentd"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3928,7 +3928,6 @@ dependencies = [
  "indicatif",
  "jsonwebtoken",
  "libc",
- "lru",
  "mime_guess",
  "moka",
  "object_store",
@@ -3971,7 +3970,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-agentd-testkit"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4003,7 +4002,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-ard"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4040,7 +4039,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-capabilities"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "a2a-server-lf",
  "anyhow",
@@ -4081,7 +4080,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-cli"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4114,7 +4113,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-cli-contract"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "clap",
  "serde",
@@ -4133,7 +4132,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-coding"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "ast-grep-core",
@@ -4202,7 +4201,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-contracts"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "aes-gcm",
  "aho-corasick",
@@ -4269,7 +4268,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-core"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "a2a-client-lf",
  "a2a-lf",
@@ -4345,7 +4344,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-docs-snippets"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "axum",
  "everruns",
@@ -4363,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-drivers"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4395,7 +4394,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-durable"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4510,7 +4509,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-integrations"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4581,7 +4580,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-integrations-experimental"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "async-trait",
  "everruns-contracts",
@@ -4593,7 +4592,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-internal-protocol"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4615,7 +4614,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-llm-tests"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4642,7 +4641,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-llmsim"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4656,7 +4655,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-macros"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4709,7 +4708,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-serve"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "a2a-lf",
  "a2a-server-lf",
@@ -4746,7 +4745,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-serve-agentcore"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -4765,14 +4764,14 @@ dependencies = [
 
 [[package]]
 name = "everruns-serve-build"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "everruns-serve-celld"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -4788,7 +4787,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-serve-macros"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4797,7 +4796,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-server"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "a2a-client-lf",
  "a2a-lf",
@@ -4901,7 +4900,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-server-macros"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4919,7 +4918,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-test-support"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4942,7 +4941,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-trace-store"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "arrow",
@@ -4969,7 +4968,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-turbopuffer"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4986,7 +4985,7 @@ dependencies = [
 
 [[package]]
 name = "everruns-worker"
-version = "0.54.0"
+version = "0.53.1"
 dependencies = [
  "anyhow",
  "async-trait",

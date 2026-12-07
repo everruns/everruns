@@ -5,7 +5,6 @@ date: 2026-11-25
 kind: feature
 significance: major
 products: [platform, cloud, framework]
-release: "0.54.0"
 surfaces: [ui, api, code]
 links:
   docs: [/capabilities/spawn-agents/, /capabilities/threads/, /framework/coordination/]

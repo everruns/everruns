@@ -441,7 +441,6 @@
           "A11Y_UNAVAILABLE",
           "RECORDING_STILL_ACTIVE",
           "RECORDING_FFMPEG_NOT_FOUND",
-          "RECORDING_CAPTURE_FAILED",
           "BAD_REQUEST",
           "INVALID_REQUEST_BODY",
           "UNAUTHORIZED",
@@ -476,7 +475,6 @@
           "CodeA11yUnavailable",
           "CodeRecordingStillActive",
           "CodeRecordingFfmpegNotFound",
-          "CodeRecordingCaptureFailed",
           "CodeBadRequest",
           "CodeInvalidRequestBody",
           "CodeUnauthorized",
@@ -1174,27 +1172,6 @@
       },
       "InitializeRequest": {
         "properties": {
-          "extraLabels": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "otelEndpoint": {
-            "type": "string"
-          },
-          "regionId": {
-            "type": "string"
-          },
-          "sandboxId": {
-            "type": "string"
-          },
-          "serviceName": {
-            "type": "string"
-          },
-          "snapshot": {
-            "type": "string"
-          },
           "token": {
             "type": "string"
           }
@@ -1874,7 +1851,6 @@
             "type": "string"
           },
           "status": {
-            "description": "Status is recording, completed or failed. failed means the recording did\nnot complete cleanly (ffmpeg ended on its own, exited with an error or had\nto be killed); its file may be partial or unplayable.",
             "type": "string"
           }
         },
@@ -2324,7 +2300,7 @@
       "url": "https://www.apache.org/licenses/LICENSE-2.0"
     },
     "title": "Daytona Toolbox API",
-    "version": "0.238.0"
+    "version": "0.225.2"
   },
   "openapi": "3.0.0",
   "paths": {
@@ -3575,7 +3551,7 @@
     },
     "/computeruse/recordings/start": {
       "post": {
-        "description": "Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.",
+        "description": "Start a new screen recording session",
         "operationId": "StartRecording",
         "requestBody": {
           "content": {
@@ -3608,16 +3584,6 @@
             },
             "description": "Bad Request"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
           "500": {
             "content": {
               "application/json": {
@@ -3637,7 +3603,7 @@
     },
     "/computeruse/recordings/stop": {
       "post": {
-        "description": "Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.",
+        "description": "Stop an active screen recording session",
         "operationId": "StopRecording",
         "requestBody": {
           "content": {

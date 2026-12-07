@@ -35,23 +35,6 @@ use everruns_contracts::session_sqldb::{
 
 use crate::sqldb::{CONFLICT, Database, LIMIT, SqlChange};
 
-/// Attach this session's SQL databases for the `sql_database` tools on every
-/// shard, with or without a control plane.
-pub(super) fn attach_databases(mut backends: HostBackends, databases: ShardSqlDb) -> HostBackends {
-    use everruns_contracts::session_sqldb::SessionSqlDbStoreExt;
-    let store = Arc::new(SessionSqlDbStoreExt(Arc::new(databases)));
-    let embedder = backends.tool_context_extensions_factory.take();
-    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
-        let mut extensions = embedder
-            .as_ref()
-            .map(|factory| factory(org, session))
-            .unwrap_or_default();
-        extensions.insert(store.clone());
-        extensions
-    }));
-    backends
-}
-
 type SqlResult<T> = std::result::Result<T, SessionSqlDbError>;
 
 /// The first bytes of every SQLite database file.

@@ -5,7 +5,6 @@ date: 2026-11-20
 kind: feature
 significance: minor
 products: [platform, cloud]
-release: "0.54.0"
 surfaces: [agent, ui]
 links:
   docs: [/features/explicit-communication/, /capabilities/slack/]

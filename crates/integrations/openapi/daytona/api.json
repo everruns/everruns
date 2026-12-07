@@ -893,12 +893,6 @@
       },
       "CreateRunner": {
         "properties": {
-          "ipAddress": {
-            "description": "When set, the runner's API key only authenticates requests coming from this IPv4 or IPv6 address",
-            "example": "203.0.113.10",
-            "nullable": true,
-            "type": "string"
-          },
           "name": {
             "type": "string"
           },
@@ -1194,7 +1188,7 @@
         "properties": {
           "includeMemory": {
             "default": false,
-            "description": "Include the VM's memory in the snapshot. VM sandboxes only. When true the sandbox must be STARTED; when false (default) VM sandboxes must be STOPPED, unless the organization may snapshot a running Windows GPU or Linux VM sandbox's filesystem: its disk is then captured while it keeps running. Container and GPU sandboxes do not support memory snapshots.",
+            "description": "Include the VM's memory in the snapshot. VM sandboxes only. When true the sandbox must be STARTED; when false (default) VM sandboxes must be STOPPED. Container sandboxes do not support memory snapshots.",
             "type": "boolean"
           },
           "name": {
@@ -1611,8 +1605,7 @@
               "internal",
               "organization",
               "transient",
-              "backup",
-              "cleanup"
+              "backup"
             ],
             "example": "internal",
             "type": "string"
@@ -3706,12 +3699,6 @@
             "example": "runner123",
             "type": "string"
           },
-          "ipAddress": {
-            "description": "The only client IP address the runner's API key authenticates from; null when unrestricted",
-            "example": "203.0.113.10",
-            "nullable": true,
-            "type": "string"
-          },
           "lastChecked": {
             "description": "The last time the runner was checked",
             "example": "2024-10-01T12:00:00Z",
@@ -4017,12 +4004,6 @@
           "id": {
             "description": "The ID of the runner",
             "example": "runner123",
-            "type": "string"
-          },
-          "ipAddress": {
-            "description": "The only client IP address the runner's API key authenticates from; null when unrestricted",
-            "example": "203.0.113.10",
-            "nullable": true,
             "type": "string"
           },
           "lastChecked": {
@@ -6055,11 +6036,6 @@
             "description": "Whether to block all network access for the sandbox",
             "example": false,
             "type": "boolean"
-          },
-          "outboundProxyUrl": {
-            "description": "Replaces the outbound proxy URL of a sandbox that was created with one (for example to rotate the proxy credentials). Cannot add a proxy to a sandbox created without one, clear it, or be combined with the other fields in one request. The new URL is used from the next start: a running sandbox keeps the previous proxy URL until it is restarted.",
-            "example": "http://user:pass@proxy.example.com:3128",
-            "type": "string"
           }
         },
         "type": "object"
@@ -6542,6 +6518,10 @@
         "description": "API Key access",
         "scheme": "bearer",
         "type": "http"
+      },
+      "oauth2": {
+        "openIdConnectUrl": "https://daytonaio.us.auth0.com/.well-known/openid-configuration",
+        "type": "openIdConnect"
       }
     }
   },
@@ -6596,6 +6576,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List API keys",
@@ -6641,6 +6628,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create API key",
@@ -6678,6 +6672,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get current API key's details",
@@ -6716,6 +6717,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete API key",
@@ -6759,6 +6767,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get API key",
@@ -6805,6 +6820,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete API key for user",
@@ -6995,6 +7017,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get audit logs for organization",
@@ -7080,6 +7109,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List registries",
@@ -7125,6 +7161,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create registry",
@@ -7171,6 +7214,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get temporary registry access for pushing snapshots",
@@ -7210,6 +7260,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete registry",
@@ -7254,6 +7311,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get registry",
@@ -7308,6 +7372,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update registry",
@@ -7565,6 +7636,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List jobs for the runner",
@@ -7612,6 +7690,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Long poll for jobs",
@@ -7649,6 +7734,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get job details",
@@ -7698,6 +7790,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Redeem registry mTLS credentials for an active job",
@@ -7745,6 +7844,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update job status",
@@ -7791,6 +7897,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get temporary storage access for pushing objects",
@@ -7821,6 +7934,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List organizations",
@@ -7856,6 +7976,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create organization",
@@ -7886,6 +8013,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List organization invitations for authenticated user",
@@ -7913,6 +8047,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get count of organization invitations for authenticated user",
@@ -7950,6 +8091,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Accept organization invitation",
@@ -7980,6 +8128,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Decline organization invitation",
@@ -8017,6 +8172,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get organization OTEL config by sandbox auth token",
@@ -8054,6 +8216,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox identity by sandbox auth token",
@@ -8082,6 +8251,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List organizations whose sandbox telemetry must not be stored",
@@ -8112,6 +8288,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete organization",
@@ -8147,6 +8330,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get organization by ID",
@@ -8187,6 +8377,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List available sandbox classes for organization",
@@ -8227,6 +8424,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Set organization default queue timeout",
@@ -8267,6 +8471,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Set default region for organization",
@@ -8316,6 +8527,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update experimental configuration",
@@ -8354,6 +8572,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get shared GPU capacity",
@@ -8394,6 +8619,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List organization identity providers",
@@ -8439,6 +8671,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create organization identity provider",
@@ -8486,6 +8725,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Test OIDC identity provider connection",
@@ -8533,6 +8779,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Generate a WorkOS Admin Portal link for configuring SSO or SCIM directory sync",
@@ -8573,6 +8826,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List the SSO connections configured for the organization in WorkOS",
@@ -8612,6 +8872,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete organization identity provider",
@@ -8656,6 +8923,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get organization identity provider",
@@ -8710,6 +8984,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update organization identity provider",
@@ -8750,6 +9031,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List pending organization invitations",
@@ -8795,6 +9083,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create organization invitation",
@@ -8851,6 +9146,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update organization invitation",
@@ -8890,6 +9192,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Cancel organization invitation",
@@ -8920,6 +9229,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Leave organization",
@@ -8950,6 +9266,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete organization OpenTelemetry configuration",
@@ -8985,6 +9308,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get organization OTEL config by organization ID",
@@ -9023,6 +9353,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update organization OpenTelemetry configuration",
@@ -9063,6 +9400,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List organization roles",
@@ -9108,6 +9452,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create organization role",
@@ -9147,6 +9498,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete organization role",
@@ -9201,6 +9559,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update organization role",
@@ -9238,6 +9603,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get organization current usage overview",
@@ -9278,6 +9650,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List organization members",
@@ -9317,6 +9696,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete organization member",
@@ -9373,6 +9759,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update access for organization member",
@@ -9412,6 +9805,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Check if user has access to the sandbox",
@@ -9458,6 +9858,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Check if the preview warning page is enabled for the sandbox",
@@ -9495,6 +9902,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Check if sandbox is public",
@@ -9532,6 +9946,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get the signing key for a sandbox",
@@ -9578,6 +9999,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Check if sandbox auth token is valid",
@@ -9624,6 +10052,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox ID from signed preview URL token",
@@ -9664,6 +10099,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List all available regions for the organization",
@@ -9709,6 +10151,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create a new region",
@@ -9748,6 +10197,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete a region",
@@ -9792,6 +10248,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get region by ID",
@@ -9839,6 +10302,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update region configuration",
@@ -9885,6 +10355,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Regenerate proxy API key for a region",
@@ -9931,6 +10408,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Regenerate snapshot manager credentials for a region",
@@ -9977,6 +10461,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Regenerate SSH gateway API key for a region",
@@ -10026,6 +10517,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List all runners",
@@ -10071,6 +10569,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create runner",
@@ -10107,6 +10612,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get runner by sandbox ID",
@@ -10147,6 +10659,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get runners by snapshot ref",
@@ -10178,6 +10697,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Runner healthcheck",
@@ -10205,6 +10731,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get info for authenticated runner",
@@ -10235,6 +10768,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get snapshot refs for authenticated runner",
@@ -10283,6 +10823,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete runner",
@@ -10327,6 +10874,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get runner by ID",
@@ -10373,6 +10927,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update runner draining status",
@@ -10410,6 +10971,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get runner by ID",
@@ -10456,6 +11024,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update runner scheduling status",
@@ -10793,6 +11368,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List sandboxes",
@@ -10838,6 +11420,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create a new sandbox",
@@ -10896,6 +11485,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandboxes for the authenticated runner",
@@ -10942,6 +11538,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Validate SSH access for sandbox",
@@ -10988,6 +11591,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete sandbox",
@@ -11042,6 +11652,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox details",
@@ -11090,6 +11707,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox fork ancestor chain",
@@ -11135,6 +11759,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Archive sandbox",
@@ -11190,6 +11821,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Set sandbox auto-archive interval",
@@ -11245,6 +11883,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Set sandbox auto-delete interval",
@@ -11300,6 +11945,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Set sandbox auto-pause interval",
@@ -11355,6 +12007,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Set sandbox auto-stop interval",
@@ -11403,6 +12062,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create sandbox backup",
@@ -11453,6 +12119,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get build logs",
@@ -11499,6 +12172,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get build logs URL",
@@ -11554,6 +12234,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Fork a sandbox",
@@ -11610,6 +12297,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox fork children",
@@ -11666,6 +12360,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Replace sandbox labels",
@@ -11719,6 +12420,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get a membership operation of a multi-node GPU sandbox",
@@ -11729,7 +12437,7 @@
     },
     "/api/sandbox/{sandboxIdOrName}/network-settings": {
       "post": {
-        "description": "Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Alternatively replaces the outbound proxy URL of a sandbox created with one; that change takes effect on the next start, so restart a running sandbox to apply it.",
+        "description": "Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).",
         "operationId": "updateNetworkSettings",
         "parameters": [
           {
@@ -11776,6 +12484,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update sandbox network settings",
@@ -11831,6 +12546,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Append nodes to a multi-node sandbox",
@@ -11886,6 +12608,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Remove the highest ranks from a multi-node sandbox",
@@ -11949,6 +12678,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Replace a failed multi-node sandbox rank",
@@ -11994,6 +12730,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox fork parent",
@@ -12040,6 +12783,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Pause sandbox",
@@ -12095,6 +12845,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get preview URL for a sandbox port",
@@ -12159,6 +12916,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get signed preview URL for a sandbox port",
@@ -12216,6 +12980,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Expire signed preview URL for a sandbox port",
@@ -12271,6 +13042,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update public status",
@@ -12326,6 +13104,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Recover sandbox from error state",
@@ -12382,6 +13167,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Resize sandbox resources",
@@ -12439,6 +13231,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update sandbox secrets",
@@ -12494,6 +13293,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create a snapshot from a sandbox",
@@ -12549,6 +13355,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Revoke SSH access for sandbox",
@@ -12602,6 +13415,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create SSH access for sandbox",
@@ -12649,6 +13469,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Start or resume sandbox",
@@ -12705,6 +13532,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Stop sandbox",
@@ -12760,6 +13594,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Set sandbox TTL",
@@ -12809,6 +13650,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update sandbox last activity",
@@ -12855,6 +13703,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get organization by sandbox ID",
@@ -12901,6 +13756,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get region quota by sandbox ID",
@@ -12973,6 +13835,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Resolve sandbox secrets",
@@ -13019,6 +13888,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get the signing key for a sandbox",
@@ -13065,6 +13941,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Rotate the signing key, invalidating all previously signed URLs",
@@ -13114,6 +13997,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update sandbox state",
@@ -13222,6 +14112,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox logs",
@@ -13301,6 +14198,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox metrics",
@@ -13388,6 +14292,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get sandbox traces",
@@ -13447,6 +14358,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get trace spans",
@@ -13493,6 +14411,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get toolbox proxy URL for a sandbox",
@@ -13535,6 +14460,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List secrets",
@@ -13580,6 +14512,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create secret",
@@ -13677,6 +14616,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List secrets with pagination",
@@ -13716,6 +14662,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete secret",
@@ -13760,6 +14713,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get secret",
@@ -13814,6 +14774,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update secret",
@@ -13949,6 +14916,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List all snapshots",
@@ -13997,6 +14971,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create a new snapshot",
@@ -14036,6 +15017,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete snapshot",
@@ -14083,6 +15071,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get snapshot by ID or name",
@@ -14135,6 +15130,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Activate a snapshot",
@@ -14185,6 +15187,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get snapshot build logs",
@@ -14231,6 +15240,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get snapshot build logs URL",
@@ -14270,6 +15286,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Deactivate a snapshot",
@@ -14301,6 +15324,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get account providers",
@@ -14333,6 +15363,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Link account (withdrawn)",
@@ -14360,6 +15397,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get authenticated user",
@@ -14381,6 +15425,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Record a completed login",
@@ -14411,6 +15462,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List pending SSO account links for the authenticated user",
@@ -14440,6 +15498,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Dismiss a pending SSO account link",
@@ -14469,6 +15534,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Confirm (link) a pending SSO account link",
@@ -14503,6 +15575,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Record that a user refused by the email access gate reached for support",
@@ -14523,6 +15602,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Accept the current privacy policies",
@@ -14572,6 +15658,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List all volumes",
@@ -14617,6 +15710,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create a new volume",
@@ -14663,6 +15763,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get volume details by name",
@@ -14705,6 +15812,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete volume",
@@ -14749,6 +15863,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get volume details",
@@ -14789,6 +15910,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "List warm pools for the organization",
@@ -14834,6 +15962,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Create a warm pool",
@@ -14873,6 +16008,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Delete a warm pool",
@@ -14927,6 +16069,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Update a warm pool size",
@@ -14972,6 +16121,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get Svix Consumer App Portal access for an organization",
@@ -15020,6 +16176,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Get webhook initialization status for an organization",
@@ -15066,6 +16229,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Initialize webhooks for an organization",
@@ -15107,6 +16277,13 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": [
+              "openid",
+              "profile",
+              "email"
+            ]
           }
         ],
         "summary": "Refresh cached endpoint presence flag for an organization",

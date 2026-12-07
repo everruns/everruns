@@ -5,7 +5,6 @@ date: 2026-11-17
 kind: feature
 significance: notable
 products: [platform, framework]
-release: "0.54.0"
 surfaces: [api]
 links:
   docs: [/providers/openai/, /framework/models-and-providers/]

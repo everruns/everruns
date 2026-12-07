@@ -22,8 +22,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use everruns_contracts::dataplane::SecretSource;
-use everruns_core::{EgressRequest, EgressRequestKind, EgressService};
-use futures::StreamExt;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -120,14 +118,11 @@ const BREAK_FOR: Duration = Duration::from_secs(10);
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a value with no `expires_in` is kept.
 const DEFAULT_KEEP: Duration = Duration::from_secs(60);
-/// Bound both the number and size of resolved secrets kept by an executor.
-const CACHE_MAX: usize = 256;
-const RESPONSE_MAX: usize = 64 * 1024;
 
 static RESOLVER: LazyLock<Resolver> = LazyLock::new(Resolver::default);
 
 struct Resolver {
-    egress: std::sync::Arc<dyn EgressService>,
+    http: Result<reqwest::Client, reqwest::Error>,
     /// (url, ref, group) → value and when it expires.
     cache: Mutex<HashMap<CacheKey, (Vec<u8>, Instant)>>,
     /// url → misses in a row, and when the breaker opened.
@@ -137,9 +132,9 @@ struct Resolver {
 impl Default for Resolver {
     fn default() -> Self {
         Self {
-            egress: std::sync::Arc::new(
-                everruns_core::host::DirectEgressService::for_runtime_traffic_from_env(),
-            ),
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build(),
             cache: Mutex::default(),
             breaker: Mutex::default(),
         }
@@ -183,34 +178,15 @@ impl Resolver {
         match self.call(url, resolve, group, name).await {
             Ok(answer) => {
                 self.breaker.lock().remove(url);
-                let keep = answer
-                    .expires_in
-                    .map_or(DEFAULT_KEEP, Duration::from_secs)
-                    .min(Duration::from_secs(3600));
+                let keep = answer.expires_in.map_or(DEFAULT_KEEP, Duration::from_secs);
                 let value = answer.value.into_bytes();
-                let mut cache = self.cache.lock();
-                let now = Instant::now();
-                cache.retain(|_, (_, until)| *until > now);
-                if !cache.contains_key(&key) && cache.len() >= CACHE_MAX {
-                    let oldest = cache
-                        .iter()
-                        .min_by_key(|(_, (_, until))| *until)
-                        .map(|(key, _)| key.clone());
-                    if let Some(oldest) = oldest {
-                        cache.remove(&oldest);
-                    }
-                }
-                cache.insert(key, (value.clone(), now + keep));
+                self.cache
+                    .lock()
+                    .insert(key, (value.clone(), Instant::now() + keep));
                 Ok(value)
             }
             Err(error) => {
                 let mut breaker = self.breaker.lock();
-                if !breaker.contains_key(url)
-                    && breaker.len() >= CACHE_MAX
-                    && let Some(oldest) = breaker.keys().next().cloned()
-                {
-                    breaker.remove(&oldest);
-                }
                 let entry = breaker.entry(url.to_owned()).or_insert((0, None));
                 entry.0 += 1;
                 if entry.0 >= BREAK_AFTER {
@@ -228,42 +204,30 @@ impl Resolver {
         group: &str,
         name: &str,
     ) -> anyhow::Result<Answer> {
-        // THREAT[TM-API-036]: pin DNS and reject private, loopback and
-        // metadata addresses before sending the resolver bearer token.
-        let mut request = EgressRequest::new(
-            "POST",
-            format!("{}/resolve", url.trim_end_matches('/')),
-            EgressRequestKind::Other("agentd_secret_resolver".into()),
-        )
-        .require_dns_pinning()
-        .timeout_ms(RESOLVE_TIMEOUT.as_millis() as u64)
-        .header("content-type", "application/json")
-        .body(serde_json::to_vec(&serde_json::json!({
-            "name": name,
-            "ref": resolve.reference,
-            "group": group,
-        }))?);
+        let mut request = self
+            .http
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("resolver HTTP client: {error}"))?
+            .post(format!("{}/resolve", url.trim_end_matches('/')))
+            .timeout(RESOLVE_TIMEOUT)
+            .json(&serde_json::json!({
+                "name": name,
+                "ref": resolve.reference,
+                "group": group,
+            }));
         if let Ok(token) = std::env::var("AGENTD_RESOLVER_TOKEN")
             && !token.is_empty()
         {
-            request = request.header("authorization", format!("Bearer {token}"));
+            request = request.bearer_auth(token);
         }
-        let mut response = self.egress.send_stream(request).await?;
-        anyhow::ensure!(
-            (200..300).contains(&response.status),
-            "secret {name}: the resolver answered {}",
-            response.status
-        );
-        let mut body = Vec::new();
-        while let Some(chunk) = response.body.next().await {
-            let chunk = chunk?;
-            anyhow::ensure!(
-                body.len().saturating_add(chunk.len()) <= RESPONSE_MAX,
-                "secret {name}: resolver response is too large"
-            );
-            body.extend_from_slice(&chunk);
-        }
-        Ok(serde_json::from_slice(&body)?)
+        let answer = request
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(|e| anyhow::anyhow!("secret {name}: the resolver answered {e}"))?
+            .json()
+            .await?;
+        Ok(answer)
     }
 }
 
@@ -271,45 +235,6 @@ impl Resolver {
 mod tests {
     use super::*;
     use crate::install::SecretBody;
-    use everruns_core::{EgressResponse, EgressResult, EgressStreamResponse};
-
-    struct StubEgress {
-        requests: Mutex<Vec<EgressRequest>>,
-        status: u16,
-        body: Vec<u8>,
-    }
-
-    #[async_trait::async_trait]
-    impl EgressService for StubEgress {
-        async fn send(&self, _: EgressRequest) -> EgressResult<EgressResponse> {
-            unreachable!("the resolver must use bounded streaming responses")
-        }
-
-        async fn send_stream(&self, request: EgressRequest) -> EgressResult<EgressStreamResponse> {
-            self.requests.lock().push(request);
-            Ok(EgressStreamResponse {
-                status: self.status,
-                headers: Default::default(),
-                body: Box::pin(futures::stream::iter(vec![Ok(self.body.clone())])),
-            })
-        }
-    }
-
-    fn resolver_with_stub(status: u16, body: Vec<u8>) -> (Resolver, std::sync::Arc<StubEgress>) {
-        let stub = std::sync::Arc::new(StubEgress {
-            requests: Mutex::default(),
-            status,
-            body,
-        });
-        (
-            Resolver {
-                egress: stub.clone(),
-                cache: Mutex::default(),
-                breaker: Mutex::default(),
-            },
-            stub,
-        )
-    }
 
     #[tokio::test]
     async fn a_stored_value_opens_as_itself() {
@@ -387,86 +312,50 @@ mod tests {
 
     #[tokio::test]
     async fn resolver_token_does_not_follow_a_redirect() {
-        let (resolver, stub) = resolver_with_stub(302, Vec::new());
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let reached = std::sync::Arc::new(AtomicBool::new(false));
+        let reached_in_task = reached.clone();
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = target.accept().await {
+                reached_in_task.store(true, Ordering::SeqCst);
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                    .await;
+            }
+        });
+        let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin_addr = origin.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let mut request = [0; 2048];
+            let _ = socket.read(&mut request).await.unwrap();
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{target_addr}/resolve\r\nContent-Length: 0\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
         // SAFETY: this test owns the resolver token variable.
         unsafe { std::env::set_var("AGENTD_RESOLVER_TOKEN", "redirect-canary") };
+        let resolver = Resolver::default();
         let resolve = Resolve {
             reference: "r".into(),
         };
         let result = resolver
-            .call("https://resolver.example", &resolve, "g", "k")
+            .call(&format!("http://{origin_addr}"), &resolve, "g", "k")
             .await;
         // SAFETY: this test owns the resolver token variable.
         unsafe { std::env::remove_var("AGENTD_RESOLVER_TOKEN") };
         assert!(result.is_err());
-        let requests = stub.requests.lock();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(
-            requests[0].headers["authorization"],
-            "Bearer redirect-canary"
-        );
-        assert!(requests[0].dns_pinning_required);
-    }
-
-    #[tokio::test]
-    async fn resolver_refuses_private_and_metadata_addresses() {
-        let mut resolver = Resolver::default();
-        let resolve = Resolve {
-            reference: "r".into(),
-        };
-        for url in ["http://127.0.0.1:9", "http://169.254.169.254"] {
-            let error = resolver.call(url, &resolve, "g", "k").await.err().unwrap();
-            assert!(error.to_string().contains("blocked"), "{url}: {error}");
-        }
-        resolver.egress = std::sync::Arc::new(
-            everruns_core::host::DirectEgressService::new().with_dns_resolver(
-                |_, port| async move {
-                    Ok(vec![
-                        (std::net::Ipv4Addr::new(169, 254, 169, 254), port).into(),
-                    ])
-                },
-            ),
-        );
-        let error = resolver
-            .call("https://resolver.example", &resolve, "g", "k")
-            .await
-            .err()
-            .unwrap();
-        assert!(error.to_string().contains("blocked"), "{error}");
-    }
-
-    #[tokio::test]
-    async fn resolver_cache_and_response_are_bounded() {
-        let (resolver, stub) = resolver_with_stub(200, br#"{"value":"secret"}"#.to_vec());
-        for index in 0..=CACHE_MAX {
-            let resolve = Resolve {
-                reference: format!("ref-{index}"),
-            };
-            assert_eq!(
-                resolver
-                    .get_at_url("https://resolver.example", &resolve, "g", "k")
-                    .await
-                    .unwrap(),
-                b"secret"
-            );
-        }
-        assert_eq!(resolver.cache.lock().len(), CACHE_MAX);
-        assert_eq!(stub.requests.lock().len(), CACHE_MAX + 1);
-
-        let (resolver, _) = resolver_with_stub(200, vec![b'x'; RESPONSE_MAX + 1]);
-        let error = resolver
-            .call(
-                "https://resolver.example",
-                &Resolve {
-                    reference: "large".into(),
-                },
-                "g",
-                "k",
-            )
-            .await
-            .err()
-            .unwrap();
-        assert!(error.to_string().contains("too large"), "{error}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!reached.load(Ordering::SeqCst));
     }
 
     #[tokio::test]

@@ -25,25 +25,6 @@ pub fn key(definition: &Value) -> String {
     format!("{}-{}", hex::encode(digest), json.len())
 }
 
-/// The key [`key`] gave `definition` before #5856 (FNV-1a of its JSON and
-/// its length). Only to re-key a binding against its own session's
-/// definition ([`crate::state::SessionState::adopt_current_build_key`]);
-/// never to look a definition up, which is what TM-TENANT-027 forbids.
-pub fn legacy_key(definition: &Value) -> String {
-    let json = serde_json::to_vec(definition).unwrap_or_default();
-    let hash = json.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{hash:016x}-{}", json.len())
-}
-
-/// Whether `key` has the shape of a [`legacy_key`]: 16 hex digits, a dash,
-/// a length.
-pub fn is_legacy_key(key: &str) -> bool {
-    key.split_once('-')
-        .is_some_and(|(hash, _)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-}
-
 /// The definition interned under `key`, while any session holds it.
 pub fn lookup(key: &str) -> Option<Arc<Value>> {
     TABLE.lock().as_ref()?.get(key).and_then(Weak::upgrade)
