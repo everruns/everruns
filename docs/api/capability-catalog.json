@@ -1484,6 +1484,7 @@
         "edit_file",
         "glob",
         "grep",
+        "keep_file",
         "list_directory",
         "read_file",
         "read_many_files",

@@ -193,3 +193,20 @@ async fn a_file_over_the_cap_is_refused_before_it_is_read() {
             .is_none()
     );
 }
+
+#[test]
+fn a_keep_is_narrated_in_both_locales() {
+    use everruns_core::tool_narration::ToolNarrationPhase as Phase;
+    assert_eq!(
+        narrate_keep(Some("/workspace/a.pdf"), Phase::Started, false),
+        "Keeping /workspace/a.pdf"
+    );
+    assert_eq!(
+        narrate_keep(Some("/workspace/a.pdf"), Phase::Completed, false),
+        "Kept /workspace/a.pdf"
+    );
+    assert_eq!(
+        narrate_keep(None, Phase::Failed, true),
+        "Не вдалося зберегти файл"
+    );
+}

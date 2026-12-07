@@ -70,6 +70,24 @@ fn session_path(display_path: &str, to: Option<&str>) -> Result<String, String> 
     Ok(format!("/{relative}"))
 }
 
+/// What the activity feed says about a keep.
+fn narrate_keep(
+    path: Option<&str>,
+    phase: everruns_core::tool_narration::ToolNarrationPhase,
+    ukrainian: bool,
+) -> String {
+    use everruns_core::tool_narration::ToolNarrationPhase as Phase;
+    let path = path.unwrap_or(if ukrainian { "файл" } else { "a file" });
+    match (phase, ukrainian) {
+        (Phase::Completed, false) => format!("Kept {path}"),
+        (Phase::Failed, false) => format!("Could not keep {path}"),
+        (_, false) => format!("Keeping {path}"),
+        (Phase::Completed, true) => format!("Збережено {path}"),
+        (Phase::Failed, true) => format!("Не вдалося зберегти {path}"),
+        (_, true) => format!("Збереження {path}"),
+    }
+}
+
 #[derive(Clone)]
 pub struct EnvironmentKeepFileTool(Value);
 
@@ -81,6 +99,20 @@ impl EnvironmentKeepFileTool {
 
 #[async_trait]
 impl Tool for EnvironmentKeepFileTool {
+    fn narrate(
+        &self,
+        tool_call: &everruns_contracts::tool_types::ToolCall,
+        phase: everruns_core::tool_narration::ToolNarrationPhase,
+        locale: Option<&str>,
+        _ctx: everruns_core::tool_narration::ToolNarrationContext<'_>,
+    ) -> Option<String> {
+        Some(narrate_keep(
+            tool_call.arguments.get("path").and_then(Value::as_str),
+            phase,
+            locale.is_some_and(|l| l.starts_with("uk")),
+        ))
+    }
+
     fn name(&self) -> &str {
         "keep_file"
     }

@@ -62,9 +62,8 @@ static SYSTEM_PROMPT: LazyLock<String> = LazyLock::new(|| {
     }
     prompt.push_str(
         "Use `bash` and the generic file tools against `/workspace`. The Sandbox starts or \
-         resumes automatically, and completed mutations are checkpointed before success. \
-         The Sandbox can be replaced: to make sure a file you made outlives it (a report, \
-         an artifact, anything you will send), save it with `keep_file`.",
+         resumes automatically and can be replaced: save files that must outlive it with \
+         `keep_file`.",
     );
     prompt
 });
