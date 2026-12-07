@@ -25,6 +25,9 @@ pub struct OrgServices {
     /// definition's injected capabilities call it at their well-known
     /// addresses ([`point_injected_at`]).
     pub controller: Option<String>,
+    /// Operator-named service roots for MCP URLs such as
+    /// `${services.catalog}/mcp`.
+    pub services: BTreeMap<String, String>,
 }
 
 /// The agent `definition` describes, its injected capabilities pointed at
@@ -37,7 +40,98 @@ pub fn hydrate(
     let pointed = orgs
         .and_then(|orgs| orgs.controller.as_deref())
         .and_then(|controller| point_injected_at(definition, controller));
-    host.agent_with(pointed.as_ref().unwrap_or(definition), orgs)
+    let definition = pointed.as_ref().unwrap_or(definition);
+    let expanded = orgs
+        .map(|orgs| expand_service_urls(definition, &orgs.services))
+        .transpose()?
+        .flatten();
+    host.agent_with(expanded.as_ref().unwrap_or(definition), orgs)
+}
+
+/// Resolve operator-named service roots in capability and MCP server URLs.
+/// Unknown or malformed templates reject the definition at hydration time.
+pub fn expand_service_urls(
+    definition: &Value,
+    services: &BTreeMap<String, String>,
+) -> Result<Option<Value>, String> {
+    fn has_template(value: &Value, in_scope: bool) -> bool {
+        match value {
+            Value::Object(fields) => {
+                (in_scope
+                    && fields
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .is_some_and(|url| url.contains("${services.")))
+                    || fields.iter().any(|(name, child)| {
+                        has_template(
+                            child,
+                            in_scope
+                                || name == "capabilities"
+                                || name == "mcp_servers"
+                                || name == "mcpServers",
+                        )
+                    })
+            }
+            Value::Array(items) => items.iter().any(|item| has_template(item, in_scope)),
+            _ => false,
+        }
+    }
+
+    if !has_template(definition, false) {
+        return Ok(None);
+    }
+
+    fn rewrite(url: &mut String, services: &BTreeMap<String, String>) -> Result<bool, String> {
+        let Some(rest) = url.strip_prefix("${services.") else {
+            if url.contains("${services.") {
+                return Err("service URL template must start the URL".into());
+            }
+            return Ok(false);
+        };
+        let (service, suffix) = rest
+            .split_once('}')
+            .ok_or_else(|| format!("invalid service URL template: {url}"))?;
+        if !suffix.is_empty() && !suffix.starts_with('/') {
+            return Err(format!("invalid service URL template: {url}"));
+        }
+        let base = services
+            .get(service)
+            .ok_or_else(|| format!("unknown service in URL: {service}"))?;
+        *url = format!("{}{suffix}", base.trim_end_matches('/'));
+        Ok(true)
+    }
+
+    fn visit(
+        value: &mut Value,
+        services: &BTreeMap<String, String>,
+        in_scope: bool,
+    ) -> Result<bool, String> {
+        let mut changed = false;
+        match value {
+            Value::Object(fields) => {
+                if in_scope && let Some(Value::String(url)) = fields.get_mut("url") {
+                    changed |= rewrite(url, services)?;
+                }
+                for (name, child) in fields.iter_mut() {
+                    let child_scope = in_scope
+                        || name == "capabilities"
+                        || name == "mcp_servers"
+                        || name == "mcpServers";
+                    changed |= visit(child, services, child_scope)?;
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    changed |= visit(item, services, in_scope)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(changed)
+    }
+
+    let mut expanded = definition.clone();
+    visit(&mut expanded, services, false).map(|changed| changed.then_some(expanded))
 }
 
 /// `definition` with each injected capability's server at its well-known
@@ -451,6 +545,50 @@ fn hosted_capabilities(
 mod tests {
     use super::*;
 
+    #[test]
+    fn named_service_templates_resolve_only_mcp_urls() {
+        let definition = serde_json::json!({
+            "mcpServers": { "one": { "url": "${services.catalog}/mcp" } },
+            "capabilities": [
+                { "ref": "mcp_tools", "config": {
+                    "mcp_servers": { "two": { "url": "${services.catalog}/nested/mcp" } }
+                }},
+                { "ref": "custom", "config": { "url": "${services.catalog}/capability" } }
+            ],
+            "other": "${services.catalog}/leave-alone"
+        });
+        let roots = BTreeMap::from([("catalog".into(), "https://catalog.example/api".into())]);
+        let expanded = expand_service_urls(&definition, &roots).unwrap().unwrap();
+        assert_eq!(
+            expanded["mcpServers"]["one"]["url"],
+            "https://catalog.example/api/mcp"
+        );
+        assert_eq!(
+            expanded["capabilities"][0]["config"]["mcp_servers"]["two"]["url"],
+            "https://catalog.example/api/nested/mcp"
+        );
+        assert_eq!(
+            expanded["capabilities"][1]["config"]["url"],
+            "https://catalog.example/api/capability"
+        );
+        assert_eq!(expanded["other"], definition["other"]);
+        assert!(expand_service_urls(&expanded, &roots).unwrap().is_none());
+    }
+
+    #[test]
+    fn unknown_or_embedded_service_templates_are_refused() {
+        let roots = BTreeMap::new();
+        for url in [
+            "${services.missing}/mcp",
+            "https://example/${services.missing}/mcp",
+        ] {
+            let definition = serde_json::json!({
+                "mcpServers": { "one": { "url": url } }
+            });
+            assert!(expand_service_urls(&definition, &roots).is_err());
+        }
+    }
+
     /// A definition's injected capabilities call the linked control plane
     /// at their well-known addresses, whatever address they were made with
     /// (the control plane's public URL, before it moved its servers);
@@ -494,6 +632,7 @@ mod tests {
             providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
             controller: None,
+            services: BTreeMap::new(),
         };
 
         assert!(host.agent_with(&definition, Some(&orgs)).is_ok());
@@ -515,6 +654,7 @@ mod tests {
             providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
             controller: None,
+            services: BTreeMap::new(),
         };
         if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
             panic!("no agent built: {error}");

@@ -35,7 +35,7 @@
 //!   directory shard within the bound pulls nothing, and one offered a
 //!   session of a suspended or deleted tenant gives it back unrun.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -70,6 +70,8 @@ pub struct ExecutorConfig {
     /// injected servers are at the well-known addresses under it
     /// (`injected_server_url`), whatever a session's create named.
     pub control_plane: Option<String>,
+    /// Operator-named MCP service roots used when hydrating definitions.
+    pub services: BTreeMap<String, String>,
     /// Bearer token on internal shard requests; standalone passes its
     /// generated token, hosted executors use `AGENTD_DP_TOKEN`.
     pub link_token: Option<String>,
@@ -135,6 +137,7 @@ impl Executor {
             providers: orgs.host_providers(host.as_ref()),
             mcp: mcp.clone(),
             controller: cfg.control_plane.clone(),
+            services: cfg.services.clone(),
         };
         let engine = crate::node::engine(hosting.clone(), host, Some(services));
         let executor = Arc::new(Self {

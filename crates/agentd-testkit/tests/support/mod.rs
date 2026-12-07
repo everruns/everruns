@@ -228,6 +228,7 @@ impl Fleet {
                     keep_log: 256,
                     executors: ExecutorMode::Pull { max_running: 64 },
                     control_plane: control_plane.clone(),
+                    services: Default::default(),
                 };
                 fleet.configs.insert((*shard, *node), cfg);
                 fleet.nodes.insert((*shard, *node), (addr.clone(), None));
@@ -369,6 +370,7 @@ impl Fleet {
                 .configs
                 .values()
                 .find_map(|cfg| cfg.control_plane.as_ref().map(|cp| cp.url.clone())),
+            services: Default::default(),
             link_token: self
                 .configs
                 .values()

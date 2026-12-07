@@ -73,6 +73,7 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
         auth,
         slots: 8,
         memory_budget_mb: 256,
+        services: Default::default(),
         tls: None,
     }
 }

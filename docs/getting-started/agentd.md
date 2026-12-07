@@ -44,6 +44,21 @@ serves without keys, on localhost only:
 agentd serve --dev --data ./agentd-data
 ```
 
+For an MCP capability whose server address varies by deployment, name a
+service root when starting the runtime:
+
+```bash
+agentd serve --dev --data ./agentd-data \
+  --service catalog=https://catalog.example/api
+```
+
+The capability's MCP server URL can then be `${services.catalog}/mcp`.
+Capability `url` fields use the same template.
+The name is resolved when an agent is built; an unknown name is refused.
+`agentd node` and `agentd executor` accept the same repeated `--service`
+flag. Configure the same names on each process that runs turns. Normal MCP
+network policy still applies to the resolved URL.
+
 **Kubernetes**: `agentd k8s up` installs the `agentd` chart, the way
 `everruns k8s up` installs the Platform. It needs `kubectl` and `helm`. A
 first install in a terminal asks which context to use when there are several,

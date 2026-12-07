@@ -114,6 +114,7 @@ async fn shard() -> Shard {
         keep_log: 256,
         executors: Default::default(),
         control_plane: None,
+        services: Default::default(),
     };
     let node = Node::start(
         cfg,

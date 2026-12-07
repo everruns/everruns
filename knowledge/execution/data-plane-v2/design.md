@@ -3092,6 +3092,12 @@ A shard with no control plane (standalone agentd) gets no injected
 servers, so those lookups answer "none" and the tools that need them
 report it, rather than failing the turn. The control plane keeps the old
 host-call receipts table, never purged; nothing writes it.
+Operators may name HTTP(S) service roots with repeated `--service NAME=URL`
+on `serve`, `node` or `executor`. During agent hydration, a capability or MCP URL
+that begins `${services.NAME}` expands against that operator-owned root;
+unknown or malformed names fail hydration. Other definition fields do not
+expand. This gives standalone capabilities a portable service URL without
+making the shard own a Console or control-plane endpoint.
 `scripts/lib/check-agentd-control-plane-calls.sh` still fails on a
 control plane request outside the link module. The capability matrix
 (`agentd-testkit/tests/capabilities.rs`) no longer lists host calls; with
