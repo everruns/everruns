@@ -37,7 +37,7 @@ use everruns_contracts::runtime::session_services::{LeasedResourceStore, Session
 use everruns_contracts::runtime::{LeasedResource, LeasedResourceStatus, UpsertLeasedResource};
 use everruns_contracts::typed_id::{EventId, LeasedResourceId, SessionId};
 use everruns_core::dreaming::{DreamStateRow, DreamingStore};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use crate::hosting::Port;
@@ -132,12 +132,12 @@ pub struct CodeRecord {
 mod code_journal;
 
 /// The records part of a session's platform state.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Records {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub code_execution: BTreeMap<String, CodeRecord>,
-    /// Sum of settled JSON result sizes. Old snapshots compute it on the
-    /// first settlement rather than rescanning on every one.
+    /// Sum of settled JSON result sizes. Old snapshots hydrate it while
+    /// decoding, before Raft apply takes the state write lock.
     // THREAT[TM-DOS-057]: keep Raft apply work bounded per settlement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     code_bytes: Option<usize>,
@@ -148,6 +148,42 @@ pub struct Records {
     pub leases: BTreeMap<String, LeasedResource>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dreaming: BTreeMap<String, DreamStateRow>,
+}
+
+#[derive(Deserialize)]
+struct RecordsWire {
+    #[serde(default)]
+    code_execution: BTreeMap<String, CodeRecord>,
+    #[serde(default)]
+    code_bytes: Option<usize>,
+    #[serde(default)]
+    resources: BTreeMap<String, SessionResourceEntry>,
+    #[serde(default)]
+    leases: BTreeMap<String, LeasedResource>,
+    #[serde(default)]
+    dreaming: BTreeMap<String, DreamStateRow>,
+}
+
+impl<'de> Deserialize<'de> for Records {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let wire = RecordsWire::deserialize(deserializer)?;
+        let code_bytes = wire.code_bytes.or_else(|| {
+            (!wire.code_execution.is_empty()).then(|| {
+                wire.code_execution
+                    .values()
+                    .filter_map(|record| record.value.as_ref())
+                    .map(|value| value.to_string().len())
+                    .sum()
+            })
+        });
+        Ok(Self {
+            code_execution: wire.code_execution,
+            code_bytes,
+            resources: wire.resources,
+            leases: wire.leases,
+            dreaming: wire.dreaming,
+        })
+    }
 }
 
 impl Records {
@@ -258,6 +294,7 @@ pub(crate) fn apply(
                         value: None,
                     },
                 );
+                records.code_bytes.get_or_insert(0);
                 Claim::Claimed { claim_token: token }
             };
             json!(claim)
@@ -270,19 +307,9 @@ pub(crate) fn apply(
             {
                 json!(false)
             } else {
-                let used = match records.code_bytes {
-                    Some(used) => used,
-                    None => {
-                        let used = records
-                            .code_execution
-                            .values()
-                            .filter_map(|record| record.value.as_ref())
-                            .map(|value| value.to_string().len())
-                            .sum();
-                        records.code_bytes = Some(used);
-                        used
-                    }
-                };
+                // New claims initialize the count; old snapshots hydrate it
+                // during decoding, outside Raft's state write lock.
+                let used = records.code_bytes.unwrap_or(0);
                 let size = value.to_string().len();
                 if used.saturating_add(size) > 64 * 1024 * 1024 {
                     return rejected("private code journal exceeds 64 MiB per session");
