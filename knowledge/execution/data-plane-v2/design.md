@@ -94,7 +94,10 @@ funout:
 - **The Raft WAL is the only hot write,** group-committed across sessions
   (append commit p50 1.4 ms in funout on one VM; on a three-zone shard with
   EBS it will be several times that, which is why waited round trips per
-  turn are a budget).
+  turn are a budget). Appends and segment rolls, vote persistence, truncation,
+  and purging perform disk work on blocking workers, in call order even if
+  their async waiter is cancelled, so a slow disk does not occupy Raft's
+  heartbeat threads.
 - **History in S3**: immutable segments with messages-only companions,
   packed per store pass ([segment-packs.md](segment-packs.md)), tiered
   compaction, snapshots. Idle sessions keep ~20 KB of metadata in
@@ -251,9 +254,17 @@ until mixed releases are checked in CI:
   and snapshot installation reject a version newer than the binary supports.
   Raft requests and responses also advertise the readable range in
   `x-agentd-protocol` as `<min>-<max>`; older peers omit it. Legacy snapshots
-  count as version one. This is readiness visibility and a
-  fail-fast guard; leaders must not ratchet the version until every voter can
-  read the next version and a mixed-release replay gate proves the transition.
+  count as version one. Version two is decoded before it can be written. An
+  admin may `POST /v1/shards/{shard}/protocol/finalize` with `{"version":2}`
+  only after every current Raft member, including learners, advertises the
+  new range; a committed membership change invalidates a stale check. New
+  learners must decode the active version before joining. Other command
+  writes are checked against the shard's committed active version.
+  The mixed-binary CI proof rolls a live three-node shard from the fixed
+  pre-ratchet commit, transfers leadership during a turn, rejects an early
+  ratchet, then completes turns after finalization. Control-plane capability
+  negotiation remains a prerequisite before removing the matched-pair
+  upgrade procedure below.
 
 - **The control plane and shards upgrade as a matched pair, with v2 writes
   paused.** Neither order works on its own: a newer control plane refuses
@@ -290,6 +301,10 @@ described under "Live streaming" below. No NATS. Org-wide session lists come fro
 The edge caches a missing session for 30 seconds only after every directory
 member explicitly answers that the session is absent. A timeout, malformed
 reply or unavailable directory returns 503 and is never cached as absence.
+Tenant authorization and directory placement queries use the shard's Raft
+read index and wait for the responding replica to apply it. They do not add
+read-only entries to the log. During a mixed-version rollout, the gateway
+falls back to the old proposal route when a node lacks the query route.
 
 ### Executors
 
@@ -1173,7 +1188,10 @@ the storage decision below requires. What it checks and what it found:
   shipped log after it, and refuses a log with a hole. Only the leader
   copies its snapshots to the store (its current one as it starts
   leading, so a log gap its snapshot purged is covered), one upload at a
-  time with only the newest waiting: in EKS run 43827766384 every
+  time with only the newest waiting. Losing leadership cancels an in-flight
+  upload and drops its waiting copy; a new leader starts from its current
+  snapshot, so a former leader does not keep retrying or retaining old
+  snapshot buffers. In EKS run 43827766384 every
   replica's copy went out, the upload used up the NAT's burst, and S3
   timeouts stopped shipping in every shard at once.
   The shard simulation
@@ -1914,7 +1932,10 @@ session on the data plane as before, and the control plane admits the run
 there (`POST /dp/v1/orgs/{org}/sessions/{id}/messages`, under the
 trigger's origin, idempotent per dispatch). A long tool call detaches
 (`crates/agentd/src/detach.rs`, after 5 minutes by default): its record
-moves into the session's authority, the turn parks and frees its executor,
+moves into the session's authority only when the proposing activation's
+holder and fence still match the live epoch. New proposals without that
+proof are refused; older committed commands remain replayable. The turn
+parks and frees its executor,
 the call's events append once the turn parked and only while its record is
 unexpired, and its result resumes the turn; an executor that dies stops
 renewing the record, and once it
@@ -2048,6 +2069,12 @@ values and secrets; a fork carries messages with their text and media but
 not tool calls, and its parent's files (copied since 2026-11-20) but not
 its databases, as on v1; bound secrets are refused.
 
+An installed gateway exposes read-only shard inspection to its authenticated
+operator API. `agentd inspect --url` asks the gateway to run the existing
+inspector, so the CLI needs neither the seed topology nor the internal fleet
+token; `--topology` still permits direct node inspection when the gateway is
+unavailable.
+
 **11.6 continued: attachments and the Work tab.** Uploads stay org records
 on the control plane. A message that refers to one (`image_file`, `file`)
 goes through the control plane: the edge looks at the body of a v2
@@ -2064,9 +2091,11 @@ shard never asks the control plane for them during a turn, and a node refuses
 a message naming an attachment its session does not hold. The Work tab:
 task cancel and a person's message to a task are shard commands with the
 control plane's rules; the work report is computed on the shard from the
-turn's events with the same reducer; a shard leases no resources, so the
-resources list is empty. Not served on v2 yet: task push-notification
-configs (no delivery on the data plane; the test org uses none).
+turn's events with the same reducer; the resources list reads the session's
+registered resources from replicated shard state, including resources
+registered by capabilities and leases. Not served on v2 yet: task
+push-notification configs (no delivery on the data plane; the test org uses
+none).
 
 **11.6 continued: the sandbox panel and schedule spend caps.** Pausing,
 resuming and deleting a v2 session's sandbox is the control plane's, with
@@ -2528,6 +2557,13 @@ and peak node memory 10.1 to 11.5 GB (80% of 14 GiB, down from 13.7 GB);
 971,380 object store writes, 947,238 of them session segments. The scaled
 one-shard soak (`scripts/agentd/shard_soak.py`) is how the next change of
 this kind is caught before a 75k run.
+
+Raft transfers snapshot bodies through temporary files. A receiving replica
+parses and persists the body on a blocking worker, then exposes the replacement
+state only after the file is durable. Serving a snapshot verifies the existing
+versioned checksum while copying into an unlinked file; legacy metadata-only
+headers remain readable. This avoids retaining the whole transfer body in the
+Raft runtime and keeps disk work off its heartbeat workers.
 
 **Inline workspace accounting (2026-12-05).** The shard's memory ledger now
 counts inline file content separately from event history and the Raft log.
@@ -2994,6 +3030,10 @@ the legacy lookup route. What each former call became:
   config. Not pushed yet means none: web search has no org defaults, a
   turn runs with the agent's own approval config (which only asks more),
   and egress grants nothing extra.
+- **Executor credential caches.** Provider lookups, MCP bindings and OAuth
+  token sets, and sandbox keys live in separate 30-second caches. Each keeps
+  at most 10,000 recently used entries; eviction requires another lookup or
+  secret open, while token expiry and refresh rules still apply.
 - **Injected servers.** The control plane's servers a session's create
   names (`injected::CONTROLLER_SERVERS`): `credentials` for connection,
   MCP grant, GitHub and service-key lookups; `platform_commands` for the

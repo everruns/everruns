@@ -333,6 +333,47 @@ impl Authority {
 }
 
 impl crate::state::SessionState {
+    /// Re-key a binding written before #5856 to the key its session's own
+    /// definition has now; `true` when it did.
+    ///
+    /// Decision: #5856 moved definition keys from FNV-1a to SHA-256, and a
+    /// binding names its build by that key. A binding written before then
+    /// still named the FNV key, which no node resolves any more, so Engine
+    /// suspended the session at its next activation as
+    /// `retained_build_unavailable` and nothing ever ran it again
+    /// (2026-12-06). The new key comes from the session's OWN definition,
+    /// and only when the old key is exactly that definition's legacy key, so
+    /// no session can pick up another's agent (TM-TENANT-027).
+    pub fn adopt_current_build_key(&mut self) -> bool {
+        let Some(binding) = self.authority.binding.as_mut() else {
+            return false;
+        };
+        if binding.behavior.build_id != crate::hosting::BUILD_ID
+            || !crate::state::definitions::is_legacy_key(&binding.behavior.agent)
+            || self.definition.is_null()
+            || binding.behavior.agent != crate::state::definitions::legacy_key(&self.definition)
+        {
+            return false;
+        }
+        binding.behavior.agent = crate::state::definitions::key(&self.definition);
+        true
+    }
+
+    /// [`Self::adopt_current_build_key`], and lift the suspension the stale
+    /// key caused, as [`ControlUpdate::RetryExecution`] would.
+    pub fn recover_legacy_build_key(&mut self) -> bool {
+        if !self.adopt_current_build_key() {
+            return false;
+        }
+        let a = &mut self.authority;
+        if a.suspended && suspended_for_missing_build(a) {
+            a.suspended = false;
+            a.runnable = true;
+            a.holder = None;
+        }
+        true
+    }
+
     /// A new definition waits ([`crate::state::Command::Redefine`]) and no
     /// turn holds the old one: the epoch running the session hands it back,
     /// so the next claim takes the new one. An epoch otherwise stays with
@@ -605,6 +646,7 @@ impl crate::state::SessionState {
     /// Take a new epoch for `name` on `node`, if the session owes work and
     /// no unexpired epoch holds it. The reply is Engine's `LeasedActor`.
     pub fn claim(&mut self, name: &str, node: NodeId, ttl_ms: i64, now_ms: i64) -> Option<Value> {
+        self.adopt_current_build_key();
         let a = &mut self.authority;
         a.binding.as_ref()?;
         if crate::detach::live(a, now_ms) {
@@ -778,6 +820,16 @@ impl crate::state::SessionState {
         if !self.authority.current(fence, now_ms) {
             return Applied::Fenced;
         }
+        if matches!(&op, WriteOp::Suspend { reason } if reason == MISSING_BUILD)
+            && self.adopt_current_build_key()
+        {
+            // A stale pre-#5856 key, not a missing build: the next epoch
+            // resolves it (`adopt_current_build_key`), so the session stays
+            // runnable once this epoch is given back.
+            self.authority.resume_generation += 1;
+            self.authority.runnable = true;
+            return Applied::Done(Value::Null, Vec::new());
+        }
         let a = &mut self.authority;
         let reply = match op {
             WriteOp::Commit { key, value, absent } => {
@@ -934,6 +986,17 @@ pub enum WriteOp {
         key: String,
         attempt: ProactiveAttempt,
     },
+}
+
+/// Engine's suspension reason for a binding no node can resolve
+/// (`SessionCompatibility::MissingBuild`).
+const MISSING_BUILD: &str = "retained_build_unavailable";
+
+fn suspended_for_missing_build(a: &Authority) -> bool {
+    a.records
+        .get("suspension")
+        .and_then(|s| s["reason"].as_str())
+        == Some(MISSING_BUILD)
 }
 
 pub fn is_terminal(data: &EventData) -> bool {

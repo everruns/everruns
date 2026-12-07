@@ -251,6 +251,46 @@ fn valid(path: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Only paths touched by one commit need an old copy for rollback. Cloning
+/// the entire workspace on every write held the shard state lock for O(files).
+struct Journal {
+    entries: BTreeMap<String, Option<Entry>>,
+    bytes: u64,
+    inline_bytes: Option<u64>,
+}
+
+impl Journal {
+    fn new(files: &Files) -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            bytes: files.bytes,
+            inline_bytes: files.inline_bytes,
+        }
+    }
+
+    fn record(&mut self, files: &Files, path: &str) {
+        if !self.entries.contains_key(path) {
+            self.entries
+                .insert(path.to_owned(), files.entries.get(path).cloned());
+        }
+    }
+
+    fn rollback(self, files: &mut Files) {
+        for (path, previous) in self.entries {
+            match previous {
+                Some(entry) => {
+                    files.entries.insert(path, entry);
+                }
+                None => {
+                    files.entries.remove(&path);
+                }
+            }
+        }
+        files.bytes = self.bytes;
+        files.inline_bytes = self.inline_bytes;
+    }
+}
+
 impl Files {
     /// The reply of an earlier commit with this operation id.
     pub fn replay(&self, op: &str) -> Option<Value> {
@@ -273,16 +313,15 @@ impl Files {
         if let Some(reply) = self.replay(&op) {
             return reply;
         }
-        let mut next = self.clone();
-        if next.inline_bytes.is_none() {
-            next.recount_inline_bytes();
+        if self.inline_bytes.is_none() {
+            self.recount_inline_bytes();
         }
-        next.version += 1;
-        let version = next.version;
+        let mut journal = Journal::new(self);
+        let version = self.version + 1;
         let mut results = Vec::with_capacity(changes.len());
         let mut failed = None;
         for change in changes {
-            match next.apply(change, version, now_ms) {
+            match self.apply(change, version, now_ms, &mut journal) {
                 Ok(result) => results.push(result),
                 Err(refusal) => {
                     failed = Some(refusal);
@@ -291,11 +330,14 @@ impl Files {
             }
         }
         let reply = match failed {
-            Some(refusal) => refusal.reply(),
+            Some(refusal) => {
+                journal.rollback(self);
+                refusal.reply()
+            }
             None => {
                 let changed = results.iter().any(|r| r["changed"] == true);
                 if changed {
-                    *self = next;
+                    self.version = version;
                 }
                 json!({ "version": self.version, "results": results })
             }
@@ -304,7 +346,13 @@ impl Files {
         reply
     }
 
-    fn mkdirs(&mut self, path: &str, version: u64, now_ms: i64) -> Result<bool, Refusal> {
+    fn mkdirs(
+        &mut self,
+        path: &str,
+        version: u64,
+        now_ms: i64,
+        journal: &mut Journal,
+    ) -> Result<bool, Refusal> {
         let mut changed = false;
         let mut at = String::new();
         for part in path.trim_start_matches('/').split('/') {
@@ -314,6 +362,7 @@ impl Files {
                 Some(entry) if entry.dir => {}
                 Some(_) => return Err(Refusal::NotADirectory(at)),
                 None => {
+                    journal.record(self, &at);
                     self.entries.insert(
                         at.clone(),
                         Entry {
@@ -352,11 +401,17 @@ impl Files {
         Ok(source)
     }
 
-    fn apply(&mut self, change: Change, version: u64, now_ms: i64) -> Result<Value, Refusal> {
+    fn apply(
+        &mut self,
+        change: Change,
+        version: u64,
+        now_ms: i64,
+        journal: &mut Journal,
+    ) -> Result<Value, Refusal> {
         match change {
             Change::Mkdir { path } => {
                 valid(&path)?;
-                let changed = self.mkdirs(&path, version, now_ms)?;
+                let changed = self.mkdirs(&path, version, now_ms, journal)?;
                 Ok(json!({ "path": path, "changed": changed }))
             }
             Change::Put {
@@ -394,7 +449,7 @@ impl Files {
                     return Err(Refusal::Conflict(path));
                 }
                 if let Some(dir) = parent(&path).filter(|dir| *dir != "/") {
-                    self.mkdirs(dir, version, now_ms)?;
+                    self.mkdirs(dir, version, now_ms, journal)?;
                 }
                 let freed = existing.as_ref().map_or(0, |e| e.size);
                 let bytes = self.bytes - freed + size;
@@ -410,6 +465,7 @@ impl Files {
                         .saturating_add(inline_len(&content)),
                 );
                 let created_ms = existing.as_ref().map_or(now_ms, |e| e.created_ms);
+                journal.record(self, &path);
                 self.entries.insert(
                     path.clone(),
                     Entry {
@@ -448,19 +504,23 @@ impl Files {
                     },
                     version,
                     now_ms,
+                    journal,
                 )
             }
             Change::Mark { path, readonly } => {
                 valid(&path)?;
                 let entry = self
                     .entries
-                    .get_mut(&path)
+                    .get(&path)
                     .ok_or_else(|| Refusal::Missing(path.clone()))?;
                 let changed = entry.readonly != readonly;
                 if changed {
-                    entry.readonly = readonly;
-                    entry.version = version;
-                    entry.updated_ms = now_ms;
+                    journal.record(self, &path);
+                    if let Some(entry) = self.entries.get_mut(&path) {
+                        entry.readonly = readonly;
+                        entry.version = version;
+                        entry.updated_ms = now_ms;
+                    }
                 }
                 Ok(json!({ "path": path, "changed": changed }))
             }
@@ -474,8 +534,10 @@ impl Files {
                     return Err(Refusal::ReadOnly(from));
                 }
                 if let Some(dir) = parent(&to).filter(|dir| *dir != "/") {
-                    self.mkdirs(dir, version, now_ms)?;
+                    self.mkdirs(dir, version, now_ms, journal)?;
                 }
+                journal.record(self, &from);
+                journal.record(self, &to);
                 self.entries.remove(&from);
                 self.entries.insert(
                     to.clone(),
@@ -490,7 +552,7 @@ impl Files {
             Change::Copy { from, to } => {
                 let source = self.source(&from, &to)?;
                 if let Some(dir) = parent(&to).filter(|dir| *dir != "/") {
-                    self.mkdirs(dir, version, now_ms)?;
+                    self.mkdirs(dir, version, now_ms, journal)?;
                 }
                 let bytes = self.bytes + source.size;
                 if bytes > QUOTA {
@@ -502,6 +564,7 @@ impl Files {
                         .unwrap_or_default()
                         .saturating_add(inline_len(&source.content)),
                 );
+                journal.record(self, &to);
                 self.entries.insert(
                     to.clone(),
                     Entry {
@@ -536,6 +599,7 @@ impl Files {
                     return Ok(json!({ "path": path, "changed": false, "read_only": true }));
                 }
                 for p in below.iter().chain(std::iter::once(&path)) {
+                    journal.record(self, p);
                     if let Some(gone) = self.entries.remove(p) {
                         self.bytes -= gone.size;
                         self.inline_bytes = Some(
@@ -584,6 +648,37 @@ mod tests {
             "nothing of a refused commit stays"
         );
         assert_eq!(files.version, before.version);
+    }
+
+    #[test]
+    fn a_failed_batch_restores_only_touched_paths_and_accounting() {
+        let mut files = Files::default();
+        files.commit("seed".into(), vec![put("/a", "one"), put("/b", "two")], 1);
+        let before = files.clone();
+        let reply = files.commit(
+            "batch".into(),
+            vec![
+                put("/new/deep", "new"),
+                put("/a", "first"),
+                put("/a", "second"),
+                Change::Move {
+                    from: "/b".into(),
+                    to: "/moved".into(),
+                },
+                Change::Mark {
+                    path: "/a".into(),
+                    readonly: true,
+                },
+                put("/moved/child", "invalid"),
+            ],
+            2,
+        );
+        assert_eq!(reply["refused"], "not_a_directory");
+        assert_eq!(files.entries, before.entries);
+        assert_eq!(files.bytes, before.bytes);
+        assert_eq!(files.inline_bytes(), before.inline_bytes());
+        assert_eq!(files.version, before.version);
+        assert_eq!(files.replay("batch"), Some(reply));
     }
 
     #[test]

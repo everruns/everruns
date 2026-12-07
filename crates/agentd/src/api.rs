@@ -23,14 +23,20 @@ use crate::node::{Node, Proposed};
 use crate::state::{Change, Command, Placement, Response, SessionState, ShardId};
 use crate::types::NodeId;
 
+mod protocol;
+#[path = "api/query.rs"]
+mod query;
+
 pub fn router(node: Arc<Node>) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/shard/propose", post(propose))
+        .route("/shard/query", post(query::query))
         .route("/shard/activate/{session}", post(activate))
         .route("/shard/stats", get(stats))
         .route("/shard/usage", get(usage))
         .route("/shard/inspect", get(crate::inspect::shard))
+        .route("/shard/protocol/finalize", post(protocol::finalize))
         .route(
             "/shard/sessions/{session}/inspect",
             get(crate::inspect::session),
@@ -57,6 +63,10 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/allowances", get(allowances))
         .route("/shard/slots/{slot}/handoff", post(handoff_slot))
         .route("/shard/sessions/{session}", get(session))
+        .route(
+            "/shard/sessions/{session}/resources",
+            get(crate::gateway_work::shard_resources),
+        )
         .route(
             "/shard/sessions/{session}/events",
             get(crate::event_pages::events),

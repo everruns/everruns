@@ -5,6 +5,7 @@ date: 2026-12-03
 kind: improvement
 significance: notable
 products: [platform, framework, cloud]
+release: "0.54.0"
 surfaces: [agent, ui]
 links:
   docs: [/advanced/compaction/]

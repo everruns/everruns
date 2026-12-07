@@ -1,7 +1,7 @@
 //! One node of a shard: a Raft replica, an Everruns Engine executor, and
 //! (while it leads) the shard's dispatcher.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use std::sync::Arc;
@@ -23,6 +23,8 @@ use crate::types::{NodeId, Raft};
 use crate::wal::Wal;
 
 mod health;
+mod membership;
+mod protocol;
 mod scheduler;
 mod slots;
 use scheduler::LoadCounts;
@@ -760,94 +762,6 @@ impl Node {
         }
     }
 
-    /// Decision: the shard's membership lives in Raft, not in the topology
-    /// file. The file seeds the first membership; nodes join and leave with
-    /// membership changes (`add_member`, `remove_member`), and every replica
-    /// learns the result from the log.
-    pub fn members(&self) -> BTreeMap<NodeId, String> {
-        self.members.read().clone()
-    }
-
-    fn member_addr(&self, id: NodeId) -> Option<String> {
-        self.members.read().get(&id).cloned()
-    }
-
-    fn refresh_members(&self) {
-        let metrics = self.raft.metrics().borrow().clone();
-        let nodes: BTreeMap<NodeId, String> = metrics
-            .membership_config
-            .nodes()
-            .map(|(id, node)| (*id, node.addr.clone()))
-            .collect();
-        if !nodes.is_empty() {
-            *self.members.write() = nodes;
-        }
-    }
-
-    /// Add `id` at `addr` to this shard: catch it up as a learner, then make
-    /// it a voter. Run on the leader.
-    pub async fn add_member(&self, id: NodeId, addr: String) -> anyhow::Result<()> {
-        let _change = self.membership_change.lock().await;
-        let membership = self.raft.metrics().borrow().membership_config.clone();
-        if membership.membership().voter_ids().any(|voter| voter == id) {
-            let current = membership
-                .nodes()
-                .find(|(node, _)| **node == id)
-                .map(|(_, node)| node.addr.as_str());
-            if current == Some(addr.as_str()) {
-                self.refresh_members();
-                return Ok(());
-            }
-            anyhow::bail!("node {id} is already a voter at a different address");
-        }
-        self.raft
-            .add_learner(id, BasicNode { addr }, true)
-            .await
-            .map_err(|e| anyhow::anyhow!("add learner: {e}"))?;
-        let mut voters: BTreeSet<NodeId> = self
-            .raft
-            .metrics()
-            .borrow()
-            .membership_config
-            .membership()
-            .voter_ids()
-            .collect();
-        voters.insert(id);
-        self.raft
-            .change_membership(voters, false)
-            .await
-            .map_err(|e| anyhow::anyhow!("change membership: {e}"))?;
-        self.refresh_members();
-        Ok(())
-    }
-
-    /// Remove `id` from this shard. Its turns move once it stops answering.
-    /// Run on the leader.
-    pub async fn remove_member(&self, id: NodeId) -> anyhow::Result<()> {
-        let _change = self.membership_change.lock().await;
-        let membership = self.raft.metrics().borrow().membership_config.clone();
-        if !membership.membership().voter_ids().any(|voter| voter == id)
-            && !membership.nodes().any(|(node, _)| *node == id)
-        {
-            self.refresh_members();
-            return Ok(());
-        }
-        let voters: BTreeSet<NodeId> = membership
-            .membership()
-            .voter_ids()
-            .filter(|v| *v != id)
-            .collect();
-        if voters.is_empty() {
-            anyhow::bail!("a shard keeps at least one voter");
-        }
-        self.raft
-            .change_membership(voters, false)
-            .await
-            .map_err(|e| anyhow::anyhow!("change membership: {e}"))?;
-        self.refresh_members();
-        Ok(())
-    }
-
     pub fn leader(&self) -> Option<NodeId> {
         crate::pressure::live_leader(&self.raft)
     }
@@ -868,7 +782,27 @@ impl Node {
     /// committed (the reply was lost); every command is idempotent for that
     /// reason (message ids, event ids, claims).
     pub async fn propose(&self, command: Command) -> anyhow::Result<(Response, u64)> {
+        anyhow::ensure!(
+            !command.requires_protocol_finalize() && !matches!(command, Command::Part { .. }),
+            "protocol ratchets and assembled parts need the checked internal write path"
+        );
+        let active = self.shared.state.read().active_protocol_version();
+        anyhow::ensure!(
+            command.minimum_write_protocol() <= active,
+            "command needs protocol {} but shard is at {active}",
+            command.minimum_write_protocol()
+        );
         let started = Instant::now();
+        // THREAT[TM-DURABLE-017]: replay accepts legacy WAL entries, but a
+        // new leader must not commit an unfenced detach from an old caller.
+        if crate::detach::unfenced_proposal(&command) {
+            return Ok((
+                Response::Rejected {
+                    reason: "a detached call requires its execution epoch holder and fence".into(),
+                },
+                0,
+            ));
+        }
         if std::env::var_os("AGENTD_PROF").is_some() {
             static KINDS: std::sync::LazyLock<parking_lot::Mutex<(Instant, HashMap<String, u64>)>> =
                 std::sync::LazyLock::new(|| {

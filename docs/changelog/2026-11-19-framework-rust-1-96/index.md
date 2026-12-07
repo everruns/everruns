@@ -6,6 +6,7 @@ supersededBy: 2026-11-27-framework-rust-1-100
 kind: breaking
 significance: minor
 products: [framework, platform]
+release: "0.54.0"
 surfaces: [code, operations]
 links:
   docs: [/framework/serve-tutorial/]

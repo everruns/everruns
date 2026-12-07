@@ -1,21 +1,21 @@
-version: 0.53.1
-date: 2026-11-16
+version: 0.54.0
+date: 2026-12-06
 headline:
-  - Windows build
-  - fix.
+  - Agent memory,
+  - Applications.
 summary:
-  - everruns-integrations builds on Windows.
-  - Fixes and UI changes since 0.53.0.
+  - Agents remember decisions and start others.
+  - Publish Applications, answer in Discord.
 highlights:
-  - title: Windows build
-    description: everruns-integrations compiles on Windows.
-    source: "#5443"
-  - title: Provider credentials
-    description: Sign in or paste an API key in one drawer.
-    source: "#5444"
-  - title: MCP page
-    description: A browser opening /mcp gets a page meant for agents.
-    source: "#5446"
-  - title: Eval default harness
-    description: Evals with no harness use the org default.
-    source: "#5406"
+  - title: Agent memory
+    description: Decisions and rules kept as Markdown.
+    source: "#5690"
+  - title: Spawn agents and Threads
+    description: Two ways for an agent to start others.
+    source: "#5654"
+  - title: Applications
+    description: Publish Agents, Rooms and Memory together.
+    source: "#5677"
+  - title: Discord and email
+    description: Mention an agent in Discord or mail it.
+    source: "#5735"

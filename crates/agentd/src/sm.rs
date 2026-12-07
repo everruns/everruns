@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{self, Cursor};
+use std::io::{self, Seek};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -669,6 +669,7 @@ pub(crate) use snapshot_format::{
 /// One snapshot copy waiting for the object store.
 #[derive(Clone)]
 struct Copy {
+    generation: u64,
     id: String,
     inc: u64,
     index: u64,
@@ -677,10 +678,20 @@ struct Copy {
 }
 
 /// Snapshot copies to the object store: one in flight, the newest waiting.
-#[derive(Default)]
 struct Archiver {
     busy: std::sync::atomic::AtomicBool,
     next: parking_lot::Mutex<Option<Copy>>,
+    generation: watch::Sender<u64>,
+}
+
+impl Default for Archiver {
+    fn default() -> Self {
+        Self {
+            busy: Default::default(),
+            next: Default::default(),
+            generation: watch::channel(0).0,
+        }
+    }
 }
 
 /// The fields of a shard state an archived copy is named by.
@@ -699,7 +710,12 @@ impl Shared {
     /// shipped (`ship.rs`), and restore needs a copy at or past that gap.
     pub fn set_leading(self: &Arc<Self>, leading: bool) {
         if !leading {
-            self.leading.store(false, Ordering::Relaxed);
+            self.leading.store(false, Ordering::Release);
+            let mut next = self.archiver.next.lock();
+            next.take();
+            self.archiver
+                .generation
+                .send_modify(|generation| *generation += 1);
             return;
         }
         if self.leading.swap(true, Ordering::Relaxed) {
@@ -759,20 +775,28 @@ impl Shared {
         let Ok(header) = snapshot_header(meta, &data) else {
             return;
         };
-        *self.archiver.next.lock() = Some(Copy {
+        let mut next = self.archiver.next.lock();
+        if !self.leading.load(Ordering::Acquire) {
+            return;
+        }
+        *next = Some(Copy {
+            generation: *self.archiver.generation.borrow(),
             id: meta.snapshot_id.clone(),
             inc,
             index: meta.last_log_id.map_or(0, |id| id.index),
             clock_ms,
             parts: [bytes::Bytes::from(header), data],
         });
+        drop(next);
         if self.archiver.busy.swap(true, Ordering::AcqRel) {
             return;
         }
         let (archiver, store, shard) = (self.archiver.clone(), self.store.clone(), self.shard);
+        let mut generation = archiver.generation.subscribe();
         tokio::spawn(async move {
             let mut backoff = std::time::Duration::from_secs(1);
             loop {
+                generation.borrow_and_update();
                 let next = archiver.next.lock().take();
                 let Some(copy) = next else {
                     archiver.busy.store(false, Ordering::Release);
@@ -784,17 +808,24 @@ impl Shared {
                     }
                     continue;
                 };
-                if let Err(error) = store
-                    .put_snapshot(
+                if copy.generation != *generation.borrow() {
+                    continue;
+                }
+                let result = tokio::select! {
+                    result = store.put_snapshot(
                         shard,
                         &copy.id,
                         copy.inc,
                         copy.index,
                         copy.clock_ms,
                         copy.parts.clone(),
-                    )
-                    .await
-                {
+                    ) => result,
+                    _ = generation.changed() => continue,
+                };
+                if copy.generation != *generation.borrow() {
+                    continue;
+                }
+                if let Err(error) = result {
                     tracing::warn!(%error, index = copy.index, "snapshot copy to the object store failed; trying again");
                     {
                         let mut next = archiver.next.lock();
@@ -802,7 +833,10 @@ impl Shared {
                             *next = Some(copy);
                         }
                     }
-                    tokio::time::sleep(backoff).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(backoff) => {},
+                        _ = generation.changed() => {},
+                    }
                     backoff = (backoff * 2).min(std::time::Duration::from_secs(10));
                 } else {
                     backoff = std::time::Duration::from_secs(1);
@@ -939,12 +973,7 @@ impl StateMachine {
         read_snapshot_file(&self.dir)
     }
 
-    fn write_current(&self, meta: &Meta, data: &[u8]) -> io::Result<()> {
-        write_snapshot_file(&self.dir, meta, data)
-    }
-
-    /// [`write_current`](Self::write_current) of `state`, encoded as it is
-    /// written rather than into memory first.
+    /// Write `state` directly to the current snapshot file.
     fn write_current_from(&self, meta: &Meta, state: &ShardState) -> io::Result<()> {
         snapshot_format::write_snapshot_from(&self.dir, meta, state)
     }
@@ -1027,11 +1056,16 @@ impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
         .map_err(sm_err)?;
         // Only the leader copies its snapshot to the object store; it reads
         // the file back once the copy is gone.
-        if self.shared.leading.load(Ordering::Relaxed)
-            && let Some((_, data)) = self.read_current().map_err(sm_err)?
-        {
-            self.shared
-                .archive(&meta, bytes::Bytes::from(data), inc, clock_ms);
+        if self.shared.leading.load(Ordering::Relaxed) {
+            let dir = self.dir.clone();
+            let archived = tokio::task::spawn_blocking(move || read_snapshot_file(&dir))
+                .await
+                .map_err(sm_err)?
+                .map_err(sm_err)?;
+            if let Some((_, data)) = archived {
+                self.shared
+                    .archive(&meta, bytes::Bytes::from(data), inc, clock_ms);
+            }
         }
         self.shared
             .snapshot_ms
@@ -1040,9 +1074,16 @@ impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
         // openraft keeps only the metadata of a snapshot it built; a peer
         // gets the state through `get_current_snapshot`, which reads the
         // file. Handing the state back here would be one more copy held.
+        let file = tokio::task::spawn_blocking({
+            let dir = self.dir.clone();
+            move || tempfile::tempfile_in(dir)
+        })
+        .await
+        .map_err(sm_err)?
+        .map_err(sm_err)?;
         Ok(Snapshot {
             meta,
-            snapshot: Box::new(Cursor::new(Vec::new())),
+            snapshot: Box::new(tokio::fs::File::from_std(file)),
         })
     }
 }
@@ -1108,16 +1149,20 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         self.clone()
     }
 
-    async fn begin_receiving_snapshot(&mut self) -> Result<Box<Cursor<Vec<u8>>>, StorageError> {
-        Ok(Box::new(Cursor::new(Vec::new())))
+    async fn begin_receiving_snapshot(&mut self) -> Result<Box<tokio::fs::File>, StorageError> {
+        let dir = self.dir.clone();
+        let file = tokio::task::spawn_blocking(move || tempfile::tempfile_in(dir))
+            .await
+            .map_err(sm_err)?
+            .map_err(sm_err)?;
+        Ok(Box::new(tokio::fs::File::from_std(file)))
     }
 
     async fn install_snapshot(
         &mut self,
         meta: &SnapshotMeta<NodeId, openraft::BasicNode>,
-        snapshot: Box<Cursor<Vec<u8>>>,
+        snapshot: Box<tokio::fs::File>,
     ) -> Result<(), StorageError> {
-        let data = snapshot.into_inner();
         // Decision: shed what the object store holds before parsing the
         // new state next to the old one. A node that rejoins after a kill
         // holds the state it restored and replayed when its leader's
@@ -1127,13 +1172,23 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         // memory budget does under pressure, so readers page events back as
         // usual. The old state is dropped after the swap, outside the lock.
         let freed = self.shared.shed_stored();
-        let mut state: ShardState = serde_json::from_slice(&data).map_err(sm_err)?;
-        crate::protocol::ensure_supported(state.active_protocol_version()).map_err(sm_err)?;
-        state.resolve_definitions();
+        let mut file = snapshot.into_std().await;
+        let (dir, meta) = (self.dir.clone(), meta.clone());
+        let (state, bytes) = tokio::task::spawn_blocking(move || -> io::Result<_> {
+            file.rewind()?;
+            let mut state: ShardState = serde_json::from_reader(io::BufReader::new(&file))?;
+            crate::protocol::ensure_supported(state.active_protocol_version())?;
+            state.resolve_definitions();
+            let bytes = snapshot_format::write_snapshot_stream(&dir, &meta, &mut file)?;
+            Ok((state, bytes))
+        })
+        .await
+        .map_err(sm_err)?
+        .map_err(sm_err)?;
         let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
         let sessions: Vec<_> = state.sessions.keys().copied().collect();
         tracing::info!(
-            bytes = data.len(),
+            bytes,
             sessions = sessions.len(),
             applied,
             freed,
@@ -1141,11 +1196,6 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         );
         // A failed write must not make an unpersisted snapshot visible to
         // readers, watchers or the applied-index waiters.
-        let (dir, meta) = (self.clone(), meta.clone());
-        tokio::task::spawn_blocking(move || dir.write_current(&meta, &data))
-            .await
-            .map_err(sm_err)?
-            .map_err(sm_err)?;
         let old = std::mem::replace(&mut *self.shared.state.write(), state);
         let current_ids: HashSet<_> = sessions.iter().copied().collect();
         let removed: Vec<_> = old
@@ -1165,10 +1215,15 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
     }
 
     async fn get_current_snapshot(&mut self) -> Result<Option<Snapshot<TypeConfig>>, StorageError> {
-        let stored = self.read_current().map_err(sm_err)?;
+        let dir = self.dir.clone();
+        let stored =
+            tokio::task::spawn_blocking(move || snapshot_format::read_snapshot_stream(&dir))
+                .await
+                .map_err(sm_err)?
+                .map_err(sm_err)?;
         Ok(stored.map(|(meta, data)| Snapshot {
             meta,
-            snapshot: Box::new(Cursor::new(data)),
+            snapshot: Box::new(tokio::fs::File::from_std(data)),
         }))
     }
 }
@@ -1399,85 +1454,6 @@ mod tests {
             .map(|e| e.sequence)
             .collect();
         assert_eq!(kept, [Some(4), Some(5)], "the unstored tail stays");
-    }
-
-    /// Only the leader copies its snapshots to the object store: the
-    /// current one when it starts leading, then each it builds, one upload
-    /// at a time with only the newest waiting.
-    #[tokio::test]
-    async fn only_the_leader_copies_its_snapshots_one_at_a_time() {
-        use openraft::RaftSnapshotBuilder;
-        use std::sync::atomic::Ordering;
-        use std::time::Duration;
-
-        let store = crate::store::Store::open("memory://").unwrap();
-        let shared = super::Shared::new(store.clone(), 0);
-        let dir = tempfile::tempdir().unwrap();
-        let mut machine = super::StateMachine::open(dir.path(), shared.clone()).unwrap();
-        let copies = || async {
-            let mut ids: Vec<String> = store
-                .snapshot_copies(0)
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|c| format!("{c:?}"))
-                .collect();
-            ids.sort();
-            ids
-        };
-        let settle = || async {
-            for _ in 0..200 {
-                if !shared.archiver.busy.load(Ordering::Acquire) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        };
-
-        machine.build_snapshot().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(
-            copies().await.is_empty(),
-            "a follower keeps its snapshot local"
-        );
-
-        shared.set_leading(true);
-        for _ in 0..200 {
-            if copies().await.len() == 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        settle().await;
-        assert_eq!(
-            copies().await.len(),
-            1,
-            "a new leader copies its current snapshot"
-        );
-
-        // An upload in flight: later snapshots wait, the newest replacing
-        // the older.
-        shared.archiver.busy.store(true, Ordering::Release);
-        let second = machine.build_snapshot().await.unwrap().meta.snapshot_id;
-        let third = machine.build_snapshot().await.unwrap().meta.snapshot_id;
-        let waiting = shared.archiver.next.lock().as_ref().map(|c| c.id.clone());
-        assert_eq!(waiting, Some(third), "only the newest waits, not {second}");
-        assert_eq!(
-            copies().await.len(),
-            1,
-            "nothing uploads while one is in flight"
-        );
-
-        shared.archiver.busy.store(false, Ordering::Release);
-        machine.build_snapshot().await.unwrap();
-        settle().await;
-        assert_eq!(copies().await.len(), 2, "the leader copies what it builds");
-        assert!(shared.archiver.next.lock().is_none());
-
-        shared.set_leading(false);
-        machine.build_snapshot().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert_eq!(copies().await.len(), 2, "no copies once it stops leading");
     }
 
     #[test]

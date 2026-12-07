@@ -206,8 +206,13 @@ enum Mode {
     /// Where a session is and what it is doing, and how each shard keeps
     /// up (`inspect.rs`). Read only.
     Inspect {
-        #[arg(long, env = "AGENTD_TOPOLOGY")]
-        topology: PathBuf,
+        #[arg(long, env = "AGENTD_TOPOLOGY", conflicts_with = "url")]
+        topology: Option<PathBuf>,
+        /// Inspect an installed gateway with its API key.
+        #[arg(long, env = "AGENTD_URL", conflicts_with = "topology")]
+        url: Option<String>,
+        #[arg(long, env = "AGENTD_API_KEY")]
+        api_key: Option<String>,
         /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
@@ -634,9 +639,15 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
         }
         Mode::Inspect {
             topology,
+            url,
+            api_key,
             json,
             what,
-        } => inspect(Topology::load(&topology)?, json, what).await,
+        } => match (topology, url) {
+            (Some(topology), None) => inspect(Topology::load(&topology)?, json, what).await,
+            (None, Some(url)) => inspect_url(&url, api_key.as_deref(), json, what).await,
+            _ => anyhow::bail!("give --topology or --url"),
+        },
         Mode::Usage => {
             println!("{}", serde_json::to_string(&crate::container::read())?);
             Ok(())
@@ -1116,54 +1127,43 @@ pub fn local_topology(shards: u32, nodes: u64, base: u16) -> Topology {
 }
 
 async fn inspect(topology: Topology, json: bool, what: Inspect) -> anyhow::Result<()> {
-    use crate::inspect::{Inspector, render_moves, render_session, render_shards};
-    let inspector = Inspector::new(topology)?;
-    let out = match what {
-        Inspect::Shards => {
-            let reports = inspector.reports().await;
-            if json {
-                serde_json::to_string_pretty(&reports)?
-            } else {
-                render_shards(&reports)
-            }
-        }
+    use crate::inspect::Target;
+    let target = match what {
+        Inspect::Shards => Target::Shards,
+        Inspect::Session { id } => Target::Session(everruns::SessionId::parse(&id)?),
+        Inspect::Moves => Target::Moves,
+    };
+    println!("{}", crate::inspect::output(topology, json, target).await?);
+    Ok(())
+}
+
+async fn inspect_url(
+    url: &str,
+    api_key: Option<&str>,
+    json: bool,
+    what: Inspect,
+) -> anyhow::Result<()> {
+    let path = match what {
+        Inspect::Shards => "/v1/inspect/shards".to_owned(),
         Inspect::Session { id } => {
             let session = everruns::SessionId::parse(&id)?;
-            let placed = inspector.placed(session).await;
-            let report = match placed {
-                Some(p) => inspector.session(p.shard, session).await,
-                None => None,
-            };
-            if json {
-                serde_json::to_string_pretty(
-                    &serde_json::json!({"placed": placed, "session": report}),
-                )?
-            } else {
-                render_session(session, placed, report.as_ref())
-            }
+            format!("/v1/inspect/session/{session}")
         }
-        Inspect::Moves => {
-            let reports = inspector.reports().await;
-            let mut placed = std::collections::HashMap::new();
-            for nodes in reports.values() {
-                for (_, report) in nodes {
-                    for m in report.iter().flat_map(|r| &r.moves) {
-                        if let std::collections::hash_map::Entry::Vacant(entry) =
-                            placed.entry(m.session)
-                        {
-                            entry.insert(inspector.placed(m.session).await);
-                        }
-                    }
-                }
-            }
-            if json {
-                serde_json::to_string_pretty(&reports)?
-            } else {
-                render_moves(&reports, &placed)
-            }
-        }
+        Inspect::Moves => "/v1/inspect/moves".to_owned(),
     };
-    println!("{out}");
+    let url = format!("{}{}?json={json}", url.trim_end_matches('/'), path);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()?;
+    let mut request = client.get(url);
+    if let Some(key) = api_key {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await?;
+    let status = response.status();
+    let body = response.text().await?;
+    anyhow::ensure!(status.is_success(), "inspection failed ({status}): {body}");
+    println!("{body}");
     Ok(())
 }
 
@@ -1175,6 +1175,31 @@ mod tests {
         Cli, InstallOptions, Mode, require_data_plane, require_hosted_security,
         require_install_link, require_shard_listener_token,
     };
+
+    #[test]
+    fn inspect_accepts_url_without_topology_and_rejects_both() {
+        let parsed = Cli::try_parse_from([
+            "agentd",
+            "inspect",
+            "--url",
+            "https://agentd.example.com",
+            "shards",
+        ])
+        .unwrap();
+        assert!(matches!(parsed.command, Mode::Inspect { url: Some(_), .. }));
+        assert!(
+            Cli::try_parse_from([
+                "agentd",
+                "inspect",
+                "--url",
+                "https://agentd.example.com",
+                "--topology",
+                "cluster.json",
+                "shards",
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn hosted_modes_refuse_missing_link_and_org_token_configuration() {

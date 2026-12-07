@@ -74,6 +74,55 @@ async fn a_staged_image_resolves_as_an_image() {
     assert_eq!(resolved.media_type, "image/png");
 }
 
+/// Prod, 2026-12-07: a moved session read its screenshot back as text, the
+/// model refused `text/plain` as an image, and every later turn failed.
+#[tokio::test]
+async fn an_image_read_back_as_text_is_never_sent_as_text() {
+    let store: Arc<dyn SessionFileSystem> = Arc::new(InMemorySessionFileStore::new());
+    let session = SessionId::new();
+    let png = b"\x89PNG\r\n\x1a\n rest";
+    let encoded = base64::engine::general_purpose::STANDARD.encode(png);
+    let seed = |id: ImageId, content: String| {
+        let store = store.clone();
+        async move {
+            store
+                .seed_initial_file(
+                    session,
+                    &InitialFile {
+                        path: attachment_path(&id.to_string(), Some("image.png"), "image"),
+                        content,
+                        encoding: "text".into(),
+                        is_readonly: true,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+    };
+    let resolver = SessionAttachmentFiles::new(store.clone(), session);
+
+    // Base64 of an image stored as text: decoded, sent as the image.
+    let mislabelled = ImageId::new();
+    seed(mislabelled, encoded).await;
+    let resolved = resolver
+        .resolve_image(mislabelled.uuid())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resolved.media_type, "image/png");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(&resolved.base64)
+            .unwrap(),
+        png
+    );
+
+    // Text that is no image: not found, never an image part typed text/plain.
+    let text = ImageId::new();
+    seed(text, "not an image".into()).await;
+    assert!(resolver.resolve_image(text.uuid()).await.unwrap().is_none());
+}
+
 #[tokio::test]
 async fn a_zip_unpacks_next_to_itself_and_a_broken_one_is_refused() {
     let store: Arc<dyn SessionFileSystem> = Arc::new(InMemorySessionFileStore::new());
