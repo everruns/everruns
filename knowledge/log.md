@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) discovers due
+  provider leases from shard leaders rather than executor mirrors, retaining
+  the atomic Raft claim before cleanup.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) lets an
   authenticated install gateway run read-only shard inspection for
   `agentd inspect --url`.

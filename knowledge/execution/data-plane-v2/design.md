@@ -2388,6 +2388,12 @@ never leased the provider sandboxes it started, so none would have been
 reaped. A shard with no control plane has neither, as on a Framework host.
 Phase C must move the lease sweeper off the v1 worker before workers
 retire.
+The current shard lease records are authoritative for cleanup: each executor
+asks shard leaders for a bounded batch of their oldest due leases once a
+minute, including sessions evicted from that executor's mirror. The executor
+claims each candidate through Raft before calling the provider, so concurrent
+executors cannot both release it. A restarted executor can discover leases it
+never mirrored.
 
 **Parity, Phase B: dreaming (step 10, 2026-11-19).** Before this a shard
 kept dreaming's state (turn counters, the dream job, the daily budget a

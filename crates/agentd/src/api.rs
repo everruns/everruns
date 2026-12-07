@@ -23,6 +23,7 @@ use crate::node::{Node, Proposed};
 use crate::state::{Change, Command, Placement, Response, SessionState, ShardId};
 use crate::types::NodeId;
 
+mod leases;
 mod protocol;
 #[path = "api/query.rs"]
 mod query;
@@ -61,6 +62,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/directory/{session}", get(directory))
         .route("/shard/tenants/{tenant}/grants", post(grant))
         .route("/shard/allowances", get(allowances))
+        .route("/shard/leases/due", post(leases::due))
         .route("/shard/slots/{slot}/handoff", post(handoff_slot))
         .route("/shard/sessions/{session}", get(session))
         .route(
