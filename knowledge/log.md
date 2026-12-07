@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
+  session value take replies by request id across lost responses and lease
+  expiry, without consuming a later write.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) discovers due
   provider leases from shard leaders rather than executor mirrors, retaining
   the atomic Raft claim before cleanup.

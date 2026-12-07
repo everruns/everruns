@@ -118,6 +118,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   creating another one or reporting a successful claim as busy. A release
   likewise retains its reply, so a repeated release does not affect a newer
   holder or finish the turn again.
+  A session value take has a request id and a bounded retained reply, so a
+  retry after a lost answer returns the first value without consuming a
+  value written later, even if the original lease has expired.
 - **Turns outlive processes.** A turn continues after its executor dies or
   its shard's leader changes, from the session's log (`turn_resume.rs`).
   A turn whose holders keep dying without progress is sealed after a few

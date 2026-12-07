@@ -190,6 +190,7 @@ impl SessionStorageStore for Ports {
         let reply = self
             .write(WriteOp::TakeValue {
                 key: key.to_owned(),
+                op_id: Some(everruns_contracts::typed_id::EventId::new()),
             })
             .await?;
         Ok(reply.as_str().map(str::to_owned))
