@@ -75,7 +75,10 @@ API_CURRENT="$(mktemp "${TMPDIR:-/tmp}/everruns-core-api.XXXXXX")"
 DOC_LOG="$(mktemp "${TMPDIR:-/tmp}/everruns-core-docs.XXXXXX")"
 trap 'rm -f "$API_CURRENT" "$DOC_LOG"' EXIT
 
-if ! cargo "+$TOOLCHAIN" rustdoc -p everruns-core --lib -- \
+# The pinned nightly only provides rustdoc JSON, and it predates the workspace
+# `rust-version`. Ignore the floor so moving the floor does not require bumping
+# the pin in ci.yml too.
+if ! cargo "+$TOOLCHAIN" rustdoc -p everruns-core --lib --ignore-rust-version -- \
   -Z unstable-options --output-format json >"$DOC_LOG" 2>&1; then
   cat "$DOC_LOG" >&2
   fail "everruns-core rustdoc JSON generation failed with $TOOLCHAIN"
