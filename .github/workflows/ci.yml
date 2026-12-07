@@ -2003,7 +2003,7 @@ jobs:
         run: |
           args=(-p everruns-server --bin everruns-server)
           if [ "$BUILD_EGRESS_PROXY" = true ]; then
-            args+=(--bin everruns-egress-proxy)
+            args+=(-p everruns-egress-proxy --bin everruns-egress-proxy)
           fi
           if [ "$BUILD_WORKER" = true ]; then
             args+=(-p everruns-worker --bin everruns-worker)

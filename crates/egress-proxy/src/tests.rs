@@ -31,14 +31,14 @@ impl LimitsSource for Fixed {
     }
 }
 
-struct Harness {
+struct ProxyHarness {
     proxy_addr: std::net::SocketAddr,
     socks_addr: std::net::SocketAddr,
     usage: Arc<UsageAggregator>,
     limits: Arc<Mutex<OrgLimits>>,
 }
 
-async fn start(limits: OrgLimits, policy: AddressPolicy, global_per_host: u64) -> Harness {
+async fn start(limits: OrgLimits, policy: AddressPolicy, global_per_host: u64) -> ProxyHarness {
     let limits = Arc::new(Mutex::new(limits));
     let usage = Arc::new(UsageAggregator::new("test"));
     let mut options = ProxyOptions::new(SECRET.to_vec());
@@ -60,7 +60,7 @@ async fn start(limits: OrgLimits, policy: AddressPolicy, global_per_host: u64) -
     let socks_addr = socks.local_addr().expect("addr");
     tokio::spawn(proxy.clone().serve_socks(socks));
     tokio::spawn(proxy.serve(listener));
-    Harness {
+    ProxyHarness {
         proxy_addr,
         socks_addr,
         usage,
@@ -120,7 +120,7 @@ fn bearer(org: &str) -> String {
     )
 }
 
-async fn connect(h: &Harness, target: &str, auth: Option<&str>) -> (TcpStream, String) {
+async fn connect(h: &ProxyHarness, target: &str, auth: Option<&str>) -> (TcpStream, String) {
     let mut stream = TcpStream::connect(h.proxy_addr)
         .await
         .expect("connect proxy");
@@ -502,7 +502,7 @@ struct SocksOutcome {
 }
 
 async fn socks_connect(
-    h: &Harness,
+    h: &ProxyHarness,
     password: Option<&str>,
     command: u8,
     dest: Dest<'_>,

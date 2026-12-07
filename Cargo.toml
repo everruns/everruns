@@ -4,6 +4,7 @@ resolver = "2"
 members = [
     "crates/server",
     "crates/worker",
+    "crates/egress-proxy",
     "crates/everruns",
     "crates/macros",
     "crates/server-macros",

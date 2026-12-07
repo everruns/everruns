@@ -148,7 +148,7 @@ jobs:
             exit 0
           fi
           case "$GROUP" in
-            server) bins=(everruns-server everruns-egress-proxy); pkg=everruns-server ;;
+            server) bins=(everruns-server); pkg=everruns-server ;;
             tools) bins=(reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
             worker) bins=(everruns-worker); pkg=everruns-worker ;;
             shard) bins=(agentd); pkg=everruns-agentd ;;
@@ -165,6 +165,10 @@ jobs:
           cargo build --locked --release "${args[@]}"
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
+          if [ "$GROUP" = server ]; then
+            cargo build --locked --release -p everruns-egress-proxy --bin everruns-egress-proxy
+            cp target/release/everruns-egress-proxy "out/$ARCH/"
+          fi
           if [ "$GROUP" = tools ]; then
             cargo install sqlx-cli --no-default-features --features postgres,rustls --locked --root /tmp/sqlx-cli
             cp /tmp/sqlx-cli/bin/sqlx "out/$ARCH/"

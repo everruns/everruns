@@ -1,0 +1,33 @@
+[package]
+name = "everruns-egress-proxy"
+publish = false
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "everruns-egress-proxy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+everruns-core = { workspace = true, default-features = false, features = ["host"] }
+httparse.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+everruns-core = { workspace = true, default-features = false, features = ["host", "direct-egress"] }
+http.workspace = true
+
+[lints]
+workspace = true
