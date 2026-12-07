@@ -5,6 +5,7 @@ date: 2026-12-03
 kind: improvement
 significance: notable
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [ui, api]
 links:
   docs: [/features/user-mcp-servers/]

@@ -5,6 +5,7 @@ date: 2026-11-21
 kind: improvement
 significance: notable
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [agent]
 links:
   docs: [/capabilities/computer-use/]

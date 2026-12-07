@@ -50,18 +50,22 @@ page is the state of it.
 
 | Layer | Where | Runs | Catches | Cannot catch |
 | --- | --- | --- | --- | --- |
-| Storage proofs | `crates/agentd/src/wal_tests.rs`, `sm_snapshot_tests.rs`, `store.rs`, `restore_points.rs`, `restore.rs` tests | Every PR | Lost acknowledged entries after a crash at named points and torn tails (200 seeds, each replays exactly); refusal to truncate a torn committed record; failed fsync and rewrite fencing speculative in-memory entries; snapshot metadata or body corruption and truncation; content-addressed blob digest mismatch; retention and restore edge cases | Faults outside the write-ahead log; real store behavior |
+| Storage proofs | `crates/agentd/src/wal_tests.rs`, `sm_snapshot_tests.rs`, `store.rs`, `restore_points.rs`, `restore.rs` tests | Every PR | Lost acknowledged entries after a crash at named points and torn tails (200 seeds, each replays exactly); refusal to truncate a torn committed record; failed fsync and rewrite fencing speculative in-memory entries; nonblocking Raft runtime and ordered vote writes after cancellation; snapshot metadata or body corruption and truncation; content-addressed blob digest mismatch; retention and restore edge cases | Faults outside the write-ahead log; real store behavior |
+| Workspace commit atomicity | `crates/agentd/src/files.rs` tests | Every agentd PR | A multi-change commit that fails after creates, repeated writes, moves, and marks restores the entries and byte ledger while keeping its replayable refusal | Full fleet write latency under load |
 | Raft simulation | `crates/agentd/tests/raft_simulation.rs` | Every agentd PR | Acknowledged placement writes surviving seeded message loss, delays, directed partitions, node shutdowns, and store-only restore | Deterministic task interleavings, sudden process crashes, and other command types |
-| Stored format | `crates/agentd/src/state_format_tests.rs` | Every PR | A rename in Rust that renames a shard command or snapshot field on disk, so a node of the new build cannot read the log an older one wrote | Engine-owned records (session events), which keep their own format |
-| Snapshot visibility | `crates/agentd/src/sm.rs` tests | Every PR | Failed local snapshot persistence leaving the old live state visible; a batch or installed snapshot announcing an index ahead of, or behind, its applied entry | Disk faults outside the injected failure point |
+| Stored format | `crates/agentd/src/state_format_tests.rs`, `wal_tests.rs`, `sm_snapshot_tests.rs`, `tests/fixtures/protocol-v1/` | Every agentd PR | Renamed shard commands or snapshot fields; failure to read a real pre-ratchet WAL segment or snapshot | Published previous-release binaries running together; engine-owned records keep their own format |
+| Protocol ratchet | `crates/agentd-testkit/tests/protocol_upgrade.rs` | Every agentd PR | A three-node shard failing to commit the next protocol or to finish turns across ratchet activation | Mixed binaries and control-plane/data-plane roll order |
+| Mixed-binary protocol upgrade | `scripts/agentd/prove_mixed_protocol.py`, `agentd-mixed-protocol.yml` | Every PR touching agentd or its testkit | A real pre-ratchet binary leading new followers, leader failover during an active turn, refusal to ratchet while one old follower remains, then five completed turns and protocol 2 on all upgraded members | Published previous-release artifact (none yet for agentd), control-plane/data-plane roll order |
+| Snapshot visibility | `crates/agentd/src/sm.rs` tests | Every PR | Failed local snapshot persistence leaving the old live state visible; a batch or installed snapshot announcing an index ahead of, or behind its applied entry; streamed transfer round trip and refusal to serve a corrupt stored body | Disk faults outside the injected failure point |
 | Sealed turn outcomes | `crates/agentd/src/gateway_wait.rs`, `api_session.rs`, `stream.rs`, `control.rs` tests | Every PR | A sealed turn left waiting sends, cancel, stream deltas or the control plane feed in a running or idle state | End-to-end timeout timing under load |
 | Snapshot memory | `crates/agentd/tests/snapshot_memory.rs` | Every PR | A snapshot build that holds more than about one copy of the unstored events on top of the live state, the shape that ran every replica of a shard out of memory at once on the 75k run (2026-11-22) | Memory of the rest of the node; the 75k run before a release covers that |
 | Memory and writes per session | `scripts/agentd/memory_bench.py` against `scripts/agentd/memory_bench_baseline.json` | Every change to storage, snapshots or what a session holds, on the author's machine | A shard node holding more per session, a snapshot build adding more over the node, or more object store writes per turn, by over 10% on a 2 000-session feature mix | Many shards, real network and disks: the 75k run before a release |
 | Protocol models | `tests/models/data-plane-v2/` (TLA+, TLC) | Every change to a model | Interleavings of moves, epochs, grants, the feed, durability that no run is likely to hit | Drift between the model and the code |
 | Fleet tests | `crates/agentd-testkit/tests/` | Every PR touching `crates/agentd*` (`ci.yml`) | Real shards, executors and edge in one process, each node in its own runtime so it can be killed; fake control plane; simulated model | Network partitions, slow or failing disks, process-level crashes with unsynced pages |
 | Store check | `agentd-testnode store-check` (`store_check.rs`) | Every load run (SaaS `dataplane-load.yml`), and by hand on a new bucket | The real store disagreeing with what restore and collection assume | Store faults (5xx, throttling) |
-| Recovery drill | `scripts/agentd/drill.py`, `agentd-drill.yml` | Weekly at 2,000 file-store sessions and 200 SeaweedFS S3 survivor sessions; on drill changes; by hand at full size | A whole shard lost with SIGKILL under load, rebuilt from the store or with one stopped survivor: every session finishes, no tool ran twice, rebuild time and shipping lag | Full-size survivor recovery and real S3 outage or throttling |
+| Recovery drill | `scripts/agentd/drill.py`, `agentd-drill.yml` | Weekly at 2,000 file-store sessions and 200 SeaweedFS S3 survivor sessions; on drill changes; by hand at full size | A whole shard lost with SIGKILL under load, rebuilt from the store or with one stopped survivor: every session finishes, no tool ran twice, rebuild time and shipping lag | Full-size survivor recovery and production S3 throttling |
 | Follower rejoin proof | `scripts/agentd/prove_rejoin_under_load.py`, `agentd-drill.yml` | Weekly against SeaweedFS S3 and on proof or workflow changes | A killed follower rejoins during active turns, catches up, and does not provoke a new leader term; the saved report requires every started turn to complete | Directed partitions and a full-size rejoin run |
+| Store outage proof | `scripts/agentd/prove_store_outage.py`, `agentd-drill.yml` | Weekly with a ten-minute SeaweedFS outage; 90-second PR check on proof changes | Accepted turns recover after the store returns; shipping catches up and a store-only rebuild retains every acknowledged message and completed turn | Production S3 behavior and fine-grained 503/429 faults during an upload |
 | Load runs | SaaS `dataplane-load.yml` on EKS | By hand before a release that changes agentd, once the memory bench passes | The 75k fleet with the production feature mix, a node and executors killed mid-run; errors, OOM kills, SLO gauges, object store writes by kind | Anything rarer than a run surfaces |
 
 ## When a change needs the 75k run
@@ -126,17 +130,15 @@ Known, in the order we would close them:
    whose response is lost. Unit tests cover retry and persistence after the
    lost reply; the in-process durability fleet injects all three into shard
    log shipping before a rebuild. Packing, snapshot archiving, and restore
-   still need fault drills against an S3-compatible store.
+   still need fine-grained fault drills against an S3-compatible store.
 5. **Model to code.** Nothing checks that the code's transitions are the
    models' transitions (trace checking).
 6. **The survivor path at scale.** `restore --survivor` is covered by fleet
    tests and the weekly 200-session SeaweedFS drill; a full-size survivor
    recovery run remains to be qualified.
-7. **Upgrade from a real older log.** The stored-format test pins today's
-   JSON; it was added after the cell-to-shard rename renamed commands on
-   disk and the live test fleet could not restart on its own log
-   (2026-11-22). Snapshot tests now reject a newer active protocol and
-   inspection reads older responses, but nothing yet replays a log written
-   by the previous release or runs mixed-version voters.
+7. **Mixed-release upgrade.** A checked-in pre-ratchet binary's WAL and
+   snapshot now replay, and a three-node fleet runs turns across ratchet
+   activation. CI still needs a published previous-release binary running
+   alongside current voters through leader changes and CP/DP roll order.
 8. **Cross-region restore.** Bucket replication and the second-region drill
    wait on the production bucket setup.

@@ -6,6 +6,7 @@ cloud: 2026-11-30
 kind: improvement
 significance: minor
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [ui, api]
 links:
   docs: [/features/applications/, /sre/runbooks/applications/]

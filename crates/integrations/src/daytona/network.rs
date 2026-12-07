@@ -111,6 +111,7 @@ fn settings(rules: &SandboxEgressRules) -> UpdateSandboxNetworkSettings {
             network_block_all: Some(false),
             domain_allow_list: joined(domains),
             network_allow_list: joined(cidrs),
+            outbound_proxy_url: None,
         },
     }
 }

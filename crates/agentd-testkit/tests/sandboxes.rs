@@ -170,10 +170,11 @@ async fn a_call_cut_off_with_its_executor_leaves_one_sandbox_and_the_workspace()
     fleet
         .say(
             &session,
-            "sh echo started > /workspace/started.txt && sleep 2 && echo slow > /workspace/slow.txt",
+            "sh echo started > /workspace/started.txt && sleep 10 && echo slow > /workspace/slow.txt",
         )
         .await;
-    // Kill the executor while the command runs.
+    // Kill the executor while the command runs. The sleep leaves room for a
+    // slow runner to notice `started.txt` and kill before the call finishes.
     let started = local_sandbox::workspace(&sandbox).join("started.txt");
     let deadline = Instant::now() + Duration::from_secs(20);
     while !started.exists() {
