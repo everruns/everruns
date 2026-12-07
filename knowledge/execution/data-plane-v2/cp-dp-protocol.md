@@ -250,6 +250,10 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   - Admin commands by `command_id`.
   - Feed records by `(source, incarnation, index, ordinal)` for transport; usage by `attempt_id` as its stable logical identity, so a replay or a migration can't bill the same call twice; session summaries by `session_version`.
   - Grants by `grant_id`; settlements are cumulative, so a repeated one changes nothing.
+- **Feed membership lookup.** The control plane resolves the live org ids in a
+  feed batch with one database query before processing its org records. A shard
+  health report resolves its org population separately, so a failed monitoring
+  lookup remains best-effort and cannot refuse the batch.
 - **A record that cannot be stored.** The acknowledgement stops before it, so the shard sends it again. One that is still failing after 10 attempts and longer than a subagent may wait for its parent (10 minutes) plus five minutes is parked: the control plane keeps its position, kind, session and error in `dp_feed_failures` and acknowledges past it. Otherwise a single bad record would hold up every later record on that shard's feed, including usage and summaries. If the failure can't be recorded either (the database is down), nothing is parked. Source: `crates/server/src/domains/data_plane/feed.rs` (`park`).
   - Every call can be retried safely.
 - **Who is the source of truth.**

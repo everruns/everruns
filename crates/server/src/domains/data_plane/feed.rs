@@ -30,7 +30,7 @@
 //!   The gate measures it in the shard suite (`FakeCp::feed_lag`); a metric
 //!   comes with step 10's per-shard dashboards.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
@@ -46,6 +46,13 @@ pub(super) struct WarehouseEvents {
     pub(super) fetched: HashMap<(u64, u32), Vec<serde_json::Value>>,
     pub(super) enabled: HashMap<i64, bool>,
     bytes: usize,
+}
+
+#[derive(Default)]
+struct BatchState {
+    counters: ShardBatchCounters,
+    warehouse: WarehouseEvents,
+    known_orgs: HashSet<i64>,
 }
 
 /// Keep the extra copy of event ranges small across concurrent feed batches.
@@ -109,18 +116,38 @@ pub async fn ingest(
         .await?
         .map_or((0, 0), |(i, o)| (i as u64, o as u32));
     let start = through;
-    let mut counters = ShardBatchCounters::default();
+    let deadline = std::time::Instant::now() + INGEST_BUDGET;
+    // The same org often has many records in one batch. Resolve membership
+    // once for records whose persistence depends on the org being present.
+    // Health reports remain best-effort even if their lookup fails.
+    let mut org_ids: HashSet<i64> = HashSet::new();
+    for record in &batch.records {
+        if (record.index, record.ordinal) <= start {
+            continue;
+        }
+        if !matches!(&record.record, Record::Health { .. })
+            && let Some(id) = org_internal(&record.org_id)
+        {
+            org_ids.insert(id);
+        }
+    }
+    let known_orgs = cp
+        .db
+        .dp_live_org_ids(&org_ids.into_iter().collect::<Vec<_>>())
+        .await?;
     // Reuse pointer reads for the warehouse after listener delivery. The
     // cache lives only for this feed batch, holds export-enabled orgs, and
     // stops retaining ranges after its byte limit.
-    let mut warehouse_events = WarehouseEvents::default();
+    let mut state = BatchState {
+        known_orgs,
+        ..BatchState::default()
+    };
     // Decision: a batch is stored for at most `INGEST_BUDGET`, then the
     // position through what was stored is answered and the shard sends the
     // rest next. Tapped events are read back from the shard's history
     // (`Record::Events`), which takes a round trip each; the shard gives a
     // batch 5 s, and a request it drops mid-batch would hand the events it
     // had delivered to the listeners again.
-    let deadline = std::time::Instant::now() + INGEST_BUDGET;
     for record in &batch.records {
         if (record.index, record.ordinal) <= start {
             continue;
@@ -128,16 +155,7 @@ pub async fn ingest(
         if std::time::Instant::now() >= deadline {
             break;
         }
-        if let Err(error) = store(
-            cp,
-            budgets,
-            listeners,
-            &batch,
-            record,
-            &mut counters,
-            &mut warehouse_events,
-        )
-        .await
+        if let Err(error) = store(cp, budgets, listeners, &batch, record, &mut state).await
             && !park(cp, &batch, record, &error).await
         {
             break;
@@ -146,12 +164,12 @@ pub async fn ingest(
     }
     if let Err(error) = cp
         .db
-        .monitoring_add_shard_counters(&batch.source, &batch.data_plane, &counters)
+        .monitoring_add_shard_counters(&batch.source, &batch.data_plane, &state.counters)
         .await
     {
         tracing::warn!(source = %batch.source, %error, "feed counters not added to monitoring");
     }
-    super::warehouse::export(cp, &batch, start, through, &mut warehouse_events).await?;
+    super::warehouse::export(cp, &batch, start, through, &mut state.warehouse).await?;
     if through > start {
         cp.db
             .dp_set_feed_position(
@@ -254,8 +272,7 @@ async fn store(
     listeners: &[Arc<dyn EventListener>],
     batch: &FeedBatch,
     record: &FeedRecord,
-    counters: &mut ShardBatchCounters,
-    warehouse_events: &mut WarehouseEvents,
+    state: &mut BatchState,
 ) -> anyhow::Result<()> {
     if let Record::Health { .. } = &record.record {
         if let Err(error) = store_health(cp, batch, record).await {
@@ -268,7 +285,7 @@ async fn store(
     let Some(org_id) = org_internal(&record.org_id) else {
         return Ok(());
     };
-    if cp.db.dp_org(org_id).await?.is_none() {
+    if !state.known_orgs.contains(&org_id) {
         return Ok(());
     }
     match &record.record {
@@ -302,7 +319,7 @@ async fn store(
                 .await?;
             if new {
                 cp.db.dp_add_feed_cost(org_id, *cost_micros).await?;
-                let c = counters.entry(org_id, at(record.at_unix_ms));
+                let c = state.counters.entry(org_id, at(record.at_unix_ms));
                 c.model_calls += 1;
                 c.input_tokens += *input_tokens as i64;
                 c.output_tokens += *output_tokens as i64;
@@ -341,7 +358,7 @@ async fn store(
                     last_activity_at: at(*last_activity_unix_ms),
                 })
                 .await?;
-            let c = counters.entry(org_id, at(*last_activity_unix_ms));
+            let c = state.counters.entry(org_id, at(*last_activity_unix_ms));
             match last_turn.as_str() {
                 "completed" => c.turns_completed += 1,
                 "failed" => c.turns_failed += 1,
@@ -410,17 +427,19 @@ async fn store(
                 cp, listeners, org_id, session_id, *from, *to, types,
             )
             .await?;
-            let enabled = match warehouse_events.enabled.get(&org_id) {
+            let enabled = match state.warehouse.enabled.get(&org_id) {
                 Some(enabled) => *enabled,
                 None => {
                     let enabled =
                         super::warehouse::enabled(&super::event_tap::policy(&cp.db, org_id).await?);
-                    warehouse_events.enabled.insert(org_id, enabled);
+                    state.warehouse.enabled.insert(org_id, enabled);
                     enabled
                 }
             };
             if enabled {
-                warehouse_events.retain((record.index, record.ordinal), events);
+                state
+                    .warehouse
+                    .retain((record.index, record.ordinal), events);
             }
         }
         Record::TaskTransition {
@@ -484,10 +503,15 @@ async fn store_health(
     if *minute_unix_ms <= 0 {
         return Ok(());
     }
+    let ids: Vec<i64> = orgs
+        .iter()
+        .filter_map(|org| org_internal(&org.org_id))
+        .collect();
+    let known_orgs = cp.db.dp_live_org_ids(&ids).await?;
     let mut known = Vec::with_capacity(orgs.len());
     for o in orgs {
         if let Some(id) = org_internal(&o.org_id)
-            && cp.db.dp_org(id).await?.is_some()
+            && known_orgs.contains(&id)
         {
             known.push((
                 id,

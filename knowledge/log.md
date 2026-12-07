@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  resolves feed batch org membership in one query while keeping shard health
+  reports best-effort.
+
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
   session value take replies by request id across lost responses and lease
   expiry, without consuming a later write.
