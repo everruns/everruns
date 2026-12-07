@@ -394,6 +394,35 @@ impl HttpDataPlane {
             None => request,
         }
     }
+
+    async fn require_features(
+        &self,
+        required: &std::collections::BTreeSet<&str>,
+    ) -> anyhow::Result<()> {
+        if required.is_empty() {
+            return Ok(());
+        }
+        let url = format!("{}{}/capabilities", self.row.url, dp::PREFIX);
+        let response = self.request(reqwest::Method::GET, url).send().await?;
+        let capabilities: dp::LinkCapabilities = if matches!(
+            response.status(),
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            // The previous release has no discovery endpoint. It still
+            // speaks baseline /dp/v1; do not send new source kinds to it.
+            dp::LinkCapabilities::default()
+        } else {
+            response.error_for_status()?.json().await?
+        };
+        for feature in required {
+            anyhow::ensure!(
+                capabilities.supports(feature),
+                "data plane {} does not support {feature}; roll it before this config change",
+                self.row.data_plane_id
+            );
+        }
+        Ok(())
+    }
 }
 
 #[async_trait::async_trait]
@@ -407,6 +436,7 @@ impl DataPlane for HttpDataPlane {
         org: &str,
         update: &dp::ConfigUpdate,
     ) -> anyhow::Result<dp::ConfigAck> {
+        self.require_features(&update.required_features()?).await?;
         let url = format!(
             "{}{}/orgs/{org}/config/{}/{}",
             self.row.url,

@@ -53,6 +53,7 @@ type ApiError = (StatusCode, String);
 /// `/dp/v1` on a gateway.
 pub fn router(gateway: Arc<Gateway>) -> Router {
     Router::new()
+        .route("/dp/v1/capabilities", get(capabilities))
         .route("/dp/v1/orgs/{org}/config", get(position))
         .route("/dp/v1/orgs/{org}/config/{epoch}/{version}", put(config))
         .route("/dp/v1/orgs/{org}/sessions", post(org_session))
@@ -76,6 +77,10 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
             crate::node_control::require_link_token,
         ))
         .with_state(gateway)
+}
+
+async fn capabilities() -> Json<crate::dp::LinkCapabilities> {
+    Json(crate::dp::LinkCapabilities::data_plane())
 }
 
 /// The directory shard's reads, and `/dp/v1` org admin, on a node.

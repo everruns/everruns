@@ -139,7 +139,11 @@ Known, in the order we would close them:
    recovery run remains to be qualified.
 7. **Mixed-release upgrade.** A checked-in pre-ratchet binary's WAL and
    snapshot now replay, and a three-node fleet runs turns across ratchet
-   activation. CI still needs a published previous-release binary running
-   alongside current voters through leader changes and CP/DP roll order.
+   activation. The CP link test keeps baseline config flowing to a peer with
+   no capability route and waits for advertised support before sending new
+   secret-source kinds; injected MCP initialize refuses unsupported future
+   protocol versions. CI still needs a published previous-release binary
+   running alongside current voters through leader changes and CP/DP roll
+   order.
 8. **Cross-region restore.** Bucket replication and the second-region drill
    wait on the production bucket setup.
