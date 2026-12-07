@@ -137,6 +137,9 @@ async fn dedicated_background_pool_survives_a_request_burst() {
     );
 }
 
+// Mirrors the production handler's error type; see the crate-wide decision in
+// `crates/server/src/lib.rs` for why `result_large_err` is allowed here.
+#[allow(clippy::result_large_err)]
 async fn request_handler(
     State(db): State<Database>,
 ) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, Json<ErrorResponse>)> {

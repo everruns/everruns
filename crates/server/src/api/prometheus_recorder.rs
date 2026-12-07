@@ -244,15 +244,20 @@ impl Recorder for PrometheusRecorder {
     }
 
     fn register_counter(&self, key: &Key, _metadata: &Metadata<'_>) -> Counter {
-        Counter::from_arc(Registry::entry(&self.registry.counters, key))
+        // `metrics` 0.25 takes `Arc<dyn CounterFn + Send + Sync>`; pin the
+        // concrete state so the unsizing coercion happens at the call site.
+        let state: Arc<CounterState> = Registry::entry(&self.registry.counters, key);
+        Counter::from_arc(state)
     }
 
     fn register_gauge(&self, key: &Key, _metadata: &Metadata<'_>) -> Gauge {
-        Gauge::from_arc(Registry::entry(&self.registry.gauges, key))
+        let state: Arc<GaugeState> = Registry::entry(&self.registry.gauges, key);
+        Gauge::from_arc(state)
     }
 
     fn register_histogram(&self, key: &Key, _metadata: &Metadata<'_>) -> Histogram {
-        Histogram::from_arc(Registry::entry(&self.registry.histograms, key))
+        let state: Arc<HistogramState> = Registry::entry(&self.registry.histograms, key);
+        Histogram::from_arc(state)
     }
 }
 
