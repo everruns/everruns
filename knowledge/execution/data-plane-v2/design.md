@@ -2339,6 +2339,10 @@ records on shards (step 9). The Chat's model is the one the org set when
 its definition was last published; a change reaches new chats with the
 next republish, within the ten-minute sweep (`crates/agentd/src/user_mcp.rs`,
 `crates/server/src/domains/data_plane/user_mcp.rs`).
+The person's per-turn grants are owned by the active turn hook. A weak
+session lookup lets MCP credential requests find them while that activation
+is live; ending it drops the grants. Starting another session cannot clear
+grants for any active turn.
 
 **Parity, Phase B: a session's SQL databases live in its shard
 (2026-11-19).** Decision 2A: session state belongs with the session, so
