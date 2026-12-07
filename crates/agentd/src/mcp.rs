@@ -691,12 +691,10 @@ impl McpAuthProvider for AgentMcpAuth {
             subject: Some(ConnectionRequiredSubject::Agent),
             setup_url: None,
         };
-        let person = |provider: &str| {
-            ConnectionRequired::with_setup(
-                provider,
-                ConnectionRequiredSubject::User,
-                "/settings/connections",
-            )
+        let person = |provider: &str| ConnectionRequired {
+            provider: provider.to_owned(),
+            subject: Some(ConnectionRequiredSubject::User),
+            setup_url: None,
         };
         if self.bindings.oauth.contains_key(request.server_name) {
             return Some(agent());

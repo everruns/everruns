@@ -39,8 +39,7 @@ pub use everruns_contracts::dataplane::{
 /// How long opened provider material is reused.
 const KEEP: Duration = Duration::from_secs(30);
 
-pub(crate) const MODEL_NOT_CONFIGURED: &str =
-    "Connect a provider and select a chat model in Settings → Models.";
+pub(crate) const MODEL_NOT_CONFIGURED: &str = "Model not configured";
 
 /// The driver configuration of an `llm_provider` connection.
 pub trait SettingsExt {

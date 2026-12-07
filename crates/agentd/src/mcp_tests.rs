@@ -298,7 +298,7 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
         required.subject,
         Some(everruns_contracts::ConnectionRequiredSubject::User)
     );
-    assert_eq!(required.setup_url.as_deref(), Some("/settings/connections"));
+    assert_eq!(required.setup_url, None);
     // A server with no login of anyone's asks nobody.
     assert!(auth.sign_in_required(&request("plain", session)).is_none());
 }

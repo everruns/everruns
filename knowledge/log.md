@@ -14,6 +14,10 @@
   MCP grants activation-owned, with only weak references in the session
   lookup, so a high session count cannot erase another active turn's grant.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) leaves personal
+  MCP setup routes and missing-model presentation to the control plane,
+  while the shard returns the typed subject and model error classification.
+
 - [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
   resolves feed batch org membership in one query while keeping shard health
   reports best-effort.
