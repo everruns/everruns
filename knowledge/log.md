@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) extends the
+  three-node Raft simulation with session creation, input, claim, and fenced
+  writes, checking acknowledged records after rejoin and store-only restore.
+
 - [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
   resolves feed batch org membership in one query while keeping shard health
   reports best-effort.
