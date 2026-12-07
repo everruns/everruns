@@ -390,8 +390,7 @@ export default defineConfig({
                 },
                 {
                   // Ways to put a Framework agent behind a protocol or a host.
-                  // serve, AgentCore, and celld are experimental; their pages
-                  // say so.
+                  // serve and AgentCore are experimental; their pages say so.
                   label: "Expose and deploy",
                   collapsed: true,
                   items: [
@@ -403,7 +402,6 @@ export default defineConfig({
                     { label: "A2A", slug: "framework/a2a" },
                     { label: "Build a Voice Agent", slug: "framework/voice" },
                     { label: "Serve on AgentCore (experimental)", slug: "framework/serve-agentcore" },
-                    { label: "Serve on celld Reference", slug: "framework/serve-celld" },
                     { label: "Pluggable Session Hosting", slug: "framework/hosting" },
                     { label: "Durable Object Reference", slug: "framework/durable-objects" },
                   ],

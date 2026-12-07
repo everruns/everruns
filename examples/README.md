@@ -59,11 +59,10 @@ advanced host example; see its README for build and Wrangler commands.
 
 | Directory | Focus |
 | --- | --- |
-| [celld-engine](celld-engine/) | Running the Framework Engine on `celld` |
 | [cloudflare-data-agent](cloudflare-data-agent/) | Data-analysis agent hosted on Cloudflare |
 | [coding-cli](coding-cli/) | Interactive coding CLI host built on the Framework |
 | [coordinator-agent](coordinator-agent/) | Multi-agent coordinator workflow |
-| [durable-object-agent](durable-object-agent/) | Shared Durable Object application for Cloudflare and `celld` |
+| [durable-object-agent](durable-object-agent/) | Durable Object application for Cloudflare Workers |
 | [framework-cli-host](framework-cli-host/) | Minimal terminal CLI host for the Framework |
 | [hackernews-reader](hackernews-reader/) | Python SDK agent reading Hacker News |
 | [hook-bundles](hook-bundles/) | Lifecycle hook bundles and policy examples |

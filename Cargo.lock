@@ -4423,25 +4423,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "everruns-durable-object"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "chrono",
- "everruns",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "subtle",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "everruns-example-demo"
 version = "0.1.0"
 dependencies = [
@@ -4770,19 +4751,6 @@ name = "everruns-serve-build"
 version = "0.54.0"
 dependencies = [
  "tempfile",
-]
-
-[[package]]
-name = "everruns-serve-celld"
-version = "0.54.0"
-dependencies = [
- "anyhow",
- "axum",
- "clap",
- "everruns",
- "everruns-durable-object",
- "everruns-serve",
- "tokio",
 ]
 
 [[package]]
@@ -10248,17 +10216,6 @@ dependencies = [
  "everruns",
  "everruns-serve",
  "everruns-serve-build",
- "tokio",
-]
-
-[[package]]
-name = "serve-example-celld"
-version = "0.1.0"
-dependencies = [
- "everruns-serve",
- "everruns-serve-build",
- "everruns-serve-celld",
- "serde_json",
  "tokio",
 ]
 

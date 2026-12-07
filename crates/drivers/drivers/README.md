@@ -174,7 +174,7 @@ in the driver. Native builds keep their existing client by default. The adapter
 owns endpoint/DNS policy, redirect refusal, timeouts and cancellation. Non-chat
 services and WebSockets remain native. See the
 [host fetch guide](https://everruns.com/docs/framework/models-and-providers/#wasm-and-host-fetch)
-and the [Workers adapter](https://github.com/everruns/everruns/blob/main/examples/celld-engine/src/fetch.rs).
+and the [Workers adapter](https://github.com/everruns/everruns/tree/main/examples/durable-object-agent).
 
 ## Register enabled drivers
 

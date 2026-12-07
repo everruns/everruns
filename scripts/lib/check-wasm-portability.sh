@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Portability guard: the execution kernel (everruns-contracts and default everruns-core,
 # followed by the core `engine` feature) builds for wasm32-unknown-unknown, so it can run
-# inside a JavaScript isolate such as a celld or Cloudflare Durable Object.
+# inside a JavaScript isolate such as a Cloudflare Durable Object.
 #
 # Check neutral contracts, providers, the public Framework facade and the
-# shared Engine application. Celld imports that same application module.
+# shared Engine application.
 #
 # What breaks it: a dependency that needs threads, sockets or an OS clock
 # (Tokio's `full` feature, mio, aws-lc), or `std::time::Instant::now`, which

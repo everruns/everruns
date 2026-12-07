@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
-/// Cloudflare and celld share this profile. Alarms retain the execution
+/// Durable Object profile. Alarms retain the execution
 /// obligation independently of the Engine/frontend process.
 #[derive(Clone)]
 pub struct ObjectHosting {

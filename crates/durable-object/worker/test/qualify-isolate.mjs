@@ -1,4 +1,4 @@
-// Run against workerd, an actual Cloudflare test deployment, or a celld fleet.
+// Run against workerd or an actual Cloudflare test deployment.
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";

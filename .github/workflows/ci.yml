@@ -654,7 +654,6 @@ jobs:
             -p everruns-serve-build \
             -p everruns-serve-macros \
             -p everruns-serve-agentcore \
-            -p everruns-serve-celld \
             -p everruns
 
   knowledge:
@@ -714,8 +713,7 @@ jobs:
           install -d -m 0700 "$EVERRUNS_MONTY_STATE_DIR"
           cargo test --locked --manifest-path evals/shell-code-mode/Cargo.toml --features monty-runtime-tests monty_approval_eval -- --nocapture
 
-  # Portability guard: the execution kernel builds for wasm32-unknown-unknown,
-  # and the engine-in-a-celld-cell example builds and passes its tests.
+  # Portability guard: the execution kernel and shared DO application build for wasm32-unknown-unknown.
   wasm-portability:
     name: Wasm Portability Guard
     runs-on: ubuntu-latest
@@ -1085,10 +1083,10 @@ jobs:
             -p everruns-code-mode-mcp-agent \
             -p everruns-foreman-agent -p everruns-example-demo \
             -p everruns-serve -p everruns-serve-macros -p everruns-serve-build \
-            -p everruns-serve-agentcore -p everruns-serve-celld \
+            -p everruns-serve-agentcore \
             -p serve-example-hello -p serve-example-revenue-analyst \
             -p serve-example-ag-ui -p serve-example-a2a -p serve-example-agentcore \
-            -p serve-example-agentcore-workspace -p serve-example-celld \
+            -p serve-example-agentcore-workspace \
             -p everruns-agentd -p everruns-agentd-testkit
           for example in support-agent everruns-support-agent coding-review-agent research-agent incident-commander-agent bashkit-repo-agent code-mode-mcp-agent foreman-agent; do
             unexpected="$(find "examples/$example" -mindepth 1 -maxdepth 1 \
