@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::get;
@@ -15,13 +16,22 @@ use crate::gateway::{Gateway, parse};
 
 type ApiError = (StatusCode, String);
 
-fn standalone(gateway: &Gateway) -> Result<(), ApiError> {
+fn standalone(
+    gateway: &Gateway,
+    caller: Option<&Extension<crate::install::Caller>>,
+) -> Result<(), ApiError> {
     // Hosted storage goes through the control plane's policy and secret
     // sealing. A shard gateway must not expose a parallel write path.
     gateway
         .install()
         .map(|_| ())
-        .ok_or((StatusCode::NOT_FOUND, "this gateway runs no install".into()))
+        .ok_or((StatusCode::NOT_FOUND, "this gateway runs no install".into()))?;
+    // Standalone serve shares this Gateway with its loopback shard listener.
+    // Only the public listener's install auth layer supplies Caller.
+    if caller.is_none() {
+        return Err((StatusCode::UNAUTHORIZED, "install caller required".into()));
+    }
+    Ok(())
 }
 
 pub fn routes() -> Router<Arc<Gateway>> {
@@ -36,9 +46,10 @@ pub fn routes() -> Router<Arc<Gateway>> {
 /// Read one value without serializing the session's entire storage map.
 async fn storage_value(
     State(gateway): State<Arc<Gateway>>,
+    caller: Option<Extension<crate::install::Caller>>,
     Path((session, key)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
-    standalone(&gateway)?;
+    standalone(&gateway, caller.as_ref())?;
     let session = parse(&session)?;
     let gw = gateway.clone();
     let value = gateway
@@ -72,10 +83,11 @@ struct StorageValueBody {
 /// Set a string value in the session's authority storage.
 async fn put_storage_value(
     State(gateway): State<Arc<Gateway>>,
+    caller: Option<Extension<crate::install::Caller>>,
     Path((session, key)): Path<(String, String)>,
     Json(body): Json<StorageValueBody>,
 ) -> Result<Json<Value>, ApiError> {
-    standalone(&gateway)?;
+    standalone(&gateway, caller.as_ref())?;
     let session = parse(&session)?;
     let op = json!({ "kind": "set_value", "key": key, "value": body.value });
     Ok(Json(
@@ -86,9 +98,10 @@ async fn put_storage_value(
 /// Delete a value. A repeat delete reports 404 after the first succeeds.
 async fn delete_storage_value(
     State(gateway): State<Arc<Gateway>>,
+    caller: Option<Extension<crate::install::Caller>>,
     Path((session, key)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    standalone(&gateway)?;
+    standalone(&gateway, caller.as_ref())?;
     let session = parse(&session)?;
     let op = json!({ "kind": "delete_value", "key": key });
     let deleted = gateway.session_command(session, "storage", &op).await?;

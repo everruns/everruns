@@ -9,7 +9,28 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
 /// Internal node listeners share a gateway with standalone serve but must
 /// not expose the install push API on the fleet-token listener.
 pub(crate) fn router_without_install(gateway: Arc<Gateway>) -> Router {
-    router_with_install(gateway, false)
+    let internal = gateway.clone();
+    router_with_install(gateway, false).layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let gateway = internal.clone();
+            async move {
+                // Standalone serve shares this Gateway with its loopback node
+                // listener. The public install auth layer is only on the
+                // public listener, so its node-side gateway routes require
+                // the private fleet token even after install is set later.
+                if gateway.install().is_some() {
+                    crate::node_control::require_link_token(
+                        State(gateway.link_token()),
+                        request,
+                        next,
+                    )
+                    .await
+                } else {
+                    next.run(request).await
+                }
+            }
+        },
+    ))
 }
 
 fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {

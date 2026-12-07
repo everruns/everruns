@@ -190,6 +190,34 @@ async fn standalone_session_values_round_trip_through_the_gateway() {
     let session = created["id"].as_str().unwrap();
     let path = format!("/v1/sessions/{session}/storage/values/turn%3Fkey");
 
+    // The loopback shard listener shares the Gateway but has no install
+    // caller. It cannot bypass the public listener's auth layer.
+    let internal = std::fs::read_to_string(data.path().join("internal.addr")).unwrap();
+    let internal_client = Client {
+        base: format!("http://{}", internal.trim()),
+        key: None,
+        http: reqwest::Client::new(),
+    };
+    assert_eq!(
+        internal_client
+            .call(Method::GET, &format!("/v1/sessions/{session}"), None)
+            .await
+            .0,
+        401
+    );
+    assert_eq!(internal_client.call(Method::GET, &path, None).await.0, 401);
+    assert_eq!(
+        internal_client
+            .call(Method::PUT, &path, Some(json!({ "value": "bypass" })))
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        internal_client.call(Method::DELETE, &path, None).await.0,
+        401
+    );
+
     assert_eq!(
         client
             .call(Method::PUT, &path, Some(json!({ "value": "kept" })))

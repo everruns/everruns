@@ -3,6 +3,11 @@
 ## 2026-12-07
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [threat model](security/threat-model.md) require the private fleet token on
+  standalone node-side gateway routes and an install caller on standalone
+  storage values, closing a loopback bypass of public install authentication.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
   [threat model](security/threat-model.md) sign recorded session labels into
   injected capability tokens, with a 4 KiB JSON limit.
 
