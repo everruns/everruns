@@ -2,10 +2,10 @@ import type { EntityLocalizations } from "../entity-localization";
 import type {
   AgentCapabilityConfig,
   InitialFile,
-  NetworkAccessList,
   TokenUsage,
   ToolDefinition,
 } from "./legacy-api-types";
+import type { NetworkAccessList } from "./schema-types";
 import type { Communication, OpenApiAgentChannelSummary } from "./schema-types";
 
 export type AgentStatus = "active" | "archived" | "deleted";

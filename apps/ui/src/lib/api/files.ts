@@ -1,11 +1,7 @@
 import { getApiBaseUrl, throwApiError } from "./client";
 import { withOrgHeader } from "./active-org";
-import {
-  ALLOWED_FILE_EXTENSIONS,
-  ALLOWED_FILE_TYPES,
-  MAX_FILE_SIZE,
-  type FileUploadResponse,
-} from "./legacy-api-types";
+import { ALLOWED_FILE_EXTENSIONS, ALLOWED_FILE_TYPES, MAX_FILE_SIZE } from "./legacy-api-types";
+import type { FileUploadResponse } from "./schema-types";
 
 export { ALLOWED_FILE_EXTENSIONS, ALLOWED_FILE_TYPES, MAX_FILE_SIZE };
 export type { FileUploadResponse };

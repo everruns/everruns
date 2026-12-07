@@ -71,19 +71,58 @@ import type { SlackChannelConfig } from "./slack-api-types";
 export type { SlackChannelConfig, SlackConnection, SlackResponsePolicy } from "./slack-api-types";
 import type { DriverId } from "./provider-driver-types";
 import type {
+  ActCompletedData,
+  ChannelAuthConfig,
   ChannelStatus,
+  ContextCompactingData,
   ConversationMessageData,
+  EvalTarget,
+  FindingCategory,
+  FindingSeverity,
+  FindingSource,
+  HarnessStatus,
   LlmRetryInfo,
+  Memory,
+  MessageRole,
+  ModelMetadata,
+  NetworkAccessList,
+  OutputMessageDeltaData,
+  OutputMessageStartedData,
+  PrincipalSummary,
+  ReasonCompletedData,
+  ReasonItemData,
+  ReasonStartedData,
+  ReasonThinkingCompletedData,
+  ReasonThinkingDeltaData,
+  ReasonThinkingStartedData,
+  ScheduleType,
+  SessionActivatedData,
+  SessionBinding,
+  SessionIdledData,
+  SessionResourceStatus,
   SessionSource,
+  SessionStartedData,
+  SessionTaskState,
+  SkillUsage,
+  TaskArtifact,
+  TaskError,
+  TaskInputRequest,
+  TaskLinks,
+  TaskMessage,
+  TaskMessagePart,
+  TaskWakePolicy,
+  ToolCall,
+  ToolCallSummary,
+  ToolHints,
+  ToolOutputDeltaData,
+  ToolPolicy,
+  ToolProgressData,
+  TurnCompletedData,
+  TurnFailedData,
+  TurnStartedData,
 } from "./schema-types";
 
 export type { CreateAgentRequest, UpdateAgentRequest } from "./agent-request-types";
-
-export type FindingSeverity = "warning" | "info" | "suggestion";
-
-export type FindingCategory = "structure" | "completeness" | "effectiveness" | "safety" | "cost";
-
-export type FindingSource = "builtin" | "llm" | "health_check";
 
 /** Pointer to the config field (and optional byte span) a finding refers to */
 export interface FindingLocation {
@@ -109,68 +148,6 @@ export interface AgentFinding {
 export interface AgentAnalysisResponse {
   findings: AgentFinding[];
 }
-
-export type HealthCheckStatus = "pending" | "running" | "completed" | "failed";
-
-/** Outcome of a single generated health-check case */
-export interface HealthCheckCaseResult {
-  name: string;
-  user_message: string;
-  rubric: string;
-  /** Public ID of the real session created for this case */
-  session_id?: string;
-  passed: boolean;
-  score: number;
-  judge_reason: string;
-  deterministic_reason: string;
-  turns: number;
-  latency_ms: number;
-  /** Input tokens for this case (agent turns + judge). */
-  input_tokens?: number;
-  /** Output tokens for this case (agent turns + judge). */
-  output_tokens?: number;
-  error?: string;
-}
-
-/** Aggregate metrics across all cases in a health-check run */
-export interface HealthCheckSummary {
-  total: number;
-  passed: number;
-  failed: number;
-  errored: number;
-  pass_rate: number;
-  avg_score: number;
-  avg_turns: number;
-  total_input_tokens: number;
-  total_output_tokens: number;
-}
-
-/** A behavioral health-check run (knowledge/evaluation/agent-checks.md, tier-3) */
-export interface HealthCheckRun {
-  id: string;
-  agent_id?: string;
-  config_hash: string;
-  model_id?: string;
-  status: HealthCheckStatus;
-  summary?: HealthCheckSummary;
-  results?: HealthCheckCaseResult[];
-  error_message?: string;
-  created_at: string;
-  completed_at?: string;
-}
-
-/** Latest health-check run for an agent plus a stale-config flag (EVE-588) */
-export interface LatestHealthCheckRun {
-  /** The latest run, or absent if the agent has never been health-checked */
-  run?: HealthCheckRun;
-  /** True when the run was executed against a different config than current */
-  config_changed: boolean;
-}
-
-// ============================================
-// Harness types
-// ============================================
-export type HarnessStatus = "active" | "archived" | "deleted";
 
 export interface Harness {
   id: string;
@@ -282,35 +259,11 @@ export interface HarnessExample {
   dev_only: boolean;
 }
 
-/** Request to preview the final harness shape with capabilities applied */
-export interface PreviewHarnessRequest {
-  /** Optional base system prompt (before capability additions) */
-  system_prompt?: string;
-  /** Optional parent harness to inherit from before previewing local changes */
-  parent_harness_id?: string;
-  /** Capability IDs to apply */
-  capabilities?: AgentCapabilityConfig[];
-}
-
 // Channel UI aliases over generated OpenAPI schemas.
 
 import type { ChannelType } from "./schema-types";
 import type { VoiceChannelConfig } from "./channel-types";
 export type * from "./channel-types";
-
-/**
- * What identity keys a session. Mirrors `everruns_core::channel::SessionBinding`.
- *
- * The values are the pre-EVE-1005 wire strings and did not change when the Rust
- * enums were unified — the backend renamed its variants but kept serializing
- * these, so nothing here needed a migration.
- */
-export type SessionBinding =
-  | "per_thread"
-  | "per_channel"
-  | "per_user"
-  | "shared_session"
-  | "session_per_invocation";
 
 /**
  * The bindings a messaging transport can offer — it keys off an inbound message.
@@ -329,66 +282,6 @@ export type InvocationSessionMode = Extract<
 >;
 
 export type AgUiToolVisibility = "none" | "generic" | "narrated";
-
-export type ChannelAuthMode =
-  | "anonymous"
-  | "shared_secret"
-  | "api_key"
-  | "google_oidc"
-  | "oidc"
-  | "oauth2_introspection"
-  | "http_basic"
-  | "mtls";
-
-export interface ChannelAuthRequirements {
-  audiences?: string[];
-  scopes?: string[];
-  claims?: Record<string, unknown>;
-  subjects?: string[];
-  groups?: string[];
-  domains?: string[];
-}
-
-export type ChannelAuthProviderConfig =
-  | {
-      type: "google_oidc";
-      client_id: string;
-      allowed_domains?: string[];
-    }
-  | {
-      type: "oidc";
-      issuer: string;
-      jwks_url?: string;
-    }
-  | {
-      type: "oauth2_introspection";
-      introspection_url: string;
-      client_id?: string;
-      client_secret?: string;
-      client_secret_configured?: boolean;
-    }
-  | {
-      type: "http_basic";
-      username: string;
-      password?: string;
-      password_hash?: string;
-      password_configured?: boolean;
-    }
-  | {
-      type: "mtls";
-      header_name: string;
-      allowed_values: string[];
-      proxy_secret_header?: string;
-      /** Write-only. Never returned after save; presence indicated by proxy_secret_configured. */
-      proxy_secret?: string;
-      proxy_secret_configured?: boolean;
-    };
-
-export interface ChannelAuthConfig {
-  mode: ChannelAuthMode;
-  provider?: ChannelAuthProviderConfig;
-  requirements?: ChannelAuthRequirements;
-}
 
 /** Default thread expiration window for AG-UI (6 hours, in seconds). */
 export const DEFAULT_AG_UI_SESSION_EXPIRATION_SECONDS = 6 * 60 * 60;
@@ -589,11 +482,6 @@ export interface AuthCaptchaConfig {
   site_key: string;
 }
 
-/** Response from GET /v1/{resource}/config */
-export interface ResourceConfigResponse {
-  policies: Record<string, boolean>;
-}
-
 export interface LoginRequest {
   email: string;
   password: string;
@@ -651,11 +539,6 @@ export interface OrganizationMembership {
   role: OrgRole;
 }
 
-/** Request to create an organization */
-export interface CreateOrganizationRequest {
-  name: string;
-}
-
 export interface UserInfoResponse {
   id: string;
   email: string;
@@ -696,36 +579,6 @@ export interface CreatePersonalAccessTokenRequest {
 
 export interface RefreshTokenRequest {
   refresh_token: string;
-}
-
-// ============================================
-// User types (for members management)
-// ============================================
-export interface User {
-  id: string;
-  email: string;
-  name: string;
-  avatar_url?: string;
-  roles: string[];
-  auth_provider?: string;
-  created_at: string;
-}
-
-export interface ListUsersQuery {
-  search?: string;
-}
-
-/** Request to update current user profile */
-export interface UpdateProfileRequest {
-  name: string;
-}
-
-/** Response from profile update */
-export interface ProfileResponse {
-  id: string;
-  email: string;
-  name: string;
-  avatar_url?: string;
 }
 
 export type {
@@ -909,54 +762,6 @@ export interface InitialFile {
   is_readonly: boolean;
 }
 
-export type PrincipalKind = "user" | "virtual_user" | "system";
-
-export interface PrincipalSummary {
-  id: string;
-  kind: PrincipalKind;
-  subject_id?: string | null;
-  metadata: Record<string, unknown>;
-}
-
-// ============================================
-// Network access list (used by agents, harnesses, sessions)
-// ============================================
-/**
- * Controls which hosts/URLs an agent session can reach.
- * Merged across layers: allowed=intersect, blocked=union.
- */
-export interface NetworkAccessList {
-  /** Allowed host patterns (e.g. "example.com", "*.github.com", "https://api.example.com/v1/") */
-  allowed?: string[];
-  /** Blocked host patterns. Always denied, even if matched by allowed. */
-  blocked?: string[];
-}
-
-// ============================================
-// Tool types
-// ============================================
-export type ToolPolicy = "auto" | "requires_approval";
-
-/**
- * Semantic hints describing a tool's behavioral properties.
- * All fields are optional — undefined means "unspecified".
- * Follows MCP tool annotations convention plus everruns-specific hints.
- */
-export interface ToolHints {
-  /** Tool does not modify any state (read-only queries, lookups) */
-  readonly?: boolean;
-  /** Tool may irreversibly destroy or delete data */
-  destructive?: boolean;
-  /** Same args produce same effect; safe to retry */
-  idempotent?: boolean;
-  /** Interacts with external entities (network, APIs, cloud services) */
-  open_world?: boolean;
-  /** Needs API keys or credentials to function */
-  requires_secrets?: boolean;
-  /** May take significant time to complete (> ~5s typical) */
-  long_running?: boolean;
-}
-
 /** Tool definition - builtin tool configuration */
 export interface BuiltinTool {
   type: "builtin";
@@ -1021,33 +826,6 @@ export interface TokenUsage {
   effective_cost_usd?: number;
 }
 
-export interface ContextReportSection {
-  key: string;
-  label: string;
-  tokens: number;
-  items: number;
-}
-
-export interface ContextReportContribution {
-  section_key: string;
-  source_id: string;
-  label: string;
-  tokens: number;
-}
-
-export interface SessionContextReport {
-  measurement_available?: boolean;
-  as_of_sequence?: number;
-  compaction?: CompactionStatus;
-  session_id: string;
-  model: string;
-  context_window_tokens?: number;
-  estimated_input_tokens: number;
-  sections: ContextReportSection[];
-  contributions: ContextReportContribution[];
-  cumulative_usage?: TokenUsage;
-}
-
 // ============================================
 // List response wrappers
 // ============================================
@@ -1065,15 +843,6 @@ export interface PaginatedResponse<T> {
 export interface PaginationParams {
   offset?: number;
   limit?: number;
-}
-
-// ============================================
-// Health check
-// ============================================
-export interface HealthResponse {
-  status: string;
-  version: string;
-  runner_mode: string;
 }
 
 // From legacy durable-types.ts; retained as UI compatibility over generated OpenAPI schemas.
@@ -1284,30 +1053,6 @@ export interface CircuitBreakersResponse {
   total: number;
 }
 
-/** Single metrics data point (timestamped health snapshot) */
-export interface MetricsPoint {
-  timestamp: string;
-  running_workflows: number;
-  pending_workflows: number;
-  pending_tasks: number;
-  claimed_tasks: number;
-  active_workers: number;
-  load_percentage: number;
-  dlq_size: number;
-  tasks_completed_total: number;
-  tasks_failed_total: number;
-  tasks_started_total: number;
-  workflows_completed_total: number;
-  workflows_failed_total: number;
-  workflows_started_total: number;
-}
-
-/** Metrics time series response */
-export interface MetricsTimeSeriesResponse {
-  points: MetricsPoint[];
-  resolution_seconds: number;
-}
-
 // ============================================
 // Durable Schedule types
 // ============================================
@@ -1368,33 +1113,6 @@ export interface ScheduleStats {
   last_execution_status?: ScheduleExecutionStatus;
 }
 
-/** Request to create a schedule */
-export interface CreateScheduleRequest {
-  name: string;
-  description?: string;
-  cron_expression: string;
-  timezone?: string;
-  target: ScheduleTarget;
-  enabled?: boolean;
-  max_concurrent?: number;
-  catch_up_missed?: boolean;
-  max_catch_up?: number;
-  retry_policy?: Record<string, unknown>;
-}
-
-/** Request to update a schedule */
-export interface UpdateScheduleRequest {
-  description?: string | null;
-  cron_expression?: string;
-  timezone?: string;
-  target?: ScheduleTarget;
-  enabled?: boolean;
-  max_concurrent?: number | null;
-  catch_up_missed?: boolean;
-  max_catch_up?: number | null;
-  retry_policy?: Record<string, unknown> | null;
-}
-
 /** Schedules list response */
 export interface SchedulesResponse {
   data: DurableSchedule[];
@@ -1405,11 +1123,6 @@ export interface SchedulesResponse {
 export interface ScheduleExecutionsResponse {
   data: ScheduleExecution[];
   total: number;
-}
-
-/** Manual trigger response */
-export interface TriggerResponse {
-  execution_id: string;
 }
 
 export interface EnqueueTaskRequest {
@@ -1423,28 +1136,6 @@ export interface EnqueueTaskRequest {
 export interface EnqueueTaskResponse {
   task_id: string;
 }
-
-// From legacy eval-types.ts; retained as UI compatibility over generated OpenAPI schemas.
-// Eval domain types matching Rust Eval, EvalCase, EvalRun, EvalCaseResult
-// EvalTarget defines how to instantiate sessions for eval cases.
-// Resolution: EvalRun.target → EvalCase.target → Eval.target → org default harness.
-export type EvalTarget =
-  | {
-      type: "session";
-      harness_id?: string;
-      harness_name?: string;
-      agent_id?: string;
-      model_id?: string;
-      system_prompt?: string;
-      max_iterations?: number;
-    }
-  | {
-      // Label-only target for externally-executed (imported) runs.
-      type: "external";
-      provider: string;
-      model: string;
-      params?: Record<string, unknown>;
-    };
 
 export interface Eval {
   id: string;
@@ -1545,17 +1236,6 @@ export interface EvalCaseResult {
   updated_at: string;
 }
 
-// Read-only share links (see knowledge/evaluation/evals.md, knowledge/execution/public-endpoints.md).
-export interface EvalRunShareLink {
-  token: string;
-  token_prefix: string;
-  created_at: string;
-}
-
-export interface EvalRunShareStatus {
-  active: boolean;
-}
-
 // Sanitized attribution shown on a public share.
 export interface PublicAttribution {
   system?: string;
@@ -1591,23 +1271,6 @@ export interface PublicEvalCaseResult {
   error_message?: string;
 }
 
-// Request types
-export interface CreateEvalRequest {
-  name: string;
-  description?: string;
-  target?: EvalTarget;
-  model_override?: string;
-  tags?: string[];
-}
-
-export interface UpdateEvalRequest {
-  name?: string;
-  description?: string;
-  target?: EvalTarget;
-  model_override?: string;
-  tags?: string[];
-}
-
 // From legacy event-types.ts; retained as UI compatibility over generated OpenAPI schemas.
 /** Event context for correlation */
 export interface EventContext {
@@ -1632,42 +1295,9 @@ export interface Event {
   sequence?: number;
 }
 
-// ============================================
-// Event Data Types - Typed payloads for each event type
-// ============================================
-/** Model metadata for generation events */
-export interface ModelMetadata {
-  model: string;
-  model_id?: string;
-  provider_id?: string;
-}
-
 /** Data for input.message event */
 export interface InputMessageData {
   message: Message;
-}
-
-/** Data for output.message.started event (LLM generation started) */
-export interface OutputMessageStartedData {
-  turn_id: string;
-  /** Stable public ID for this assistant message across its streaming lifecycle */
-  message_id: string;
-  model?: string;
-  /** 1-based iteration number within the turn */
-  iteration?: number;
-  phase?: "commentary" | "final_answer";
-}
-
-/** Data for output.message.delta event (streaming text update) */
-export interface OutputMessageDeltaData {
-  turn_id: string;
-  /** Stable public ID for this assistant message across its streaming lifecycle */
-  message_id: string;
-  /** The new text since last delta */
-  delta: string;
-  /** Accumulated text so far */
-  accumulated: string;
-  phase?: "commentary" | "final_answer";
 }
 
 /** Data for output.message.replaced event (guardrail replacement) */
@@ -1691,102 +1321,10 @@ export interface OutputMessageCompletedData {
   error_disclosure?: string;
 }
 
-/** Data for turn.started event */
-export interface TurnStartedData {
-  turn_id: string;
-  input_message_id: string;
-  /** Input message content (for observability) */
-  input_content?: string;
-  /** Agent the turn runs as, when the session is bound to one */
-  agent_id?: string;
-  /** Human-readable agent name snapshot at turn start */
-  agent_name?: string;
-  /** Agent description snapshot at turn start */
-  agent_description?: string;
-}
-
-/** Data for turn.completed event */
-export interface TurnCompletedData {
-  turn_id: string;
-  iterations: number;
-  duration_ms?: number;
-  /** Aggregated token usage for all LLM calls in this turn */
-  usage?: TokenUsage;
-  /** Input message content (for observability, passed through from turn.started) */
-  input_content?: string;
-  /** Canonical assistant message emitted by output.message.completed */
-  final_message_id?: string;
-  /** Bounded preview of the final visible assistant answer */
-  final_answer_preview?: string;
-  /** First-token latency for the turn */
-  time_to_first_token_ms?: number;
-  /** Number of tool calls completed during the turn */
-  tool_call_count?: number;
-  /** Number of LLM generation calls executed during the turn */
-  llm_call_count?: number;
-  /** Optional explicit completion status */
-  status?: string;
-}
-
-/** Data for turn.failed event */
-export interface TurnFailedData {
-  turn_id: string;
-  error: string;
-  error_code?: string;
-  error_fields?: Record<string, unknown>;
-  /** Error-disclosure mode applied to error_code/error_fields */
-  error_disclosure?: string;
-}
-
-/** Data for reason.started event */
-export interface ReasonStartedData {
-  agent_id: string;
-  metadata?: ModelMetadata;
-}
-
-/** Data for reason.completed event */
-export interface ReasonCompletedData {
-  success: boolean;
-  text_preview?: string;
-  has_tool_calls: boolean;
-  tool_call_count: number;
-  error?: string;
-  duration_ms?: number;
-  usage?: TokenUsage;
-}
-
-/** Tool call summary (compact form) */
-export interface ToolCallSummary {
-  id: string;
-  name: string;
-  /** Human-readable display name for UI rendering */
-  display_name?: string;
-  /** Human-readable narration for timeline rendering */
-  narration?: string;
-  /** Human-readable narration after the call completes */
-  completed_narration?: string;
-}
-
 /** Data for act.started event */
 export interface ActStartedData {
   tool_calls: ToolCallSummary[];
   headline?: string;
-}
-
-/** Data for act.completed event */
-export interface ActCompletedData {
-  completed: boolean;
-  success_count: number;
-  error_count: number;
-  duration_ms?: number;
-  headline?: string;
-}
-
-/** Tool call from LLM response */
-export interface ToolCall {
-  id: string;
-  name: string;
-  arguments: Record<string, unknown>;
 }
 
 /** Data for tool.started event */
@@ -1812,25 +1350,6 @@ export interface ToolCallRequestedData {
   completed_headline?: string;
 }
 
-/** Data for tool.progress event (interim status during execution) */
-export interface ToolProgressData {
-  tool_call_id: string;
-  tool_name: string;
-  /** Human-readable status message (e.g., "Connecting to browser…") */
-  message: string;
-  display_name?: string;
-}
-
-/** Data for tool.output.delta event (streamed output chunks during execution) */
-export interface ToolOutputDeltaData {
-  tool_call_id: string;
-  tool_name: string;
-  /** Incremental output chunk */
-  delta: string;
-  /** Output stream identifier (e.g., "stdout", "stderr") */
-  stream: string;
-}
-
 /** Data for tool.completed event */
 export interface ToolCompletedData {
   tool_call_id: string;
@@ -1849,12 +1368,6 @@ export interface ToolCompletedData {
   narration?: string;
 }
 
-/** LLM generation output */
-export interface LlmGenerationOutput {
-  text?: string;
-  tool_calls: ToolCall[];
-}
-
 /** LLM generation metadata */
 export interface LlmGenerationMetadata {
   model: string;
@@ -1866,91 +1379,6 @@ export interface LlmGenerationMetadata {
   error?: string;
   retry?: LlmRetryInfo | null;
   compaction?: LlmCompactionInfo;
-}
-
-/** Summary of a tool definition available to the LLM */
-export interface ToolDefinitionSummary {
-  name: string;
-  display_name?: string;
-  description: string;
-}
-
-/** Data for session.started event */
-export interface SessionStartedData {
-  agent_id: string;
-  model_id?: string;
-}
-
-/** Data for session.activated event (turn started, session now active) */
-export interface SessionActivatedData {
-  turn_id: string;
-  input_message_id: string;
-}
-
-/** Data for session.idled event (turn completed, session now idle) */
-export interface SessionIdledData {
-  turn_id: string;
-  iterations?: number;
-  /** Cumulative token usage for the session at this point */
-  usage?: TokenUsage;
-}
-
-/** Data for reason.thinking.started event (LLM generation with thinking started) */
-export interface ReasonThinkingStartedData {
-  turn_id: string;
-  model?: string;
-}
-
-/** Data for reason.thinking.delta event (streaming reasoning from extended thinking models) */
-export interface ReasonThinkingDeltaData {
-  turn_id: string;
-  /** The new thinking text since last delta */
-  delta: string;
-  /** Accumulated thinking text so far */
-  accumulated: string;
-}
-
-/** Data for reason.thinking.completed event (extended thinking completed) */
-export interface ReasonThinkingCompletedData {
-  turn_id: string;
-  /** Complete thinking content */
-  thinking: string;
-}
-
-/** Data for reason.item event (durable opaque assistant reasoning response item).
- *
- * Carries provider-supplied opaque reasoning artifacts plus curated summary
- * text. Plaintext hidden chain-of-thought is intentionally not persisted on
- * this event — see knowledge/execution/events.md.
- */
-export interface ReasonItemData {
-  turn_id: string;
-  /** Provider that produced the reasoning item (e.g., "openai"). */
-  provider: string;
-  /** Model identifier reported by the provider, when known. */
-  model?: string;
-  /** Provider-assigned identifier for the reasoning item. */
-  item_id: string;
-  /** Provider-encrypted reasoning context, when supplied. Opaque to consumers. */
-  encrypted_content?: string;
-  /** Safe summary text segments curated by the provider. */
-  summary?: string[];
-  /** Per-item reasoning token count, when the provider reports one. */
-  token_count?: number;
-}
-
-/** A single step in a compaction cascade */
-export interface CompactionStepData {
-  strategy: string;
-  messages_after: number;
-  duration_ms: number;
-}
-
-/** Data for context.compacting event (compaction starting) */
-export interface ContextCompactingData {
-  reason: "proactive_budget" | "request_too_large" | "manual";
-  strategy: string;
-  messages_before: number;
 }
 
 /** Data for context.compacted event (compaction completed) */
@@ -2112,27 +1540,6 @@ export interface CreateEventRequest {
   data: Record<string, unknown>;
 }
 
-// From legacy image-types.ts; retained as UI compatibility over generated OpenAPI schemas.
-// Image types (for message attachments)
-/** Image metadata (returned from upload) */
-export interface ImageInfo {
-  id: string;
-  filename: string;
-  content_type: string;
-  size_bytes: number;
-  metadata: Record<string, unknown>;
-  created_at: string;
-}
-
-/** Image upload response */
-export interface ImageUploadResponse {
-  id: string;
-  filename: string;
-  content_type: string;
-  size_bytes: number;
-  created_at: string;
-}
-
 /** Allowed image content types */
 export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 
@@ -2148,15 +1555,6 @@ export interface FileInfo {
   content_type: string;
   size_bytes: number;
   metadata: Record<string, unknown>;
-  created_at: string;
-}
-
-/** File upload response */
-export interface FileUploadResponse {
-  id: string;
-  filename: string | null;
-  content_type: string;
-  size_bytes: number;
   created_at: string;
 }
 
@@ -2244,45 +1642,9 @@ export interface ListKnowledgeIndexesParams {
 // Memory types
 export type MemoryStatus = "active" | "archived" | "deleted";
 
-export interface Memory {
-  id: string;
-  name: string;
-  description?: string | null;
-  source_type: MemorySourceType;
-  source: MemorySource;
-  is_readonly: boolean;
-  sync_status: MemorySyncStatus;
-  last_synced_at?: string | null;
-  last_sync_error?: string | null;
-  status: MemoryStatus;
-  created_at: string;
-  updated_at: string;
-  archived_at?: string | null;
-  deleted_at?: string | null;
-}
-
 export type MemorySourceType = "manual" | "github" | "git";
 
 export type MemorySyncStatus = "idle" | "pending" | "syncing" | "synced" | "failed";
-
-export type MemorySource =
-  | {
-      provider: "manual";
-    }
-  | {
-      provider: "github";
-      repository: string;
-      branch: string;
-      root_folder?: string | null;
-      sync_interval_secs?: number | null;
-    }
-  | {
-      provider: "git";
-      url: string;
-      branch: string;
-      root_folder?: string | null;
-      sync_interval_secs?: number | null;
-    };
 
 export type CreateMemorySource =
   | {
@@ -2300,36 +1662,10 @@ export type CreateMemorySource =
       sync_interval_secs?: number;
     };
 
-export interface CreateMemoryRequest {
-  name: string;
-  description?: string;
-  source?: CreateMemorySource;
-}
-
-export interface UpdateMemoryRequest {
-  name?: string;
-  description?: string | null;
-  source?: CreateMemorySource;
-}
-
 export interface ListMemoriesParams {
   includeArchived?: boolean;
   search?: string;
 }
-
-// From legacy message-types.ts; retained as UI compatibility over generated OpenAPI schemas.
-// Message types and content parts
-// ============================================
-// Message types (M2) - PRIMARY data
-// ============================================
-/**
- * Message role (API layer)
- *
- * Simplified to only user and agent messages.
- * Tool results are conveyed via `tool.completed` events.
- * System messages are internal and not exposed via API.
- */
-export type MessageRole = "user" | "agent";
 
 /**
  * Display message role (UI layer)
@@ -2745,36 +2081,12 @@ export interface InstalledPlugin {
   updated_at: string;
 }
 
-/** Request to install a plugin from a marketplace catalog entry */
-export interface InstallPluginRequest {
-  marketplace_id: string;
-  plugin_name: string;
-}
-
-/** Request to update an installed plugin's metadata */
-export interface UpdateInstalledPluginRequest {
-  status?: InstalledPluginStatus;
-  mcp_server_identities?: Record<string, "user" | "service">;
-}
-
 // From legacy provider-types.ts; retained as UI compatibility over generated OpenAPI schemas.
 // LLM Provider and Model types
 // ============================================
 // LLM Provider types
 // ============================================
 export type * from "./provider-config-types";
-
-// Response from syncing models from a provider
-export type SyncModelsResponse =
-  | {
-      status: "success";
-      created: number;
-      updated: number;
-      stale: number;
-    }
-  | {
-      status: "not_supported";
-    };
 
 export type { Session, SessionStatus } from "./session-types";
 
@@ -2785,28 +2097,6 @@ export interface SessionStats {
   idle: number;
   started: number;
   waiting_for_tool_results: number;
-}
-
-/** Aggregate usage stats for an agent or harness detail page. */
-export interface ResourceStats {
-  session_count: number;
-  active_session_count: number;
-  idle_session_count: number;
-  started_session_count: number;
-  waiting_for_tool_results_session_count: number;
-  execution_count: number;
-  total_session_duration_ms: number;
-  avg_session_duration_ms?: number | null;
-  total_input_tokens: number;
-  total_output_tokens: number;
-  total_cache_read_tokens: number;
-  total_cache_creation_tokens: number;
-  total_actual_cost_usd: number;
-  total_estimated_cost_usd: number;
-  total_cost_usd: number;
-  first_session_at?: string | null;
-  last_session_at?: string | null;
-  last_execution_at?: string | null;
 }
 
 export interface CreateSessionRequest {
@@ -2842,16 +2132,6 @@ export interface CreateSessionRequest {
   network_access?: NetworkAccessList;
 }
 
-export interface UpdateSessionRequest {
-  title?: string;
-  locale?: string;
-  tags?: string[];
-  model_id?: string | null;
-}
-
-// Session Schedule types
-export type ScheduleType = "oneshot" | "recurring";
-
 export interface SessionSchedule {
   id: string;
   session_id: string;
@@ -2878,11 +2158,6 @@ export interface UpdateSessionScheduleRequest {
   enabled?: boolean;
 }
 
-// ============================================
-// Session Resource Registry types
-// ============================================
-export type SessionResourceStatus = "active" | "completed" | "failed" | "released";
-
 /** A resource registered in the session resource registry. */
 export interface SessionResourceEntry {
   /** Caller-provided stable ID (unique per session). */
@@ -2899,20 +2174,6 @@ export interface SessionResourceEntry {
   updated_at: string;
 }
 
-// ============================================
-// Session Task types
-// ============================================
-// Lifecycle state of a session task. Three classes: active (queued, running),
-// interrupted (awaiting_input, resumable), terminal (succeeded, failed,
-// canceled). Timeout/rejection are error.kind values on "failed", not states.
-export type SessionTaskState =
-  | "queued"
-  | "running"
-  | "awaiting_input"
-  | "succeeded"
-  | "failed"
-  | "canceled";
-
 /** True when the task state is terminal (succeeded, failed, canceled). */
 export function isTerminalTaskState(state: SessionTaskState): boolean {
   return state === "succeeded" || state === "failed" || state === "canceled";
@@ -2920,46 +2181,6 @@ export function isTerminalTaskState(state: SessionTaskState): boolean {
 
 /** Progress shape shared with background tool execution; `steps` is a thread's checklist. */
 export type TaskProgress = import("./schema-types").BackgroundProgress;
-
-/** Structured ask posted by a task that needs input to continue. */
-export interface TaskInputRequest {
-  /** Stable ID referenced by the answering message's `in_reply_to`. */
-  id: string;
-  /** Human/agent-readable prompt. */
-  prompt: string;
-  /** Optional machine-readable description of the expected answer. */
-  expected?: unknown;
-}
-
-/** Terminal error detail. Timeout/rejection/orphaned are kinds, not states. */
-export interface TaskError {
-  kind: string;
-  message: string;
-}
-
-/** Typed link to something the task produced. */
-export interface TaskArtifact {
-  name: string;
-  /** Artifact type: "file", "url", "session", "pr", etc. */
-  type: string;
-  /** Session VFS path, when the artifact lives in the session filesystem. */
-  path?: string;
-  /** External URL, when the artifact lives elsewhere. */
-  url?: string;
-}
-
-/** Cross-references owned by a task. */
-export interface TaskLinks {
-  /** Child session, for subagent-shaped tasks. Full transcript lives there. */
-  child_session_id?: string;
-  /** Remote task ID, for tasks wrapping an external protocol task (A2A). */
-  remote_task_id?: string;
-  /** Session resources (sandboxes, browser sessions) this task holds. */
-  resource_ids?: string[];
-}
-
-/** When outbound task activity wakes the owning session's agent. */
-export type TaskWakePolicy = "silent" | "on_terminal" | "on_activity";
 
 /** A unit of background work owned by a session. */
 export interface SessionTask {
@@ -3004,30 +2225,6 @@ export interface SessionTask {
   updated_at: string;
 }
 
-/** One content part of a task message. */
-export type TaskMessagePart =
-  | {
-      type: "text";
-      text: string;
-    }
-  | {
-      type: "data";
-      data: unknown;
-    };
-
-/** A message exchanged between a session and one of its tasks. */
-export interface TaskMessage {
-  /** `tmsg_*` public ID. */
-  id: string;
-  task_id: string;
-  /** Inbound = session to task. */
-  direction: "inbound" | "outbound";
-  content: TaskMessagePart[];
-  /** Set when this message answers a `TaskInputRequest`. */
-  in_reply_to?: string;
-  created_at: string;
-}
-
 /** Task snapshot plus its recent message thread. */
 export interface SessionTaskDetail {
   task: SessionTask;
@@ -3038,31 +2235,6 @@ export interface SessionTaskDetail {
 export interface PostTaskMessageRequest {
   content: TaskMessagePart[];
   in_reply_to?: string;
-}
-
-// ============================================
-// Session Storage types (Key-Value & Secrets)
-// ============================================
-/** Key-value entry info */
-export interface KeyValueInfo {
-  /** The key name */
-  key: string;
-  /** The stored value */
-  value: string;
-  /** When the key was created */
-  created_at: string;
-  /** When the key was last updated */
-  updated_at: string;
-}
-
-/** Secret entry info (no value exposed) */
-export interface SecretInfo {
-  /** The secret name */
-  name: string;
-  /** When the secret was created */
-  created_at: string;
-  /** When the secret was last updated */
-  updated_at: string;
 }
 
 // ============================================
@@ -3081,38 +2253,6 @@ export interface FileInfo {
   updated_at: string;
 }
 
-/** Full file with content */
-export interface SessionFile extends FileInfo {
-  /** File content (text or base64 encoded) */
-  content?: string;
-  /** Content encoding: "text" or "base64" */
-  encoding: string;
-}
-
-/** File stat information */
-export interface FileStat {
-  path: string;
-  name: string;
-  is_directory: boolean;
-  is_readonly: boolean;
-  size_bytes: number;
-  created_at: string;
-  updated_at: string;
-}
-
-/** Grep match in a single line */
-export interface GrepMatch {
-  path: string;
-  line_number: number;
-  line: string;
-}
-
-/** Grep results for a file */
-export interface GrepResult {
-  path: string;
-  matches: GrepMatch[];
-}
-
 /** Request to create a file or directory */
 export interface CreateFileRequest {
   path: string;
@@ -3123,104 +2263,5 @@ export interface CreateFileRequest {
   is_directory?: boolean;
 }
 
-/** Request to update a file */
-export interface UpdateFileRequest {
-  content?: string;
-  encoding?: string;
-  is_readonly?: boolean;
-}
-
-/** Request to move/rename a file */
-export interface MoveFileRequest {
-  src_path: string;
-  dst_path: string;
-}
-
-/** Request to copy a file */
-export interface CopyFileRequest {
-  src_path: string;
-  dst_path: string;
-}
-
-/** Request to search files */
-export interface GrepRequest {
-  pattern: string;
-  path_pattern?: string;
-}
-
-/** Delete response */
-export interface DeleteFileResponse {
-  deleted: boolean;
-}
-
-// From legacy skill-types.ts; retained as UI compatibility over generated OpenAPI schemas.
-// Skill types (Agent Skills registry)
-/** Skill source type */
-export type SkillSourceType = "markdown" | "archive";
-
-/** Skill status */
-export type SkillStatus = "active" | "disabled" | "archived" | "deleted";
-
-/** Skill entity */
-export interface Skill {
-  id: string;
-  name: string;
-  description: string;
-  license?: string;
-  compatibility?: string;
-  metadata: Record<string, unknown>;
-  allowed_tools?: string;
-  source_type: SkillSourceType;
-  status: SkillStatus;
-  version: string;
-  created_at: string;
-  updated_at: string;
-  archived_at: string | null;
-  deleted_at: string | null;
-}
-
-/** Skill content (full instructions + files) */
-export interface SkillContent {
-  skill_md: string;
-  files: SkillFileEntry[];
-}
-
-/** File entry in a skill archive */
-export interface SkillFileEntry {
-  path: string;
-  content: string;
-}
-
-/** Per-skill usage counts (active agents/harnesses referencing the skill capability). */
-export interface SkillUsage {
-  agents: number;
-  harnesses: number;
-}
-
 /** Map keyed by SkillId (e.g. `skill_<32hex>`); skills with zero usage are absent. */
 export type SkillUsageMap = Record<string, SkillUsage>;
-
-/** Validation result for SKILL.md */
-export interface SkillValidationResult {
-  valid: boolean;
-  name?: string;
-  description?: string;
-  errors: string[];
-  warnings: string[];
-}
-
-/** Request to create a skill from SKILL.md */
-export interface CreateSkillRequest {
-  skill_md: string;
-}
-
-/** Request to update a skill */
-export interface UpdateSkillRequest {
-  skill_md?: string;
-  status?: SkillStatus;
-}
-
-/** Request to validate SKILL.md */
-export interface ValidateSkillRequest {
-  skill_md: string;
-}

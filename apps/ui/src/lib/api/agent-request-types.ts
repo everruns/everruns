@@ -3,12 +3,8 @@ import type { EntityLocalizations } from "../entity-localization";
 // generated OpenAPI schemas. Split out of legacy-api-types.ts (size ratchet) and
 // re-exported from there; augmentations in agent-*-types.ts target this module.
 import type { AgentStatus, ConversationStarter } from "./agent-types";
-import type {
-  AgentCapabilityConfig,
-  InitialFile,
-  NetworkAccessList,
-  ToolDefinition,
-} from "./legacy-api-types";
+import type { AgentCapabilityConfig, InitialFile, ToolDefinition } from "./legacy-api-types";
+import type { NetworkAccessList } from "./schema-types";
 import type { Communication } from "./schema-types";
 
 export interface CreateAgentRequest {
