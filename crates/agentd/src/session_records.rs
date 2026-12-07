@@ -7,7 +7,7 @@
 //!   platform state and move, snapshot and restore with it. A shard asks no
 //!   control plane for them; a standalone agentd keeps them the same way.
 //! - Every write is a [`Command::Platform`] on the session's shard, applied
-//!   by the state machine with the time the proposer chose, so every
+//!   by the state machine with the time the shard leader stamped, so every
 //!   replica applies the same change and a retry finds what it made.
 //! - A resource or a lease that changes goes on the feed
 //!   (`Record::SessionResource`, `Record::Lease`): the control plane

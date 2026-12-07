@@ -6,6 +6,10 @@
   resolves feed batch org membership in one query while keeping shard health
   reports best-effort.
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) and
+  [threat model](security/threat-model.md) put proposal timestamps under the
+  shard leader's clock so executor clock skew cannot change lease fencing.
+
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
   session value take replies by request id across lost responses and lease
   expiry, without consuming a later write.

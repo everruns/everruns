@@ -853,6 +853,12 @@ impl Node {
         let mut backoff = Duration::from_millis(10);
         loop {
             let attempt = if self.is_leader() {
+                // THREAT[TM-DURABLE-018]: callers cannot choose the time used
+                // to decide whether their execution lease is still live.
+                // A caller may be on another host with a skewed clock. The
+                // accepting leader chooses the time used for lease fences;
+                // replicas use only the committed value during apply.
+                let command = command.clone().at_leader_time(now_ms());
                 if let Some(refused) = self.refusal(&command) {
                     return Ok((refused, 0));
                 }
