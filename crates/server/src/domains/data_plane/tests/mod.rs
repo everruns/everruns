@@ -20,11 +20,15 @@ use serde_json::{Value, json};
 use super::*;
 use crate::domains::budgets::BudgetService;
 
+mod capabilities;
+
 const ORG: i64 = 2;
 
 /// What the stub data plane saw.
 #[derive(Default)]
 struct Seen {
+    capabilities: Option<dp::LinkCapabilities>,
+    capability_reads: usize,
     reads: std::collections::HashMap<String, Value>,
     enabled: Vec<dp::OrgEnable>,
     updates: Vec<(Instant, ConfigUpdate)>,
@@ -63,6 +67,16 @@ type Stub = Arc<Mutex<Seen>>;
 
 async fn stub() -> (String, Stub) {
     let seen: Stub = Default::default();
+    async fn capabilities(State(seen): State<Stub>) -> axum::response::Response {
+        use axum::response::IntoResponse;
+
+        let mut seen = seen.lock();
+        seen.capability_reads += 1;
+        match &seen.capabilities {
+            Some(capabilities) => Json(capabilities.clone()).into_response(),
+            None => axum::http::StatusCode::NOT_FOUND.into_response(),
+        }
+    }
     async fn enable(State(seen): State<Stub>, Json(body): Json<dp::OrgEnable>) -> Json<Value> {
         let id = body.command_id.clone();
         seen.lock().enabled.push(body);
@@ -203,6 +217,7 @@ async fn stub() -> (String, Stub) {
         Json(seen.lock().reads.get(&read).cloned().unwrap_or(Value::Null))
     }
     let app = Router::new()
+        .route("/dp/v1/capabilities", axum::routing::get(capabilities))
         .route(
             "/dp/v1/orgs/{org}/sessions/{session}/messages",
             axum::routing::post(message),

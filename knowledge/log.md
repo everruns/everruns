@@ -5,6 +5,9 @@
 - [Data plane v2 design](execution/data-plane-v2/design.md) discovers due
   provider leases from shard leaders rather than executor mirrors, retaining
   the atomic Raft claim before cleanup.
+- [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
+  adds authenticated feature discovery to both planes and gates new secret
+  source kinds before sending them to an older data plane.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) lets an
   authenticated install gateway run read-only shard inspection for

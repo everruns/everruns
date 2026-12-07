@@ -18,11 +18,51 @@
 //! - One addition to the approved shapes, additive: an allowance grant may
 //!   say the most one provider call may cost (`per_call_micros`).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The path prefix both planes serve. The edge router never exposes it.
 pub const PREFIX: &str = "/dp/v1";
+
+/// Optional features discovered over the authenticated `/dp/v1/capabilities`
+/// endpoint. A peer without the endpoint has the baseline `/dp/v1` contract.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LinkCapabilities {
+    #[serde(default)]
+    pub features: BTreeSet<String>,
+}
+
+pub const SECRET_SOURCE_ENV: &str = "secret_source.env";
+pub const SECRET_SOURCE_RESOLVE: &str = "secret_source.resolve";
+pub const FEED_REPLAY: &str = "feed.replay";
+pub const FEED_INGEST: &str = "feed.ingest";
+pub const SPEND_ALLOWANCES: &str = "spend.allowances";
+
+impl LinkCapabilities {
+    pub fn supports(&self, feature: &str) -> bool {
+        self.features.contains(feature)
+    }
+
+    pub fn data_plane() -> Self {
+        Self {
+            features: [SECRET_SOURCE_ENV, SECRET_SOURCE_RESOLVE, FEED_REPLAY]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    pub fn control_plane() -> Self {
+        Self {
+            features: [FEED_INGEST, SPEND_ALLOWANCES]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+}
 
 // ---------------------------------------------------------------- config
 
@@ -38,6 +78,32 @@ pub struct ConfigUpdate {
     /// Each change as sent; read with [`ConfigChange::parse`], so a change
     /// of a kind the reader doesn't know is skipped, not refused.
     pub changes: Vec<Value>,
+}
+
+impl ConfigUpdate {
+    /// New source kinds cannot be silently skipped by an older data plane.
+    /// Existing stored secrets and other config changes need no handshake.
+    pub fn required_features(&self) -> serde_json::Result<BTreeSet<&'static str>> {
+        let mut required = BTreeSet::new();
+        for change in &self.changes {
+            if change.get("kind").and_then(Value::as_str) != Some("Secret") {
+                continue;
+            }
+            // A malformed known secret must not be silently skipped while
+            // deciding whether the destination can decode it.
+            let secret: SealedSecret = serde_json::from_value(change.clone())?;
+            match secret.source {
+                SecretSource::Stored => {}
+                SecretSource::Env => {
+                    required.insert(SECRET_SOURCE_ENV);
+                }
+                SecretSource::Resolve => {
+                    required.insert(SECRET_SOURCE_RESOLVE);
+                }
+            }
+        }
+        Ok(required)
+    }
 }
 
 /// One change in a [`ConfigUpdate`].
@@ -883,6 +949,14 @@ mod tests {
 
     #[test]
     fn readers_ignore_what_they_do_not_know() {
+        let capabilities: LinkCapabilities = serde_json::from_value(json!({
+            "features": ["future.feature"], "future_field": true
+        }))
+        .unwrap();
+        assert!(capabilities.supports("future.feature"));
+        assert!(!capabilities.supports(SECRET_SOURCE_ENV));
+        let legacy: LinkCapabilities = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(legacy, LinkCapabilities::default());
         let grant: AllowanceGrant = serde_json::from_value(json!({
             "grant_id": "g", "granted_micros": 5, "spend_until_unix_ms": 9,
             "reason": null, "a_new_field": true

@@ -7,7 +7,9 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use everruns_contracts::dataplane::{AllowanceGrant, AllowanceRequest, FeedAck, FeedBatch};
+use everruns_contracts::dataplane::{
+    AllowanceGrant, AllowanceRequest, FeedAck, FeedBatch, LinkCapabilities,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,6 +21,7 @@ type Reply<T> = Result<Json<T>, (StatusCode, String)>;
 
 pub fn routes(state: ApiState) -> Router {
     Router::new()
+        .route("/dp/v1/capabilities", get(capabilities))
         .route("/dp/v1/feed", post(feed))
         .route("/dp/v1/tenants/{org}/allowances", post(allowances))
         .route("/.well-known/jwks.json", get(jwks))
@@ -74,6 +77,16 @@ fn check_link(token: Option<&str>, headers: &HeaderMap) -> Result<(), (StatusCod
             "the data plane token is missing or wrong".into(),
         ))
     }
+}
+
+async fn capabilities(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Reply<LinkCapabilities> {
+    let cp = control_plane(&state)?;
+    // THREAT[TM-API-034]: discovery sits on the public API listener too.
+    require_link(&cp, &headers)?;
+    Ok(Json(LinkCapabilities::control_plane()))
 }
 
 async fn feed(
