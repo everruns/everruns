@@ -8,7 +8,9 @@
 
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) and
   [threat model](security/threat-model.md) put proposal timestamps under the
-  shard leader's clock so executor clock skew cannot change lease fencing.
+  shard leader's clock so executor clock skew cannot change lease fencing;
+  [design](execution/data-plane-v2/design.md) records the leader scheduler's
+  own due-work discovery time for schedule attribution.
 
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
   session value take replies by request id across lost responses and lease

@@ -1,6 +1,7 @@
 //! Timestamp commands when they reach the shard leader, before the Raft batcher.
 
 use super::Command;
+use crate::platform::Op;
 
 impl Command {
     /// Replace a caller's clock with the accepting leader's clock. A forwarded
@@ -18,6 +19,13 @@ impl Command {
                     command.stamp_leader_time(at_ms);
                 }
             }
+            // The shard leader's own scheduler chooses this time when it
+            // discovers due work. Keep that time for schedule attribution;
+            // it is not a caller-supplied lease or fence decision.
+            Command::Platform {
+                action: Op::FireSchedule { .. },
+                ..
+            } => {}
             Command::Host { now_ms, .. }
             | Command::Config { now_ms, .. }
             | Command::Admin { now_ms, .. }
@@ -44,7 +52,7 @@ impl Command {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use everruns_contracts::typed_id::{EventId, SessionId};
+    use everruns_contracts::typed_id::{EventId, ScheduleId, SessionId};
 
     #[test]
     fn leader_stamps_nested_lease_commands_without_changing_their_identity() {
@@ -116,5 +124,22 @@ mod tests {
         };
         assert_eq!(holder.name, "owner");
         assert_eq!(holder.expires_ms, 1_100);
+    }
+
+    #[test]
+    fn leader_scheduler_keeps_its_discovery_time() {
+        let command = Command::Platform {
+            session: SessionId::new(),
+            action: Op::FireSchedule {
+                id: ScheduleId::new(),
+                due_ms: 10,
+            },
+            now_ms: 11,
+            seed: EventId::new(),
+        };
+        let Command::Platform { now_ms, .. } = command.at_leader_time(42) else {
+            panic!("expected platform command")
+        };
+        assert_eq!(now_ms, 11);
     }
 }

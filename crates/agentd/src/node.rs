@@ -848,7 +848,7 @@ impl Node {
                 tracing::info!(target: "everruns_agentd::prof", ?v, "proposals");
             }
         }
-        let command = crate::payload::offload(&self.shared.store, command).await?;
+        let mut command = crate::payload::offload(&self.shared.store, command).await?;
         let deadline = started + Duration::from_secs(15);
         let mut backoff = Duration::from_millis(10);
         loop {
@@ -858,7 +858,7 @@ impl Node {
                 // A caller may be on another host with a skewed clock. The
                 // accepting leader chooses the time used for lease fences;
                 // replicas use only the committed value during apply.
-                let command = command.clone().at_leader_time(now_ms());
+                command = command.at_leader_time(now_ms());
                 if let Some(refused) = self.refusal(&command) {
                     return Ok((refused, 0));
                 }
