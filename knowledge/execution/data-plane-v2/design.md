@@ -2069,6 +2069,12 @@ values and secrets; a fork carries messages with their text and media but
 not tool calls, and its parent's files (copied since 2026-11-20) but not
 its databases, as on v1; bound secrets are refused.
 
+An installed gateway exposes read-only shard inspection to its authenticated
+operator API. `agentd inspect --url` asks the gateway to run the existing
+inspector, so the CLI needs neither the seed topology nor the internal fleet
+token; `--topology` still permits direct node inspection when the gateway is
+unavailable.
+
 **11.6 continued: attachments and the Work tab.** Uploads stay org records
 on the control plane. A message that refers to one (`image_file`, `file`)
 goes through the control plane: the edge looks at the body of a v2
