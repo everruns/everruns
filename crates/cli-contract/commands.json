@@ -2936,14 +2936,14 @@
         "long": "target-binding-key",
         "kind": "string",
         "required": false,
-        "help": "Schedule only: the conversation on `target_channel_id`, keyed the way the channel binds sessi..."
+        "help": "Schedule and GitHub only: the conversation on `target_channel_id`, keyed the way the channel binds sessi..."
       },
       {
         "field": "target_channel_id",
         "long": "target-channel-id",
         "kind": "string",
         "required": false,
-        "help": "Schedule only: the agent's channel whose conversation each run speaks in, instead of a sessio..."
+        "help": "Schedule and GitHub only: the agent's channel whose conversation each run speaks in, instead of a sessio..."
       },
       {
         "field": "timezone",

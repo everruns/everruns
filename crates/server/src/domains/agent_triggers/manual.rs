@@ -291,6 +291,10 @@ pub(super) async fn fire(
                     agent,
                     config: &config,
                 },
+                super::events::ChannelHost {
+                    channels: ctx.channels.as_deref(),
+                    encryption: ctx.encryption.as_ref(),
+                },
                 &delivery,
                 Some(&fire),
                 None,

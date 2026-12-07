@@ -77,6 +77,7 @@ pub(super) async fn create_config(
     ctx: &Ctx,
     agent: &AgentRow,
     req: &CreateAgentTriggerRequest,
+    target: Option<super::record::ScheduleTriggerTarget>,
 ) -> Result<Value, CommandError> {
     let identity_id = agent.virtual_user_id.ok_or_else(connect_first)?;
     // The agent's own App, or a shared Everruns App link it chose: either has
@@ -101,12 +102,15 @@ pub(super) async fn create_config(
         session_mode: req.session_mode,
         message: require_message(&req.message)?,
         filter: events::optional_filter(req.filter.clone())?,
+        target,
     };
     to_value(&config)
 }
 
 /// Apply a partial update to a stored GitHub trigger config.
-pub(super) fn update_config(
+pub(super) async fn update_config(
+    ctx: &Ctx,
+    agent: &AgentRow,
     trigger: &AgentTrigger,
     req: &UpdateAgentTriggerRequest,
 ) -> Result<Value, CommandError> {
@@ -128,6 +132,25 @@ pub(super) fn update_config(
     }
     if let Some(filter) = &req.filter {
         config.filter = events::optional_filter(Some(filter.clone()))?;
+    }
+    match super::channel_target::requested(
+        req.target_channel_id.clone(),
+        req.target_binding_key.clone(),
+    )? {
+        Some(Some((channel_id, binding_key))) => {
+            config.target = Some(
+                super::channel_target::validate(
+                    ctx,
+                    AgentTriggerType::GitHub,
+                    agent,
+                    &channel_id,
+                    &binding_key,
+                )
+                .await?,
+            );
+        }
+        Some(None) => config.target = None,
+        None => {}
     }
     to_value(&config)
 }
@@ -319,6 +342,7 @@ pub async fn dispatch_github_delivery(
     db: &Arc<StorageBackend>,
     session_service: &SessionService,
     message_service: &MessageService,
+    host: events::ChannelHost<'_>,
     recipients: &GitHubDeliveryRecipients,
     delivery: &GitHubDelivery,
     request_id: Option<String>,
@@ -402,6 +426,7 @@ pub async fn dispatch_github_delivery(
                 agent: &agent,
                 config: &config,
             },
+            host,
             delivery,
             None,
             request_id.clone(),
@@ -433,6 +458,7 @@ pub(super) async fn dispatch_to_trigger(
     session_service: &SessionService,
     message_service: &MessageService,
     target: GitHubTarget<'_>,
+    host: events::ChannelHost<'_>,
     delivery: &GitHubDelivery,
     manual: Option<&super::manual::ManualFire>,
     request_id: Option<String>,
@@ -487,7 +513,9 @@ pub(super) async fn dispatch_to_trigger(
             filter: filter.as_ref(),
             session_source: crate::domains::sessions::record::SessionSource::Webhook,
             script: None,
-            channel: None,
+            // A trigger bound to a channel conversation speaks there: the
+            // conversation's session receives the event as its next message.
+            channel: host.run_in(config.target.as_ref()),
         },
         TriggerEvent {
             requested_by: manual.and_then(|f| f.requested_by),
@@ -662,6 +690,7 @@ mod tests {
             session_mode: SessionBinding::Thread,
             message: "m".into(),
             filter: None,
+            target: None,
         };
         assert!(subscribes(&config, "pull_request", Some("opened")));
         assert!(!subscribes(&config, "pull_request", Some("closed")));

@@ -85,8 +85,10 @@ pub struct ScheduleTriggerConfig {
     pub target: Option<ScheduleTriggerTarget>,
 }
 
-/// A conversation a schedule trigger runs in: the session a message from that
-/// conversation would land in, created and bound on the first run.
+/// A conversation a schedule or GitHub trigger runs in: the session a message
+/// from that conversation would land in, created and bound on the first run.
+/// Pointing several triggers and the channel itself at one conversation gives
+/// the agent one session for everything: its inbox.
 ///
 /// Slack only. `binding_key` names the conversation the way the channel binds
 /// it: `slack:user:{user_id}` (a direct message with that person) on a
@@ -159,6 +161,12 @@ pub struct GitHubTriggerConfig {
     /// Optional extra conditions an event must meet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<TriggerEventFilter>,
+    /// Conversation of one of the agent's own channels each event speaks in,
+    /// instead of a session of the trigger's own. `session_mode` then does
+    /// not apply: the conversation's binding picks the session, so a busy
+    /// conversation receives the event as its next message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ScheduleTriggerTarget>,
 }
 
 fn default_github_binding() -> SessionBinding {

@@ -534,9 +534,11 @@ impl Command for CreateAgentTrigger {
                     encrypted,
                 )
             }
-            AgentTriggerType::GitHub => {
-                (None, github::create_config(ctx, &agent, &req).await?, None)
-            }
+            AgentTriggerType::GitHub => (
+                None,
+                github::create_config(ctx, &agent, &req, target).await?,
+                None,
+            ),
             // The ingress id names the MCP server's callback for this trigger.
             AgentTriggerType::McpEvent => (
                 Some(AgentChannelId::from_uuid(trigger_id.uuid()).to_string()),
@@ -731,10 +733,10 @@ impl Command for UpdateAgentTriggerCmd {
             ));
         }
         if (req.target_channel_id.is_some() || req.target_binding_key.is_some())
-            && trigger.trigger_type != AgentTriggerType::Schedule
+            && !super::channel_target::runs_in_conversations(trigger.trigger_type)
         {
             return Err(CommandError::bad_request(
-                "Only schedule triggers can run in a channel conversation",
+                "Only schedule and GitHub triggers can run in a channel conversation",
             ));
         }
         let new_enabled = req.enabled.unwrap_or(existing.enabled);
@@ -837,7 +839,10 @@ impl Command for UpdateAgentTriggerCmd {
                 validate_webhook_config(&config.token, &config.message, req.auth.as_ref())?;
                 prepare_trigger_config(ctx, &config)?
             }
-            AgentTriggerType::GitHub => (github::update_config(&trigger, &req)?, None),
+            AgentTriggerType::GitHub => (
+                github::update_config(ctx, &agent, &trigger, &req).await?,
+                None,
+            ),
             AgentTriggerType::McpEvent => {
                 let (config, changed) =
                     mcp_event::update_config(ctx, &agent, &trigger, &req).await?;

@@ -79,6 +79,7 @@ async fn shared_app_deliveries_reach_agents_that_chose_the_installation() {
             &db,
             &session_service,
             &message_service,
+            events::ChannelHost::NONE,
             &recipients,
             &delivery,
             None,

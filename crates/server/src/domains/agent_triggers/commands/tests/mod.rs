@@ -1372,6 +1372,7 @@ async fn github_trigger_needs_the_identitys_app_and_routes_its_deliveries() {
             &db,
             &session_service,
             &message_service,
+            events::ChannelHost::NONE,
             &crate::domains::agent_triggers::github::GitHubDeliveryRecipients::agent_app(&app),
             &delivery,
             None,
