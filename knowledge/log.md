@@ -2,9 +2,31 @@
 
 ## 2026-12-07
 
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
+  session value take replies by request id across lost responses and lease
+  expiry, without consuming a later write.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) discovers due
+  provider leases from shard leaders rather than executor mirrors, retaining
+  the atomic Raft claim before cleanup.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) lets an
   authenticated install gateway run read-only shard inspection for
   `agentd inspect --url`.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) checks control-plane
+  execution events and actor leases instead of session records in published
+  install smoke, and uses LlmSim for standalone turns so the provider SSRF
+  guard continues to block private-network model URLs.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [threat model](security/threat-model.md) distinguish HA standalone install
+  nodes from externally hosted nodes for JWKS startup requirements; the fleet
+  link and data-plane identity remain required in both modes.
+
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) shares
+  terminal presentation through an optional `everruns-cli-contract` module
+  instead of a cross-crate source include.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) serves the
   standalone session resources list from the shard's registered resources.
@@ -32,6 +54,9 @@
   paths touched by a refused file commit, removing whole-workspace cloning
   from the shard state lock; [testing](execution/data-plane-v2/testing.md)
   covers multi-change rollback and accounting.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) shares one
+  gateway across standalone serve's node, executor, and public listener.
 
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a scheduled
   ten-minute S3-compatible store-outage proof, with a shorter PR run, and
@@ -176,6 +201,14 @@
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) fence a
   live WAL after failed persistence so Raft and the shipper cannot read
   speculative in-memory entries; storage proofs inject fsync failure.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) retain
+  bounded lease-claim replies by retry id so lost acknowledgements cannot
+  change the returned epoch or create a second one.
+
+- [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) retain
+  bounded lease-release replies by retry id so a late retry cannot unset a
+  newer holder or repeat turn-completion side effects.
 
 - Refresh the chat-ui and docs Mermaid DOMPurify overrides and lock resolutions
   to 3.5.0, the first release outside GHSA-hrxw-jjj6-2g2j and

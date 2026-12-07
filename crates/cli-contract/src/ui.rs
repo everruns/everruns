@@ -1,4 +1,4 @@
-//! How the CLI looks in a terminal: colors, status marks, spinners, prompts and
+//! How the Everruns CLIs look in a terminal: colors, status marks, spinners, prompts and
 //! the summary box that `docker up` and `k8s up` end with.
 //!
 //! Decisions:

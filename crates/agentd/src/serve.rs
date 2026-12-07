@@ -252,6 +252,9 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         Some(store.clone()),
         auth.clone(),
     );
+    let gateway = crate::gateway::Gateway::new(source.clone());
+    gateway.set_link_token(Some(link_token.clone()));
+    gateway.set_dp_key(Some(dp_key));
     let node_cfg = NodeConfig {
         shard: 0,
         node_id: 1,
@@ -280,7 +283,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         }),
     };
     let node_host = host.clone();
-    let executor = crate::executor::Executor::start(
+    let executor = crate::executor::Executor::start_with_gateway(
         crate::executor::ExecutorConfig {
             id: crate::remote::EXECUTOR_IDS,
             topology: source.clone(),
@@ -294,19 +297,20 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             link_token: Some(link_token.clone()),
         },
         host,
+        gateway.clone(),
     )?;
     executor.set_dp_key(dp_key);
     executor.spawn();
     let mut tasks = Vec::new();
-    let node_source = source.clone();
+    let node_gateway = gateway.clone();
     let token: crate::node_control::LinkToken = Some(Arc::from(link_token.as_str()));
     tasks.push(tokio::spawn(async move {
-        crate::cli::serve_node_with(
+        crate::cli::serve_node_with_gateway(
             node_cfg,
             node_host,
-            node_source,
             internal,
             false,
+            node_gateway,
             move |gateway| {
                 crate::install_stream::control_plane(gateway).layer(
                     axum::middleware::from_fn_with_state(
@@ -319,9 +323,6 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         .await
     }));
 
-    let gateway = crate::gateway::Gateway::new(source);
-    gateway.set_link_token(Some(link_token));
-    gateway.set_dp_key(Some(dp_key));
     gateway.set_install(install.clone());
     // Do not expose the public listener until Raft can serve the install's
     // group. If the node stops during startup, surface its error instead of

@@ -372,21 +372,26 @@ impl InstallOptions {
 }
 
 /// A hosted shard must not expose `/dp/v1` or org routes with missing
-/// credentials. Standalone `serve` supplies its own link token and auth.
-// THREAT[TM-AUTH-042]: refuse hosted startup with missing link/org-token config.
+/// credentials. Standalone `serve` supplies its own link token and auth; an
+/// HA install uses its authenticated install gateway in place of a JWKS.
+// THREAT[TM-AUTH-042]: require the fleet link in both modes and a JWKS for
+// externally hosted org tokens.
 fn require_hosted_security(
     token: Option<&str>,
     jwks_url: Option<&str>,
     data_plane: Option<&str>,
+    install: bool,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         token.is_some_and(|value| !value.trim().is_empty()),
         "a hosted node needs AGENTD_DP_TOKEN"
     );
-    anyhow::ensure!(
-        jwks_url.is_some_and(|value| !value.trim().is_empty()),
-        "a hosted node needs AGENTD_JWKS_URL"
-    );
+    if !install {
+        anyhow::ensure!(
+            jwks_url.is_some_and(|value| !value.trim().is_empty()),
+            "a hosted node needs AGENTD_JWKS_URL"
+        );
+    }
     require_data_plane(data_plane)
 }
 
@@ -508,6 +513,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                     crate::node_control::link_token().as_deref(),
                     std::env::var("AGENTD_JWKS_URL").ok().as_deref(),
                     std::env::var("AGENTD_DATA_PLANE").ok().as_deref(),
+                    truthy("AGENTD_INSTALL"),
                 )?;
             }
             let node = match node {
@@ -976,6 +982,21 @@ pub async fn serve_node_with(
     join: bool,
     extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
 ) -> anyhow::Result<()> {
+    let gateway = Gateway::new(topology);
+    serve_node_with_gateway(cfg, host, listener, join, gateway, extra).await
+}
+
+/// Node listener with the gateway owned by a standalone install. Its route
+/// table deliberately excludes install push routes, even when the shared
+/// gateway is already configured for the public listener.
+pub(crate) async fn serve_node_with_gateway(
+    cfg: NodeConfig,
+    host: Arc<dyn Host>,
+    listener: tokio::net::TcpListener,
+    join: bool,
+    gateway: Arc<Gateway>,
+    extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
+) -> anyhow::Result<()> {
     let shard = cfg.shard;
     let id = cfg.node_id;
     let listen = listener.local_addr()?;
@@ -985,7 +1006,6 @@ pub async fn serve_node_with(
     )?;
     let node = Node::start(cfg, host).await?;
     let shard_token = node.shard_http.token();
-    let gateway = Gateway::new(topology);
     if let Some(cp) = &node.cfg.control_plane {
         if let Some(key) = &cp.dp_key {
             gateway.set_dp_key(Some(key.0));
@@ -1021,7 +1041,7 @@ pub async fn serve_node_with(
         .merge(crate::api_files::router(node.clone()))
         .merge(crate::sqldb::router(node.clone()))
         .merge(crate::gateway_dp::shard_router(node.clone()))
-        .merge(crate::gateway::router(gateway.clone()))
+        .merge(crate::gateway::router_without_install(gateway.clone()))
         .merge(extra(gateway))
         .layer(axum::middleware::from_fn_with_state(
             node.clone(),
@@ -1225,13 +1245,22 @@ mod tests {
 
     #[test]
     fn hosted_modes_refuse_missing_link_and_org_token_configuration() {
-        assert!(require_hosted_security(None, Some("https://keys"), Some("dp-a")).is_err());
-        assert!(require_hosted_security(Some("token"), None, Some("dp-a")).is_err());
-        assert!(require_hosted_security(Some("token"), Some("https://keys"), None).is_err());
-        assert!(require_hosted_security(Some("token"), Some("https://keys"), Some(", ")).is_err());
+        assert!(require_hosted_security(None, Some("https://keys"), Some("dp-a"), false).is_err());
+        assert!(require_hosted_security(Some("token"), None, Some("dp-a"), false).is_err());
+        assert!(require_hosted_security(Some("token"), Some("https://keys"), None, false).is_err());
         assert!(
-            require_hosted_security(Some("token"), Some("https://keys"), Some("dp-a,old")).is_ok()
+            require_hosted_security(Some("token"), Some("https://keys"), Some(", "), false)
+                .is_err()
         );
+        assert!(
+            require_hosted_security(Some("token"), Some("https://keys"), Some("dp-a,old"), false)
+                .is_ok()
+        );
+        // An HA standalone install authenticates at its install gateway; its
+        // shard still needs the fleet link and data-plane identity.
+        assert!(require_hosted_security(Some("token"), None, Some("agentd"), true).is_ok());
+        assert!(require_hosted_security(None, None, Some("agentd"), true).is_err());
+        assert!(require_hosted_security(Some("token"), None, None, true).is_err());
         assert!(require_data_plane(None).is_err());
         assert!(require_data_plane(Some("dp-a")).is_ok());
         assert!(require_install_link(None).is_err());

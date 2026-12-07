@@ -53,6 +53,9 @@ assert_eq!(
 - One `clap::Command` builder, so neither surface keeps its own copy
 - Worked examples as an intent plus a command line, rendered under `--help`
 - A diffable rendering of a clap tree, used to pin both surfaces against drift
+- With the opt-in `terminal-ui` feature, colors, prompts, status marks, and
+  spinners shared by the `everruns` and `agentd` binaries (`ui` module).
+  Server consumers leave this feature off.
 
 ## Why the grammar is data
 

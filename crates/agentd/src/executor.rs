@@ -105,6 +105,17 @@ pub struct Executor {
 
 impl Executor {
     pub fn start(cfg: ExecutorConfig, host: Arc<dyn Host>) -> anyhow::Result<Arc<Self>> {
+        let gateway = crate::gateway::Gateway::new(cfg.topology.clone());
+        Self::start_with_gateway(cfg, host, gateway)
+    }
+
+    /// Standalone `serve` shares its gateway's topology and load polling
+    /// with the node and public listener.
+    pub(crate) fn start_with_gateway(
+        cfg: ExecutorConfig,
+        host: Arc<dyn Host>,
+        gateway: Arc<crate::gateway::Gateway>,
+    ) -> anyhow::Result<Arc<Self>> {
         anyhow::ensure!(
             cfg.id >= crate::remote::EXECUTOR_IDS,
             "executor ids start at {}",
@@ -116,7 +127,6 @@ impl Executor {
         let hosting = RaftHosting::remote(remote.clone());
         let sandboxes = Arc::new(crate::sandbox::OrgSandboxes::default());
         hosting.set_sandboxes(sandboxes.clone());
-        let gateway = crate::gateway::Gateway::new(cfg.topology.clone());
         gateway.set_link_token(cfg.link_token.clone());
         hosting.set_gateway(gateway);
         let orgs = Arc::new(crate::providers::OrgProviders::default());
@@ -532,37 +542,73 @@ impl Executor {
         }
     }
 
-    /// Release the leased provider resources of the sessions this executor
-    /// mirrors once their leases are due (`lease_sweep.rs`).
+    /// Release provider resources after asking each shard leader for due
+    /// leases, including sessions this executor no longer mirrors.
     async fn leases_loop(self: Arc<Self>) {
         let mut tick = tokio::time::interval(crate::lease_sweep::EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut shard_cursor = 0usize;
         loop {
             tick.tick().await;
             if self.draining.load(Ordering::SeqCst) {
                 return;
             }
-            let now = everruns_contracts::rt::utc_now();
-            let due: Vec<_> = self
-                .remote
-                .shared
-                .state
-                .read()
-                .sessions
-                .iter()
-                .flat_map(|(id, s)| {
-                    s.platform
-                        .records
-                        .due_leases(now, crate::lease_sweep::STALE_AFTER)
-                        .map(|lease| (*id, lease.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .take(crate::lease_sweep::BATCH)
-                .collect();
+            let mut due = Vec::new();
+            let mut newly_mirrored = HashSet::new();
+            let mut shards = self.remote.shards();
+            if shards.is_empty() {
+                continue;
+            }
+            let rotate = shard_cursor % shards.len();
+            shards.rotate_left(rotate);
+            shard_cursor = shard_cursor.wrapping_add(1);
+            let mut candidates_by_shard = Vec::new();
+            for shard in shards {
+                let candidates = match self.remote.due_leases(shard).await {
+                    Ok(candidates) => candidates,
+                    Err(error) => {
+                        tracing::warn!(shard, %error, "due leases could not be read");
+                        continue;
+                    }
+                };
+                candidates_by_shard.push((shard, VecDeque::from(candidates)));
+            }
+            loop {
+                let mut found = false;
+                for (shard, candidates) in &mut candidates_by_shard {
+                    if due.len() == crate::lease_sweep::BATCH {
+                        break;
+                    }
+                    let Some((session, lease)) = candidates.pop_front() else {
+                        continue;
+                    };
+                    found = true;
+                    let mirrored = self
+                        .remote
+                        .shared
+                        .state
+                        .read()
+                        .sessions
+                        .contains_key(&session);
+                    let moved = self.remote.bind(session, *shard);
+                    if !mirrored || moved {
+                        newly_mirrored.insert(session);
+                    }
+                    due.push((session, lease));
+                }
+                if !found || due.len() == crate::lease_sweep::BATCH {
+                    break;
+                }
+            }
             if due.is_empty() {
                 continue;
             }
             let pass = crate::lease_sweep::sweep(&self.hosting, due).await;
+            for session in newly_mirrored {
+                if !self.running.lock().contains_key(&session) {
+                    self.retire(session);
+                }
+            }
             for (event, n) in [
                 ("lease_released", pass.released),
                 ("lease_failed", pass.failed),

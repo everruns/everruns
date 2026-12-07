@@ -149,6 +149,9 @@ pub enum Command {
         node: NodeId,
         ttl_ms: i64,
         now_ms: i64,
+        /// Stable across proposal retries after a lost reply.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        claim_id: Option<EventId>,
     },
     /// Extend an epoch and record the input it consumed. `receipts` ride
     /// on it (Engine's `commit_with_lease`): committed if absent, only if
@@ -186,6 +189,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         receipts: Vec<(String, serde_json::Value)>,
         now_ms: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release_id: Option<EventId>,
     },
     /// Append one canonical event under epoch `fence`. `expected` is the
     /// engine's conditional append (`None`: unconditional).
@@ -870,6 +875,7 @@ impl ShardState {
                 node,
                 ttl_ms,
                 now_ms,
+                claim_id,
             } => {
                 let Some(state) = self.session_mut(session) else {
                     return self.missing(session);
@@ -877,9 +883,16 @@ impl ShardState {
                 if state.placement != Placement::Live {
                     return Response::Frozen;
                 }
-                let value = state.claim(&holder, node, ttl_ms, now_ms);
+                let duplicate = claim_id.as_ref().is_some_and(|id| {
+                    state
+                        .authority
+                        .claim_replies
+                        .iter()
+                        .any(|(old, _)| old == id)
+                });
+                let value = state.claim_with_id(&holder, node, ttl_ms, now_ms, claim_id.as_ref());
                 changes.push(Change::Session(session));
-                if value.is_some() {
+                if value.is_some() && !duplicate {
                     let tenant = state.tenant.clone();
                     self.allowances.close_dangling(tenant.as_deref(), session);
                 }
@@ -1032,25 +1045,10 @@ impl ShardState {
                 hand_off,
                 receipts,
                 now_ms,
-            } => {
-                let index = self.last_applied.map_or(0, |l| l.index);
-                let Some(state) = self.sessions.get_mut(&session) else {
-                    return self.missing(session);
-                };
-                let before = state.turns_completed();
-                let released = state.release(&holder, fence, consumed, hand_off, receipts, now_ms);
-                if state.turns_completed() > before {
-                    self.feed.turn_finished(index, &session.to_string(), state);
-                    self.turns_finished.extend(state.last_turn_ms());
-                }
-                changes.push(Change::Session(session));
-                match released {
-                    Some(runnable) => Response::Value {
-                        value: serde_json::json!(runnable),
-                    },
-                    None => Response::Fenced,
-                }
-            }
+                release_id,
+            } => self.apply_release(
+                session, &holder, fence, consumed, hand_off, receipts, now_ms, release_id, changes,
+            ),
             Command::Append {
                 session,
                 fence,
@@ -1077,6 +1075,9 @@ impl ShardState {
                 let Some(state) = self.sessions.get_mut(&session) else {
                     return self.missing(session);
                 };
+                if let Some(value) = state.replay_take(&change) {
+                    return Response::Value { value };
+                }
                 let before = state.turns_completed();
                 let applied = state.write(fence, change, now_ms);
                 if state.turns_completed() > before {

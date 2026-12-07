@@ -380,6 +380,7 @@ impl Ports {
                 hand_off,
                 receipts: self.riding(),
                 now_ms: now_ms(),
+                release_id: Some(everruns_contracts::typed_id::EventId::new()),
             })
             .await?;
         match response {

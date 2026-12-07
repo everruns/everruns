@@ -25,7 +25,7 @@ fail() {
   echo "::error title=helm chart smoke::$*" >&2
   kubectl -n "$NS" get pods -o wide >&2 || true
   kubectl -n "$NS" logs "deploy/$REL-everruns-server" --tail 80 >&2 || true
-  kubectl -n "$NS" logs "statefulset/$REL-agentd" --tail 40 >&2 || true
+  kubectl -n "$NS" logs "statefulset/$REL-everruns-agentd" --tail 40 >&2 || true
   exit 1
 }
 pf_pid=""
@@ -51,7 +51,7 @@ wait_ready() {
     kubectl -n "$NS" rollout status "deploy/$REL-everruns-$deploy" --timeout 600s \
       || fail "$deploy did not become ready"
   done
-  for workload in statefulset/$REL-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge; do
+  for workload in statefulset/$REL-everruns-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge; do
     kubectl -n "$NS" rollout status "$workload" --timeout 600s || fail "$workload did not become ready"
   done
 }
