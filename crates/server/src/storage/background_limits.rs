@@ -114,6 +114,59 @@ impl StorageBackend {
         self.org_unattended_budget(org_id).await
     }
 
+    /// The live budgets on an event trigger, creating its automatic daily
+    /// budget of `daily_usd` on first use when no live budget is on it yet. A
+    /// budget a person put on the trigger is kept and no automatic one is
+    /// added beside it.
+    pub async fn ensure_event_trigger_budget(
+        &self,
+        org_id: i64,
+        trigger_public_id: &str,
+        daily_usd: f64,
+    ) -> Result<Vec<BudgetRow>> {
+        let live = self
+            .event_trigger_budgets(org_id, trigger_public_id)
+            .await?;
+        if !live.is_empty() {
+            return Ok(live);
+        }
+        // The partial unique index makes concurrent first events converge on one row.
+        sqlx::query(
+            r#"INSERT INTO budgets (org_id, subject_type, subject_id, currency, "limit", soft_limit,
+                                   balance, period, period_started_at, metadata, policy, status)
+               VALUES ($1, 'agent_trigger', $2, 'usd', $3, NULL, $3, $4, NOW(), $5, '{}'::jsonb, 'active')
+               ON CONFLICT (org_id, subject_id)
+                   WHERE subject_type = 'agent_trigger' AND status <> 'disabled'
+                     AND metadata->>'created_by' = 'background_limits'
+               DO NOTHING"#,
+        )
+        .bind(org_id)
+        .bind(trigger_public_id)
+        .bind(daily_usd)
+        .bind(serde_json::json!({"type": "calendar", "unit": "day"}))
+        .bind(serde_json::json!({"created_by": "background_limits"}))
+        .execute(self.database().pool())
+        .await?;
+        self.event_trigger_budgets(org_id, trigger_public_id).await
+    }
+
+    /// Live budgets on one trigger, automatic or set by a person.
+    pub async fn event_trigger_budgets(
+        &self,
+        org_id: i64,
+        trigger_public_id: &str,
+    ) -> Result<Vec<BudgetRow>> {
+        Ok(sqlx::query_as::<_, BudgetRow>(sqlx::AssertSqlSafe(format!(
+            "SELECT {BUDGET_COLUMNS} FROM budgets \
+             WHERE org_id = $1 AND subject_type = 'agent_trigger' AND subject_id = $2 \
+               AND status <> 'disabled'"
+        )))
+        .bind(org_id)
+        .bind(trigger_public_id)
+        .fetch_all(self.database().pool())
+        .await?)
+    }
+
     /// The org's live unattended budget, if one was created.
     pub async fn org_unattended_budget(&self, org_id: i64) -> Result<Option<BudgetRow>> {
         Ok(sqlx::query_as::<_, BudgetRow>(sqlx::AssertSqlSafe(format!(

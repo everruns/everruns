@@ -10,6 +10,7 @@ pub mod commands;
 pub mod deliveries;
 pub mod events;
 pub mod github;
+pub mod limits;
 pub mod manual;
 pub mod mcp_event;
 pub mod queries;

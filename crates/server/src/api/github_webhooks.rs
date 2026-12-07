@@ -52,6 +52,8 @@ pub struct GitHubWebhookResponse {
     pub dispatched: usize,
     pub filtered: usize,
     pub duplicate: usize,
+    pub skipped: usize,
+    pub coalesced: usize,
     pub failed: usize,
 }
 
@@ -171,6 +173,8 @@ pub(super) fn tally(
             Ok(TriggerEventOutcome::Dispatched(_)) => response.dispatched += 1,
             Ok(TriggerEventOutcome::Filtered { .. }) => response.filtered += 1,
             Ok(TriggerEventOutcome::Duplicate) => response.duplicate += 1,
+            Ok(TriggerEventOutcome::Skipped { .. }) => response.skipped += 1,
+            Ok(TriggerEventOutcome::Coalesced { .. }) => response.coalesced += 1,
             Err(_) => response.failed += 1,
         }
     }

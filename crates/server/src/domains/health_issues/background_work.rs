@@ -40,6 +40,10 @@ pub const ORG_UNATTENDED_BUDGET: &str = "org.unattended_budget";
 pub const SPEND_SPIKE: &str = "agent.unattended_spend_spike";
 /// A session's model calls send a large history with little of it cached.
 pub const CONTEXT_BLOAT: &str = "session.context_bloat";
+/// An event trigger hit its hourly ceiling (or was turned off far past it).
+pub const TRIGGER_RUNAWAY: &str = "trigger.runaway";
+/// An event trigger spent today's budget.
+pub const TRIGGER_BUDGET: &str = "trigger.budget_exhausted";
 
 /// Identical runs in a row after which each fire warns the agent.
 pub const RUNAWAY_WARN_RUNS: i32 = 24;
@@ -62,7 +66,13 @@ const SWEEP_INTERVAL: Duration = Duration::from_secs(15 * 60);
 pub fn owns(code: &str) -> bool {
     matches!(
         code,
-        SCHEDULE_RUNAWAY | SCHEDULE_BUDGET | ORG_UNATTENDED_BUDGET | SPEND_SPIKE | CONTEXT_BLOAT
+        SCHEDULE_RUNAWAY
+            | SCHEDULE_BUDGET
+            | ORG_UNATTENDED_BUDGET
+            | SPEND_SPIKE
+            | CONTEXT_BLOAT
+            | TRIGGER_RUNAWAY
+            | TRIGGER_BUDGET
     ) || super::behavior::owns(code)
         || super::classifiers::owns(code)
         || super::quality::owns(code)
@@ -231,6 +241,70 @@ pub async fn observe_org_unattended_spent(db: &StorageBackend, org_id: i64, limi
     };
     let recipients = db.org_owner_user_ids(org_id).await.unwrap_or_default();
     record(db, issue, recipients, None, false).await;
+}
+
+/// Open or update the runaway issue of an event trigger that hit its hourly
+/// ceiling (`paused` false) or was turned off far past it.
+pub async fn observe_trigger_runaway(
+    db: &StorageBackend,
+    trigger: &crate::storage::AgentTriggerRow,
+    agent: &crate::storage::AgentRow,
+    runs: i64,
+    events: i64,
+    paused: bool,
+) {
+    let evidence = serde_json::json!({
+        "trigger_id": trigger.id.to_string(),
+        "runs_last_hour": runs,
+        "events_last_hour": events,
+        "runs_per_hour": crate::domains::agent_triggers::limits::RUNS_PER_HOUR,
+        "paused": paused,
+    });
+    report_trigger(db, trigger, agent, TRIGGER_RUNAWAY, evidence, paused).await;
+}
+
+/// Open the issue of an event trigger whose daily budget is spent.
+pub async fn observe_trigger_budget_spent(
+    db: &StorageBackend,
+    trigger: &crate::storage::AgentTriggerRow,
+    agent: &crate::storage::AgentRow,
+    limit_usd: f64,
+) {
+    let evidence = serde_json::json!({
+        "trigger_id": trigger.id.to_string(),
+        "limit_usd": limit_usd,
+    });
+    report_trigger(db, trigger, agent, TRIGGER_BUDGET, evidence, false).await;
+}
+
+async fn report_trigger(
+    db: &StorageBackend,
+    trigger: &crate::storage::AgentTriggerRow,
+    agent: &crate::storage::AgentRow,
+    code: &str,
+    evidence: serde_json::Value,
+    resurface: bool,
+) {
+    let subject = trigger.id.to_string();
+    let issue = SubjectHealthIssue {
+        org_id: trigger.org_id,
+        code,
+        subject_id: &subject,
+        agent_id: Some(agent.id.uuid()),
+        session_id: None,
+        status: "open",
+        evidence,
+        checked_at: Utc::now(),
+    };
+    let recipients = agent_recipients(db, trigger.org_id, Some(agent.id.uuid())).await;
+    record(
+        db,
+        issue,
+        recipients,
+        Some((agent.public_id.clone(), agent.name.clone())),
+        resurface,
+    )
+    .await;
 }
 
 async fn watch(db: &StorageBackend, public_id: &str) -> Option<ScheduleWatchRow> {
@@ -410,6 +484,8 @@ fn copy_for(
             SCHEDULE_BUDGET => "Schedule budget handled",
             ORG_UNATTENDED_BUDGET => "Unattended spend back under today's limit",
             SPEND_SPIKE => "Unattended spend back to normal",
+            TRIGGER_RUNAWAY => "Trigger back under its hourly limit",
+            TRIGGER_BUDGET => "Trigger budget available again",
             _ => "Session context back to normal",
         };
         return (title.into(), "Nothing needs doing.".into());
@@ -457,6 +533,29 @@ fn copy_for(
                 money("limit_usd").unwrap_or_default()
             ),
         ),
+        TRIGGER_RUNAWAY if evidence["paused"].as_bool() == Some(true) => (
+            "Trigger turned off: too many events".into(),
+            format!(
+                "{agent}'s trigger received {} events in an hour, {} times its limit of {} runs, so it was turned off. Something upstream may be looping. Turn it back on from the agent's triggers once that is fixed.",
+                evidence["events_last_hour"].as_i64().unwrap_or_default(),
+                crate::domains::agent_triggers::limits::PAUSE_FACTOR,
+                evidence["runs_per_hour"].as_i64().unwrap_or_default(),
+            ),
+        ),
+        TRIGGER_RUNAWAY => (
+            "Trigger hit its hourly limit".into(),
+            format!(
+                "{agent}'s trigger started {} runs in the last hour, its limit, so further events are skipped until the hour rolls over. Check what keeps sending events.",
+                evidence["runs_last_hour"].as_i64().unwrap_or_default(),
+            ),
+        ),
+        TRIGGER_BUDGET => (
+            "Trigger spent today's budget".into(),
+            format!(
+                "{agent}'s trigger spent its {} budget for today, including the work its sessions handed off. Its events are skipped until tomorrow. Raise the trigger's budget in Budgets if it needs more.",
+                money("limit_usd").unwrap_or_default(),
+            ),
+        ),
         SPEND_SPIKE => (
             "Unattended spend jumped".into(),
             format!(
@@ -489,6 +588,7 @@ pub async fn recheck(db: &StorageBackend, row: &HealthIssueRow) -> anyhow::Resul
         ORG_UNATTENDED_BUDGET => sweep_org_budgets(db).await,
         SPEND_SPIKE => sweep_spend_spikes(db).await,
         CONTEXT_BLOAT => sweep_context_bloat(db).await,
+        TRIGGER_RUNAWAY | TRIGGER_BUDGET => recheck_trigger(db, row).await,
         code if super::behavior::owns(code) => super::behavior::sweep(db).await,
         code if super::quality::owns(code) => super::quality::sweep(db).await,
         code if super::model_health::owns(code) => {
@@ -544,6 +644,63 @@ async fn sweep_open_schedules(db: &StorageBackend) -> anyhow::Result<()> {
     for code in [SCHEDULE_RUNAWAY, SCHEDULE_BUDGET] {
         for row in db.open_subject_health_issues(code).await? {
             recheck_schedule(db, &row).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Resolve a trigger issue once the trigger is back within its limits: a
+/// runaway trigger that is on and under its hourly ceiling (a paused one stays
+/// open until a person turns it back on), a budget that has money again (a
+/// new day, or a person raised it). A deleted trigger resolves its issues.
+async fn recheck_trigger(db: &StorageBackend, row: &HealthIssueRow) -> anyhow::Result<()> {
+    use crate::domains::agent_triggers::limits::RUNS_PER_HOUR;
+    let Some(subject) = row.subject_id.as_deref() else {
+        return Ok(());
+    };
+    let Ok(trigger_id) = subject.parse::<everruns_contracts::typed_id::TriggerId>() else {
+        return resolve(db, row).await;
+    };
+    let trigger = db
+        .get_agent_trigger(row.org_id, trigger_id)
+        .await?
+        .filter(|trigger| trigger.status == "active");
+    let still = match trigger {
+        None => false,
+        Some(trigger) if row.code == TRIGGER_RUNAWAY => {
+            !trigger.enabled
+                || db
+                    .count_agent_trigger_deliveries_since(
+                        trigger.id,
+                        &["dispatched"],
+                        Utc::now() - chrono::Duration::hours(1),
+                    )
+                    .await?
+                    >= RUNS_PER_HOUR
+        }
+        Some(_) => db
+            .event_trigger_budgets(row.org_id, subject)
+            .await?
+            .iter()
+            // A daily budget whose day is over has rolled over in effect,
+            // even before the next debit resets it.
+            .any(|budget| {
+                budget.balance <= 0.0
+                    && budget
+                        .period_started_at
+                        .is_some_and(|start| Utc::now() - start < chrono::Duration::days(1))
+            }),
+    };
+    if !still {
+        resolve(db, row).await?;
+    }
+    Ok(())
+}
+
+async fn sweep_open_triggers(db: &StorageBackend) -> anyhow::Result<()> {
+    for code in [TRIGGER_RUNAWAY, TRIGGER_BUDGET] {
+        for row in db.open_subject_health_issues(code).await? {
+            recheck_trigger(db, &row).await?;
         }
     }
     Ok(())
@@ -707,6 +864,9 @@ pub async fn sweep(db: &StorageBackend) {
     }
     if let Err(error) = sweep_org_budgets(db).await {
         tracing::warn!(%error, "Unattended budget health sweep failed");
+    }
+    if let Err(error) = sweep_open_triggers(db).await {
+        tracing::warn!(%error, "Trigger limits health sweep failed");
     }
     if let Err(error) = sweep_spend_spikes(db).await {
         tracing::warn!(%error, "Unattended spend health sweep failed");

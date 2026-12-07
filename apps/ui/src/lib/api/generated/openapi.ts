@@ -37045,7 +37045,13 @@ export interface components {
      * @description What happened to one event delivered to a trigger.
      * @enum {string}
      */
-    TriggerDeliveryStatus: "dispatched" | "filtered" | "duplicate" | "failed";
+    TriggerDeliveryStatus:
+      | "dispatched"
+      | "filtered"
+      | "duplicate"
+      | "failed"
+      | "skipped"
+      | "coalesced";
     /**
      * @description Conditions an incoming event must satisfy before a trigger runs.
      *

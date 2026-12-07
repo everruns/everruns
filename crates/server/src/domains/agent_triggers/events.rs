@@ -11,6 +11,9 @@
 //! 2. **Deduplicate** on the source's event id. The delivery row claims the id
 //!    under a partial unique index, so a redelivered event is recorded as a
 //!    `duplicate` instead of a second run, even across concurrent requests.
+//!    Before that, outside events pass the trigger's limits (`limits`): a
+//!    subject that ran within the cooldown is `coalesced`, and an hourly
+//!    ceiling or a spent budget `skipped`.
 //! 3. **Route to a session**: shared, per invocation, or per subject
 //!    (`per_thread` keyed on the event's subject, e.g. one session per pull
 //!    request).
@@ -97,6 +100,14 @@ pub enum TriggerEventOutcome {
         reason: String,
     },
     Duplicate,
+    /// A ceiling or a budget held the event; nothing started.
+    Skipped {
+        reason: String,
+    },
+    /// The event's subject ran within the cooldown; nothing started.
+    Coalesced {
+        reason: String,
+    },
 }
 
 /// Run one event through filter, dedupe, session routing and dispatch.
@@ -164,6 +175,24 @@ pub async fn dispatch_trigger_event(
         }
         prune(db, trigger).await;
         return Ok(TriggerEventOutcome::Filtered { reason });
+    }
+
+    // Limits on outside events (`limits`): a held event is recorded with its
+    // reason and does not update a `changes_only` record, so the next event
+    // still reads as the change it is.
+    let held = match super::limits::check(db, trigger, route.agent, &event).await {
+        super::limits::Gate::Pass => None,
+        super::limits::Gate::Coalesce(reason) => Some((TriggerDeliveryStatus::Coalesced, reason)),
+        super::limits::Gate::Skip(reason) => Some((TriggerDeliveryStatus::Skipped, reason)),
+    };
+    if let Some((status, reason)) = held {
+        db.record_agent_trigger_delivery(new_row(status, Some(reason.clone())))
+            .await?;
+        prune(db, trigger).await;
+        return Ok(match status {
+            TriggerDeliveryStatus::Coalesced => TriggerEventOutcome::Coalesced { reason },
+            _ => TriggerEventOutcome::Skipped { reason },
+        });
     }
 
     let Some(delivery) = db

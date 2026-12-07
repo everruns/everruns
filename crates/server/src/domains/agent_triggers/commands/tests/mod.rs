@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 mod changes_only_tests;
 mod github_everruns_app_tests;
 mod history_tests;
+mod limits_tests;
 mod manual_fire_tests;
 mod schedule_config_tests;
 mod scheduled_invocation_tests;

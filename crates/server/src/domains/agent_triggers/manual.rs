@@ -174,6 +174,17 @@ impl From<TriggerEventOutcome> for ManualFireResult {
                 created_session: false,
                 reason: Some(reason),
             },
+            // A person's fire is never held by the event limits; these only
+            // come back from a real source's event.
+            TriggerEventOutcome::Skipped { reason } | TriggerEventOutcome::Coalesced { reason } => {
+                Self {
+                    input_message_id: None,
+                    status: ManualFireStatus::Filtered,
+                    session_id: None,
+                    created_session: false,
+                    reason: Some(reason),
+                }
+            }
             TriggerEventOutcome::Duplicate => Self {
                 input_message_id: None,
                 status: ManualFireStatus::Duplicate,

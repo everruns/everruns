@@ -1154,12 +1154,14 @@ pub async fn invoke_agent_trigger(
     .await?;
     match outcome {
         events::TriggerEventOutcome::Dispatched(result) => Ok(result),
-        // A schedule event has no filter and no event id, so neither can occur.
-        events::TriggerEventOutcome::Filtered { .. } | events::TriggerEventOutcome::Duplicate => {
-            Err(CommandError::internal(anyhow::anyhow!(
-                "schedule event was not dispatched"
-            )))
-        }
+        // A schedule event has no filter or event id, and the event limits
+        // apply only to outside sources, so none of these can occur.
+        events::TriggerEventOutcome::Filtered { .. }
+        | events::TriggerEventOutcome::Duplicate
+        | events::TriggerEventOutcome::Skipped { .. }
+        | events::TriggerEventOutcome::Coalesced { .. } => Err(CommandError::internal(
+            anyhow::anyhow!("schedule event was not dispatched"),
+        )),
     }
 }
 

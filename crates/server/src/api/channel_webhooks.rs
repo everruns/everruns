@@ -406,6 +406,18 @@ async fn invoke_trigger_webhook(
             created_session: false,
             delivery: "duplicate".to_string(),
         },
+        TriggerEventOutcome::Skipped { .. } => WebhookInvocationResponse {
+            accepted: true,
+            session_id: None,
+            created_session: false,
+            delivery: "skipped".to_string(),
+        },
+        TriggerEventOutcome::Coalesced { .. } => WebhookInvocationResponse {
+            accepted: true,
+            session_id: None,
+            created_session: false,
+            delivery: "coalesced".to_string(),
+        },
     };
     Ok((StatusCode::ACCEPTED, Json(response)))
 }
