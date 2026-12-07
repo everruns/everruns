@@ -7,9 +7,9 @@
 //! The rules follow Everruns' own volatile authority (`MemoryHosting`), with
 //! two differences that come from replication:
 //!
-//! - Time travels in the command (`now_ms`, chosen by the proposer), never
-//!   read while applying.
-//! - Lease expiry is judged against the proposer's clock in the command, so
+//! - Time travels in the command (`now_ms`, stamped by the accepting leader),
+//!   never read while applying.
+//! - Lease expiry is judged against the leader's clock in the command, so
 //!   every replica fences the same writes. As in Everruns' contract
 //!   (`hosting::conformance::lease_expiry`), an expired epoch can no longer
 //!   write even before anyone else claims the session.

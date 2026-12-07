@@ -1958,7 +1958,11 @@ elected and they fired 4.86 s late: a crash-driven leader change costs the
 election, which openraft 0.9 cannot shorten by transferring leadership;
 the gate holds for the steady case only, and the decision brief carries
 the trade (shorter election timeouts, or a planned transfer on a newer
-openraft). A detached call's turn resumes 5.2 s after its executor dies
+openraft). The shard leader's scheduler chooses the `FireSchedule` time when
+it discovers due work, before the proposals queue; that time remains the
+schedule's `last_triggered_at` so the gate measures scheduler discovery,
+while Raft commit may occur later. A detached call's turn resumes 5.2 s after
+its executor dies
 (2 s records in the test). A subagent placed on the other shard answers its
 parent in 2.1 s. On `/metrics`: `agentd_shard_schedules_fired_total` and
 `agentd_shard_schedule_fire_lag_seconds`. Still on the platform after 11.4: the

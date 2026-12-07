@@ -404,6 +404,8 @@ impl Command {
 
 #[path = "state_protocol.rs"]
 mod protocol_gate;
+#[path = "state_time.rs"]
+mod time;
 
 /// A command whose pieces are still arriving (see `Command::Part`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
