@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) lets an
+  authenticated install gateway run read-only shard inspection for
+  `agentd inspect --url`.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) serves the
   standalone session resources list from the shard's registered resources.
 

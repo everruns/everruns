@@ -374,6 +374,7 @@ async fn pushing(
 /// The push API, mounted on a gateway that runs an install.
 pub fn routes() -> Router<Arc<Gateway>> {
     Router::new()
+        .merge(crate::inspect::routes())
         .route("/v1/agents", get(list_agents))
         .route(
             "/v1/agents/{agent}",
