@@ -3,12 +3,12 @@
 shipping catches up when it is back (75k verifier point U11).
 
   prove_store_outage.py [--sessions 1000] [--outage 600]
+  AGENTD_STORE=s3://bucket/prefix prove_store_outage.py --s3-container shard-drill-s3
 
 1. One shard (3 nodes, 2 executors) runs `--sessions` `worker` sessions
    through a first turn, with the work tool's ledger.
-2. The object store becomes unreachable: its directory is set aside and a
-   plain file takes its place, so every put and get fails (a mode change
-   would not stop a root process). Each session then gets a second message;
+2. The object store becomes unreachable: the file-store directory is set
+   aside or the S3-compatible container is stopped. Each session gets a second message;
    a refused one (shedding while the log cannot ship) is retried until the
    store is back and the shard takes it.
 3. After `--outage` seconds the store comes back. Within
@@ -24,7 +24,7 @@ Pass: the check holds, shipping caught up in time, no session lost a
 message the shard acknowledged, and every accepted input ended in a
 completed turn after recovery (`accepted_not_completed` is 0). Writes .shard/store_outage.json.
 """
-import argparse, concurrent.futures, json, os, shutil, signal, subprocess, sys, time
+import argparse, atexit, concurrent.futures, json, os, shutil, signal, subprocess, sys, time
 import urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -40,7 +40,38 @@ p.add_argument("--outage", type=int, default=600, help="seconds the store is gon
 p.add_argument("--max-catch-up-s", type=float, default=120.0)
 p.add_argument("--max-rebuild-s", type=float, default=600.0)
 p.add_argument("--seed-per-shard", type=int, default=0, help="sessions each shard holds before the fault (the verifier: goal density)")
+p.add_argument("--s3-container", default="shard-drill-s3", help="S3-compatible Docker container to stop and restart")
 a = p.parse_args()
+store_url = os.environ.get("AGENTD_STORE", "file://" + os.path.join(fleet.STATE, "store"))
+store_scheme = store_url.split(":", 1)[0]
+if store_scheme not in ("file", "s3"):
+    p.error("AGENTD_STORE must use file:// or s3://")
+file_store = store_url.removeprefix("file://") if store_scheme == "file" else None
+store_offline = False
+
+
+def store_available(available):
+    global store_offline
+    if store_scheme == "s3":
+        subprocess.run(["docker", "start" if available else "stop", a.s3_container], check=True,
+                       capture_output=True, text=True)
+    elif available:
+        if os.path.isfile(file_store):
+            os.remove(file_store)
+        os.rename(file_store + ".away", file_store)
+    else:
+        os.rename(file_store, file_store + ".away")
+        store_offline = True
+        open(file_store, "w").close()
+    store_offline = not available
+
+
+def restore_store_on_exit():
+    if store_offline:
+        store_available(True)
+
+
+atexit.register(restore_store_on_exit)
 
 
 def get(url, timeout=10):
@@ -71,6 +102,7 @@ subprocess.run([sys.executable, os.path.join(ROOT, "scripts/agentd/fleet.py"), "
 time.sleep(0.5)
 shutil.rmtree(fleet.STATE, ignore_errors=True)
 os.makedirs(fleet.STATE)
+atexit.register(lambda: subprocess.run([sys.executable, os.path.join(ROOT, "scripts/agentd/fleet.py"), "down"]))
 ledger = os.path.join(fleet.STATE, "ledger.txt")
 os.environ.update({"AGENTD_LEDGER": ledger, "AGENTD_WORK_MS": "50"})
 os.environ.setdefault("AGENTD_MEMORY_BUDGET_MB", "512")
@@ -90,9 +122,7 @@ ids = [l for l in open(sf).read().splitlines() if l]
 print(json.dumps({"load": {k: load.get(k) for k in ("sessions", "turns_completed", "errors")}}), flush=True)
 
 # 2. The store goes away; second messages arrive while it is gone.
-store = os.path.join(fleet.STATE, "store")
-os.rename(store, store + ".away")
-open(store, "w").close()
+store_available(False)
 outage_at = time.time()
 print(f"t={round(outage_at - t0)}: store unreachable", flush=True)
 acked, refused, failed = {}, {"n": 0}, {}
@@ -129,8 +159,7 @@ while time.time() - outage_at < a.outage:
 acked_during_outage = len(acked)
 
 # 3. The store comes back; shipping must catch up.
-os.remove(store)
-os.rename(store + ".away", store)
+store_available(True)
 back_at = time.time()
 print(f"t={round(back_at - t0)}: store back, {acked_during_outage} second messages acknowledged while it was gone", flush=True)
 caught_up_s = None
@@ -142,7 +171,10 @@ def gap_covered():
     logs = os.path.join(fleet.STATE, "logs")
     gap = any("purged into a snapshot before it shipped" in open(os.path.join(logs, n), errors="replace").read()
               for n in os.listdir(logs))
-    snaps = os.path.join(store, "shards", "0", "snapshots")
+    if store_scheme == "s3":
+        # The final store-only restore checks the archived snapshot itself.
+        return True
+    snaps = os.path.join(file_store, "shards", "0", "snapshots")
     return not gap or (os.path.isdir(snaps) and any(f.endswith(".snap") for f in os.listdir(snaps)))
 
 
@@ -176,7 +208,7 @@ for n in (1, 2, 3):
         os.rename(data, data + ".lost")
 started = time.time()
 rebuilt = subprocess.run([fleet.binary(), "restore", "--topology", fleet.TOPO, "--shard", "0",
-                          "--store", "file://" + store]
+                          "--store", store_url]
                          + [f"--node={n}={os.path.join(fleet.STATE, 'data', f'c0n{n}')}" for n in (1, 2, 3)],
                          capture_output=True, text=True)
 rebuild_s = round(time.time() - started, 1)
@@ -193,6 +225,7 @@ chk = subprocess.run([DRIVE, "check", "--gateways", ",".join(gws), "--sessions-f
 after = json.loads(chk.stdout) if chk.stdout.strip() else {"ok": False, "err": chk.stderr[-2000:]}
 
 res = {
+    "store_scheme": store_scheme,
     "sessions_per_shard": seeded,
     "sessions": len(ids), "outage_s": a.outage,
     "load": {k: load.get(k) for k in ("turns_completed", "errors")},
@@ -209,7 +242,8 @@ res["accepted_not_completed"] = sum(
     1 for f in (after.get("failures") or [])
     if any("turn.completed" in p for p in f.get("problems", [])))
 res["ok"] = bool(after.get("ok")) and not failed and caught_up_s is not None \
-    and caught_up_s <= a.max_catch_up_s and load.get("errors") == 0
+    and caught_up_s <= a.max_catch_up_s and load.get("errors") == 0 \
+    and len(ids) == a.sessions and res["accepted_not_completed"] == 0
 res["errors"] = len(failed)
 json.dump(res, open(os.path.join(fleet.STATE, "store_outage.json"), "w"), indent=1)
 subprocess.run([sys.executable, os.path.join(ROOT, "scripts/agentd/fleet.py"), "down"])
