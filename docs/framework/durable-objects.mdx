@@ -53,11 +53,6 @@ which imports only `everruns`. Its Workers `/v1` adapter calls Engine for creati
 admission and queries, and uses bounded canonical pages for SSE replay. JavaScript
 handles transport, storage and alarms; Rust owns agent and tool policy.
 
-[serve on celld](/framework/serve-celld/) selects this hosting profile and exposes
-its same Engine for native activation. The celld isolate bootstrap imports the
-shared Wasm application. There is no application runtime factory or celld step
-machine to implement.
-
 ## Hosting boundaries
 
 Keep API, authority and executor credentials separate. Tenant scope comes from
@@ -78,6 +73,6 @@ channels or schedules. Unsupported requirements must be refused before admission
 The adapter's default secret backend refuses plaintext storage.
 
 See the [adapter setup and tests](https://github.com/everruns/everruns/tree/main/crates/durable-object)
-for workerd, Cloudflare and replicated celld qualification. A test qualifies its
-specific revision, placement and failure domain; local fleet results do not
+for workerd and Cloudflare qualification. A test qualifies its
+specific revision, placement and failure domain; local emulator results do not
 establish production bucket or network-partition guarantees.

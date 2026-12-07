@@ -184,14 +184,6 @@ runtime.
   isolation boundary, and stacking bashkit inside it would only remove real
   tools. The adapter's explicit workspace remains selected when the session
   journal uses SQLite; the journal's default workspace must not replace it.
-- **celld uses one DO authority per Framework session.** The native adapter selects
-  `ObjectHosting` beneath the ordinary serve Engine and authenticates `/execute`
-  separately from the user API. Container restart reconstructs retained behavior;
-  it does not restore canonical snapshots or replay HTTP requests. The isolate
-  example imports the same Framework Agent/Engine Wasm application as Cloudflare.
-  Container disk remains a separate workspace concern. Untrusted OS commands need
-  an explicit isolated sandbox adapter protecting Engine credentials and other
-  sessions; a directory or the executor container alone is insufficient.
 
 Explicit external hosting refuses channels, schedules and child-agent declarations
 before listening until their required independent host services are provided.

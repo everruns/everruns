@@ -27,7 +27,7 @@ sessions keep their existing behavior.
 | Custom providers | Implement the optional `batch::BatchDriver` SPI and expose it through `ChatDriver::batch_driver` |
 | Native applications with memory, files, SQLite or another application database | Supported direct API; application owns ticket persistence and scheduling |
 | Engine memory/SQLite hosting, `serve`, Platform workers and eval service | No batch scheduling or ticket persistence integration; an embedding native application can separately use the direct API |
-| Wasm, Cloudflare Durable Objects and celld | No built-in batch driver in this version |
+| Wasm and Cloudflare Durable Objects | No built-in batch driver in this version |
 
 The batch API is currently on `main` and is not included in the published
 `0.49.0` crate. Until a crate release includes it, use `main` with
