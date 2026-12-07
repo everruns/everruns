@@ -268,6 +268,12 @@ impl ChannelSessionPort for ServerChannelPort {
         } else {
             None
         };
+        // A session schedule's fire keeps the id its budget and invocation
+        // records name (`slack::session_schedules`).
+        let scheduled_message_id =
+            crate::channels::slack::session_schedules::take_scheduled_message_id(
+                &mut message.metadata,
+            );
         if let Some(intake) = client_message_id {
             let email: crate::channels::email::EmailChannelConfig =
                 serde_json::from_value(scope(channel)?.channel.channel_config.clone())
@@ -306,6 +312,7 @@ impl ChannelSessionPort for ServerChannelPort {
                 self.track_speaker(session, &thread, &actor).await;
             }
         }
+        let client_message_id = client_message_id.or(scheduled_message_id);
         if let Some(dp) = super::data_plane::find(&self.messages, context.org_id, session).await? {
             return dp.send(&message, client_message_id).await;
         }

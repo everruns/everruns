@@ -1408,7 +1408,7 @@ impl ServerAppBuilder {
 
         // Channel deliveries a restart cut off resume here. Slack's host
         // resolves every channel type, so one loop covers them all.
-        if let Some(channels) = channel_recovery {
+        if let Some(channels) = channel_recovery.clone() {
             supervisor.track(
                 "email_intake",
                 crate::channels::email::worker::Worker {
@@ -1472,6 +1472,7 @@ impl ServerAppBuilder {
                 driver_registry: driver_registry.clone(),
                 session_sandbox_service: session_sandbox_service.clone(),
                 egress: host_composition.egress_service(),
+                channels: channel_recovery.clone(),
             },
             cluster_jobs_store,
         )
