@@ -9,6 +9,7 @@ is the original node's WAL before the store-only restore;
 simulated model and no external credentials.
 
 The compatibility tests open these bytes on every agentd PR. The capture is
-from the pre-ratchet baseline, rather than the published release artifact;
-mixed-binary CI must still exercise the published previous release. Replace
+from the pre-ratchet baseline, rather than a published release artifact:
+v0.53.1 has no agentd binary. The mixed-binary CI workflow builds the same
+fixed pre-ratchet commit and runs it beside the current test node. Replace
 this fixture when support for protocol 1 ends.

@@ -1285,11 +1285,38 @@ async fn finalize_protocol(
     Path(shard): Path<ShardId>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(
-        gateway
-            .call(shard, "/shard/protocol/finalize", Some(&body))
-            .await?,
-    ))
+    // The generic gateway call retries every non-2xx response for 45s. A
+    // leader's refusal (an old member cannot decode the target version) is
+    // final and should reach the operator immediately. During a mixed roll,
+    // an old member has no finalize route, so try the other members.
+    let mut last = "no upgraded shard leader answered".to_string();
+    for addr in gateway.nodes(shard)? {
+        let response = gateway
+            .http
+            .post(format!("http://{addr}/shard/protocol/finalize"))
+            .json(&body)
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await;
+        match response {
+            Ok(response) if response.status().is_success() => {
+                return response.json().await.map(Json).map_err(unavailable);
+            }
+            Ok(response)
+                if response.status() == StatusCode::MISDIRECTED_REQUEST
+                    || response.status() == StatusCode::NOT_FOUND =>
+            {
+                last = format!("{addr}: {}", response.status());
+            }
+            Ok(response) if response.status().is_client_error() => {
+                let status = response.status();
+                return Err((status, response.text().await.unwrap_or_default()));
+            }
+            Ok(response) => last = format!("{addr}: {}", response.status()),
+            Err(error) => last = format!("{addr}: {error}"),
+        }
+    }
+    Err(unavailable(last))
 }
 
 /// `POST /v1/shards/{shard}/drain`: stop placing new sessions in `shard` and

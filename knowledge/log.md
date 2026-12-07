@@ -44,6 +44,10 @@
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) adds a
   pre-ratchet WAL and snapshot compatibility fixture and a live ratchet test.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) runs a
+  mixed-binary rolling-upgrade proof on each agentd PR and checks that an old
+  follower blocks finalization until upgraded.
+
 ## 2026-12-06
 
 - [Threat model](security/threat-model.md) TM-TENANT-027: sessions bound
