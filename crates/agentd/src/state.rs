@@ -887,12 +887,7 @@ impl ShardState {
                     value: value.unwrap_or_default(),
                 }
             }
-            Command::Tenant { session } => match self.sessions.get(&session) {
-                Some(state) => Response::Value {
-                    value: serde_json::json!(state.tenant),
-                },
-                None => self.missing(session),
-            },
+            Command::Tenant { session } => self.tenant_response(session),
             Command::Redefine {
                 session,
                 definition,
@@ -1124,14 +1119,7 @@ impl ShardState {
                 changes.push(Change::Session(session));
                 state.sqldb_commit(fence, op, change, now_ms)
             }
-            Command::Locate { session } => {
-                if let Some(to) = self.sealed.get(&slot_of(session)) {
-                    return Response::Moved { shard: *to };
-                }
-                Response::Placement {
-                    current: self.directory.get(&session).copied(),
-                }
-            }
+            Command::Locate { session } => self.locate_response(session),
             Command::Place {
                 session,
                 shard,
@@ -1464,6 +1452,9 @@ impl ShardState {
         }
     }
 }
+
+#[path = "state_lookup.rs"]
+mod lookup;
 
 #[path = "state_session.rs"]
 mod session;

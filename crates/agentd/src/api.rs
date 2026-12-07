@@ -24,11 +24,14 @@ use crate::state::{Change, Command, Placement, Response, SessionState, ShardId};
 use crate::types::NodeId;
 
 mod protocol;
+#[path = "api/query.rs"]
+mod query;
 
 pub fn router(node: Arc<Node>) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/shard/propose", post(propose))
+        .route("/shard/query", post(query::query))
         .route("/shard/activate/{session}", post(activate))
         .route("/shard/stats", get(stats))
         .route("/shard/usage", get(usage))

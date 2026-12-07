@@ -21,6 +21,11 @@
   ten-minute S3-compatible store-outage proof, with a shorter PR run, and
   saves catch-up and store-only rebuild results.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) serves tenant
+  authorization and placement queries through a Raft read index, with a
+  proposal fallback during mixed-version rollout; [threat model](security/threat-model.md)
+  TM-TENANT-023 records the linearizable authorization boundary.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) moves WAL disk
   mutations off Raft's async threads while preserving their order after a
   cancelled waiter; the [storage proofs](execution/data-plane-v2/testing.md)
