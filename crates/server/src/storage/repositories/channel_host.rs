@@ -308,6 +308,21 @@ impl Database {
         Ok(())
     }
 
+    /// Every channel conversation `session_id` is bound to, as
+    /// `(channel id, binding key)`, oldest first.
+    pub async fn channel_bindings_for_session(
+        &self,
+        session_id: Uuid,
+    ) -> Result<Vec<(Uuid, String)>> {
+        Ok(sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT channel_id, binding_key FROM channel_bindings \
+             WHERE session_id = $1 ORDER BY created_at, binding_key",
+        )
+        .bind(session_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// The ingress row of a channel by its internal id, for the channel host's
     /// resolver.
     pub async fn get_ingress_channel_by_id(

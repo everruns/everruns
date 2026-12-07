@@ -407,6 +407,8 @@ pub(super) struct MaintenanceDeps {
         Option<Arc<crate::domains::session_sandbox::SessionSandboxService>>,
     /// Host egress boundary that monitor probes send through.
     pub egress: Arc<dyn everruns_core::EgressService>,
+    /// The channel host, for schedule fires in channel sessions.
+    pub channels: Option<Arc<crate::channels::host::ServerChannels>>,
 }
 
 /// Tool result timeouts, the session schedule poller, cluster-once jobs, and
@@ -439,6 +441,12 @@ pub(super) async fn start_maintenance(
             deps.background_event_service,
             deps.background_runner,
             Some(probes),
+            deps.channels.clone().map(|channels| {
+                crate::background::session_scheduler::SchedulerChannels {
+                    channels,
+                    encryption: deps.encryption.clone(),
+                }
+            }),
             crate::background::session_scheduler::poll_interval_from_env(),
         ),
     );

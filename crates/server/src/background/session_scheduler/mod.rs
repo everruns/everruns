@@ -63,6 +63,12 @@ pub fn poll_interval_from_env() -> Duration {
     Duration::from_secs(secs)
 }
 
+/// The channel host a schedule fire in a channel session goes through.
+pub struct SchedulerChannels {
+    pub channels: Arc<crate::channels::host::ServerChannels>,
+    pub encryption: Option<Arc<crate::storage::EncryptionService>>,
+}
+
 /// Spawn the session schedule poller as a background task.
 ///
 /// Polls every `poll_interval` for due schedules, injects messages, and
@@ -77,6 +83,7 @@ pub fn spawn_session_scheduler(
     event_service: Arc<EventService>,
     runner: Arc<dyn TurnBackend>,
     probes: Option<Arc<ProbeHost>>,
+    channels: Option<SchedulerChannels>,
     poll_interval: Duration,
 ) -> JoinHandle<()> {
     // One identity per process, stamped on every schedule this instance claims.
@@ -108,6 +115,7 @@ pub fn spawn_session_scheduler(
                 &event_service,
                 &runner,
                 probes.as_deref(),
+                channels.as_ref(),
             )
             .await
             {
@@ -136,6 +144,7 @@ async fn poll_and_trigger(
     event_service: &Arc<EventService>,
     runner: &Arc<dyn TurnBackend>,
     probes: Option<&ProbeHost>,
+    channels: Option<&SchedulerChannels>,
 ) -> anyhow::Result<()> {
     // Build the task registry once per poll iteration; reused for all fired schedules.
     // EventService implements EventEmitter so task snapshot events piggyback on the
@@ -336,6 +345,40 @@ async fn poll_and_trigger(
             everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY.to_string(),
             fired.fire_origin().to_value(),
         );
+
+        // A session bound to a Slack conversation fires through the channel
+        // host, so the turn's replies are posted there on either plane
+        // (`channels::slack::session_schedules`).
+        if let Some(channels) = channels {
+            match crate::channels::slack::session_schedules::fire(
+                db,
+                &channels.channels,
+                channels.encryption.as_ref(),
+                org_id,
+                session_id,
+                message_id_typed,
+                &description,
+                &metadata,
+            )
+            .await
+            {
+                Ok(true) => {
+                    tracing::info!(
+                        schedule_id = %schedule_id,
+                        session_id = %session_id,
+                        "Schedule fire sent through the session's Slack conversation"
+                    );
+                    continue;
+                }
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    schedule_id = %schedule_id,
+                    session_id = %session_id,
+                    error = %format!("{error:#}"),
+                    "Schedule fire could not go through Slack; firing without it"
+                ),
+            }
+        }
 
         // A session its org's data plane runs takes the fire there, never
         // on the platform's workers (`data_plane::sessions::scheduled_fire`).
