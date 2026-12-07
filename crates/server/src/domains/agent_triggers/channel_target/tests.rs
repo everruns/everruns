@@ -96,7 +96,7 @@ async fn only_the_agents_own_channel_in_a_conversation_it_binds_can_be_targeted(
         .unwrap_err();
     assert_eq!(error.status().as_u16(), 404);
 
-    // Only schedules run in a conversation.
+    // Only schedules and GitHub triggers run in a conversation.
     let error = create(
         &slack,
         json!({
@@ -297,4 +297,93 @@ async fn a_channel_that_cannot_post_fails_the_run_without_a_session_of_its_own()
     .await
     .unwrap_err();
     assert_eq!(error.status().as_u16(), 500);
+}
+
+/// A GitHub trigger bound to the same conversation as a schedule: both land
+/// in the one session the conversation binds, the agent's inbox.
+#[tokio::test]
+async fn a_github_event_and_a_schedule_share_the_conversations_session() {
+    use crate::domains::agent_triggers::events::ChannelHost;
+    use crate::domains::agent_triggers::github::{
+        GitHubDelivery, GitHubTarget, dispatch_to_trigger,
+    };
+    use crate::domains::agent_triggers::record::GitHubTriggerConfig;
+
+    let slack = Slack::new(slack_config(SessionBinding::Requester)).await;
+    let schedule = targeted_trigger(&slack, "slack:user:U1").await;
+    let first = fire(&slack, schedule).await.unwrap();
+
+    let agent = agent(&slack).await;
+    let config = GitHubTriggerConfig {
+        events: vec!["check_suite.completed".into()],
+        repositories: vec![],
+        session_mode: SessionBinding::Thread,
+        message: "CI on {{github.ci.branch}} is {{github.ci.outcome}}".into(),
+        filter: None,
+        target: Some(ScheduleTriggerTarget {
+            channel_id: slack.channel.public_id,
+            binding_key: "slack:user:U1".into(),
+        }),
+    };
+    let id = TriggerId::new();
+    let row = slack
+        .db
+        .create_agent_trigger(CreateAgentTriggerRow {
+            org_id: DEFAULT_ORG_ID,
+            id,
+            agent_id: agent.id,
+            trigger_type: "github".into(),
+            ingress_id: None,
+            config: serde_json::to_value(&config).unwrap(),
+            config_encrypted: None,
+            enabled: true,
+            durable_schedule_id: None,
+            execution_harness_id: None,
+            execution_owner_principal_id: None,
+            execution_resolved_owner_user_id: None,
+            execution_virtual_user_id: None,
+        })
+        .await
+        .unwrap();
+    let delivery = GitHubDelivery {
+        event: "check_suite".into(),
+        delivery_id: "d1".into(),
+        payload: json!({
+            "action": "completed",
+            "check_suite": {"head_branch": "dependabot/x", "conclusion": "failure"},
+            "repository": {"full_name": "acme/api"},
+            "sender": {"login": "dependabot[bot]"},
+        }),
+    };
+    let outcome = dispatch_to_trigger(
+        &slack.db,
+        &slack.state.session_service,
+        &slack.state.message_service,
+        GitHubTarget {
+            row: &row,
+            agent: &agent,
+            config: &config,
+        },
+        ChannelHost {
+            channels: slack.state.channels.as_deref(),
+            encryption: None,
+        },
+        &delivery,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let crate::domains::agent_triggers::events::TriggerEventOutcome::Dispatched(result) = outcome
+    else {
+        panic!("the event must dispatch, got {outcome:?}");
+    };
+    assert_eq!(result.session_id, first.session_id);
+    assert!(!result.created_session);
+    assert_eq!(slack.bindings().await, 1);
+    let input = latest_input(&slack, first.session_id).await;
+    assert_eq!(
+        input.data["message"]["metadata"]["agent_trigger_id"],
+        id.to_string()
+    );
 }

@@ -162,6 +162,19 @@ Agent. Set `target_channel_id` and `target_binding_key` on create or update:
 - `session_mode` does not apply, and the trigger cannot also run a saved
   script. Update with `"target_channel_id": ""` to remove the target.
 
+A GitHub trigger can run in a conversation the same way. Point it, the Agent's
+schedules and the channel itself at one conversation and the Agent has a single
+session for everything, an inbox: an event that arrives while the Agent is busy
+is its next message there, not a parallel session that cannot see the first. A
+coordinator that hands work to other agents should run this way, so two events
+about the same problem never start two pieces of work.
+
+```bash
+everruns agents triggers update --agent-id agent_01h9 --trigger-id trg_01h9 \
+  --target-channel-id appchan_01h9 --target-binding-key slack:channel:C0123456789 \
+  --reason 'CI failures go to the #ops conversation'
+```
+
 ## Migrated App Schedules
 
 The retired App model allowed `schedule` channels. Everruns migrated Agent-bound schedules to Agent triggers and preserved their cron expression, timezone, session mode, message, execution identity, and history.

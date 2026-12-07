@@ -16009,14 +16009,14 @@ export interface components {
        */
       subject_template?: string | null;
       /**
-       * @description Schedule only: the conversation on `target_channel_id`, keyed the way
+       * @description Schedule and GitHub only: the conversation on `target_channel_id`, keyed the way
        *     the channel binds sessions: `slack:user:{user_id}` (a direct message)
        *     or `slack:channel:{channel_id}` (top-level posts).
        * @example slack:user:U0123ABCD
        */
       target_binding_key?: string | null;
       /**
-       * @description Schedule only: the agent's channel whose conversation each run speaks
+       * @description Schedule and GitHub only: the agent's channel whose conversation each run speaks
        *     in, instead of a session of the trigger's own. Needs
        *     `target_binding_key`.
        * @example appchan_01933b5a000070008000000000000001
@@ -32481,8 +32481,10 @@ export interface components {
       timezone?: string;
     };
     /**
-     * @description A conversation a schedule trigger runs in: the session a message from that
-     *     conversation would land in, created and bound on the first run.
+     * @description A conversation a schedule or GitHub trigger runs in: the session a message
+     *     from that conversation would land in, created and bound on the first run.
+     *     Pointing several triggers and the channel itself at one conversation gives
+     *     the agent one session for everything: its inbox.
      *
      *     Slack only. `binding_key` names the conversation the way the channel binds
      *     it: `slack:user:{user_id}` (a direct message with that person) on a

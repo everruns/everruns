@@ -91,6 +91,35 @@ pub struct ChannelRun<'a> {
     pub encryption: Option<&'a Arc<crate::storage::EncryptionService>>,
 }
 
+/// The channel host an event source runs on, for triggers that speak in one
+/// of the agent's channel conversations. Sources without one (tests, older
+/// call sites) pass [`ChannelHost::NONE`]; a targeted trigger then fails its
+/// run with a clear error instead of silently starting a session of its own.
+#[derive(Clone, Copy, Default)]
+pub struct ChannelHost<'a> {
+    pub channels: Option<&'a crate::channels::host::ServerChannels>,
+    pub encryption: Option<&'a Arc<crate::storage::EncryptionService>>,
+}
+
+impl<'a> ChannelHost<'a> {
+    pub const NONE: ChannelHost<'static> = ChannelHost {
+        channels: None,
+        encryption: None,
+    };
+
+    /// The channel run for a trigger's `target`, if it has one.
+    pub fn run_in(
+        self,
+        target: Option<&'a super::record::ScheduleTriggerTarget>,
+    ) -> Option<ChannelRun<'a>> {
+        target.map(|target| ChannelRun {
+            target,
+            channels: self.channels,
+            encryption: self.encryption,
+        })
+    }
+}
+
 /// Result of handing one event to one trigger.
 #[derive(Debug, Clone)]
 pub enum TriggerEventOutcome {

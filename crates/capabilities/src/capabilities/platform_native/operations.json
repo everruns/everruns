@@ -3844,7 +3844,7 @@
               ]
             },
             "target_binding_key": {
-              "description": "Schedule only: the conversation on `target_channel_id`, keyed the way\nthe channel binds sessions: `slack:user:{user_id}` (a direct message)\nor `slack:channel:{channel_id}` (top-level posts).",
+              "description": "Schedule and GitHub only: the conversation on `target_channel_id`, keyed the way\nthe channel binds sessions: `slack:user:{user_id}` (a direct message)\nor `slack:channel:{channel_id}` (top-level posts).",
               "example": "slack:user:U0123ABCD",
               "type": [
                 "string",
@@ -3852,7 +3852,7 @@
               ]
             },
             "target_channel_id": {
-              "description": "Schedule only: the agent's channel whose conversation each run speaks\nin, instead of a session of the trigger's own. Needs\n`target_binding_key`.",
+              "description": "Schedule and GitHub only: the agent's channel whose conversation each run speaks\nin, instead of a session of the trigger's own. Needs\n`target_binding_key`.",
               "example": "appchan_01933b5a000070008000000000000001",
               "type": [
                 "string",
