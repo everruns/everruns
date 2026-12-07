@@ -111,7 +111,9 @@ async fn pull(
         return Ok(Json(PullReply::default()));
     }
     let pull = Pull {
-        ticket: node.dispatch.register(body.executor, body.credits),
+        ticket: node
+            .dispatch
+            .register(body.executor, body.credits, body.quarantine),
         node: node.clone(),
     };
     let ticket = &pull.ticket;

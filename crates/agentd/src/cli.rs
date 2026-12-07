@@ -142,6 +142,10 @@ enum Mode {
         /// Named MCP service root: `--service catalog=https://example.com`.
         #[arg(long = "service", value_name = "NAME=URL")]
         services: Vec<String>,
+        /// Take only quarantined turns, ones whose holders kept dying; run
+        /// it with `--slots 1`.
+        #[arg(long, env = "AGENTD_EXECUTOR_QUARANTINE")]
+        quarantine: bool,
     },
     /// Run the edge router: one public URL for the control plane and the
     /// data plane (`edge.rs`).
@@ -621,6 +625,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             listen,
             memory_limit_mb,
             services,
+            quarantine,
         } => {
             let id = match id {
                 Some(id) => id,
@@ -640,6 +645,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                     .filter(|url| !url.is_empty()),
                 services: parse_services(&services)?,
                 link_token: crate::node_control::link_token(),
+                quarantine,
             };
             serve_executor(cfg, host, listen).await
         }
