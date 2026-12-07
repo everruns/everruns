@@ -52,6 +52,13 @@ use crate::remote::{ExecutorId, Remote};
 use crate::state::{Placement, ShardId};
 use crate::store::Store;
 
+/// How often a quarantine executor tells each shard it is there while its
+/// one slot pulls elsewhere: well inside `dispatch::QUARANTINE_PRESENT`.
+const QUARANTINE_ANNOUNCE: Duration = Duration::from_secs(10);
+/// How long a quarantine executor's empty puller waits before taking its
+/// slot again, so the other shards' pullers get it in turn.
+const QUARANTINE_ROTATE: Duration = Duration::from_millis(100);
+
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
     pub id: ExecutorId,
@@ -645,6 +652,7 @@ impl Executor {
     }
 
     async fn puller(self: Arc<Self>, shard: ShardId) {
+        let mut announced: Option<std::time::Instant> = None;
         loop {
             if self.draining.load(Ordering::SeqCst) {
                 return;
@@ -656,6 +664,18 @@ impl Executor {
             }
             let credits = self.take_credits();
             if credits == 0 {
+                // A quarantine executor's one slot pulls from one shard at a
+                // time; the others still have to know it is there, or they
+                // give their quarantined turns to ordinary executors.
+                if self.cfg.quarantine
+                    && announced.is_none_or(|at| at.elapsed() >= QUARANTINE_ANNOUNCE)
+                {
+                    announced = Some(std::time::Instant::now());
+                    if let Err(error) = self.remote.pull(shard, 0, Duration::ZERO).await {
+                        tracing::debug!(shard, %error, "quarantine announce failed");
+                    }
+                    continue;
+                }
                 let _ =
                     tokio::time::timeout(Duration::from_millis(500), self.freed.notified()).await;
                 continue;
@@ -673,6 +693,11 @@ impl Executor {
                         self.clone().run(shard, session);
                     }
                     self.give_back(credits - used);
+                    if self.cfg.quarantine && used == 0 {
+                        // Let another shard's puller take the one slot, so it
+                        // reaches the shard where a quarantined turn waits.
+                        tokio::time::sleep(QUARANTINE_ROTATE).await;
+                    }
                 }
                 Err(error) => {
                     self.give_back(credits);

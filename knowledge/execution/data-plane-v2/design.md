@@ -324,7 +324,10 @@ executor has a credit, and otherwise to any. **Quarantine**: a turn whose
 holders died twice without progress gets its last claim before the poison
 guard seals it on a quarantine executor (`--quarantine`, one slot), where it
 can take down nothing but itself; ordinary turns never go there, and a
-fleet without one runs such a turn as before (`dispatch.rs`). What one
+fleet without one runs such a turn as before (`dispatch.rs`). Its one slot
+pulls from one shard at a time, so it announces itself to every shard (a
+pull of zero credits) and rotates the slot; without that only one shard
+knew it existed. What one
 turn will need can't be known up front, so containment, not estimation,
 limits the blast radius (prod 2026-12-07: one Developer turn killed two
 1 GiB executors 19 times, each kill ending about 60 other turns). What

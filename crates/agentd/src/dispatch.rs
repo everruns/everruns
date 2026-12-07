@@ -22,7 +22,11 @@
 //!   without progress goes only to a quarantine executor (`--quarantine`,
 //!   one slot), and waits for one while any is in the fleet. Ordinary
 //!   turns never go there. With no quarantine executor seen for
-//!   [`QUARANTINE_PRESENT`], it runs as before.
+//!   [`QUARANTINE_PRESENT`], it runs as before. Its one slot pulls from
+//!   one shard at a time, so it also announces itself to every shard with
+//!   no credit (a pull of zero) and rotates the slot between shards:
+//!   otherwise the shard holding the turn never sees it, and gives the
+//!   turn to an ordinary executor.
 //!
 //! Decision (prod 2026-12-07): one Developer turn killed whichever
 //! executor ran it, and each kill ended every other turn on it, about 60
@@ -90,7 +94,7 @@ impl Dispatch {
     /// gone and returns what it was offered, if anything).
     pub fn register(&self, executor: ExecutorId, credits: usize, quarantine: bool) -> Ticket {
         if quarantine {
-            *self.quarantine_seen.lock() = Some(Instant::now());
+            self.quarantine_seen();
         }
         let token = self
             .next_token
@@ -167,6 +171,12 @@ impl Dispatch {
         } else {
             quarantined.remove(&session);
         }
+    }
+
+    /// A quarantine executor pulled here, or announced itself with no
+    /// credit to offer (its one slot was pulling from another shard).
+    pub fn quarantine_seen(&self) {
+        *self.quarantine_seen.lock() = Some(Instant::now());
     }
 
     /// Whether a quarantine executor pulled within [`QUARANTINE_PRESENT`].
@@ -442,6 +452,23 @@ mod tests {
         let t = SessionId::new();
         dispatch.mark(t, QUARANTINE_AFTER);
         assert_eq!(dispatch.offer(t), Some(1));
+    }
+
+    /// The quarantine executor's one slot is pulling from another shard:
+    /// its announcement (a pull of zero) still keeps the turn waiting here
+    /// for it instead of going to an ordinary executor.
+    #[test]
+    fn an_announced_quarantine_executor_holds_its_turns_while_its_slot_is_elsewhere() {
+        let dispatch = Dispatch::default();
+        let _ordinary = dispatch.register(1, 2, false);
+        dispatch.quarantine_seen();
+        let s = SessionId::new();
+        dispatch.mark(s, QUARANTINE_AFTER);
+        assert_eq!(dispatch.offer(s), None);
+        dispatch.queue(s);
+        let _quarantine = dispatch.register(9, 1, true);
+        assert_eq!(dispatch.waiting_for_credits(), vec![s]);
+        assert_eq!(dispatch.offer(s), Some(9));
     }
 
     #[test]
