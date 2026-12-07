@@ -10,6 +10,10 @@
   session ids and events, streams tar/zstd through temporary files, and
   uploads the archive in multipart chunks instead of retaining it in RAM.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) makes a person's
+  MCP grants activation-owned, with only weak references in the session
+  lookup, so a high session count cannot erase another active turn's grant.
+
 - [Data plane v2 CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md)
   resolves feed batch org membership in one query while keeping shard health
   reports best-effort.

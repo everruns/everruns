@@ -41,11 +41,12 @@
 //! - A lookup that fails leaves the turn without the person's servers, as
 //!   on v1 (they add to a turn and never break it), and is not asked again
 //!   in that turn.
-//! - Each session's latest turn is kept; past [`MAX_SESSIONS`] the record
-//!   is cleared and refilled as turns come.
+//! - A turn's grants live only as long as its activation. The global
+//!   directory holds weak references, so another session starting cannot
+//!   erase an active turn's credentials.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Weak};
 
 use async_trait::async_trait;
 use everruns_capabilities::capabilities::{
@@ -79,9 +80,6 @@ async fn answer(server: &ControllerServer, tool: &str, arguments: Value) -> Resu
 /// The control plane's server for the person's MCP servers.
 pub(crate) use everruns_contracts::runtime::capabilities::injected::PERSON_MCP as SERVER;
 
-/// How many sessions' turns are kept before the record is cleared.
-pub const MAX_SESSIONS: usize = 4096;
-
 /// One session's latest turn: its servers, and the grants of those that
 /// sign in as the person (server name to its address and grant).
 struct Turn {
@@ -90,7 +88,27 @@ struct Turn {
     grants: BTreeMap<String, (String, PerTurnGrant)>,
 }
 
-static TURNS: LazyLock<Mutex<HashMap<SessionId, Turn>>> = LazyLock::new(Mutex::default);
+type TurnState = Mutex<Option<Turn>>;
+
+/// Lookup only: the activation owns its turn and its credential material.
+static ACTIVE_TURNS: LazyLock<Mutex<HashMap<SessionId, Weak<TurnState>>>> =
+    LazyLock::new(Mutex::default);
+
+fn register(session: SessionId, turn: &Arc<TurnState>) {
+    let mut active = ACTIVE_TURNS.lock();
+    active.insert(session, Arc::downgrade(turn));
+}
+
+fn unregister(session: SessionId, turn: &Arc<TurnState>) {
+    let weak = Arc::downgrade(turn);
+    let mut active = ACTIVE_TURNS.lock();
+    if active
+        .get(&session)
+        .is_some_and(|current| current.ptr_eq(&weak))
+    {
+        active.remove(&session);
+    }
+}
 
 /// Whether an agent with `capabilities` has `user_mcp`, and if so whether
 /// its turns use the person's servers (`use`, default on).
@@ -103,11 +121,12 @@ pub fn user_mcp(capabilities: &[everruns_contracts::CapabilityRef]) -> Option<bo
 
 /// The person's grant for `server` at `url` in `session`'s latest turn.
 pub(crate) fn grant(session: Uuid, server: &str, url: Option<&str>) -> Option<PerTurnGrant> {
-    let turns = TURNS.lock();
-    let (address, grant) = turns
+    let turn = ACTIVE_TURNS
+        .lock()
         .get(&SessionId::from_uuid(session))?
-        .grants
-        .get(server)?;
+        .upgrade()?;
+    let turn = turn.lock();
+    let (address, grant) = turn.as_ref()?.grants.get(server)?;
     (Some(address.as_str()) == url).then(|| grant.clone())
 }
 
@@ -123,16 +142,22 @@ pub(crate) fn attach(
     definition: &Value,
 ) -> HostBackends {
     let Some(via) = server else {
+        // A replacement activation with no controller server must not see
+        // the previous activation's grant through the session lookup.
+        ACTIVE_TURNS.lock().remove(&session);
         return backends;
     };
     let uses = crate::host::package(definition)
         .ok()
         .and_then(|package| user_mcp(&package.manifest().capabilities));
+    let turn = Arc::new(Mutex::new(None));
+    register(session, &turn);
     backends.extensions.hooks.turn_mcp_servers = Some(Arc::new(PersonServers {
         via: via.clone(),
         port,
         session,
         person: uses == Some(true),
+        turn,
     }));
     let Some(_) = uses else {
         return backends;
@@ -183,6 +208,13 @@ struct PersonServers {
     port: Port,
     session: SessionId,
     person: bool,
+    turn: Arc<TurnState>,
+}
+
+impl Drop for PersonServers {
+    fn drop(&mut self) {
+        unregister(self.session, &self.turn);
+    }
 }
 
 /// What a turn asks the control plane for.
@@ -246,15 +278,18 @@ impl TurnMcpServers for PersonServers {
             return ScopedMcpServers::new();
         };
         if !ask.person && !ask.records {
-            TURNS.lock().remove(&self.session);
+            *self.turn.lock() = None;
             return ScopedMcpServers::new();
         }
         let message = ask.message;
-        if let Some(turn) = TURNS.lock().get(&self.session)
+        if let Some(turn) = self.turn.lock().as_ref()
             && turn.message == message
         {
             return turn.servers.clone();
         }
+        // A new turn must not borrow the previous turn's grant while its
+        // own server discovery is in flight.
+        *self.turn.lock() = None;
         let mut servers = self.ask(&ask).await;
         let taken = crate::mcp::take_bindings(&mut servers);
         let grants = taken
@@ -265,18 +300,11 @@ impl TurnMcpServers for PersonServers {
                 Some((name, (url, grant)))
             })
             .collect();
-        let mut turns = TURNS.lock();
-        if turns.len() >= MAX_SESSIONS && !turns.contains_key(&self.session) {
-            turns.clear();
-        }
-        turns.insert(
-            self.session,
-            Turn {
-                message,
-                servers: servers.clone(),
-                grants,
-            },
-        );
+        *self.turn.lock() = Some(Turn {
+            message,
+            servers: servers.clone(),
+            grants,
+        });
         servers
     }
 }

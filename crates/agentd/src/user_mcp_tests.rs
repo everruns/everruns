@@ -1,4 +1,5 @@
 use everruns_contracts::typed_id::{MessageId, SessionId};
+use std::sync::Arc;
 
 use crate::mcp::PerTurnGrant;
 
@@ -9,18 +10,16 @@ fn a_persons_grant_serves_only_their_server_at_its_address() {
         provider: "mcp_oauth_notes".into(),
         acts_as: everruns_core::McpServerActsAs::User,
     };
-    super::TURNS.lock().insert(
-        session,
-        super::Turn {
-            message: MessageId::new(),
-            servers: Default::default(),
-            grants: [(
-                "notes".to_owned(),
-                ("https://notes.example/mcp".to_owned(), grant.clone()),
-            )]
-            .into(),
-        },
-    );
+    let turn = Arc::new(super::TurnState::new(Some(super::Turn {
+        message: MessageId::new(),
+        servers: Default::default(),
+        grants: [(
+            "notes".to_owned(),
+            ("https://notes.example/mcp".to_owned(), grant.clone()),
+        )]
+        .into(),
+    })));
+    super::register(session, &turn);
     let url = Some("https://notes.example/mcp");
     assert_eq!(super::grant(session.uuid(), "notes", url), Some(grant));
     // An agent's own server of the same name elsewhere: not the person's.
@@ -30,6 +29,84 @@ fn a_persons_grant_serves_only_their_server_at_its_address() {
     );
     assert_eq!(super::grant(session.uuid(), "docs", url), None);
     assert_eq!(super::grant(SessionId::new().uuid(), "notes", url), None);
+    super::unregister(session, &turn);
+    assert_eq!(super::grant(session.uuid(), "notes", url), None);
+}
+
+#[test]
+fn many_other_activations_do_not_erase_a_live_grant() {
+    let first = SessionId::new();
+    let grant = PerTurnGrant {
+        provider: "mcp_oauth_first".into(),
+        acts_as: everruns_core::McpServerActsAs::User,
+    };
+    let live = Arc::new(super::TurnState::new(Some(super::Turn {
+        message: MessageId::new(),
+        servers: Default::default(),
+        grants: [(
+            "first".into(),
+            ("https://first.example/mcp".into(), grant.clone()),
+        )]
+        .into(),
+    })));
+    super::register(first, &live);
+    let others: Vec<_> = (0..4096)
+        .map(|_| {
+            let session = SessionId::new();
+            let turn = Arc::new(super::TurnState::new(None));
+            super::register(session, &turn);
+            (session, turn)
+        })
+        .collect();
+    assert_eq!(
+        super::grant(first.uuid(), "first", Some("https://first.example/mcp")),
+        Some(grant)
+    );
+    for (session, turn) in others {
+        super::unregister(session, &turn);
+    }
+    super::unregister(first, &live);
+}
+
+#[test]
+fn an_old_activation_cannot_remove_its_replacement() {
+    let session = SessionId::new();
+    let old = Arc::new(super::TurnState::new(None));
+    let new = Arc::new(super::TurnState::new(Some(super::Turn {
+        message: MessageId::new(),
+        servers: Default::default(),
+        grants: [(
+            "current".into(),
+            (
+                "https://current.example/mcp".into(),
+                PerTurnGrant {
+                    provider: "mcp_oauth_current".into(),
+                    acts_as: everruns_core::McpServerActsAs::User,
+                },
+            ),
+        )]
+        .into(),
+    })));
+    super::register(session, &old);
+    super::register(session, &new);
+    super::unregister(session, &old);
+    assert!(
+        super::grant(
+            session.uuid(),
+            "current",
+            Some("https://current.example/mcp")
+        )
+        .is_some()
+    );
+    super::unregister(session, &new);
+    assert_eq!(
+        super::grant(
+            session.uuid(),
+            "current",
+            Some("https://current.example/mcp")
+        ),
+        None
+    );
 }
 
 mod person_server {
