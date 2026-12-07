@@ -21,6 +21,10 @@
 //!   created with the control plane's injected servers. A v1 worker always
 //!   has its control plane, so a shard without one would differ in what it
 //!   cannot reach, not in what it forgot to install.
+//! - Parallel's hosted MCP server owns its tool list and may be unavailable
+//!   or change it independently of agentd. The wiring snapshot records the
+//!   local service and tools but omits provider-owned tool discovery; the
+//!   Parallel capability's own tests check the server URL and configuration.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -209,7 +213,20 @@ async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
                         .cloned()
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|t| t != "wiring")
+                        .filter(|t| {
+                            if t == "wiring" {
+                                return false;
+                            }
+                            if id.as_str() != "parallel_search" {
+                                return true;
+                            }
+                            // These come from live provider discovery, not
+                            // from agentd's capability wiring.
+                            !t.as_str().is_some_and(|name| {
+                                name.starts_with("mcp_parallel__")
+                                    || matches!(name, "list_mcp_resources" | "read_mcp_resource")
+                            })
+                        })
                         .collect()
                 };
                 json!({
