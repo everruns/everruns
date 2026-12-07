@@ -5,6 +5,7 @@ date: 2026-11-26
 kind: feature
 significance: notable
 products: [platform]
+release: "0.54.0"
 surfaces: [ui, api]
 links:
   docs: [/features/email/]
