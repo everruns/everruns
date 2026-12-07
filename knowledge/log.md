@@ -9,6 +9,9 @@
   bounds the edge's credential exchange and missing-session caches to 10,000
   recently used entries each.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) caps executor
+  provider, MCP and sandbox credential caches at 10,000 entries each.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) transfers Raft
   snapshots through temporary files and moves install parsing and persistence
   off the heartbeat runtime; [testing](execution/data-plane-v2/testing.md)

@@ -3024,6 +3024,10 @@ the legacy lookup route. What each former call became:
   config. Not pushed yet means none: web search has no org defaults, a
   turn runs with the agent's own approval config (which only asks more),
   and egress grants nothing extra.
+- **Executor credential caches.** Provider lookups, MCP bindings and OAuth
+  token sets, and sandbox keys live in separate 30-second caches. Each keeps
+  at most 10,000 recently used entries; eviction requires another lookup or
+  secret open, while token expiry and refresh rules still apply.
 - **Injected servers.** The control plane's servers a session's create
   names (`injected::CONTROLLER_SERVERS`): `credentials` for connection,
   MCP grant, GitHub and service-key lookups; `platform_commands` for the
