@@ -6,6 +6,7 @@ on:
       - 'crates/agentd/**'
       - 'crates/agentd-testkit/**'
       - 'scripts/agentd/prove_mixed_protocol.py'
+      - 'scripts/check-agentd-mixed-cache.py'
       - '.github/workflows/agentd-mixed-protocol.yml'
   workflow_dispatch:
 
@@ -19,8 +20,12 @@ jobs:
     timeout-minutes: 90
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C link-arg=-fuse-ld=lld'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/agentd-mixed-protocol
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check the cached Cargo target
+        run: python3 scripts/check-agentd-mixed-cache.py
 
       # The last pre-ratchet agentd build. The published v0.53.1 release has
       # no agentd artifact; this fixed commit is the actual prior wire writer.
@@ -39,12 +44,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: agentd-mixed-protocol
+          shared-key: agentd-mixed-protocol-v3
+          # Both source revisions build here. Caching the default target/
+          # silently discarded all compiled output after every run.
+          workspaces: . -> target/agentd-mixed-protocol
 
       - name: Build the actual old and new binaries
         run: |
           set -euo pipefail
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/agentd-mixed-target"
           (cd previous-agentd && cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode)
           cp "$CARGO_TARGET_DIR/debug/agentd-testnode" "$RUNNER_TEMP/agentd-old-testnode"
           cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive
@@ -53,8 +60,8 @@ jobs:
         run: |
           python3 scripts/agentd/prove_mixed_protocol.py \
             --old-bin "$RUNNER_TEMP/agentd-old-testnode" \
-            --new-bin "$RUNNER_TEMP/agentd-mixed-target/debug/agentd-testnode" \
-            --drive-bin "$RUNNER_TEMP/agentd-mixed-target/debug/agentd-drive" \
+            --new-bin "$CARGO_TARGET_DIR/debug/agentd-testnode" \
+            --drive-bin "$CARGO_TARGET_DIR/debug/agentd-drive" \
             --out "$RUNNER_TEMP/agentd-mixed-protocol"
 
       - uses: actions/upload-artifact@v6

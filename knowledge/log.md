@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- [CI build time](project/ci-build-time.md) caches the actual Cargo target
+  used by both binaries in the agentd mixed-version proof, preserving compiled
+  dependencies instead of caching an unused repository target directory.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [threat model](security/threat-model.md) require the private fleet token on
   standalone node-side gateway routes and an install caller on standalone
