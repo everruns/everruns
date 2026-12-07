@@ -55,6 +55,10 @@
   mixed-binary rolling-upgrade proof on each agentd PR and checks that an old
   follower blocks finalization until upgraded.
 
+- [Data plane v2 operations](execution/data-plane-v2/operations.md) adds
+  standalone `agentd run` and `agentd chat` clients for the install's
+  existing session API.
+
 ## 2026-12-06
 
 - [Threat model](security/threat-model.md) TM-TENANT-027: sessions bound

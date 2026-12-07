@@ -230,3 +230,9 @@ The public listener starts only after the local shard elects and the install's
 group is enabled. TLS installations limit active connections to 512 and close
 handshakes that take more than 10 s; `gateway --install` supports the same
 certificate, key, and client CA options as `serve`.
+
+`agentd run <agent> <prompt>` and `agentd chat <agent>` are thin clients of
+the install's authenticated session create and `messages?wait=true` routes.
+They take the same URL and API key as `agentd push`, repeated session labels,
+and print only the agent's text. A failed or timed-out turn remains visible
+as a command error; the client does not retry a message with a new id.
