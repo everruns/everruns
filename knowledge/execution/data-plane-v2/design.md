@@ -1467,6 +1467,14 @@ grants or feed, and nothing changes for it. What it covers:
   and command status are served behind the link's bearer token. A
   suspended org starts no new turns. The operator CLI `everruns-dataplane`
   registers a data plane and moves an org to it (the admin-only switch).
+  An export enumerates at most 128 session ids per shard request and reads
+  each session's committed events through byte-bounded pages. A blocking
+  worker writes tar and zstd output to temporary files, then uploads the
+  archive in fixed-size multipart chunks, so neither the org's histories
+  nor the archive are retained in memory. The older full-session shard
+  route remains available to nodes still running the previous version;
+  an exporter uses it only when a shard has no session-id page route during
+  a rolling upgrade, retaining that version's memory behavior temporarily.
 
 Gate:
 

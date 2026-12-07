@@ -363,6 +363,64 @@ impl Store {
         self.put(self.key(name), bytes).await
     }
 
+    /// Upload a generated export from a file without retaining the archive
+    /// in memory. Fixed-size non-final parts satisfy S3-compatible minimums.
+    pub async fn put_object_file(
+        &self,
+        name: &str,
+        mut file: tokio::fs::File,
+    ) -> anyhow::Result<()> {
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+        const PART_BYTES: usize = 8 << 20;
+        let key = self.key(name);
+        let mut delay = Duration::from_millis(50);
+        for attempt in 0..=5 {
+            file.rewind().await?;
+            let result = async {
+                let mut upload = self.inner.put_multipart(&key).await?;
+                let transfer = async {
+                    loop {
+                        let mut part = Vec::with_capacity(PART_BYTES);
+                        let len = (&mut file)
+                            .take(PART_BYTES as u64)
+                            .read_to_end(&mut part)
+                            .await?;
+                        if len == 0 {
+                            break;
+                        }
+                        upload.put_part(part.into()).await?;
+                    }
+                    upload.complete().await?;
+                    Ok::<(), anyhow::Error>(())
+                }
+                .await;
+                if transfer.is_err() {
+                    let _ = upload.abort().await;
+                }
+                transfer
+            }
+            .await;
+            match result {
+                Ok(()) => {
+                    store_succeeded();
+                    return Ok(());
+                }
+                Err(error) if attempt == 5 => {
+                    store_failed();
+                    return Err(error);
+                }
+                Err(error) => {
+                    store_failed();
+                    tracing::debug!(%error, "multipart export retry");
+                    tokio::time::sleep(delay).await;
+                    delay *= 2;
+                }
+            }
+        }
+        unreachable!()
+    }
+
     /// The object at `name` (exports).
     pub async fn get_object(&self, name: &str) -> anyhow::Result<bytes::Bytes> {
         self.get(self.key(name)).await
@@ -896,6 +954,22 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_file_export_uploads_in_parts_with_the_same_bytes() {
+        use std::io::{Seek, Write};
+
+        let store = Store::open("memory://").unwrap();
+        let expected: Vec<u8> = (0..(8 << 20) + 7).map(|n| (n % 251) as u8).collect();
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&expected).unwrap();
+        file.rewind().unwrap();
+        store
+            .put_object_file("exports/example", tokio::fs::File::from_std(file))
+            .await
+            .unwrap();
+        assert_eq!(store.get_object("exports/example").await.unwrap(), expected);
+    }
 
     #[tokio::test]
     async fn object_store_retries_throttling_service_errors_and_lost_put_replies() {

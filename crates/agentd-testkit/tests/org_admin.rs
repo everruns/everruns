@@ -331,6 +331,15 @@ async fn an_export_lands_in_the_store_and_a_replay_is_stored_once() {
         names.contains(&format!("sessions/{session}.json")),
         "{names:?}"
     );
+    let exported: Vec<Value> =
+        serde_json::from_slice(&tar_entry(&tar, &format!("sessions/{session}.json"))).unwrap();
+    assert!(exported.len() > 1, "export omitted the session's history");
+    assert!(
+        exported
+            .iter()
+            .all(|event| event["sequence"].as_i64().is_some()),
+        "export contains an unsequenced event"
+    );
 
     // Replay the whole archived feed: the control plane stores nothing twice.
     fleet
@@ -379,4 +388,19 @@ fn tar_names(tar: &[u8]) -> Vec<String> {
         .unwrap()
         .map(|e| e.unwrap().path().unwrap().display().to_string())
         .collect()
+}
+
+fn tar_entry(tar: &[u8], name: &str) -> Vec<u8> {
+    use std::io::Read;
+
+    let mut archive = tar::Archive::new(tar);
+    let mut entry = archive
+        .entries()
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|entry| entry.path().unwrap().as_ref() == std::path::Path::new(name))
+        .expect("exported session entry");
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes).unwrap();
+    bytes
 }

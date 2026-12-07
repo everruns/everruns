@@ -23,7 +23,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -113,6 +113,7 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             get(shard_connection).post(shard_connection),
         )
         .route("/shard/orgs/{org}/sessions", get(shard_org_sessions))
+        .route("/shard/orgs/{org}/session-ids", get(shard_org_session_ids))
         .route(
             "/shard/sessions/labelled",
             post(crate::install::shard_labelled),
@@ -665,7 +666,14 @@ async fn export(
     if ack.accepted && before.is_none() {
         let store = node.cfg.store.clone();
         tokio::spawn(async move {
-            let status = match write_export(&gateway, &store, &org, &body.export_id).await {
+            let status = match write_export(
+                gateway.clone(),
+                store.clone(),
+                org.clone(),
+                body.export_id.clone(),
+            )
+            .await
+            {
                 Ok(()) => CommandStatus {
                     command_id: body.command_id.clone(),
                     state: "done".into(),
@@ -699,48 +707,245 @@ pub struct ExportedSession {
     pub events: Vec<everruns_core::events::Event>,
 }
 
+#[derive(serde::Deserialize)]
+struct OrgSessionIdsQuery {
+    after: Option<String>,
+    #[serde(default = "org_session_page_limit")]
+    limit: usize,
+}
+
+fn org_session_page_limit() -> usize {
+    128
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct OrgSessionIdsPage {
+    sessions: Vec<everruns_contracts::typed_id::SessionId>,
+    next_cursor: Option<String>,
+}
+
+fn page_org_session_ids(
+    ids: impl IntoIterator<Item = everruns_contracts::typed_id::SessionId>,
+    after: Option<&str>,
+    limit: usize,
+) -> OrgSessionIdsPage {
+    let mut page = std::collections::BTreeMap::new();
+    let mut more = false;
+    for id in ids {
+        let key = id.to_string();
+        if after.is_some_and(|after| key.as_str() <= after) {
+            continue;
+        }
+        page.insert(key, id);
+        if page.len() > limit {
+            page.pop_last();
+            more = true;
+        }
+    }
+    let next_cursor = more
+        .then(|| page.last_key_value().map(|(id, _)| id.clone()))
+        .flatten();
+    OrgSessionIdsPage {
+        sessions: page.into_values().collect(),
+        next_cursor,
+    }
+}
+
+#[cfg(test)]
+mod export_page_tests {
+    use super::*;
+
+    #[test]
+    fn session_id_pages_cover_each_session_once() {
+        let ids: Vec<_> = (0..300)
+            .map(|_| everruns_contracts::typed_id::SessionId::new())
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut cursor = None;
+        loop {
+            let page = page_org_session_ids(ids.clone(), cursor.as_deref(), 128);
+            assert!(page.sessions.len() <= 128);
+            for id in page.sessions {
+                assert!(seen.insert(id));
+            }
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(seen.len(), ids.len());
+    }
+}
+
+/// A bounded page of an org's session ids. Export reads each session's
+/// events through the byte-bounded event-page route, not this listing.
+async fn shard_org_session_ids(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+    Query(query): Query<OrgSessionIdsQuery>,
+) -> Result<Json<OrgSessionIdsPage>, ApiError> {
+    leader_only(&node)?;
+    let after = query
+        .after
+        .as_deref()
+        .map(everruns_contracts::typed_id::SessionId::parse)
+        .transpose()
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?
+        .map(|id| id.to_string());
+    let limit = query.limit.clamp(1, 128);
+    let state = node.shared.state.read();
+    let ids = state
+        .sessions
+        .iter()
+        .filter(|(_, session)| session.tenant.as_deref() == Some(org.as_str()))
+        .map(|(id, _)| *id);
+    Ok(Json(page_org_session_ids(ids, after.as_deref(), limit)))
+}
+
 async fn write_export(
+    gateway: Arc<Gateway>,
+    store: crate::store::Store,
+    org: String,
+    export_id: String,
+) -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        write_export_blocking(&runtime, &gateway, &store, &org, &export_id)
+    })
+    .await?
+}
+
+/// Export uses one blocking worker for tar/zstd and disk I/O. The worker
+/// enters the async runtime only for bounded shard pages and the multipart
+/// upload; it never holds the whole org or archive in memory.
+fn write_export_blocking(
+    runtime: &tokio::runtime::Handle,
     gateway: &Gateway,
     store: &crate::store::Store,
     org: &str,
     export_id: &str,
 ) -> anyhow::Result<()> {
+    use std::io::{Seek, Write};
+
     let topology = gateway.topology().map_err(|(_, e)| anyhow::anyhow!(e))?;
     let directory = topology.directory_shard;
-    let config: Option<serde_json::Value> = gateway
-        .call(directory, &format!("/shard/orgs/{org}/full"), None)
-        .await
+    let config: Option<serde_json::Value> = runtime
+        .block_on(gateway.call(directory, &format!("/shard/orgs/{org}/full"), None))
         .map_err(|(_, e)| anyhow::anyhow!(e))?;
-    let mut tar = tar::Builder::new(Vec::new());
-    let mut add = |name: &str, bytes: &[u8]| -> anyhow::Result<()> {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(bytes.len() as u64);
-        header.set_mode(0o644);
-        header.set_cksum();
-        tar.append_data(&mut header, name, bytes)?;
-        Ok(())
-    };
-    add("config.json", &serde_json::to_vec(&config)?)?;
+    let compressed = tempfile::tempfile()?;
+    let mut tar = tar::Builder::new(zstd::Encoder::new(compressed, 3)?);
+    let config_bytes = serde_json::to_vec(&config)?;
+    let mut header = tar::Header::new_gnu();
+    header.set_size(config_bytes.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    tar.append_data(&mut header, "config.json", config_bytes.as_slice())?;
     for shard in topology.shards.keys() {
-        let sessions: Vec<ExportedSession> = gateway
-            .call(*shard, &format!("/shard/orgs/{org}/sessions"), None)
-            .await
-            .map_err(|(_, e)| anyhow::anyhow!(e))?;
-        for session in sessions {
-            add(
-                &format!("sessions/{}.json", session.session),
-                &serde_json::to_vec(&session.events)?,
-            )?;
+        let mut cursor: Option<String> = None;
+        loop {
+            let path = match &cursor {
+                Some(cursor) => format!("/shard/orgs/{org}/session-ids?after={cursor}"),
+                None => format!("/shard/orgs/{org}/session-ids"),
+            };
+            let page: OrgSessionIdsPage = match runtime.block_on(gateway.call(*shard, &path, None))
+            {
+                Ok(page) => page,
+                Err((_, error)) if cursor.is_none() && error.contains("404 Not Found") => {
+                    // Older shard binaries have only the full-session route.
+                    // Keep exports working during a rolling upgrade; once
+                    // every shard is new, the path above stays bounded.
+                    tracing::warn!(shard = *shard, "org export using legacy session read");
+                    let sessions: Vec<ExportedSession> = runtime
+                        .block_on(gateway.call(
+                            *shard,
+                            &format!("/shard/orgs/{org}/sessions"),
+                            None,
+                        ))
+                        .map_err(|(_, e)| anyhow::anyhow!(e))?;
+                    for session in sessions {
+                        let bytes = serde_json::to_vec(&session.events)?;
+                        let mut header = tar::Header::new_gnu();
+                        header.set_size(bytes.len() as u64);
+                        header.set_mode(0o644);
+                        header.set_cksum();
+                        tar.append_data(
+                            &mut header,
+                            format!("sessions/{}.json", session.session),
+                            bytes.as_slice(),
+                        )?;
+                    }
+                    break;
+                }
+                Err((_, error)) => return Err(anyhow::anyhow!(error)),
+            };
+            for session in page.sessions {
+                let view: crate::api::Lookup<crate::api::SessionView> = runtime
+                    .block_on(gateway.call(*shard, &format!("/shard/sessions/{session}"), None))
+                    .map_err(|(_, e)| anyhow::anyhow!(e))?;
+                let crate::api::Lookup::Here(view) = view else {
+                    anyhow::bail!("session {session} moved during org export");
+                };
+                let to = view.last_sequence;
+                let mut events_file = tempfile::tempfile()?;
+                events_file.write_all(b"[")?;
+                let mut after = 0;
+                let mut first = true;
+                loop {
+                    let path =
+                        format!("/shard/sessions/{session}/events/page?after={after}&to={to}");
+                    let reply: crate::api::Lookup<crate::event_pages::EventPage> = runtime
+                        .block_on(gateway.call(*shard, &path, None))
+                        .map_err(|(_, e)| anyhow::anyhow!(e))?;
+                    let crate::api::Lookup::Here(events) = reply else {
+                        anyhow::bail!("session {session} moved during org export");
+                    };
+                    let last = events.events.last().and_then(|event| event.sequence);
+                    for event in events.events {
+                        if !first {
+                            events_file.write_all(b",")?;
+                        }
+                        serde_json::to_writer(&mut events_file, &event)?;
+                        first = false;
+                    }
+                    if !events.more {
+                        anyhow::ensure!(
+                            last.unwrap_or(after) >= to,
+                            "event page for {session} ended before sequence {to}"
+                        );
+                        break;
+                    }
+                    anyhow::ensure!(
+                        last.is_some_and(|last| last > after),
+                        "event page for {session} did not advance"
+                    );
+                    after = last.unwrap_or(after);
+                }
+                events_file.write_all(b"]")?;
+                let len = events_file.stream_position()?;
+                events_file.rewind()?;
+                let mut header = tar::Header::new_gnu();
+                header.set_size(len);
+                header.set_mode(0o644);
+                header.set_cksum();
+                tar.append_data(
+                    &mut header,
+                    format!("sessions/{session}.json"),
+                    &mut events_file,
+                )?;
+            }
+            match page.next_cursor {
+                Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
+                Some(_) => anyhow::bail!("org session page did not advance"),
+                None => break,
+            }
         }
     }
-    let tar = tar.into_inner()?;
-    let compressed = zstd::encode_all(tar.as_slice(), 3)?;
-    store
-        .put_object(
-            &format!("orgs/{org}/exports/{export_id}.tar.zst"),
-            compressed,
-        )
-        .await
+    let mut compressed = tar.into_inner()?.finish()?;
+    compressed.rewind()?;
+    runtime.block_on(store.put_object_file(
+        &format!("orgs/{org}/exports/{export_id}.tar.zst"),
+        tokio::fs::File::from_std(compressed),
+    ))
 }
 
 async fn command_status(
