@@ -260,8 +260,11 @@ until mixed releases are checked in CI:
   new range; a committed membership change invalidates a stale check. New
   learners must decode the active version before joining. Other command
   writes are checked against the shard's committed active version.
-  Mixed-release replay CI and control-plane capability negotiation remain
-  prerequisites before removing the matched-pair upgrade procedure below.
+  The mixed-binary CI proof rolls a live three-node shard from the fixed
+  pre-ratchet commit, transfers leadership during a turn, rejects an early
+  ratchet, then completes turns after finalization. Control-plane capability
+  negotiation remains a prerequisite before removing the matched-pair
+  upgrade procedure below.
 
 - **The control plane and shards upgrade as a matched pair, with v2 writes
   paused.** Neither order works on its own: a newer control plane refuses
