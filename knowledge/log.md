@@ -6,6 +6,11 @@
   ten-minute S3-compatible store-outage proof, with a shorter PR run, and
   saves catch-up and store-only rebuild results.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) moves WAL disk
+  mutations off Raft's async threads while preserving their order after a
+  cancelled waiter; the [storage proofs](execution/data-plane-v2/testing.md)
+  cover runtime responsiveness and vote persistence.
+
 ## 2026-12-06
 
 - [Threat model](security/threat-model.md) TM-TENANT-027: sessions bound
