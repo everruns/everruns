@@ -826,7 +826,7 @@ impl ShardState {
             | Command::DeleteHistoryPart { .. }
             | Command::AdoptDeleted { .. }) => self.apply_delete(command, changes),
             Command::BumpProtocol { version, members } => {
-                self.apply_protocol_bump(version, members)
+                self.apply_protocol_bump(version, members, changes)
             }
             Command::AssignSlot { slot, to } => {
                 if self.slots.insert(slot, to) == Some(to) {
@@ -1097,23 +1097,7 @@ impl ShardState {
                 session,
                 tenant,
                 labels,
-            } => {
-                let Some(state) = self.session_mut(session) else {
-                    return self.missing(session);
-                };
-                match &state.tenant {
-                    Some(current) if *current == tenant => Response::Duplicate,
-                    Some(current) => Response::Rejected {
-                        reason: format!("session is billed to {current}"),
-                    },
-                    None => {
-                        state.tenant = Some(tenant);
-                        state.labels = labels;
-                        changes.push(Change::Session(session));
-                        Response::Ok
-                    }
-                }
-            }
+            } => self.apply_assign(session, tenant, labels, changes),
             command @ (Command::Grant { .. }
             | Command::Allowance { .. }
             | Command::Reserve { .. }
@@ -1168,6 +1152,7 @@ impl ShardState {
                 now_ms,
             } => {
                 let index = self.last_applied.map_or(0, |l| l.index);
+                let active4 = self.active_protocol_version() >= 4;
                 let riding = !receipts.is_empty();
                 let Some(state) = self.sessions.get_mut(&session) else {
                     return self.missing(session);
@@ -1175,7 +1160,8 @@ impl ShardState {
                 let before = state.turns_completed();
                 let renewed = state.renew(&holder, fence, ttl_ms, consumed, receipts, now_ms);
                 if state.turns_completed() > before {
-                    self.feed.turn_finished(index, &session.to_string(), state);
+                    self.feed
+                        .turn_finished(index, &session.to_string(), state, active4);
                     self.turns_finished.extend(state.last_turn_ms());
                 }
                 if riding && renewed.is_some() {

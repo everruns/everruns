@@ -297,3 +297,22 @@ fn protocol_four_requires_draining_unbound_legacy_pointers_first() {
     ));
     assert_eq!(state.active_protocol_version(), 4);
 }
+
+#[test]
+fn revert_refreshes_projection_without_manufacturing_another_outcome() {
+    let id = SessionId::new();
+    let mut state = state(id);
+    let mut changes = Vec::new();
+    assert!(matches!(
+        state.apply(prepare(id, None, 11), &mut changes),
+        Response::Ok
+    ));
+    assert!(matches!(
+        state.apply(revert(id, 11), &mut changes),
+        Response::Ok
+    ));
+    assert!(
+        matches!(&state.feed.records.back().unwrap().record,crate::dp::Record::Session{history_branch:Some(11),projection_only:true,last_turn,..} if last_turn.is_empty())
+    );
+    assert!(crate::mutable_recovery::blocked(&state.sessions[&id]));
+}

@@ -671,9 +671,16 @@ pub enum Record {
     /// A session's summary, for lists and search.
     Session {
         session_id: String,
-        /// Monotonic per session, also across moves: an older version
-        /// never overwrites a newer one.
+        /// Monotonic within a history branch, also across normal moves.
+        /// Legacy bodies compare this numeric version without an opaque epoch.
         session_version: u64,
+        /// Full opaque history branch for logical outcome deduplication. The
+        /// legacy list version deliberately omits its random low half.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        history_branch: Option<u64>,
+        /// Restore/activation refreshes state without reporting another outcome.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        projection_only: bool,
         agent_id: String,
         #[serde(default)]
         title: String,
@@ -856,6 +863,14 @@ impl Record {
         matches!(
             self,
             Self::MutableReset { .. }
+                | Self::Session {
+                    history_branch: Some(_),
+                    ..
+                }
+                | Self::Session {
+                    projection_only: true,
+                    ..
+                }
                 | Self::SessionResource { stamp: Some(_), .. }
                 | Self::Lease { stamp: Some(_), .. }
         )

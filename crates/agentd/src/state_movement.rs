@@ -79,6 +79,9 @@ impl ShardState {
                 self.forwarded.remove(&session);
                 let mut image = *image;
                 image.mutable_catalog_size = size;
+                if self.active_protocol_version() >= 4 {
+                    crate::mutable_recovery::bootstrap(&mut image);
+                }
                 image.placement = Placement::Prepared;
                 image.moving_to = None;
                 if let Some(old) = self.sessions.insert(session, image) {

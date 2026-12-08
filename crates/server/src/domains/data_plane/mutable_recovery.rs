@@ -126,6 +126,11 @@ pub(super) async fn preflight(cp: &ControlPlane, org: i64, record: &Record) -> a
             session_id, stamp, ..
         } => (session_id, stamp.is_some()),
         Record::MutableReset { session_id, .. } => (session_id, true),
+        Record::Session {
+            session_id,
+            history_branch: Some(_),
+            ..
+        } => (session_id, true),
         _ => return Ok(()),
     };
     let session: SessionId = session.parse()?;

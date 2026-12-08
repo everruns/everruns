@@ -313,3 +313,17 @@ ALTER TABLE dp_mutable_floors ADD COLUMN authority JSONB;
 ALTER TABLE dp_mutable_floors ADD COLUMN proof_boot TEXT;
 ALTER TABLE dp_mutable_floors ADD COLUMN reconcile_ticket TEXT;
 ALTER TABLE dp_mutable_floors ADD COLUMN reconcile_until TIMESTAMPTZ;
+
+-- Preserve the full opaque restore branch in logical summary-counter identity.
+-- Legacy writers/bodies remain in branch zero; replay transport stays separate.
+ALTER TABLE dp_feed_session_counter_receipts ADD COLUMN history_branch NUMERIC(20,0)
+    NOT NULL DEFAULT 0 CHECK (history_branch >= 0 AND history_branch <= 18446744073709551615);
+ALTER TABLE dp_feed_session_counter_receipts
+    DROP CONSTRAINT dp_feed_session_counter_receipts_pkey;
+ALTER TABLE dp_feed_session_counter_receipts
+    ADD PRIMARY KEY (org_id, session_id, history_branch, session_version);
+
+-- A branch is a projection epoch only after the existing fleet proof authorizes
+-- it. Legacy rows retain NULL and their historical numeric-version comparison.
+ALTER TABLE dp_session_summaries ADD COLUMN history_branch NUMERIC(20,0)
+    CHECK (history_branch >= 0 AND history_branch <= 18446744073709551615);

@@ -1,10 +1,13 @@
 //! Shared feed fixtures and explicit worker driving.
 use super::*;
+use crate::domains::data_plane::feed_custody as production_feed_custody;
 
 pub(super) fn summary(version: u64, turns: u64) -> Record {
     Record::Session {
         session_id: "s1".into(),
         session_version: version,
+        history_branch: None,
+        projection_only: false,
         agent_id: "ak_1".into(),
         title: "A session".into(),
         status: "idle".into(),
@@ -34,7 +37,7 @@ pub(super) async fn ingest_and_process(
     if batch
         .records
         .iter()
-        .any(|record| super::feed_custody::legacy_pointer(&record.record))
+        .any(|record| production_feed_custody::legacy_pointer(&record.record))
     {
         return feed::ingest(cp, budgets, listeners, batch).await;
     }

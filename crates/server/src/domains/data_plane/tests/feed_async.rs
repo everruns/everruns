@@ -1,6 +1,7 @@
 //! Durable custody, cross-org progress and transactional retry on real PostgreSQL.
 
 use super::*;
+use crate::domains::data_plane::event_tap as production_event_tap;
 use crate::storage::transaction;
 use everruns_contracts::dataplane::SubagentOrigin;
 
@@ -549,7 +550,7 @@ async fn historical_pointer_reads_negotiate_privately_and_never_downgrade_auth_f
             json!({"wrong":"public route must not be used"}),
         );
     }
-    let page = event_tap::read_page(&cp, ORG, &session.to_string(), 1, 10, &[])
+    let page = production_event_tap::read_page(&cp, ORG, &session.to_string(), 1, 10, &[])
         .await
         .unwrap();
     assert!(page.events.is_empty() && page.next.is_none());
@@ -560,7 +561,7 @@ async fn historical_pointer_reads_negotiate_privately_and_never_downgrade_auth_f
             .insert("events".into(), json!({"events":[], "more":false}));
     }
     assert!(
-        event_tap::read_page(&cp, ORG, &session.to_string(), 1, 10, &[])
+        production_event_tap::read_page(&cp, ORG, &session.to_string(), 1, 10, &[])
             .await
             .is_err(),
         "401 discovery is an error even when the old public route would answer"

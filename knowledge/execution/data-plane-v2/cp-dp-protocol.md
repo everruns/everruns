@@ -370,7 +370,12 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   cost, monitoring counters and core receipt commit or roll back together.
   Database failures are not duplicates. Restored incarnation replays preserve
   logical usage deduplication. Summary outcome counters use a separate
-  `(org, session, version)` receipt: an older version first delivered after a
+  `(org, session, full history branch, version)` receipt after protocol four
+  (legacy summaries use branch zero): the producer's list version omits the
+  branch's random low bits, so two restores within one second may reuse it.
+  The complete opaque branch distinguishes those new outcomes, while transport
+  source/incarnation changes cannot make a replay count again. An older version
+  first delivered after a
   newer projection still counts once, while replay does not count again. The
   latest projection alone controls mutable CP session state. Existing legacy
   monitoring totals are not retroactively reconstructed by these receipts.
@@ -419,7 +424,11 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   - Feed core takes that same organization lock before its lane lock, so
     return and billing cannot straddle an uncommitted cap read. Logical
     summary receipts retain organization ownership independently of latest
-    projection highwater, and the database return fence also protects older CLI writers.
+    projection highwater. Protocol four includes the full opaque history branch
+    in logical outcome identity, while current-fleet proof alone authorizes
+    changing the latest summary branch. Restore/activation snapshots are
+    projection-only and do not manufacture another outcome. The database return
+    fence also protects older CLI writers.
   - Allowances carry the org's money only. A session's own budgets (its own, its agent's, its person's) are shared with other sessions, so the control plane checks them after each usage the feed brings, as a v1 worker checks between steps, and holds the session on its shard with the `spend-hold` session command when one stops or pauses it: the shard's gate then answers with that reading instead of a reservation. The call that crossed the line is not undone. The hold is released when a budget changes and re-checked in a bounded background task after the org's shard asks for an allowance, keeping shard HTTP calls off the grant response path ([spend_holds.rs](../../../crates/server/src/domains/data_plane/spend_holds.rs)).
   - A refreshed connection token carries a higher revision than the one it replaces; a lower revision (delayed feed, old snapshot) never overwrites it.
 - **Delivery and retention.** A shard keeps feed records until they are acknowledged, also while draining; a shard is retired only after its feed is fully acknowledged. The feed also stays in the shipped log for 30 days, so a restored control plane can replay from its own cursor. Inbox processing is independent of that archive window; pending custody has no automatic expiry. A data-plane sender archives only the exact acknowledged prefix it sent, even if the control plane already has a later cursor after a lost Ack.

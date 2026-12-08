@@ -258,7 +258,8 @@ impl ShardState {
         image.tenant = state.tenant.clone();
         image.branch = branch;
         let old = std::mem::replace(state, image);
-        self.feed.turn_finished(index, &session.to_string(), state);
+        self.feed
+            .project_session(index, &session.to_string(), state, checked_restore);
         if let Some(org) = state.tenant.as_deref() {
             for record in mutable {
                 self.feed.push(index, org, now_ms, record);

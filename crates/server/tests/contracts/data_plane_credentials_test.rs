@@ -715,6 +715,8 @@ async fn feed_cannot_overwrite_another_organizations_existing_summary() {
             org_id: org_public(2),
             at_unix_ms: 1_800_000_000_000,
             record: Record::Session {
+                history_branch: None,
+                projection_only: false,
                 session_id: "existing-session".into(),
                 session_version: 999,
                 agent_id: "agent-a".into(),

@@ -1,5 +1,6 @@
 //! Actual durable multipart recovery, ownership, and independent-plane identity.
 use super::*;
+use crate::domains::data_plane::feed_health as production_feed_health;
 use everruns_contracts::dataplane::{
     FeedHealthPart, HEALTH_PART_ORGS, HealthOrgDigest, HealthPopulationDigest, OrgHealth,
 };
@@ -89,7 +90,7 @@ async fn parts_are_durable_before_primary_ack_and_recovery_counts_each_org_once(
     let cursor = cp.db.dp_feed_cursor("shard-0", "dp-1").await.unwrap();
     let (parts, finalize) = parts(10, population());
     for part in &parts {
-        feed_health::validate(part).unwrap();
+        production_feed_health::validate(part).unwrap();
     }
     let ack = cp.db.dp_enqueue_health(&parts[0], &cursor).await.unwrap();
     assert_eq!(ack.feed.stored_through, (0, 0));
@@ -110,7 +111,7 @@ async fn parts_are_durable_before_primary_ack_and_recovery_counts_each_org_once(
             .await
             .is_err()
     );
-    assert!(feed_health::process_one(&cp).await.unwrap());
+    assert!(production_feed_health::process_one(&cp).await.unwrap());
     assert_eq!(pending(&cp).await, 0);
     // Completed bodies can be discarded before the full population arrives;
     // durable receipts still deduplicate a retry and allow final verification.
@@ -129,7 +130,7 @@ async fn parts_are_durable_before_primary_ack_and_recovery_counts_each_org_once(
     assert!(ack.complete);
     assert_eq!(ack.feed.stored_through, (10, 0));
     assert_eq!(pending(&cp).await, 1);
-    assert!(feed_health::process_one(&cp).await.unwrap());
+    assert!(production_feed_health::process_one(&cp).await.unwrap());
     cp.db.dp_enqueue_health(&finalize, &cursor).await.unwrap();
     assert_eq!(pending(&cp).await, 0);
     let rows:Vec<(i64,i32,i64,i64)>=sqlx::query_as("SELECT org_id,dp_reports,dp_sessions,dp_agents_working FROM monitoring_minutes WHERE minute=to_timestamp(1800000000) ORDER BY org_id")
@@ -153,7 +154,7 @@ async fn empty_population_has_explicit_finalize_and_bad_parts_do_not_advance() {
     let (cp, _, _) = control_plane().await;
     let cursor = cp.db.dp_feed_cursor("shard-0", "dp-1").await.unwrap();
     let (_, empty) = parts(2, vec![]);
-    feed_health::validate(&empty).unwrap();
+    production_feed_health::validate(&empty).unwrap();
     assert!(
         cp.db
             .dp_enqueue_health(&empty, &cursor)
@@ -161,20 +162,20 @@ async fn empty_population_has_explicit_finalize_and_bad_parts_do_not_advance() {
             .unwrap()
             .complete
     );
-    assert!(feed_health::process_one(&cp).await.unwrap());
+    assert!(production_feed_health::process_one(&cp).await.unwrap());
     let (parts, _) = parts(3, population());
     let mut bad = parts[0].clone();
     bad.part_sha256 = Some("0".repeat(64));
-    assert!(feed_health::validate(&bad).is_err());
+    assert!(production_feed_health::validate(&bad).is_err());
     bad = parts[0].clone();
     bad.population_sha256 = bad.population_sha256.to_uppercase();
     assert!(
-        feed_health::validate(&bad).is_err(),
+        production_feed_health::validate(&bad).is_err(),
         "noncanonical root must fail before immutable assembly admission"
     );
     bad = parts[0].clone();
     bad.part_index = Some(1);
-    assert!(feed_health::validate(&bad).is_err());
+    assert!(production_feed_health::validate(&bad).is_err());
     let through: (i64, i64) = sqlx::query_as(
         "SELECT stored_index,stored_ordinal FROM dp_feed_sources WHERE source=$1 AND incarnation=1",
     )
@@ -306,14 +307,14 @@ async fn later_report_cannot_win_while_first_population_body_is_locked() {
             .unwrap();
     // A second real connection/worker skips the locked first report. Admission
     // already selected its identity, so the later report cannot win the minute.
-    assert!(feed_health::process_one(&cp).await.unwrap());
+    assert!(production_feed_health::process_one(&cp).await.unwrap());
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM monitoring_shard_minutes")
         .fetch_one(cp.db.pool())
         .await
         .unwrap();
     assert_eq!(n, 0);
     everruns_durable::commit_transaction(held).await.unwrap();
-    assert!(feed_health::process_one(&cp).await.unwrap());
+    assert!(production_feed_health::process_one(&cp).await.unwrap());
     let rows: Vec<i64> =
         sqlx::query_scalar("SELECT org_id FROM monitoring_minutes WHERE org_id<>0")
             .fetch_all(cp.db.pool())
@@ -423,7 +424,7 @@ async fn legacy_null_header_writer_cannot_steal_an_admitted_minute() {
         .await
         .unwrap();
     assert_eq!(n, 0);
-    assert!(feed_health::process_one(&cp).await.unwrap());
+    assert!(production_feed_health::process_one(&cp).await.unwrap());
     let report: (i64, Option<String>) = sqlx::query_as(
         "SELECT sessions,population_report_id FROM monitoring_shard_minutes WHERE shard=$1",
     )

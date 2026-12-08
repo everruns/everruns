@@ -5,7 +5,12 @@ use super::{Command, Response, ShardState};
 use crate::types::NodeId;
 
 impl ShardState {
-    pub(super) fn apply_protocol_bump(&mut self, version: u32, members: Vec<NodeId>) -> Response {
+    pub(super) fn apply_protocol_bump(
+        &mut self,
+        version: u32,
+        members: Vec<NodeId>,
+        changes: &mut Vec<super::Change>,
+    ) -> Response {
         let mut current: Vec<_> = self.membership.nodes().map(|(id, _)| *id).collect();
         current.sort_unstable();
         if members != current
@@ -49,6 +54,14 @@ impl ShardState {
             return Response::Rejected {reason:"restored schedule recovery fence is inconsistent; repair before protocol4 finalization".into()};
         }
         self.active_protocol_version = version;
+        if version == 4 {
+            for (&id, state) in &mut self.sessions {
+                if crate::mutable_recovery::bootstrap(state) {
+                    changes.push(super::Change::Session(id));
+                }
+            }
+            self.schedule_inventory.rebuild(&self.sessions);
+        }
         Response::Ok
     }
 }

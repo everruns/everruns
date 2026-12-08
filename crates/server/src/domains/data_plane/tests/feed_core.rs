@@ -556,3 +556,208 @@ async fn an_expired_claimant_cannot_hold_a_shared_org_fence_behind_the_winning_l
     assert_eq!(cost, 50);
     assert_eq!(pending(&cp).await, 0);
 }
+
+fn branch_outcome(
+    id: SessionId,
+    branch: u64,
+    version: u64,
+    kind: &str,
+    projection: bool,
+) -> Record {
+    let mut value = outcome(version, kind);
+    if let Record::Session {
+        session_id,
+        history_branch,
+        projection_only,
+        ..
+    } = &mut value
+    {
+        *session_id = id.to_string();
+        *history_branch = Some(branch);
+        *projection_only = projection;
+    }
+    value
+}
+async fn summary_counts(cp: &ControlPlane) -> (i64, i64) {
+    sqlx::query_as("SELECT COALESCE(sum(dp_turns_completed),0)::bigint,COALESCE(sum(dp_turns_failed),0)::bigint FROM monitoring_minutes WHERE org_id=$1")
+        .bind(ORG).fetch_one(cp.db.pool()).await.unwrap()
+}
+#[tokio::test]
+async fn same_second_restore_projection_and_counters_use_full_authorized_branch() {
+    let (cp, _, _) = control_plane().await;
+    let id = tracked(&cp).await;
+    let prefix = 1_800_000_000u64 << 32;
+    let version = prefix | 7;
+    super::feed_mutable::authorize(&cp, id, prefix | 1).await;
+    let old = branch_outcome(id, prefix | 1, version, "completed", false);
+    enqueue(&cp, input("same-second-old", vec![record(1, old.clone())])).await;
+    drain(&cp).await;
+    super::feed_mutable::authorize(&cp, id, prefix | 2).await;
+    let new = branch_outcome(id, prefix | 2, version, "failed", false);
+    enqueue(&cp, input("same-second-new", vec![record(1, new.clone())])).await;
+    drain(&cp).await;
+    let mut replay = input("same-second-moved", vec![record(1, old), record(2, new)]);
+    replay.incarnation = 2;
+    enqueue(&cp, replay).await;
+    drain(&cp).await;
+    assert_eq!(summary_counts(&cp).await, (1, 1));
+    let latest: (String, String) = sqlx::query_as(
+        "SELECT history_branch::text,status FROM dp_session_summaries WHERE session_id=$1",
+    )
+    .bind(id.to_string())
+    .fetch_one(cp.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(latest, ((prefix | 2).to_string(), "idle".into()));
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM dp_feed_session_counter_receipts WHERE org_id=$1")
+            .bind(ORG)
+            .fetch_one(cp.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(receipts, 2);
+}
+#[tokio::test]
+async fn authorized_restore_replaces_old_future_and_old_unseen_outcomes_only_count() {
+    let (cp, _, _) = control_plane().await;
+    let id = tracked(&cp).await;
+    super::feed_mutable::authorize(&cp, id, 111).await;
+    let mut old = branch_outcome(id, 111, 900, "failed", false);
+    if let Record::Session {
+        last_activity_unix_ms,
+        ..
+    } = &mut old
+    {
+        *last_activity_unix_ms = 1_900_000_000_000;
+    }
+    enqueue(&cp, input("old-future", vec![record(1, old)])).await;
+    drain(&cp).await;
+    super::feed_mutable::authorize(&cp, id, 222).await;
+    let mut refresh = branch_outcome(id, 222, 7, "completed", true);
+    if let Record::Session {
+        last_activity_unix_ms,
+        turns,
+        ..
+    } = &mut refresh
+    {
+        *last_activity_unix_ms = 1_800_000_000_000;
+        *turns = 1;
+    }
+    enqueue(
+        &cp,
+        input("restore-refresh", vec![record(1, refresh.clone())]),
+    )
+    .await;
+    drain(&cp).await;
+    assert_eq!(
+        summary_counts(&cp).await,
+        (0, 1),
+        "activation/Revert projection is not another outcome"
+    );
+    let row:(i64,String,i64)=sqlx::query_as("SELECT d.session_version,s.last_turn_status,(extract(epoch FROM s.last_turn_at)*1000)::bigint FROM dp_session_summaries d JOIN sessions s ON d.session_id=$1 AND s.id=$2").bind(id.to_string()).bind(id).fetch_one(cp.db.pool()).await.unwrap();
+    assert_eq!(row, (7, "completed".into(), 1_800_000_000_000));
+    // A projection-only receipt cannot reserve a real logical outcome.
+    if let Record::Session {
+        projection_only, ..
+    } = &mut refresh
+    {
+        *projection_only = false;
+    }
+    enqueue(&cp, input("real-after-refresh", vec![record(1, refresh)])).await;
+    drain(&cp).await;
+    let unseen = branch_outcome(id, 111, 901, "completed", false);
+    let mut legacy = outcome(999, "failed");
+    if let Record::Session { session_id, .. } = &mut legacy {
+        *session_id = id.to_string();
+    }
+    enqueue(
+        &cp,
+        input(
+            "old-unseen",
+            vec![record(1, unseen.clone()), record(2, legacy.clone())],
+        ),
+    )
+    .await;
+    drain(&cp).await;
+    enqueue(
+        &cp,
+        input(
+            "old-unseen-replay",
+            vec![record(1, unseen), record(2, legacy)],
+        ),
+    )
+    .await;
+    drain(&cp).await;
+    assert_eq!(
+        summary_counts(&cp).await,
+        (2, 2),
+        "old unseen archive outcomes count once without overwriting latest"
+    );
+    let latest: (i64, String) = sqlx::query_as(
+        "SELECT session_version,history_branch::text FROM dp_session_summaries WHERE session_id=$1",
+    )
+    .bind(id.to_string())
+    .fetch_one(cp.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(latest, (7, "222".into()));
+}
+#[tokio::test]
+async fn unknown_branch_cannot_self_authorize_before_bootstrap_proof() {
+    let (cp, _, _) = control_plane().await;
+    let id = tracked(&cp).await;
+    let now = chrono::Utc::now();
+    let attempt = crate::storage::transaction::scope(
+        &cp.db,
+        async {
+            cp.db
+                .dp_upsert_session_summary_at_branch(
+                    crate::storage::DpSessionSummary {
+                        session_id: &id.to_string(),
+                        org_id: ORG,
+                        data_plane_id: "dp-1",
+                        agent_id: "a",
+                        session_version: 4,
+                        title: "held",
+                        status: "idle",
+                        turns: 1,
+                        cost_micros: 0,
+                        created_at: now,
+                        last_activity_at: now,
+                    },
+                    Some(444),
+                )
+                .await
+        },
+        |e| e,
+    )
+    .await;
+    assert!(attempt.is_err());
+    let branch: Option<String> = sqlx::query_scalar(
+        "SELECT history_branch::text FROM dp_session_summaries WHERE session_id=$1",
+    )
+    .bind(id.to_string())
+    .fetch_one(cp.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(branch, None);
+    super::feed_mutable::authorize(&cp, id, 444).await;
+    enqueue(
+        &cp,
+        input(
+            "bootstrap-projection",
+            vec![record(1, branch_outcome(id, 444, 4, "completed", true))],
+        ),
+    )
+    .await;
+    drain(&cp).await;
+    assert_eq!(summary_counts(&cp).await, (0, 0));
+    let branch: String = sqlx::query_scalar(
+        "SELECT history_branch::text FROM dp_session_summaries WHERE session_id=$1",
+    )
+    .bind(id.to_string())
+    .fetch_one(cp.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(branch, "444");
+}

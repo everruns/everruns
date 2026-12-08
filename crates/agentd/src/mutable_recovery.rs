@@ -54,6 +54,16 @@ pub(crate) fn cleanup(op: &crate::session_records::RecordOp) -> bool {
             | RecordOp::LeaseCleaned { error: None, .. }
     )
 }
+/// Lightweight one-time protocol/ownership marker. Catalog validation stays
+/// in the bounded per-session recovery path, outside the protocol ratchet.
+/// Oversized legacy catalogs can still shrink locally while proof is pending.
+pub(crate) fn bootstrap(state: &mut SessionState) -> bool {
+    if state.tenant.is_none() || marker(state).is_some() {
+        return false;
+    }
+    suspend(state, false);
+    true
+}
 pub(crate) fn blocked(state: &SessionState) -> bool {
     state.authority.records.contains_key(KEY)
         && marker(state).is_none_or(|pending| pending.pending || pending.branch != state.branch)
@@ -167,6 +177,8 @@ impl ShardState {
                 last.labels = labels.clone();
             }
         }
+        self.feed
+            .project_session(index, &step.authority.session.to_string(), state, true);
         changes.push(Change::Session(step.authority.session));
         Response::Ok
     }

@@ -1,6 +1,7 @@
 //! A real delayed object read crosses a committed Revert before flush resumes.
 use super::*;
 use futures::stream::BoxStream;
+use object_store::path::Path;
 use object_store::*;
 use std::ops::Range;
 #[derive(Debug)]

@@ -255,28 +255,6 @@ async fn send(
     }
 }
 
-/// Every committed event of `session` after `after`.
-pub(crate) async fn read_events(
-    gateway: &Arc<Gateway>,
-    session: SessionId,
-    after: i32,
-) -> Result<Vec<Event>, ApiError> {
-    let gw = gateway.clone();
-    gateway
-        .with_shard(session, |shard| {
-            let gw = gw.clone();
-            async move {
-                gw.call::<Lookup<Vec<Event>>>(
-                    shard,
-                    &format!("/shard/sessions/{session}/events?after={after}"),
-                    None,
-                )
-                .await
-            }
-        })
-        .await
-}
-
 /// One byte-bounded page of `session`'s committed events in
 /// `after+1..=to` (`Shared::read_events_page`).
 pub(crate) async fn read_events_page(
