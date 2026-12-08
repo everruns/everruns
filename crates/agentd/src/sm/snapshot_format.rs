@@ -99,15 +99,10 @@ pub(crate) fn split_snapshot(bytes: &[u8]) -> io::Result<(Meta, usize)> {
         .ok_or_else(|| io::Error::other("snapshot without a header"))?;
     let body = &bytes[end + 1..];
     let (meta, seal) = parse_header(&bytes[..end])?;
-    if let Some((length, digest)) = seal {
+    if seal.is_some() {
         let mut hash = snapshot_hasher(&meta)?;
         hash.update(body);
-        if length != body.len() as u64 || digest != hex::encode(hash.finalize()) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "snapshot metadata or body failed SHA-256 or length verification",
-            ));
-        }
+        verify_seal(seal, body.len() as u64, hash)?;
     }
     Ok((meta, end + 1))
 }
@@ -152,13 +147,37 @@ fn parse_header(header_bytes: &[u8]) -> io::Result<(Meta, Option<(u64, String)>)
 
 /// Copy the verified body into an unlinked file for OpenRaft's async stream.
 /// This runs on a blocking worker; only the small header is buffered.
-pub(super) fn read_snapshot_stream(dir: &Path) -> io::Result<Option<(Meta, fs::File)>> {
-    let file = match fs::File::open(dir.join("current.snap")) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    let mut input = io::BufReader::new(file);
+/// Hash the bytes a streaming reader hands on, so a body is verified as
+/// it is decoded instead of after being read into memory whole.
+struct HashingReader<R> {
+    inner: R,
+    hash: sha2::Sha256,
+    len: u64,
+}
+
+impl<R: Read> Read for HashingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.hash.update(&buf[..read]);
+        self.len = self
+            .len
+            .checked_add(read as u64)
+            .ok_or_else(|| io::Error::other("snapshot length overflow"))?;
+        Ok(read)
+    }
+}
+
+/// The current snapshot file in `dir`, if there is one.
+fn open_current(dir: &Path) -> io::Result<Option<fs::File>> {
+    match fs::File::open(dir.join("current.snap")) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Read a stored snapshot's header line, leaving `input` at its body.
+fn read_header(input: &mut impl BufRead) -> io::Result<(Meta, Option<(u64, String)>)> {
     let mut header = Vec::new();
     input
         .by_ref()
@@ -171,7 +190,78 @@ pub(super) fn read_snapshot_stream(dir: &Path) -> io::Result<Option<(Meta, fs::F
         ));
     }
     header.pop();
-    let (meta, seal) = parse_header(&header)?;
+    parse_header(&header)
+}
+
+fn verify_seal(seal: Option<(u64, String)>, len: u64, hash: sha2::Sha256) -> io::Result<()> {
+    if let Some((length, digest)) = seal
+        && (length != len || digest != hex::encode(hash.finalize()))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "snapshot metadata or body failed SHA-256 or length verification",
+        ));
+    }
+    Ok(())
+}
+
+/// The current snapshot in `dir` decoded straight from the file: its
+/// metadata and the shard state, verified against the header's digest.
+///
+/// Decision: a node starts by streaming its snapshot into the state, never
+/// by reading the file into memory first. The buffer was as large as the
+/// file and lived beside the state it decoded into: dataplane-live's cell
+/// (2.5 GB snapshot, mostly workspace files) peaked at 15.4 GB starting
+/// and was killed at 8 GiB on every start (2026-12-08). The body is checked
+/// after it decodes; a state that fails the check is dropped unused.
+pub(super) fn decode_snapshot_file(dir: &Path) -> io::Result<Option<(Meta, ShardState)>> {
+    use serde::Deserialize as _;
+    let Some(file) = open_current(dir)? else {
+        return Ok(None);
+    };
+    let mut input = io::BufReader::with_capacity(1 << 20, file);
+    let (meta, seal) = read_header(&mut input)?;
+    let mut body = io::BufReader::with_capacity(
+        1 << 20,
+        HashingReader {
+            inner: input,
+            hash: snapshot_hasher(&meta)?,
+            len: 0,
+        },
+    );
+    let state = {
+        let mut decoder = serde_json::Deserializer::from_reader(&mut body);
+        let state = ShardState::deserialize(&mut decoder).map_err(io::Error::other)?;
+        decoder.end().map_err(io::Error::other)?;
+        state
+    };
+    io::copy(&mut body, &mut io::sink())?;
+    let reader = body.into_inner();
+    verify_seal(seal, reader.len, reader.hash)?;
+    Ok(Some((meta, state)))
+}
+
+/// The current snapshot in `dir` as an open file, from its first byte, and
+/// its metadata: what a leader uploads as its archived copy (the stored
+/// file is header and body, the archived format). The open file keeps
+/// these bytes even after a newer snapshot replaces `current.snap`.
+pub(crate) fn open_snapshot_file(dir: &Path) -> io::Result<Option<(Meta, fs::File)>> {
+    let Some(file) = open_current(dir)? else {
+        return Ok(None);
+    };
+    let mut input = io::BufReader::new(file);
+    let (meta, _) = read_header(&mut input)?;
+    let mut file = input.into_inner();
+    file.seek(SeekFrom::Start(0))?;
+    Ok(Some((meta, file)))
+}
+
+pub(super) fn read_snapshot_stream(dir: &Path) -> io::Result<Option<(Meta, fs::File)>> {
+    let Some(file) = open_current(dir)? else {
+        return Ok(None);
+    };
+    let mut input = io::BufReader::new(file);
+    let (meta, seal) = read_header(&mut input)?;
     let mut output = tempfile::tempfile_in(dir)?;
     let mut writer = HashingWriter {
         inner: &mut output,
@@ -179,14 +269,7 @@ pub(super) fn read_snapshot_stream(dir: &Path) -> io::Result<Option<(Meta, fs::F
         len: 0,
     };
     io::copy(&mut input, &mut writer)?;
-    if let Some((length, digest)) = seal
-        && (length != writer.len || digest != hex::encode(writer.hash.finalize()))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "snapshot metadata or body failed SHA-256 or length verification",
-        ));
-    }
+    verify_seal(seal, writer.len, writer.hash)?;
     output.seek(SeekFrom::Start(0))?;
     Ok(Some((meta, output)))
 }

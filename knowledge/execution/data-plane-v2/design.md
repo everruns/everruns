@@ -1207,7 +1207,13 @@ the storage decision below requires. What it checks and what it found:
   time with only the newest waiting. Losing leadership cancels an in-flight
   upload and drops its waiting copy; a new leader starts from its current
   snapshot, so a former leader does not keep retrying or retaining old
-  snapshot buffers. In EKS run 43827766384 every
+  snapshot buffers. A copy streams from the snapshot file in parts and a
+  new leader skips a snapshot the store already holds; a node decodes its
+  snapshot straight from the file on start. Each used to hold a buffer the
+  size of the file beside the state: dataplane-live's single cell (a
+  2.5 GB snapshot, 2.1 GB of it inline workspace files) peaked at 15.4 GB
+  starting and was killed at 8 GiB on every start (2026-12-08).
+  In EKS run 43827766384 every
   replica's copy went out, the upload used up the NAT's burst, and S3
   timeouts stopped shipping in every shard at once.
   The shard simulation

@@ -24,9 +24,11 @@ What was built differs from the proposal below in three places:
   deletes them as before; it no longer LISTs the session's prefix to find
   them, but takes them from the state. Pack entries get no marks. The
   retirement code goes once no state names a legacy segment.
-- **Sidecars come from the snapshot copy.** `put_snapshot` scans the copy's
-  state JSON for pack ids and writes the sidecar before the copy, so every
-  writer of a copy (a leader's archiver, a rebuild) writes one. The sweep
+- **Sidecars come from the snapshot copy.** Every writer of a copy writes
+  the sidecar before the copy: a rebuild's `put_snapshot` scans the copy's
+  state JSON for pack ids; a leader's archiver (`put_snapshot_file`) takes
+  them from the state it built or decoded the snapshot from, or scans the
+  file when another node's snapshot was installed. The sweep
   needs no internal API: a pack an old state still names is in every kept
   snapshot since, and a restore pins what it brought back
   (`packs-pinned/`) for a window plus the grace. A snapshot without a

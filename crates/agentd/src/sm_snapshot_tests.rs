@@ -269,7 +269,11 @@ async fn a_failed_snapshot_install_keeps_the_live_state_and_applied_index() {
     assert_eq!(shared.changed_at(new), 8);
     assert_eq!(shared.changed_at(old), 8);
     assert_eq!(
-        machine.read_current().unwrap().unwrap().0.snapshot_id,
+        super::read_snapshot_file(&machine.dir)
+            .unwrap()
+            .unwrap()
+            .0
+            .snapshot_id,
         "replacement"
     );
 }
@@ -467,4 +471,179 @@ fn previous_release_snapshot_still_decodes() {
     assert_eq!(state.sessions.len(), 10);
     assert_eq!(meta.last_log_id.unwrap().index, 135);
     crate::protocol::ensure_supported(state.active_protocol_version()).unwrap();
+}
+
+/// A shard state of about `bytes` of JSON, naming `packs`: a large
+/// definition stands in for workspace files, one session for segments.
+fn large_state(
+    bytes: usize,
+    inc: u64,
+    clock_ms: i64,
+    packs: &[crate::packs::PackId],
+) -> crate::state::ShardState {
+    use crate::state::{SessionState, ShardState};
+    use crate::store::SegRef;
+    let mut state = ShardState {
+        incarnation: inc,
+        clock_ms,
+        ..Default::default()
+    };
+    let segments = packs
+        .iter()
+        .map(|pack| {
+            let mut seg = SegRef::legacy(1, 5, 0);
+            seg.pack = Some(*pack);
+            seg
+        })
+        .collect();
+    let mut session = SessionState {
+        segments,
+        ..Default::default()
+    };
+    session.labels.insert("padding".into(), "x".repeat(bytes));
+    state
+        .sessions
+        .insert(everruns_contracts::typed_id::SessionId::new(), session);
+    state
+}
+
+fn meta(id: &str) -> super::Meta {
+    super::Meta {
+        last_log_id: None,
+        last_membership: Default::default(),
+        snapshot_id: id.into(),
+    }
+}
+
+/// A node decodes its snapshot from the file as it reads it (no buffer
+/// the size of the file), and still refuses one that fails its digest.
+#[test]
+fn a_node_streams_its_snapshot_in_and_still_refuses_a_corrupt_one() {
+    use super::{Shared, StateMachine, write_snapshot_file};
+    use crate::store::Store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = large_state(3 << 20, 3, 77, &[]);
+    let body = serde_json::to_vec(&state).unwrap();
+    write_snapshot_file(dir.path(), &meta("streamed"), &body).unwrap();
+    let shared = Shared::new(Store::open("memory://").unwrap(), 0);
+    StateMachine::open(dir.path(), shared.clone()).unwrap();
+    {
+        let opened = shared.state.read();
+        assert_eq!((opened.incarnation, opened.clock_ms), (3, 77));
+        assert_eq!(
+            serde_json::to_value(&opened.sessions).unwrap(),
+            serde_json::to_value(&state.sessions).unwrap()
+        );
+    }
+    let stamp = shared.snapshot_stamp.lock().clone().unwrap();
+    assert_eq!(
+        (stamp.id.as_str(), stamp.inc, stamp.clock_ms),
+        ("streamed", 3, 77)
+    );
+
+    let path = dir.path().join("current.snap");
+    let original = std::fs::read(&path).unwrap();
+    // Still valid JSON, so only the digest can tell.
+    let mut flipped = original.clone();
+    let at = flipped.len() / 2;
+    assert_eq!(flipped[at], b'x');
+    flipped[at] = b'y';
+    std::fs::write(&path, &flipped).unwrap();
+    let fresh = || Shared::new(Store::open("memory://").unwrap(), 0);
+    let error = StateMachine::open(dir.path(), fresh()).err().unwrap();
+    assert!(error.to_string().contains("SHA-256"), "{error}");
+    std::fs::write(&path, &original[..original.len() - 1]).unwrap();
+    assert!(
+        StateMachine::open(dir.path(), fresh()).is_err(),
+        "truncated body"
+    );
+    let mut trailing = original.clone();
+    trailing.extend_from_slice(b"{}");
+    std::fs::write(&path, &trailing).unwrap();
+    assert!(
+        StateMachine::open(dir.path(), fresh()).is_err(),
+        "trailing data"
+    );
+}
+
+/// A leader copies a large snapshot in parts straight from the file, names
+/// it by the snapshot's own stamp and packs, and does not copy again a
+/// snapshot the store already holds.
+#[tokio::test]
+async fn a_leader_streams_its_snapshot_copy_and_skips_one_the_store_holds() {
+    use super::{Shared, StateMachine, decode_archived, write_snapshot_file};
+    use crate::packs::PackId;
+    use crate::store::Store;
+    use std::time::Duration;
+
+    let store = Store::open("memory://").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let packs = [PackId::new(0, 2, 1), PackId::new(0, 2, 2)];
+    let state = large_state(12 << 20, 2, 55, &packs);
+    let body = serde_json::to_vec(&state).unwrap();
+    write_snapshot_file(dir.path(), &meta("large"), &body).unwrap();
+    let shared = Shared::new(store.clone(), 0);
+    StateMachine::open(dir.path(), shared.clone()).unwrap();
+    // The live state moves on; the copy is still named by the snapshot.
+    shared.state.write().clock_ms = 99;
+
+    let copied = || async {
+        for _ in 0..400 {
+            let copies = store.snapshot_copies(0).await.unwrap();
+            if !copies.is_empty() {
+                return copies;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("no copy");
+    };
+    shared.set_leading(true);
+    let copies = copied().await;
+    assert_eq!(copies.len(), 1);
+    assert_eq!(
+        (copies[0].inc, copies[0].index, copies[0].clock_ms),
+        (2, 0, 55)
+    );
+    let archived = store.get_snapshot(&copies[0]).await.unwrap();
+    let decoded = decode_archived(&archived).unwrap();
+    assert_eq!(
+        serde_json::to_value(&decoded.sessions).unwrap(),
+        serde_json::to_value(&state.sessions).unwrap()
+    );
+    let sidecar = store
+        .get(store.pack_refs_key(0, &copies[0].key))
+        .await
+        .unwrap();
+    let named: Vec<PackId> = serde_json::from_slice(&sidecar).unwrap();
+    assert_eq!(named, packs.to_vec());
+
+    // Leading again: the store holds this snapshot, so nothing uploads.
+    shared.set_leading(false);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    shared.set_leading(true);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let again = store.snapshot_copies(0).await.unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].stored_ms, copies[0].stored_ms, "copied again");
+
+    // A snapshot this process never decoded is named by scanning its file.
+    shared.set_leading(false);
+    let other = large_state(1 << 10, 4, 66, &[PackId::new(0, 4, 9)]);
+    write_snapshot_file(
+        dir.path(),
+        &meta("received"),
+        &serde_json::to_vec(&other).unwrap(),
+    )
+    .unwrap();
+    shared.set_leading(true);
+    for _ in 0..400 {
+        if store.snapshot_copies(0).await.unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let copies = store.snapshot_copies(0).await.unwrap();
+    let newest = copies.iter().find(|c| c.inc == 4).expect("scanned copy");
+    assert_eq!(newest.clock_ms, 66);
 }
