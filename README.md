@@ -172,7 +172,7 @@ durable execution, and channel integrations, each with a documented mitigation
 and, where feasible, test coverage.
 
 - [Threat model](./knowledge/security/threat-model.md) — full analysis, mitigation status, and accepted risks
-- [Security testing](./knowledge/security/security-testing.md) — threat-model tests, failure injection, DeepSec scanning, and supply-chain checks
+- [Security testing](./knowledge/security/security-testing.md) — threat-model tests, failure injection, and supply-chain checks
 - [Security policy](./SECURITY.md) — report a vulnerability
 
 ## Contributing

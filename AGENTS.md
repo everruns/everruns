@@ -16,7 +16,7 @@ Keep each fact in exactly one layer, and read the layer that owns it.
 | source, `justfile`, `.github/workflows/` | exact commands, fields, shapes, and checks |
 
 Extend the owning layer instead of restating it here. When working in a subtree, check for a
-closer `AGENTS.md` (`apps/ui/`, `crates/server/migrations/`, `plugins/`, `.deepsec/`).
+closer `AGENTS.md` (`apps/ui/`, `crates/server/migrations/`, `plugins/`).
 
 ### Norms
 
