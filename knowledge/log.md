@@ -2,9 +2,6 @@
 
 ## 2026-12-08
 
-- [Providers](foundations/providers.md) keeps Ember 1.1 as the Meta small-model
-  recommendation while preserving explicit Ember 1.0 and gateway alias pricing.
-
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
   allowance retries to the authenticated organization and rejects cross-org
   identity collisions without committing grants or settlements.
@@ -29,6 +26,9 @@
   as-built mount mode (fsd, fsdmount, which sandboxes mount, `/repos`), the
   live Daytona check, idle workspace lists leaving shard memory behind
   protocol 3, and per-org blob keys.
+
+- [Providers](foundations/providers.md) keeps Ember 1.1 as the Meta small-model
+  recommendation while preserving explicit Ember 1.0 and gateway alias pricing.
 
 ## 2026-12-07
 
