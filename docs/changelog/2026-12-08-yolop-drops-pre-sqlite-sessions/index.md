@@ -1,30 +1,34 @@
 ---
-title: Yolop no longer opens sessions saved before SQLite
-description: Yolop stops importing sessions saved as events.jsonl before the SQLite authority, and removes the sessions migration-check command.
+title: Yolop memory runs on Everruns, and pre-SQLite sessions are gone
+description: Yolop's durable memory moves to Everruns memory with a one-time import of MEMORY.md, and sessions saved before the SQLite authority no longer open.
 date: 2026-12-08
 kind: breaking
 significance: notable
 products: [yolop]
 surfaces: [cli]
 links:
-  prs: [everruns/yolop#976]
+  prs: [everruns/yolop#976, everruns/yolop#977]
   docs: [https://github.com/everruns/yolop/blob/main/README.md]
 ---
 
-Yolop no longer imports sessions saved by versions that predate its SQLite
-authority, a session folder holding `events.jsonl` but no `engine.sqlite`.
-Those sessions drop out of `yolop sessions search`, history and editor session
-lists, and resuming one fails instead of importing it. Their files are left
-untouched. Older coordination state in `everruns-local/local.db` is no longer
-imported either, and `yolop sessions migration-check` is removed.
+Yolop's durable memory now runs on Everruns memory. Personal memory lives in
+`~/.config/yolop/memory/` and repository memory in `<repo>/.yolop/memory/`, as
+one Markdown file per entry. The model uses `remember`, `recall`, `forget`,
+`resolve` and `accept`, and every change still asks for your approval first.
+On the first start, an existing `MEMORY.md` and `.yolop/memories.json` are
+imported as notes and renamed to `*.imported`:
 
-Before:
-
-```bash
-yolop --session session_0193...   # imported the old events.jsonl, then resumed
+```text
+~/.config/yolop/MEMORY.md            -> ~/.config/yolop/MEMORY.md.imported
+~/.config/yolop/memory/notes/2026-06-13-prefer-terse-answers.md
 ```
 
-After:
+The `memory` settings `disclosed_titles`, `recall_limit`, `soft_cap` and
+`report_only_inspection` are gone.
+
+Sessions saved before Yolop's SQLite authority (an `events.jsonl` without
+`engine.sqlite`) no longer open, and `yolop sessions migration-check` is
+removed:
 
 ```bash
 yolop --session session_0193...
@@ -32,6 +36,5 @@ yolop --session session_0193...
 # longer be opened; start a new session
 ```
 
-To keep an old session, resume it once with Yolop 0.24 or earlier before
-upgrading; that converts it to SQLite. See the
-[Yolop README](https://github.com/everruns/yolop/blob/main/README.md).
+To keep such a session, resume it once with Yolop 0.24 or earlier before
+upgrading. See the [Yolop README](https://github.com/everruns/yolop/blob/main/README.md).
