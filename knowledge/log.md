@@ -27,6 +27,10 @@
   three-node Raft simulation with session creation, input, claim, and fenced
   writes, checking acknowledged records after rejoin and store-only restore.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) batches attachment
+  staging through the move/fork file seeder, bounded by encoded bytes and
+  file count while retaining org-scoped reads and shard refusal handling.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) pages org export
   session ids and events, streams tar/zstd through temporary files, and
   uploads the archive in multipart chunks instead of retaining it in RAM.

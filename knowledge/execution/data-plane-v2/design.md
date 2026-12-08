@@ -2130,6 +2130,11 @@ going straight to the shard. The control plane copies each upload into the
 session's files on the shard at the path a v1 session uses
 (`/attachments/<id>/<name>`, read-only, a zip unpacked next to it), then
 admits the message with its parts (`crates/server/src/domains/data_plane/attachments.rs`).
+Attachment staging shares the bounded file seeder used by moves and forks:
+small files share a request, with both byte and file-count limits so even
+empty files cannot accumulate without bound. A larger file travels alone;
+the shard still enforces its file and workspace limits. Upload lookups stay
+org-scoped, files stay read-only, and any refused seed rejects the message.
 Channels (Slack) do the same before they send. An inline image sent to the
 shard is written to the session's files by the gateway and referred to by id,
 so the bytes stay out of the log (`crates/agentd/src/gateway_input.rs`). The

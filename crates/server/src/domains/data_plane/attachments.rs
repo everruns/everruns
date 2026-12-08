@@ -11,10 +11,9 @@
 //!   a shard never asks the control plane for them during a turn.
 //! - A copy writes only where nothing is yet, so a retried send keeps the
 //!   first copy and the agent's own files are never replaced.
-//! - One upload per call keeps each call within the shard's file bound.
+//! - Uploads share bounded seed calls, including a count bound for empty files.
 //! - An upload the org does not have rejects the message, as on v1.
 
-use everruns_contracts::session_commands;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -23,9 +22,9 @@ use everruns_contracts::runtime::session_file::InitialFile;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::ContentPart;
 use everruns_core::host::attachment_zip::unpack_zip;
-use serde_json::json;
 
 use super::DataPlane;
+use super::moves::FileSeeder;
 use crate::errors::BadRequestError;
 use crate::storage::StorageBackend;
 
@@ -46,6 +45,7 @@ pub async fn stage(
     session: SessionId,
     content: &[ContentPart],
 ) -> anyhow::Result<()> {
+    let mut seeder = FileSeeder::for_session(plane, org, session);
     for part in content {
         let files = match part {
             ContentPart::ImageFile(image) => {
@@ -69,22 +69,11 @@ pub async fn stage(
             }
             _ => continue,
         };
-        let reply = plane
-            .session_command(
-                org,
-                session,
-                &session_commands::FS,
-                &json!({ "op": "seed", "files": files }),
-            )
-            .await?;
-        if reply["result"] == "failed" {
-            anyhow::bail!(
-                "the attachment was not copied to the session: {}",
-                reply["message"].as_str().unwrap_or("unknown reason")
-            );
+        for file in files {
+            seeder.push(file).await?;
         }
     }
-    Ok(())
+    seeder.finish().await
 }
 
 fn missing(kind: &str, id: &str) -> anyhow::Error {
