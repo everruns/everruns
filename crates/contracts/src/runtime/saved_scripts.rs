@@ -85,6 +85,12 @@ pub struct ScriptRun {
     /// which then answers in the same turn. Off: the run only records it.
     #[serde(default)]
     pub wake_agent_on_failure: bool,
+    /// When the run finishes cleanly and printed something on stdout, hand
+    /// that output to the agent's model, which then answers in the same turn.
+    /// A script that prints nothing ends the turn without a model call, so a
+    /// cheap check can watch every event and wake the agent only on a finding.
+    #[serde(default)]
+    pub wake_agent_on_output: bool,
 }
 
 impl ScriptRun {
@@ -140,6 +146,7 @@ mod tests {
             script: "triage-prs".into(),
             input: Some(serde_json::json!({"repo": "a'b"})),
             wake_agent_on_failure: false,
+            wake_agent_on_output: false,
         };
         let metadata = std::collections::HashMap::from([(
             SCRIPT_RUN_METADATA_KEY.to_string(),

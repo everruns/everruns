@@ -32828,6 +32828,13 @@ export interface components {
        *     which then answers in the same turn. Off: the run only records it.
        */
       wake_agent_on_failure?: boolean;
+      /**
+       * @description When the run finishes cleanly and printed something on stdout, hand
+       *     that output to the agent's model, which then answers in the same turn.
+       *     A script that prints nothing ends the turn without a model call, so a
+       *     cheap check can watch every event and wake the agent only on a finding.
+       */
+      wake_agent_on_output?: boolean;
     };
     /** @description A connected organization search account (never its key). */
     SearchAccountSummary: {

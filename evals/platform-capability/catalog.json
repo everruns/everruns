@@ -4158,6 +4158,10 @@
             "wake_agent_on_failure": {
               "description": "When the run fails or stops, hand the result to the agent's model,\nwhich then answers in the same turn. Off: the run only records it.",
               "type": "boolean"
+            },
+            "wake_agent_on_output": {
+              "description": "When the run finishes cleanly and printed something on stdout, hand\nthat output to the agent's model, which then answers in the same turn.\nA script that prints nothing ends the turn without a model call, so a\ncheap check can watch every event and wake the agent only on a finding.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -26697,6 +26701,10 @@
             },
             "wake_agent_on_failure": {
               "description": "When the run fails or stops, hand the result to the agent's model,\nwhich then answers in the same turn. Off: the run only records it.",
+              "type": "boolean"
+            },
+            "wake_agent_on_output": {
+              "description": "When the run finishes cleanly and printed something on stdout, hand\nthat output to the agent's model, which then answers in the same turn.\nA script that prints nothing ends the turn without a model call, so a\ncheap check can watch every event and wake the agent only on a finding.",
               "type": "boolean"
             }
           },

@@ -306,8 +306,9 @@ impl DbConnectionResolver {
         let Some(credentials) = self.installation_credentials(scope, &row).await? else {
             return Ok(None);
         };
+        let token_scope = self.session_token_scope(scope, &row, token_scope).await?;
         self.github_apps
-            .mint_scoped_installation_credential(&credentials, installation_id, token_scope)
+            .mint_scoped_installation_credential(&credentials, installation_id, &token_scope)
             .await
             .map(|credential| Some(credential.into_credential()))
             .map_err(|e| AgentLoopError::store(format!("Failed to mint GitHub token: {e}")))
@@ -315,6 +316,64 @@ impl DbConnectionResolver {
 }
 
 impl DbConnectionResolver {
+    /// `token_scope` cut down to the session's agent (see
+    /// `github_apps::session_token_permissions`). Uses outside a session
+    /// (a sync, a trigger) and sessions without an agent keep it as asked.
+    async fn session_token_scope(
+        &self,
+        scope: OAuthScope,
+        row: &VirtualUserConnectionRow,
+        token_scope: &TokenScope,
+    ) -> Result<TokenScope> {
+        let OAuthScope::Session(session) = scope else {
+            return Ok(token_scope.clone());
+        };
+        let Some(session_row) = self
+            .db
+            .get_session_unscoped(session)
+            .await
+            .map_err(|e| AgentLoopError::store(e.to_string()))?
+        else {
+            return Ok(token_scope.clone());
+        };
+        let Some(agent_id) = session_row.agent_id else {
+            return Ok(token_scope.clone());
+        };
+        let Some(agent) = self
+            .db
+            .get_agent(session_row.org_id, agent_id)
+            .await
+            .map_err(|e| AgentLoopError::store(e.to_string()))?
+        else {
+            return Ok(token_scope.clone());
+        };
+        // Fail closed: a token is not minted when the agent's needs are unknown.
+        let needs =
+            crate::domains::agents::github::agent_app_needs(&self.db, session_row.org_id, &agent)
+                .await
+                .map_err(|e| {
+                    AgentLoopError::store(format!("Failed to read the agent's GitHub needs: {e}"))
+                })?;
+        let ceiling = crate::github_apps::agent_permissions(needs);
+        match crate::github_apps::session_token_permissions(
+            row.scopes.as_deref(),
+            &ceiling,
+            &token_scope.permissions,
+        ) {
+            Some(permissions) => Ok(TokenScope {
+                repositories: token_scope.repositories.clone(),
+                permissions,
+            }),
+            None => {
+                tracing::warn!(
+                    connection_id = %row.id,
+                    "GitHub installation grants unknown; session token not narrowed to its agent"
+                );
+                Ok(token_scope.clone())
+            }
+        }
+    }
+
     /// A person's own GitHub token (D1), refreshed when it is about to expire.
     /// Refreshing is single-flight per connection, because GitHub rotates the
     /// refresh token on use. A failed refresh reads as no token, so the use

@@ -96,7 +96,7 @@ Schedule create requests accept `trigger_type: "schedule"`, `cron_expression`, `
 
 ## Run a saved script
 
-A schedule or webhook trigger can run one of the Agent's
+A schedule, webhook or GitHub trigger can run one of the Agent's
 [saved scripts](/capabilities/shell-code-mode/#saved-scripts) instead of asking
 the model. Set `script` on the trigger:
 
@@ -120,6 +120,12 @@ the model. Set `script` on the trigger:
 - With `"wake_agent_on_failure": true`, a run that fails or stops hands its
   result to the Agent's model, which answers in the same turn. Without it, the
   run only records the result.
+- With `"wake_agent_on_output": true`, a run that finishes cleanly and prints
+  something hands its output to the Agent's model. A run that prints nothing
+  ends without a model call. This makes a script a cheap sensor: a GitHub
+  trigger on `check_run.completed` can scan every CI log and wake the Agent
+  only when the scan prints a finding.
+- A trigger that runs in a channel conversation cannot run a script.
 - Input strings are templates over the event, like the message. A string that
   is only one placeholder passes that value as is, so on a webhook trigger
   `{"pr": "{{payload.pull_request}}"}` gives the script the request's

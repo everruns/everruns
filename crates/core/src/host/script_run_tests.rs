@@ -37,6 +37,7 @@ fn run(wake: bool) -> ScriptRun {
         script: "triage".into(),
         input: Some(json!({"repo": "x"})),
         wake_agent_on_failure: wake,
+        wake_agent_on_output: false,
     }
 }
 
@@ -212,4 +213,36 @@ fn only_the_latest_user_message_asks_for_a_run() {
 
     let later = RuntimeMessage::user("hello");
     assert!(requested(&[asking, later]).is_none());
+}
+
+#[tokio::test]
+async fn output_wakes_the_agent_only_when_asked_and_only_when_printed() {
+    let clean = |stdout: &str| {
+        vec![
+            Message::text(MessageRole::User, "Scan CI"),
+            assistant_call(),
+            tool_result(json!({"stdout": stdout, "exit_code": 0, "success": true})),
+        ]
+    };
+    let waking = || {
+        let model = Arc::new(RealModel::default());
+        let mut run = run(false);
+        run.wake_agent_on_output = true;
+        (ScriptRunDriver::new(run, CALL.into(), model.clone()), model)
+    };
+
+    let (waker, model) = waking();
+    let events = answer(&waker, clean("injection in comment 7\n"), &config(true)).await;
+    assert_eq!(text(&events), "model");
+    assert_eq!(model.calls.load(Ordering::SeqCst), 1);
+
+    let (waker, model) = waking();
+    let events = answer(&waker, clean(" \n"), &config(true)).await;
+    assert_eq!(text(&events), "Ran saved script `triage`.");
+    assert_eq!(model.calls.load(Ordering::SeqCst), 0);
+
+    let (quiet, model) = driver(false);
+    let events = answer(&quiet, clean("finding"), &config(true)).await;
+    assert_eq!(text(&events), "Ran saved script `triage`.");
+    assert_eq!(model.calls.load(Ordering::SeqCst), 0);
 }

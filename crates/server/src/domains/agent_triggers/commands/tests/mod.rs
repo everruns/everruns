@@ -469,6 +469,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
         script: "triage".to_string(),
         input: Some(serde_json::json!({"repo": "x"})),
         wake_agent_on_failure: true,
+        wake_agent_on_output: false,
     };
     dispatch_trigger_message(
         &message_service,

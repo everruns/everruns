@@ -8,9 +8,12 @@
 //!   the ones a model-made call gets; nothing in the turn engine knows about
 //!   script runs.
 //! - The first reason answers with one `bash` call that runs the script. The
-//!   second ends the turn with a fixed line, or, when the run failed or stopped
-//!   and the trigger asked for it, hands the transcript to the agent's real
-//!   model, which answers in the same turn ("wake the agent").
+//!   second ends the turn with a fixed line, or, when the trigger asked for
+//!   it, hands the transcript to the agent's real model, which answers in the
+//!   same turn ("wake the agent"): on a failed or stopped run
+//!   (`wake_agent_on_failure`), or on a clean run that printed something
+//!   (`wake_agent_on_output`, for checks that stay silent until they find
+//!   something).
 //! - Only the platform can start one: the marker is a reserved message
 //!   metadata key that client metadata loses.
 
@@ -92,9 +95,13 @@ impl ScriptRunDriver {
             message.role == MessageRole::Tool
                 && message.tool_call_id.as_deref() == Some(self.call_id.as_str())
         });
-        let succeeded = result.is_some_and(|message| ran_clean(&message.content.to_text()));
-        if succeeded {
-            Step::Finish(format!("Ran saved script `{}`.", self.run.script))
+        let outcome = result.map(|message| outcome(&message.content.to_text()));
+        if let Some(Outcome::Clean { printed }) = outcome {
+            if printed && self.run.wake_agent_on_output {
+                Step::Model
+            } else {
+                Step::Finish(format!("Ran saved script `{}`.", self.run.script))
+            }
         } else if self.run.wake_agent_on_failure {
             Step::Model
         } else {
@@ -115,13 +122,29 @@ enum Step {
     Model,
 }
 
-/// Whether a `bash` result is a run that finished with exit 0 and no stop.
-fn ran_clean(result: &str) -> bool {
+enum Outcome {
+    /// Finished with exit 0 and no stop; `printed` when stdout holds text.
+    Clean {
+        printed: bool,
+    },
+    Failed,
+}
+
+/// How a `bash` result's run ended.
+fn outcome(result: &str) -> Outcome {
     let Ok(result) = serde_json::from_str::<Value>(result) else {
-        return false;
+        return Outcome::Failed;
     };
-    result.get("exit_code").and_then(Value::as_i64) == Some(0)
-        && result.get("success").and_then(Value::as_bool) != Some(false)
+    if result.get("exit_code").and_then(Value::as_i64) != Some(0)
+        || result.get("success").and_then(Value::as_bool) == Some(false)
+    {
+        return Outcome::Failed;
+    }
+    let printed = result
+        .get("stdout")
+        .and_then(Value::as_str)
+        .is_some_and(|stdout| !stdout.trim().is_empty());
+    Outcome::Clean { printed }
 }
 
 #[async_trait]

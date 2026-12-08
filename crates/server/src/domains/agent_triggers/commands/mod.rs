@@ -441,10 +441,10 @@ impl Command for CreateAgentTrigger {
         if let Some(run) = &req.script {
             if !matches!(
                 req.trigger_type,
-                AgentTriggerType::Schedule | AgentTriggerType::Webhook
+                AgentTriggerType::Schedule | AgentTriggerType::Webhook | AgentTriggerType::GitHub
             ) {
                 return Err(CommandError::bad_request(
-                    "Only schedule and webhook triggers can run a saved script",
+                    "Only schedule, webhook and GitHub triggers can run a saved script",
                 ));
             }
             super::script_target::validate(ctx, &agent, run).await?;
@@ -457,7 +457,7 @@ impl Command for CreateAgentTrigger {
             Some(Some((channel_id, binding_key))) => {
                 if req.script.is_some() {
                     return Err(CommandError::bad_request(
-                        "A schedule that runs in a channel conversation cannot run a saved script",
+                        "A trigger that runs in a channel conversation cannot run a saved script",
                     ));
                 }
                 Some(
@@ -725,11 +725,11 @@ impl Command for UpdateAgentTriggerCmd {
             .is_some_and(|run| !run.script.is_empty())
             && !matches!(
                 trigger.trigger_type,
-                AgentTriggerType::Schedule | AgentTriggerType::Webhook
+                AgentTriggerType::Schedule | AgentTriggerType::Webhook | AgentTriggerType::GitHub
             )
         {
             return Err(CommandError::bad_request(
-                "Only schedule and webhook triggers can run a saved script",
+                "Only schedule, webhook and GitHub triggers can run a saved script",
             ));
         }
         if (req.target_channel_id.is_some() || req.target_binding_key.is_some())
@@ -795,7 +795,7 @@ impl Command for UpdateAgentTriggerCmd {
                 }
                 if config.target.is_some() && config.script.is_some() {
                     return Err(CommandError::bad_request(
-                        "A schedule that runs in a channel conversation cannot run a saved script",
+                        "A trigger that runs in a channel conversation cannot run a saved script",
                     ));
                 }
                 config.cron_expression = validate_schedule_config(
