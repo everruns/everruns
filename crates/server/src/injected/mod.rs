@@ -430,9 +430,7 @@ async fn serve(
         crate::domains::data_plane::credentials::verify_session(cp, token, audience, &capability)
             .await
     } else if let Some(verifier) = &state.verifier {
-        verifier
-            .verify(token, audience, &capability)
-            .map_err(anyhow::Error::from)
+        verifier.verify(token, audience, &capability)
     } else {
         return unauthorized();
     };
