@@ -279,7 +279,7 @@ async fn stats(State(node): State<Arc<Node>>) -> Json<Stats> {
         resident_mb: resident_bytes / (1024 * 1024),
         rss_mb: rss_mb(),
         wal: node.wal.stats(),
-        wal_held_mb: node.wal.held_bytes() >> 20,
+        wal_held_mb: node.wal.resident_bytes() >> 20,
         feed_held_mb: feed.1,
         feed_pending: feed.0,
         heap: crate::heap::heap(),
@@ -461,11 +461,6 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
         "agentd_shard_resident_bytes",
         "Estimated bytes of session events held in memory.",
         resident_bytes as f64,
-    );
-    w.gauge(
-        "agentd_shard_wal_held_bytes",
-        "Raft log bytes held in memory (not yet purged).",
-        node.wal.held_bytes() as f64,
     );
     w.gauge(
         "agentd_shard_memory_budget_bytes",

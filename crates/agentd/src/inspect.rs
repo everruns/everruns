@@ -71,8 +71,8 @@ pub struct ShardReport {
     pub feed_pending: usize,
     pub rss_mb: u64,
     /// Of `rss_mb`: the estimate of resident events, and the Raft log
-    /// entries held in memory until a snapshot purges them. The rest is
-    /// session metadata, buffers and allocator slack.
+    /// disk index and writer buffer. Encoded log bytes on disk are not
+    /// subtracted from RSS. The rest is metadata and allocator slack.
     #[serde(default)]
     pub resident_mb: u64,
     #[serde(default)]
@@ -148,7 +148,7 @@ pub struct TailEvent {
 pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
     // Before the state lock: `resident` takes it too.
     let resident_mb = node.shared.resident().0 >> 20;
-    let log_mb = node.wal.held_bytes() >> 20;
+    let log_mb = node.wal.resident_bytes() >> 20;
     let state = node.shared.state.read();
     let mut moves: Vec<MoveView> = state
         .sessions

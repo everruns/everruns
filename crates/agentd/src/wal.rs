@@ -8,8 +8,8 @@
 //! entry once a quorum has acknowledged it, which is when the shard acknowledges
 //! the client.
 //!
-//! Entries since the last purge are also held in memory: replication and
-//! recovery read them, and purging (after a snapshot) bounds them.
+//! Only a compact disk index remains resident. Replication decodes records
+//! off the Raft runtime; purging after snapshots bounds the index and disk backlog.
 //!
 //! Decisions (the storage proof, `wal_tests.rs`, found the first two):
 //! - A rewrite (truncation) commits by a rename. It writes the whole log to
@@ -28,7 +28,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::ops::RangeBounds;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,6 +52,62 @@ pub struct WalStats {
     pub appends: u64,
 }
 
+/// A location pins its segment through purge/unlink and replacement rewrites.
+/// Readers own a separate descriptor from the writer; seeking is serialized
+/// only with readers of the same segment, on blocking workers.
+#[derive(Clone)]
+struct IndexedEntry {
+    log_id: LogId,
+    reader: Arc<Mutex<File>>,
+    offset: u64,
+    len: u32,
+    crc: u32,
+}
+
+impl IndexedEntry {
+    fn record_len(&self) -> u64 {
+        8 + u64::from(self.len)
+    }
+
+    // THREAT[TM-FS-026]: retain the exact segment and recheck indexed identity.
+    fn record(&self) -> io::Result<Vec<u8>> {
+        let mut reader = self.reader.lock();
+        reader.seek(SeekFrom::Start(self.offset))?;
+        let mut header = [0u8; 8];
+        reader.read_exact(&mut header)?;
+        let len = u32::from_le_bytes(header[..4].try_into().map_err(io::Error::other)?);
+        let crc = u32::from_le_bytes(header[4..].try_into().map_err(io::Error::other)?);
+        if len != self.len || crc != self.crc {
+            return Err(io::Error::other("WAL record header changed after indexing"));
+        }
+        let mut record = Vec::with_capacity(self.len as usize + 8);
+        record.extend_from_slice(&header);
+        record.resize(self.len as usize + 8, 0);
+        reader.read_exact(&mut record[8..])?;
+        if crc32fast::hash(&record[8..]) != self.crc {
+            return Err(io::Error::other(
+                "WAL record checksum changed after indexing",
+            ));
+        }
+        Ok(record)
+    }
+
+    fn entry(&self) -> io::Result<Entry> {
+        let record = self.record()?;
+        let entry: Entry = serde_json::from_slice(&record[8..]).map_err(|e| {
+            io::Error::other(format!(
+                "intact WAL record is unreadable by this build: {e}"
+            ))
+        })?;
+        if entry.log_id != self.log_id {
+            return Err(io::Error::other(
+                "WAL record identity changed after indexing",
+            ));
+        }
+        Ok(entry)
+    }
+}
+
 struct Segment {
     first: u64,
     path: PathBuf,
@@ -59,11 +115,10 @@ struct Segment {
 
 struct Inner {
     dir: PathBuf,
-    entries: BTreeMap<u64, Entry>,
-    /// Encoded size of each entry held in memory, and their sum: the
-    /// node snapshots (and so purges) when the log held in memory grows.
-    sizes: BTreeMap<u64, u64>,
+    entries: BTreeMap<u64, IndexedEntry>,
+    /// Encoded disk backlog drives snapshot spacing, separately from memory.
     held: u64,
+    active_reader: Arc<Mutex<File>>,
     segments: Vec<Segment>,
     writer: BufWriter<File>,
     written: u64,
@@ -77,6 +132,9 @@ struct Inner {
     failed: Option<String>,
     #[cfg(test)]
     fail_next_sync: bool,
+    /// Successful records before a torn write, bytes of that record, errno.
+    #[cfg(test)]
+    write_fault: Option<(usize, usize, i32)>,
     #[cfg(test)]
     crash_at: Option<&'static str>,
     /// Size at which the active segment rolls ([`SEGMENT_BYTES`]).
@@ -110,51 +168,53 @@ fn segment_path(dir: &Path, first: u64) -> PathBuf {
 
 fn encode(entry: &Entry) -> io::Result<Vec<u8>> {
     let payload = serde_json::to_vec(entry)?;
+    let len = u32::try_from(payload.len()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "WAL record exceeds its u32 length format",
+        )
+    })?;
     let mut record = Vec::with_capacity(payload.len() + 8);
-    record.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    record.extend_from_slice(&len.to_le_bytes());
     record.extend_from_slice(&crc32fast::hash(&payload).to_le_bytes());
     record.extend_from_slice(&payload);
     Ok(record)
 }
 
-/// Read every intact record of a segment; a torn or corrupt tail ends it.
-fn read_segment(path: &Path) -> io::Result<(Vec<Entry>, u64)> {
-    let mut bytes = Vec::new();
-    File::open(path)?.read_to_end(&mut bytes)?;
+/// Rebuild offsets one record at a time, checking CRC and decoding before
+/// discarding the temporary entry. An intact unknown command is never a tear.
+fn read_segment(path: &Path) -> io::Result<(Vec<IndexedEntry>, u64)> {
+    let reader = Arc::new(Mutex::new(File::open(path)?));
+    let mut file = reader.lock();
+    let bytes = file.metadata()?.len();
     let mut entries = Vec::new();
-    let mut at = 0usize;
-    while at + 8 <= bytes.len() {
-        let (Ok(len), Ok(crc)) = (
-            <[u8; 4]>::try_from(&bytes[at..at + 4]),
-            <[u8; 4]>::try_from(&bytes[at + 4..at + 8]),
-        ) else {
-            break;
-        };
-        let (len, crc) = (u32::from_le_bytes(len) as usize, u32::from_le_bytes(crc));
-        let Some(payload) = bytes.get(at + 8..at + 8 + len) else {
-            break;
-        };
-        if crc32fast::hash(payload) != crc {
+    let mut at = 0u64;
+    while bytes.saturating_sub(at) >= 8 {
+        let mut header = [0u8; 8];
+        file.read_exact(&mut header)?;
+        let len = u32::from_le_bytes(header[..4].try_into().map_err(io::Error::other)?);
+        let crc = u32::from_le_bytes(header[4..].try_into().map_err(io::Error::other)?);
+        if u64::from(len) > bytes - at - 8 {
             break;
         }
-        // A record whose checksum holds was written whole: one that does
-        // not decode was written by a newer shard (a command this build
-        // does not know). Refuse to open rather than drop it and every
-        // record after it as a torn tail: an older binary pointed at an
-        // upgraded log must stop, not truncate acknowledged writes.
-        match serde_json::from_slice::<Entry>(payload) {
-            Ok(entry) => entries.push(entry),
-            Err(error) => {
-                return Err(io::Error::other(format!(
-                    "{}: record at byte {at} is intact but unreadable by this build \
-                     (written by a newer shard?): {error}",
-                    path.display()
-                )));
-            }
+        let mut payload = vec![0u8; len as usize];
+        file.read_exact(&mut payload)?;
+        if crc32fast::hash(&payload) != crc {
+            break;
         }
-        at += 8 + len;
+        let entry: Entry = serde_json::from_slice(&payload).map_err(|error| {
+            io::Error::other(format!("{}: record at byte {at} is intact but unreadable by this build (written by a newer shard?): {error}", path.display()))
+        })?;
+        entries.push(IndexedEntry {
+            log_id: entry.log_id,
+            reader: reader.clone(),
+            offset: at,
+            len,
+            crc,
+        });
+        at += 8 + u64::from(len);
     }
-    Ok((entries, at as u64))
+    Ok((entries, at))
 }
 
 fn sync_dir(dir: &Path) -> io::Result<()> {
@@ -324,17 +384,14 @@ impl Wal {
             .append(true)
             .open(&active.path)?;
         sync_dir(&dir)?;
-        let sizes: BTreeMap<u64, u64> = entries
-            .iter()
-            .map(|(index, entry)| (*index, encode(entry).map(|r| r.len() as u64).unwrap_or(0)))
-            .collect();
-        let held = sizes.values().sum();
+        let held = entries.values().map(IndexedEntry::record_len).sum();
+        let active_reader = Arc::new(Mutex::new(File::open(&active.path)?));
         let wal = Self {
             inner: Arc::new(Mutex::new(Inner {
                 dir,
                 entries,
-                sizes,
                 held,
+                active_reader,
                 segments,
                 writer: BufWriter::with_capacity(1 << 20, file),
                 written: tail_len,
@@ -346,6 +403,8 @@ impl Wal {
                 failed: None,
                 #[cfg(test)]
                 fail_next_sync: false,
+                #[cfg(test)]
+                write_fault: None,
                 #[cfg(test)]
                 crash_at: None,
                 segment_bytes: SEGMENT_BYTES,
@@ -368,14 +427,29 @@ impl Wal {
                     inner.roll(entry.log_id.index)?;
                 }
                 let record = encode(&entry)?;
+                let location = IndexedEntry {
+                    log_id: entry.log_id,
+                    reader: inner.active_reader.clone(),
+                    offset: inner.written,
+                    len: u32::from_le_bytes(record[..4].try_into().map_err(io::Error::other)?),
+                    crc: u32::from_le_bytes(record[4..8].try_into().map_err(io::Error::other)?),
+                };
+                #[cfg(test)]
+                if let Some((remaining, bytes, errno)) = inner.write_fault {
+                    if remaining == 0 {
+                        inner.write_fault = None;
+                        inner.writer.write_all(&record[..bytes.min(record.len())])?;
+                        return Err(io::Error::from_raw_os_error(errno));
+                    }
+                    inner.write_fault = Some((remaining - 1, bytes, errno));
+                }
                 inner.writer.write_all(&record)?;
                 inner.written += record.len() as u64;
                 inner.stats.entries += 1;
                 inner.held += record.len() as u64;
-                if let Some(old) = inner.sizes.insert(entry.log_id.index, record.len() as u64) {
-                    inner.held -= old;
+                if let Some(old) = inner.entries.insert(entry.log_id.index, location) {
+                    inner.held -= old.record_len();
                 }
-                inner.entries.insert(entry.log_id.index, entry);
             }
             inner.stats.appends += 1;
             inner.pending.push(ack);
@@ -408,19 +482,28 @@ impl Wal {
         self.inner.lock().stats
     }
 
-    /// Bytes of log entries held in memory (everything not yet purged).
+    /// Encoded bytes on disk not yet purged; not a resident-memory estimate.
     pub fn held_bytes(&self) -> u64 {
         self.inner.lock().held
     }
 
-    /// Bytes of the entries held in memory that come after `index`.
+    /// Encoded disk backlog after `index`, for snapshot and purge spacing.
     pub fn held_after(&self, index: u64) -> u64 {
         let inner = self.inner.lock();
         inner
-            .sizes
+            .entries
             .range(index.saturating_add(1)..)
-            .map(|(_, size)| size)
+            .map(|(_, entry)| entry.record_len())
             .sum()
+    }
+
+    /// Conservative resident payload estimate: indexed locations and the writer
+    /// buffer. B-tree node slack, segment handles and transient read/decode
+    /// allocations stay in the unaccounted ledger instead of counting disk bytes.
+    pub fn resident_bytes(&self) -> u64 {
+        let inner = self.inner.lock();
+        (inner.entries.len() * std::mem::size_of::<(u64, IndexedEntry)>() + inner.writer.capacity())
+            as u64
     }
 
     /// The group-commit loop: fsync once for everything written so far, then
@@ -497,7 +580,7 @@ fn write_committed(dir: &Path, committed: LogId) -> io::Result<()> {
 fn restart_committed(
     dir: &Path,
     meta: Option<LogId>,
-    entries: &BTreeMap<u64, Entry>,
+    entries: &BTreeMap<u64, IndexedEntry>,
 ) -> Option<LogId> {
     let written: Option<LogId> = fs::read(dir.join(COMMITTED_FILE))
         .ok()
@@ -576,6 +659,7 @@ impl Inner {
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
         self.crash_point("roll:created")?;
         sync_dir(&self.dir)?;
+        self.active_reader = Arc::new(Mutex::new(File::open(&path)?));
         self.writer = BufWriter::with_capacity(1 << 20, file);
         self.written = 0;
         self.segments.push(Segment { first, path });
@@ -592,9 +676,8 @@ impl Inner {
         Ok(())
     }
 
-    /// Rewrite the whole log as one segment from the entries in memory.
-    /// Only truncation (a new leader overwriting uncommitted entries) needs
-    /// this, which is rare, so simplicity wins over copying less.
+    /// Copy indexed records to one replacement segment without decoding or
+    /// reserializing them. Retarget offsets only after the durable commit point.
     fn rewrite_all(&mut self) -> io::Result<()> {
         self.sync_now()?;
         let first = self
@@ -608,7 +691,7 @@ impl Inner {
         let mut file = BufWriter::new(File::create(&tmp)?);
         let mut written = 0;
         for entry in self.entries.values() {
-            let record = encode(entry)?;
+            let record = entry.record()?;
             written += record.len() as u64;
             file.write_all(&record)?;
         }
@@ -629,6 +712,14 @@ impl Inner {
         sync_dir(&self.dir)?;
         self.writer =
             BufWriter::with_capacity(1 << 20, OpenOptions::new().append(true).open(&path)?);
+        let reader = Arc::new(Mutex::new(File::open(&path)?));
+        let mut offset = 0;
+        for entry in self.entries.values_mut() {
+            entry.reader = reader.clone();
+            entry.offset = offset;
+            offset += entry.record_len();
+        }
+        self.active_reader = reader;
         self.segments.push(Segment { first, path });
         self.written = written;
         Ok(())
@@ -640,13 +731,35 @@ impl RaftLogReader<TypeConfig> for Wal {
         &mut self,
         range: RB,
     ) -> Result<Vec<Entry>, StorageError> {
-        let inner = self.inner.lock();
-        inner.ensure_healthy().map_err(io_err)?;
-        Ok(inner
-            .entries
-            .range(range)
-            .map(|(_, entry)| entry.clone())
-            .collect())
+        // RangeBounds does not require 'static; copy its two bounds before
+        // moving work off the async Raft workers.
+        let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
+        self.blocking(move |wal| {
+            let mut inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            if let Err(error) = inner.writer.flush() {
+                inner.fence(&error);
+                return Err(error);
+            }
+            let locations: Vec<_> = inner
+                .entries
+                .range(bounds)
+                .map(|(_, entry)| entry.clone())
+                .collect();
+            drop(inner);
+            let result = locations
+                .iter()
+                .map(IndexedEntry::entry)
+                .collect::<io::Result<Vec<_>>>();
+            let mut inner = wal.inner.lock();
+            if let Err(error) = &result {
+                inner.fence(error);
+            }
+            inner.ensure_healthy()?;
+            result
+        })
+        .await
+        .map_err(io_err)
     }
 }
 
@@ -654,18 +767,22 @@ impl RaftLogStorage<TypeConfig> for Wal {
     type LogReader = Self;
 
     async fn get_log_state(&mut self) -> Result<LogState<TypeConfig>, StorageError> {
-        let inner = self.inner.lock();
-        inner.ensure_healthy().map_err(io_err)?;
-        let last = inner
-            .entries
-            .iter()
-            .next_back()
-            .map(|(_, entry)| entry.log_id)
-            .or(inner.purged);
-        Ok(LogState {
-            last_purged_log_id: inner.purged,
-            last_log_id: last,
+        self.blocking(move |wal| {
+            let inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            let last = inner
+                .entries
+                .iter()
+                .next_back()
+                .map(|(_, entry)| entry.log_id)
+                .or(inner.purged);
+            Ok(LogState {
+                last_purged_log_id: inner.purged,
+                last_log_id: last,
+            })
         })
+        .await
+        .map_err(io_err)
     }
 
     async fn get_log_reader(&mut self) -> Self::LogReader {
@@ -689,9 +806,13 @@ impl RaftLogStorage<TypeConfig> for Wal {
     }
 
     async fn read_vote(&mut self) -> Result<Option<Vote>, StorageError> {
-        let inner = self.inner.lock();
-        inner.ensure_healthy().map_err(io_err)?;
-        Ok(inner.vote)
+        self.blocking(move |wal| {
+            let inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            Ok(inner.vote)
+        })
+        .await
+        .map_err(io_err)
     }
 
     async fn save_committed(&mut self, committed: Option<LogId>) -> Result<(), StorageError> {
@@ -729,9 +850,13 @@ impl RaftLogStorage<TypeConfig> for Wal {
     }
 
     async fn read_committed(&mut self) -> Result<Option<LogId>, StorageError> {
-        let inner = self.inner.lock();
-        inner.ensure_healthy().map_err(io_err)?;
-        Ok(inner.committed)
+        self.blocking(move |wal| {
+            let inner = wal.inner.lock();
+            inner.ensure_healthy()?;
+            Ok(inner.committed)
+        })
+        .await
+        .map_err(io_err)
     }
 
     async fn append<I>(
@@ -753,8 +878,12 @@ impl RaftLogStorage<TypeConfig> for Wal {
         self.blocking(move |wal| {
             let mut inner = wal.inner.lock();
             inner.ensure_healthy()?;
-            inner.entries.split_off(&log_id.index);
-            let dropped: u64 = inner.sizes.split_off(&log_id.index).values().sum();
+            let dropped: u64 = inner
+                .entries
+                .split_off(&log_id.index)
+                .values()
+                .map(IndexedEntry::record_len)
+                .sum();
             inner.held -= dropped;
             if let Err(error) = inner.rewrite_all() {
                 inner.fence(&error);
@@ -775,9 +904,11 @@ impl RaftLogStorage<TypeConfig> for Wal {
                 inner.purged = Some(log_id);
                 inner.save_meta()?;
                 inner.crash_point("purge:meta-saved")?;
-                inner.entries.retain(|index, _| *index > log_id.index);
-                let kept = inner.sizes.split_off(&(log_id.index + 1));
-                let dropped: u64 = std::mem::replace(&mut inner.sizes, kept).values().sum();
+                let kept = inner.entries.split_off(&(log_id.index + 1));
+                let dropped: u64 = std::mem::replace(&mut inner.entries, kept)
+                    .values()
+                    .map(IndexedEntry::record_len)
+                    .sum();
                 inner.held -= dropped;
                 // A segment is wholly purged when the next one starts at or before
                 // the first entry we keep.

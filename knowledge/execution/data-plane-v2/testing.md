@@ -16,6 +16,18 @@ cannot catch, and what is still missing. The target design (deterministic
 simulation, CI tiers, budgets) is in [design.md](design.md), "Testing"; this
 page is the state of it.
 
+## WAL disk index
+
+The WAL suite covers buffered-tail replication reads, descriptor lifetime after
+segment unlink, corruption discovered after startup, and slow read work on a
+one-thread Raft runtime. EIO and ENOSPC are injected after a valid write prefix
+and a torn record: the failed batch receives no acknowledgement, speculative
+reads and future writes are fenced, and restart preserves earlier acknowledged
+entries. Existing seeded crash/rewrite tests, the OpenRaft storage suite and
+previous-release fixtures remain the recovery checks. A memory improvement is
+qualified by real RSS/heap soak evidence, using resident index/buffer accounting
+rather than encoded disk backlog; the threshold is unchanged.
+
 ## Rules
 
 - **A successful wait need not advance another replica's read.** Fleet

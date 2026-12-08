@@ -9,6 +9,11 @@
 
 ## 2026-12-07
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) retain a disk index instead of
+  parsed WAL payloads, keep disk backlog separate from resident accounting,
+  and test read corruption, pinned purge reads and partial EIO/ENOSPC writes.
+
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
   [injected capabilities](execution/injected-capabilities.md) and the
   [threat model](security/threat-model.md) bind encrypted link credentials and

@@ -568,3 +568,136 @@ async fn an_active_torn_tail_before_the_fsynced_commit_refuses_to_open() {
         truncated
     );
 }
+
+/// Replication reads include the writer's buffered tail before its group fsync.
+#[tokio::test]
+async fn indexed_reads_include_buffered_appends() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    let expected = entry(7, 1);
+    append_unacked(&wal, vec![expected.clone()]);
+    let mut reader = wal.clone();
+    let found = reader.try_get_log_entries(1..=1).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(found).unwrap(),
+        serde_json::json!([expected])
+    );
+}
+
+/// A stalled disk/index lookup must not stall the one-thread Raft runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_wal_read_does_not_block_the_raft_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let inner = wal.inner.clone();
+    let held = tokio::task::spawn_blocking(move || {
+        let _guard = inner.lock();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    });
+    locked_rx.await.unwrap();
+    let started = std::time::Instant::now();
+    let (reading_tx, reading_rx) = tokio::sync::oneshot::channel();
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move {
+        reading_tx.send(()).unwrap();
+        reader.try_get_log_entries(1..=1).await
+    });
+    reading_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(300),
+        "the Raft runtime waited behind WAL reads"
+    );
+    held.await.unwrap();
+    assert_eq!(read.await.unwrap().unwrap()[0].log_id.index, 1);
+}
+
+/// A read selected before a purge owns its descriptor even after the segment
+/// name is removed. Reopening by pathname would lose this valid read.
+#[tokio::test]
+async fn a_pinned_read_survives_segment_purge() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    let expected = entry(1, 1);
+    append_durable(&wal, vec![expected.clone(), entry(1, 2)]).await;
+    let location = wal.inner.lock().entries.get(&1).unwrap().clone();
+    let old_path = segments(dir.path())[0].clone();
+    let mut store = wal.clone();
+    store.purge(expected.log_id).await.unwrap();
+    assert!(!old_path.exists(), "the old segment name was removed");
+    assert_eq!(
+        serde_json::to_value(location.entry().unwrap()).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
+    let found = store.try_get_log_entries(1..=2).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].log_id.index, 2);
+}
+
+/// Bit rot after startup cannot be served from a stale parsed in-memory copy.
+#[tokio::test]
+async fn corruption_after_indexing_fences_reads_and_appends() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let path = segments(dir.path()).remove(0);
+    let mut disk = OpenOptions::new().write(true).open(path).unwrap();
+    disk.seek(SeekFrom::Start(8)).unwrap();
+    disk.write_all(b"!").unwrap();
+    disk.sync_all().unwrap();
+    let mut reader = wal.clone();
+    assert!(reader.try_get_log_entries(1..=1).await.is_err());
+    assert!(reader.get_log_state().await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(wal.write_entries(vec![entry(1, 2)], Ack::Test(tx)).is_err());
+}
+
+/// A real errno after a partial write leaves no acknowledged speculative prefix.
+/// Restart keeps the old quorum-acknowledged run and discards only the torn tail.
+#[tokio::test]
+async fn eio_and_enospc_after_a_prefix_fence_the_index_and_preserve_acknowledged_entries() {
+    for errno in [libc::EIO, libc::ENOSPC] {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = open(dir.path(), 1 << 20);
+        append_durable(&wal, (1..=3).map(|index| entry(1, index)).collect()).await;
+        let mut store = wal.clone();
+        store
+            .save_committed(Some(entry(1, 3).log_id))
+            .await
+            .unwrap();
+        wal.inner.lock().write_fault = Some((1, 9, errno));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let error = wal
+            .write_entries((4..=6).map(|index| entry(1, index)), Ack::Test(tx))
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(errno));
+        assert!(rx.await.is_err(), "the failed batch was never acknowledged");
+        assert!(store.try_get_log_entries(1..=6).await.is_err());
+        assert!(store.get_log_state().await.is_err());
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        assert!(wal.write_entries(vec![entry(1, 7)], Ack::Test(tx)).is_err());
+        drop(store);
+        drop(wal);
+        tokio::task::yield_now().await;
+        let mut reopened = Wal::open(dir.path()).unwrap();
+        let recovered = reopened.try_get_log_entries(1..=6).await.unwrap();
+        let acknowledged: Vec<_> = recovered
+            .iter()
+            .filter(|entry| entry.log_id.index <= 3)
+            .map(|entry| entry.log_id)
+            .collect();
+        assert_eq!(
+            acknowledged,
+            (1..=3)
+                .map(|index| entry(1, index).log_id)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            recovered.iter().all(|entry| entry.log_id.index <= 4),
+            "no torn entry recovered"
+        );
+    }
+}

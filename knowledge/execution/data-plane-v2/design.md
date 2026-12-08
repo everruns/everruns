@@ -2652,6 +2652,20 @@ versioned checksum while copying into an unlinked file; legacy metadata-only
 headers remain readable. This avoids retaining the whole transfer body in the
 Raft runtime and keeps disk work off its heartbeat workers.
 
+**Disk-indexed WAL (2026-12-07).** Unpurged entries retain only their log id,
+segment descriptor, offset, length and checksum. Recovery validates and decodes
+one record at a time; replication reads flush the writer buffer and decode on
+blocking workers. Index reads pin segment descriptors through purge/unlink,
+and rewrites copy checked encoded records before retargeting the index after
+its existing durable rename commit. Checksums and log identities are rechecked
+on reads; an I/O or integrity failure fences later reads and writes.
+
+Encoded disk backlog still drives snapshot spacing. The resident ledger counts
+index payloads and the writer buffer, with node/descriptor overhead and transient
+read allocations left unaccounted; disk bytes are never subtracted from RSS.
+The existing soak threshold stays unchanged until fresh measurements justify
+another ratchet. No persisted record, metadata or command format changes.
+
 **Inline workspace accounting (2026-12-05).** The shard's memory ledger now
 counts inline file content separately from event history and the Raft log.
 The count follows file commits and is rebuilt when a snapshot is loaded;
