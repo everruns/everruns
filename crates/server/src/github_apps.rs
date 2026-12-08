@@ -178,6 +178,59 @@ pub fn missing_permissions(scopes: Option<&str>, needs: AppNeeds) -> Vec<String>
     missing
 }
 
+/// The permissions a session's token is minted with: what the installation
+/// grants (`installation_scopes`, as stored), cut down to what the session's
+/// agent needs (`ceiling`, from [`agent_permissions`]) and, when the use asked
+/// for specific permissions, to those.
+///
+/// Decision (hostile-input protection part 3, 2026-12-08): agents that share
+/// an identity share its App, so before this every session got the union of
+/// all those agents' rights; a review-only coordinator held its developer's
+/// push and workflow rights. The ceiling never asks for more than the
+/// installation grants, because GitHub refuses to mint a token that does.
+/// `None` when the installation's grants are unknown: the caller keeps the
+/// requested scope rather than guess.
+pub fn session_token_permissions(
+    installation_scopes: Option<&str>,
+    ceiling: &Value,
+    requested: &std::collections::BTreeMap<String, String>,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    let rank = |level: &str| match level {
+        "write" | "admin" => 2,
+        "read" => 1,
+        _ => 0,
+    };
+    let level_of = |rank: u8| if rank >= 2 { "write" } else { "read" };
+    let granted: Vec<(&str, &str)> = installation_scopes?
+        .split(',')
+        .filter_map(|scope| scope.trim().split_once(':'))
+        .collect();
+    if granted.is_empty() {
+        return None;
+    }
+    let mut permissions = std::collections::BTreeMap::new();
+    for (name, have) in granted {
+        let Some(allowed) = ceiling.get(name).and_then(Value::as_str) else {
+            continue;
+        };
+        let mut level = rank(have).min(rank(allowed));
+        if !requested.is_empty() {
+            let Some(asked) = requested.get(name) else {
+                continue;
+            };
+            level = level.min(rank(asked));
+        }
+        if level > 0 {
+            permissions.insert(name.to_string(), level_of(level).to_string());
+        }
+    }
+    // An empty permission map mints everything the installation holds.
+    if permissions.is_empty() {
+        permissions.insert("metadata".to_string(), "read".to_string());
+    }
+    Some(permissions)
+}
+
 /// GitHub endpoints. Overridable for GitHub Enterprise and for tests.
 #[derive(Clone, Debug)]
 pub struct GitHubEndpoints {
@@ -1323,5 +1376,55 @@ mod tests {
         let error = api.convert_manifest("abc").await.unwrap_err().to_string();
         assert!(error.contains("404"));
         assert!(!error.contains("secret-ish"));
+    }
+
+    #[test]
+    fn a_session_token_holds_only_its_own_agents_rights() {
+        // The identity's App was granted for a developer that pushes and merges.
+        let installation = "actions:write,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,vulnerability_alerts:read,workflows:write";
+        let none = std::collections::BTreeMap::new();
+
+        // A review-only coordinator on the same identity gets read contents
+        // and no CI or workflow writes.
+        let reviewer = agent_permissions(AppNeeds {
+            reads_dependabot_alerts: true,
+            ..AppNeeds::default()
+        });
+        let got = session_token_permissions(Some(installation), &reviewer, &none).unwrap();
+        assert_eq!(got["contents"], "read");
+        assert_eq!(got["actions"], "read");
+        assert_eq!(got["pull_requests"], "write");
+        assert_eq!(got["vulnerability_alerts"], "read");
+        assert!(!got.contains_key("workflows"));
+
+        // The developer keeps what it needs.
+        let developer = agent_permissions(AppNeeds {
+            pushes_code: true,
+            reruns_ci: true,
+            ..AppNeeds::default()
+        });
+        let got = session_token_permissions(Some(installation), &developer, &none).unwrap();
+        assert_eq!(got["contents"], "write");
+        assert_eq!(got["workflows"], "write");
+
+        // Never more than the installation grants, nor than the use asked for.
+        let older = "contents:read,metadata:read,pull_requests:write";
+        let got = session_token_permissions(Some(older), &developer, &none).unwrap();
+        assert_eq!(got["contents"], "read");
+        assert!(!got.contains_key("workflows"));
+        let asked =
+            std::collections::BTreeMap::from([("contents".to_string(), "read".to_string())]);
+        let got = session_token_permissions(Some(installation), &developer, &asked).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got["contents"], "read");
+
+        // Nothing in common still never mints an unlimited token.
+        let got =
+            session_token_permissions(Some("administration:write"), &reviewer, &none).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got["metadata"], "read");
+
+        // Unknown grants: no guess.
+        assert!(session_token_permissions(None, &reviewer, &none).is_none());
     }
 }

@@ -191,35 +191,48 @@ pub(crate) async fn identity_app_needs(
     org_id: i64,
     identity_id: VirtualUserId,
 ) -> Result<AppNeeds, CommandError> {
+    let mut needs = AppNeeds::default();
+    for agent in db.list_agents_with_identity(org_id, identity_id).await? {
+        needs.merge(agent_app_needs(db, org_id, &agent).await?);
+    }
+    Ok(needs)
+}
+
+/// What one agent does on GitHub (see [`identity_app_needs`]). Also the
+/// ceiling of every token its sessions get: agents that share an identity
+/// share an App, but each session's token is cut down to its own agent's
+/// needs (hostile-input protection part 3).
+pub(crate) async fn agent_app_needs(
+    db: &StorageBackend,
+    org_id: i64,
+    agent: &crate::storage::AgentRow,
+) -> Result<AppNeeds, CommandError> {
     use everruns_integrations::github::{
         GITHUB_CAPABILITY_ID, GitHubConfig, REPOSITORIES_CAPABILITY_ID, RepositoriesConfig,
     };
 
     let mut needs = AppNeeds::default();
-    for agent in db.list_agents_with_identity(org_id, identity_id).await? {
-        let own =
-            crate::domains::agents::queries::get_capabilities(db, org_id, agent.id.uuid()).await?;
-        let harness =
-            crate::domains::harnesses::queries::resolve_effective(db, org_id, agent.harness_id)
-                .await?;
-        let (inherited, harness_servers) = harness
-            .map(|harness| (harness.capabilities, harness.mcp_servers))
-            .unwrap_or_default();
-        let own_servers: everruns_contracts::runtime::mcp_server::ScopedMcpServers =
-            serde_json::from_value(agent.mcp_servers.clone()).unwrap_or_default();
-        github_mcp_needs(db, org_id, &harness_servers, &own_servers, &mut needs).await?;
-        // The agent's own config replaces the harness's, as at session start.
-        let config_of = |id: &str| {
-            own.iter()
-                .chain(inherited.iter())
-                .find(|capability| capability.capability_id() == id)
-                .map(|capability| capability.config_value())
-        };
-        needs.pushes_code |=
-            config_of(REPOSITORIES_CAPABILITY_ID).is_some_and(RepositoriesConfig::config_can_push);
-        needs.reruns_ci |=
-            config_of(GITHUB_CAPABILITY_ID).is_some_and(GitHubConfig::config_allows_merge);
-    }
+    let own =
+        crate::domains::agents::queries::get_capabilities(db, org_id, agent.id.uuid()).await?;
+    let harness =
+        crate::domains::harnesses::queries::resolve_effective(db, org_id, agent.harness_id).await?;
+    let (inherited, harness_servers) = harness
+        .map(|harness| (harness.capabilities, harness.mcp_servers))
+        .unwrap_or_default();
+    let own_servers: everruns_contracts::runtime::mcp_server::ScopedMcpServers =
+        serde_json::from_value(agent.mcp_servers.clone()).unwrap_or_default();
+    github_mcp_needs(db, org_id, &harness_servers, &own_servers, &mut needs).await?;
+    // The agent's own config replaces the harness's, as at session start.
+    let config_of = |id: &str| {
+        own.iter()
+            .chain(inherited.iter())
+            .find(|capability| capability.capability_id() == id)
+            .map(|capability| capability.config_value())
+    };
+    needs.pushes_code |=
+        config_of(REPOSITORIES_CAPABILITY_ID).is_some_and(RepositoriesConfig::config_can_push);
+    needs.reruns_ci |=
+        config_of(GITHUB_CAPABILITY_ID).is_some_and(GitHubConfig::config_allows_merge);
     Ok(needs)
 }
 
