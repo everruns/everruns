@@ -2082,7 +2082,14 @@ secrets, the approval mode switch, which is a reserved key) for both planes
 with one code path, policy and validation: it reads them with the `storage`
 read and changes them with the `storage` session command
 (`crates/agentd/src/session_storage.rs`,
-`crates/server/src/domains/session_storage/plane.rs`). Session secrets are
+`crates/server/src/domains/session_storage/plane.rs`). Standalone
+`/v1/sessions/{id}/storage/values/{key}` reads one key through a
+linearizable shard read, and sends string writes and deletes through the
+same storage command. The gateway never copies the whole value map for a
+single-key read. These routes require an authenticated install caller on the
+public listener. The standalone node's loopback gateway routes require its
+private fleet token, since that listener shares the Gateway but not the
+public install-auth layer. Session secrets are
 sealed with the org's data key, bound to the session and the name
 (`dataplane_seal::seal_session_secret`): the control plane seals what a
 person stores, an executor seals what the agent stores and opens what it

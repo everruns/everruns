@@ -290,6 +290,15 @@ Private database isolation is unchanged. See [concurrency trial](https://github.
 
 ## Success Bar
 
+The agentd mixed-version workflow caches the same dedicated Cargo target directory
+used by both the previous and current source builds. Its former cache selected the
+repository's default `target/`, while the build redirected output elsewhere, so no
+compiled dependency artifacts survived. The corrected cache generation includes the
+actual target path; the old and new binaries are still rebuilt and the live upgrade
+proof still runs. A cold sample spent 20m50s building and 40s proving the upgrade
+([run](https://github.com/everruns/everruns/actions/runs/47921185505)); a warm-cache
+improvement requires a later restore and is not established by this correction alone.
+
 - A claim that a CI job is slow cites the build/test split from its log, not the job
   duration alone.
 - Timings are compared warm against warm. A run that rotates a cache key — any change to

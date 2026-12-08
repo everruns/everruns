@@ -258,6 +258,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
     let gateway = crate::gateway::Gateway::new(source.clone());
     gateway.set_link_token(Some(link_token.clone()));
     gateway.set_dp_key(Some(dp_key));
+    gateway.set_install(install.clone());
     let node_cfg = NodeConfig {
         shard: 0,
         node_id: 1,
@@ -329,7 +330,6 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         .await
     }));
 
-    gateway.set_install(install.clone());
     // Do not expose the public listener until Raft can serve the install's
     // group. If the node stops during startup, surface its error instead of
     // leaving an apparently healthy but unusable API behind.

@@ -158,6 +158,19 @@ async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
     let session = created["id"].as_str().unwrap().to_owned();
     let (status, _) = as_caller(
         &fleet,
+        Some(&mine),
+        Method::PUT,
+        &format!("/v1/sessions/{session}/storage/values/tool_approval%2Fmode"),
+        json!({ "value": "auto" }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "hosted storage needs CP policy"
+    );
+    let (status, _) = as_caller(
+        &fleet,
         Some(&theirs),
         Method::GET,
         &format!("/v1/sessions/{session}"),

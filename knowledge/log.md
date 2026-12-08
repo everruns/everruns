@@ -2,6 +2,15 @@
 
 ## 2026-12-07
 
+- [CI build time](project/ci-build-time.md) caches the actual Cargo target
+  used by both binaries in the agentd mixed-version proof, preserving compiled
+  dependencies instead of caching an unused repository target directory.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [threat model](security/threat-model.md) require the private fleet token on
+  standalone node-side gateway routes and an install caller on standalone
+  storage values, closing a loopback bypass of public install authentication.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [threat model](security/threat-model.md) sign recorded session labels into
   injected capability tokens, with a 4 KiB JSON limit.
@@ -9,6 +18,10 @@
 - [Threat model](security/threat-model.md) hydrates the private code
   journal's settled-result byte total while decoding legacy snapshots, before
   Raft apply takes the state write lock.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) exposes
+  standalone single-key session storage reads, writes, and deletes through
+  the shard's existing authority storage.
 
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) extends the
   three-node Raft simulation with session creation, input, claim, and fenced
