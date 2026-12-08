@@ -22,7 +22,7 @@ fn quoted(value: &str) -> String {
 }
 async fn sql(query: String) -> Value {
     tokio::task::spawn_blocking(move || {
-        let child = Command::new("psql")
+        let mut child = Command::new("psql")
             .args(["--no-psqlrc", "-At", "-v", "ON_ERROR_STOP=1"])
             .env(
                 "PGDATABASE",
@@ -142,7 +142,7 @@ impl Drop for Gate {
 }
 async fn lock_effect_lane(org: i64) -> Gate {
     tokio::task::spawn_blocking(move || {
-        let mut child=Command::new("psql").args(["--no-psqlrc","-At","-v","ON_ERROR_STOP=1"])
+        let child=Command::new("psql").args(["--no-psqlrc","-At","-v","ON_ERROR_STOP=1"])
             .env("PGDATABASE",std::env::var("AGENTD_CUSTODY_DATABASE_URL").unwrap())
             .env("PGCONNECT_TIMEOUT","5").env("PGOPTIONS","-c lock_timeout=5000 -c statement_timeout=10000")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
