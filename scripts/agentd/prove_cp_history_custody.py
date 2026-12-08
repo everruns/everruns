@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def psql(url, sql):
-    environment = {**os.environ, "PGDATABASE": url, "PGCONNECT_TIMEOUT": "5"}
-    result = subprocess.run(["psql", "--no-psqlrc", "--tuples-only", "--no-align", "-v", "ON_ERROR_STOP=1"],
+    environment = {**os.environ, "PGCONNECT_TIMEOUT": "5"}
+    result = subprocess.run(["psql", "--dbname", url, "--no-psqlrc", "--tuples-only", "--no-align", "-v", "ON_ERROR_STOP=1"],
                             input=sql, capture_output=True, text=True, env=environment, timeout=20)
     if result.returncode:
         raise RuntimeError("disposable PostgreSQL operation failed: " + result.stderr[-1200:])
