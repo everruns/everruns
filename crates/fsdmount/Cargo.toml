@@ -1,0 +1,23 @@
+[package]
+name = "fsdmount"
+description = "Mounts a session's files from the file service (fsd) as a folder in a sandbox."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+
+[lints]
+workspace = true
+
+# Decision: no agentd or engine crates here. The provider uploads this
+# binary into every sandbox that mounts, so it stays small: FUSE, a blocking
+# HTTP client and JSON.
+[dependencies]
+fuser = { version = "0.19", default-features = false }
+libc.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
