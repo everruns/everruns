@@ -2,6 +2,15 @@
 
 ## 2026-12-08
 
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
+  allowance retries to the authenticated organization and rejects cross-org
+  identity collisions without committing grants or settlements.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) bounds concurrent
+  WAL decoding separately from mutation ordering. Cancellation keeps blocking
+  read slots owned, pinned views survive concurrent purge/rewrite, and final
+  health checks preserve corruption fencing; deterministic tests cover each.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) bounds replication
   reads from encoded WAL locations before decoding, preserves full apply reads,
   and removes the extra network sizing serialization. Soak summaries retain

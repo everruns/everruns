@@ -159,6 +159,9 @@ pub struct Wal {
     flush: Arc<Notify>,
     /// Keeps blocking writes in call order even if their async waiter is cancelled.
     io_gate: Arc<tokio::sync::Mutex<()>>,
+    /// Lagging replicas cannot queue unbounded decoded reads or convoy writes.
+    /// A blocking read owns its slot even after its async caller is cancelled.
+    read_gate: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -422,6 +425,7 @@ impl Wal {
             })),
             flush: Arc::new(Notify::new()),
             io_gate: Arc::new(tokio::sync::Mutex::new(())),
+            read_gate: Arc::new(tokio::sync::Semaphore::new(2)),
         };
         wal.spawn_flusher();
         Ok(wal)
@@ -757,8 +761,22 @@ impl Wal {
         &self,
         bounds: (std::ops::Bound<u64>, std::ops::Bound<u64>),
         budget: Option<u64>,
-    ) -> Result<Vec<Entry>, StorageError> {
-        self.blocking(move |wal| {
+    ) -> io::Result<Vec<Entry>> {
+        let read_slot = self
+            .read_gate
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(io::Error::other)?;
+        // Flush and capture one coherent indexed view in mutation order. Once
+        // pinned, old segments are immutable except for appending beyond their
+        // indexed offsets: purge unlinks them and truncate renames replacements.
+        // Openraft's independent replication readers may decode that view while
+        // another task appends, votes, purges or replaces the current log.
+        let mutation = self.io_gate.clone().lock_owned().await;
+        let wal = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _read_slot = read_slot;
             let mut inner = wal.inner.lock();
             inner.ensure_healthy()?;
             if let Err(error) = inner.writer.flush() {
@@ -778,6 +796,9 @@ impl Wal {
                 locations.push(entry.clone());
             }
             drop(inner);
+            // Disk seeks and JSON decoding can take far longer than selecting
+            // the index. Never retain the write-order gate during that work.
+            drop(mutation);
             let result = locations
                 .iter()
                 .map(IndexedEntry::entry)
@@ -790,7 +811,7 @@ impl Wal {
             result
         })
         .await
-        .map_err(io_err)
+        .map_err(io::Error::other)?
     }
 }
 
@@ -801,7 +822,7 @@ impl RaftLogReader<TypeConfig> for Wal {
     ) -> Result<Vec<Entry>, StorageError> {
         // Full reads serve apply/recovery and must preserve the entire range.
         let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
-        self.read_indexed(bounds, None).await
+        self.read_indexed(bounds, None).await.map_err(io_err)
     }
 
     async fn limited_get_log_entries(
@@ -815,6 +836,7 @@ impl RaftLogReader<TypeConfig> for Wal {
             Some(crate::network::APPEND_BUDGET_BYTES as u64),
         )
         .await
+        .map_err(io_err)
     }
 }
 

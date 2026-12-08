@@ -871,11 +871,16 @@ impl Database {
                 .await?;
         let feed_cost = feed_cost
             .ok_or_else(|| anyhow::anyhow!("org {} is not on a data plane", ask.org_id))?;
-        let answered: Option<Value> =
-            sqlx::query_scalar("SELECT answer FROM dp_allowance_requests WHERE request_id = $1")
-                .bind(ask.request_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        // THREAT[TM-TENANT-028]: opaque request IDs are not authority. A
+        // legacy globally unique ID owned by another org must fail closed at
+        // insert, rolling back every grant/settlement, never return its answer.
+        let answered: Option<Value> = sqlx::query_scalar(
+            "SELECT answer FROM dp_allowance_requests WHERE request_id = $1 AND org_id = $2",
+        )
+        .bind(ask.request_id)
+        .bind(ask.org_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         // Settlements are cumulative: applying one again changes nothing.
         for s in &ask.settlements {
             sqlx::query(

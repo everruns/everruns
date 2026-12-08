@@ -2660,6 +2660,13 @@ and rewrites copy checked encoded records before retargeting the index after
 its existing durable rename commit. Checksums and log identities are rechecked
 on reads; an I/O or integrity failure fences later reads and writes.
 
+Reads serialize only buffer flushing and index selection with mutations, then
+release the mutation gate before reading/decoding pinned records. At most two
+blocking reads run concurrently; the blocking task owns its slot through
+completion even when its async waiter is cancelled. A read returns its coherent
+selected view across purge or replacement, with a final health check that
+rejects even a valid view if another operation fenced the WAL meanwhile.
+
 Group-commit flushing and commit-index hints run wholly on blocking workers,
 including their mutex waits. The flusher releases the writer lock before its
 fsync so appends continue to accumulate for the next group. Inspection and

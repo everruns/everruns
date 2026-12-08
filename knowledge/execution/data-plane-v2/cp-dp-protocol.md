@@ -75,6 +75,11 @@ postprocessing asynchronous.
 
 **Placement is not part of this protocol either.** The control plane only says which data plane an org uses. Inside the data plane, any shard may host sessions of any org, and sessions move freely between shards (see "Placement" in [design.md](design.md)).
 
+Allowance retries belong to the authenticated organization as well as their
+opaque request identity. Reusing another organization's legacy global identity
+refuses the transaction, including attempted settlements, without exposing its
+grant.
+
 ## Endpoints
 
 Served by the data plane, called by the control plane:

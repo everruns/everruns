@@ -758,3 +758,69 @@ async fn registered_credentials_rotate_without_the_previous_encryption_key() {
         );
     }
 }
+
+#[tokio::test]
+async fn cached_allowance_ids_cannot_return_another_planes_grant_or_commit_settlements() {
+    let f = fixture().await;
+    let path = |org| format!("/dp/v1/tenants/{}/allowances", org_public(org));
+    let body = |id: &str, amount| {
+        json!({
+            "request_id": id, "shard": "shard-0", "incarnation": 1,
+            "want_micros": amount, "settlements": [],
+        })
+    };
+    let request_a = format!("shard-0/1/{}/0", org_public(2));
+    let request_b = format!("shard-0/1/{}/0", org_public(3));
+    let auth_a = format!("Bearer {}", f.tokens[0]);
+    let auth_b = format!("Bearer {}", f.tokens[1]);
+    let (status, a) = post(&f.api, &path(2), &auth_a, body(&request_a, 1000)).await;
+    assert_eq!(status, StatusCode::OK, "{a}");
+    assert_eq!(a["granted_micros"], 1000);
+    let (status, b) = post(&f.api, &path(3), &auth_b, body(&request_b, 2000)).await;
+    assert_eq!(status, StatusCode::OK, "{b}");
+    assert_eq!(b["granted_micros"], 2000);
+
+    // Both callers are correctly authenticated for their own placement. The
+    // attack is the opaque cached ID, not access to the other org's endpoint.
+    let mut attack = body(&request_a, 9000);
+    attack["settlements"] = json!([
+        { "grant_id": b["grant_id"], "used_micros": 1500, "reserved_micros": 0, "closed": true },
+        { "grant_id": a["grant_id"], "used_micros": 999, "reserved_micros": 0, "closed": true }
+    ]);
+    let (status, refused) = post(&f.api, &path(3), &auth_b, attack).await;
+    assert!(
+        !status.is_success(),
+        "a foreign legacy request-ID collision must fail closed: {refused}"
+    );
+    assert!(
+        refused.get("grant_id").is_none(),
+        "a foreign cached grant must never be returned"
+    );
+    for (org, grant, expected) in [(2_i64, &a, 1000_i64), (3, &b, 2000)] {
+        let totals: (i64, i64) = sqlx::query_as("SELECT count(*)::bigint, COALESCE(sum(granted_micros),0)::bigint FROM dp_grants WHERE org_id = $1")
+            .bind(org).fetch_one(f.cp.db.pool()).await.unwrap();
+        assert_eq!(
+            totals,
+            (1, expected),
+            "collision allocated no additional money"
+        );
+        let settled: (i64, bool) =
+            sqlx::query_as("SELECT used_micros, closed FROM dp_grants WHERE grant_id = $1")
+                .bind(grant["grant_id"].as_str().unwrap())
+                .fetch_one(f.cp.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            settled,
+            (0, false),
+            "collision rolled back both own and foreign settlement attempts"
+        );
+    }
+    // The old owner's receipt and each valid caller's normal idempotence
+    // remain unchanged after the rejected cross-plane request.
+    for (org, auth, id, original) in [(2, &auth_a, &request_a, &a), (3, &auth_b, &request_b, &b)] {
+        let (status, replay) = post(&f.api, &path(org), auth, body(id, 90_000)).await;
+        assert_eq!(status, StatusCode::OK, "{replay}");
+        assert_eq!(&replay, original);
+    }
+}

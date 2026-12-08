@@ -926,3 +926,225 @@ async fn replication_makes_progress_with_one_older_oversized_record() {
     );
     assert_eq!(reader.try_get_log_entries(1..3).await.unwrap().len(), 2);
 }
+
+/// Stall a selected segment read without holding the WAL's index/mutation lock.
+async fn stall_segment(
+    reader: Arc<Mutex<File>>,
+) -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let stalled = tokio::task::spawn_blocking(move || {
+        let _guard = reader.lock();
+        locked_tx.send(()).unwrap();
+        let _ = release_rx.recv();
+    });
+    locked_rx.await.unwrap();
+    (release_tx, stalled)
+}
+
+async fn wait_for_selected_read(reader: &Arc<Mutex<File>>, before: usize) {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while Arc::strong_count(reader) <= before {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the read pinned its selected segment before decoding");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_stalled_decode_does_not_block_appends_or_votes() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move { reader.try_get_log_entries(1..=1).await });
+    wait_for_selected_read(&descriptor, before).await;
+
+    // Use the production write-order helper, not the test's synchronous append.
+    let writer = wal.clone();
+    let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        writer
+            .blocking(move |wal| wal.write_entries(vec![entry(1, 2)], Ack::Test(ack_tx)))
+            .await
+            .unwrap();
+        ack_rx.await.unwrap().unwrap();
+        let mut voter = wal.clone();
+        voter.save_vote(&Vote::new(2, 1)).await.unwrap();
+        assert_eq!(voter.read_vote().await.unwrap(), Some(Vote::new(2, 1)));
+    })
+    .await
+    .expect("append and vote complete while the older read remains stalled");
+    assert!(!read.is_finished());
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    assert_eq!(read.await.unwrap().unwrap()[0].log_id, entry(1, 1).log_id);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn cancelled_reads_keep_their_bounded_slots_until_blocking_work_finishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let mut tasks = Vec::new();
+    for _ in 0..2 {
+        let before = Arc::strong_count(&descriptor);
+        let mut reader = wal.clone();
+        tasks.push(tokio::spawn(async move {
+            reader.try_get_log_entries(1..=1).await
+        }));
+        wait_for_selected_read(&descriptor, before).await;
+    }
+    assert_eq!(wal.read_gate.available_permits(), 0);
+    for task in tasks {
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
+    assert_eq!(
+        wal.read_gate.available_permits(),
+        0,
+        "cancelling waiters must not admit more blocking reads"
+    );
+    assert!(wal.read_gate.clone().try_acquire_owned().is_err());
+
+    // Even two abandoned blocking reads never retain the mutation queue.
+    let mut voter = wal.clone();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        voter.save_vote(&Vote::new(3, 1)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while wal.read_gate.available_permits() != 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("both blocking reads release their slots on completion");
+    let mut reader = wal.clone();
+    assert_eq!(reader.try_get_log_entries(1..=1).await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_in_flight_read_keeps_its_selected_view_across_purge() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    append_durable(&wal, vec![entry(1, 1), entry(1, 2), entry(1, 3)]).await;
+    let old_path = segments(dir.path())[0].clone();
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move { reader.try_get_log_entries(1..=3).await });
+    wait_for_selected_read(&descriptor, before).await;
+    let mut writer = wal.clone();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        writer.purge(entry(1, 2).log_id),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!old_path.exists());
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    let pinned = read.await.unwrap().unwrap();
+    assert_eq!(
+        pinned.iter().map(|entry| entry.log_id).collect::<Vec<_>>(),
+        vec![entry(1, 1).log_id, entry(1, 2).log_id, entry(1, 3).log_id]
+    );
+    assert_eq!(
+        writer
+            .try_get_log_entries(1..=3)
+            .await
+            .unwrap()
+            .iter()
+            .map(|entry| entry.log_id)
+            .collect::<Vec<_>>(),
+        vec![entry(1, 3).log_id]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_in_flight_read_keeps_one_term_view_across_truncate_and_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    append_durable(&wal, vec![entry(1, 1), entry(1, 2), entry(1, 3)]).await;
+    // Block only the removed suffix. The rewrite can copy the retained prefix
+    // from its other segment descriptors while this read still owns the old one.
+    let descriptor = wal.inner.lock().entries[&3].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move { reader.try_get_log_entries(1..=3).await });
+    wait_for_selected_read(&descriptor, before).await;
+    let mut writer = wal.clone();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        writer.truncate(entry(1, 3).log_id),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    append_durable(&wal, vec![entry(2, 3)]).await;
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    let pinned = read.await.unwrap().unwrap();
+    assert_eq!(
+        pinned.iter().map(|entry| entry.log_id).collect::<Vec<_>>(),
+        vec![entry(1, 1).log_id, entry(1, 2).log_id, entry(1, 3).log_id]
+    );
+    let current = writer.try_get_log_entries(1..=3).await.unwrap();
+    assert_eq!(
+        current.iter().map(|entry| entry.log_id).collect::<Vec<_>>(),
+        vec![entry(1, 1).log_id, entry(1, 2).log_id, entry(2, 3).log_id]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_concurrent_crc_failure_fences_an_already_selected_healthy_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    append_durable(&wal, vec![entry(1, 1), entry(1, 2)]).await;
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let good = tokio::spawn(async move { reader.try_get_log_entries(1..=1).await });
+    wait_for_selected_read(&descriptor, before).await;
+    let path = segments(dir.path()).remove(1);
+    let mut disk = OpenOptions::new().write(true).open(path).unwrap();
+    disk.seek(SeekFrom::Start(8)).unwrap();
+    disk.write_all(b"!").unwrap();
+    disk.sync_all().unwrap();
+    let mut corrupt = wal.clone();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        assert!(corrupt.try_get_log_entries(2..=2).await.is_err());
+    })
+    .await
+    .expect("a second reader can detect corruption independently");
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    assert!(
+        good.await.unwrap().is_err(),
+        "post-decode health check rejects the speculative healthy view"
+    );
+    let mut writer = wal.clone();
+    assert!(writer.save_vote(&Vote::new(3, 1)).await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(
+        wal.blocking(move |wal| wal.write_entries(vec![entry(1, 3)], Ack::Test(tx)))
+            .await
+            .is_err()
+    );
+}

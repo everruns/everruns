@@ -24,6 +24,13 @@ oversized first record, and show that corruption in an unsent suffix is checked
 only when that suffix is requested. This avoids repeatedly decoding entries the
 network will discard during catch-up or disconnected-peer retries.
 
+Two blocking read slots bound concurrent decoding independently of mutation
+ordering. Deterministic stalled-descriptor tests require appends and votes to
+finish while a read is paused; cancelled async waiters retain their slots until
+blocking work finishes. In-flight reads keep one selected view across actual
+purge/unlink and truncate/replacement, and a CRC failure in a concurrent reader
+fences a healthy read that was already selected before that failure.
+
 The WAL suite covers buffered-tail replication reads, descriptor lifetime after
 segment unlink, corruption discovered after startup, and slow read work on a
 one-thread Raft runtime. Group-commit buffer flushes and commit-index hint
