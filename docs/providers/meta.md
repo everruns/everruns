@@ -38,20 +38,25 @@ available inside Meta's Muse Code, not through the API.
 
 ## Muse Ember
 
-Muse Ember (`muse-ember-1.0`) is Meta's smallest and cheapest Muse model, built
-for bounded, high-volume work: sub-agent tasks, tool calls, routing, and running
-one task across many files or records. It has the same 1,048,576-token context
-and inputs as Muse Spark, answers up to 524,288 tokens, and is the Meta driver's
-recommended small model. For hard single-shot coding or knowledge-heavy
-questions, Meta recommends Muse Spark or Muse Wonder instead.
+Muse Ember 1.1 (`muse-ember-1.1`) is Meta's efficient execution model for
+high-volume work: sub-agent tasks, tool calls, routing, and processing images,
+files, or records. It improves agentic task completion, coding subtasks, and
+multimodal understanding over 1.0, and is the Meta driver's recommended small
+model. Both versions accept text, images, audio, video, and PDFs, with a
+1,048,576-token context window and up to 524,288 output tokens.
 
-| Input tokens in the request | Input / cached input / output per million tokens |
-|---|---|
-| Up to 200K | $0.10 / $0.004 / $0.50 |
-| Over 200K | $0.30 / $0.012 / $1.50 |
+| Model | Input tokens in the request | Input / cached input / output per million tokens |
+|---|---|---|
+| `muse-ember-1.1` | Any length | $0.07 / $0.002 / $0.35 |
+| `muse-ember-1.0` | Up to 200K | $0.10 / $0.004 / $0.50 |
+| `muse-ember-1.0` | Over 200K | $0.30 / $0.012 / $1.50 |
 
-A request over 200K input tokens is billed entirely at the higher rates. Ember
-is Standard only: prompts and completions are not used to train Meta models.
+Ember 1.1 has no long-context premium. Meta offers it free through December 15,
+2026; Everruns records the published list prices above for cost estimates.
+Existing 1.0 selections keep working, with their original pricing: a request
+over 200K input tokens is billed entirely at the higher rates. Both versions
+are Standard only: prompts and completions are not used to train Meta models.
+They default to Max reasoning; select a lower effort for quick routing.
 
 ## Muse Spark 1.3 tiers
 
@@ -77,6 +82,9 @@ available with the same tiers and pricing, and so does the original
 
 The same Muse models are also reachable through [OpenRouter](/providers/openrouter/)
 as `meta/muse-ember`, `meta/muse-wonder`, `meta/muse-spark-1.3` and so on.
+OpenRouter currently lists Ember 1.1 as `meta/muse-ember-1.1:free`; sync models
+to import its availability, capabilities, and zero pricing from the provider.
+The unversioned `meta/muse-ember` alias still describes 1.0 and its pricing.
 Meta's open-weight models, Muse Spark Open (`meta/muse-spark-open`)
 and Muse Glimmer 30B (`meta/muse-glimmer-30b`), are not on Meta Model API; reach
 them through OpenRouter or any OpenAI-compatible host that serves them.
@@ -93,6 +101,7 @@ Spark 1.3 (both tiers), Max. Muse Spark 1.1 and 1.2 stop at Extra High. No Muse 
 - [Muse Wonder model card](https://research.meta.ai/static/muse-wonder-model-card)
 
 - [Meta Model API documentation](https://dev.meta.ai/docs/overview/)
+- [Muse Ember 1.1 announcement](https://research.meta.ai/blog/muse-ember-1-1)
 - [Muse Ember model page](https://dev.meta.ai/docs/muse-ember)
 - [Muse Spark model page](https://developer.meta.com/ai/models/muse-spark/)
 - [Migrate between providers](/how-to/migrate-providers/)
