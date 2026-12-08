@@ -63,4 +63,4 @@ each customer's spend.
 - The stream (`GET /v1/stream?type=Usage`): one ordered feed of everything,
   read with a cursor.
 
-The full guide is [Run agents with agentd](https://everruns.com/docs/getting-started/agentd/).
+The full guide is [Run agents with agentd](https://everruns.com/docs/agentd/quickstart/).

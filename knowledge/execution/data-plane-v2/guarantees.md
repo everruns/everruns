@@ -16,7 +16,7 @@ The contract of agentd (the shard, executor and edge processes of
 agentd answered, what each failure costs, and what is not promised. The
 mechanisms are in [design.md](design.md) ("Disaster recovery", "Executors",
 "Placement"); how each promise is checked is in [testing.md](testing.md).
-The public, operator-facing version is `docs/sre/agentd.md`. A change that
+The public, operator-facing version is `docs/agentd/operations.md`. A change that
 weakens a line here changes that page in the same PR.
 
 ## The commit point

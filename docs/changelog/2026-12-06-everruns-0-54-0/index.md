@@ -24,7 +24,7 @@ release: "0.54.0"
 
 ## Upgrade notes
 
-- Self-hosted installs run data plane v2 only. The Helm chart, `everruns k8s up`, `everruns docker up` and Docker Compose no longer offer v1: a Helm release whose values still say `dataPlane.version=v1` is refused, and `--data-plane v1` is refused. Organizations an older install ran on v1 keep running on the workers until you [move them](https://everruns.com/docs/sre/agentd/#move-organizations-from-v1) ([#5817](https://github.com/everruns/everruns/pull/5817)).
+- Self-hosted installs run data plane v2 only. The Helm chart, `everruns k8s up`, `everruns docker up` and Docker Compose no longer offer v1: a Helm release whose values still say `dataPlane.version=v1` is refused, and `--data-plane v1` is refused. Organizations an older install ran on v1 keep running on the workers until you [move them](https://everruns.com/docs/agentd/operations/#move-organizations-from-v1) ([#5817](https://github.com/everruns/everruns/pull/5817)).
 - Machine payments and the experimental Docker Container capability are removed, and Mistral AI no longer needs a flag. Remove `FEATURE_MISTRAL`, `FEATURE_MACHINE_PAYMENTS` and `FEATURE_DOCKER_CAPABILITY` from your environment; use the Container sandbox for self-hosted Docker execution ([changelog](https://everruns.com/docs/changelog/2026-11-21-mistral-built-in-payments-docker-removed/), [#5568](https://github.com/everruns/everruns/pull/5568)).
 
 ## In the changelog

@@ -29,7 +29,7 @@ The [architecture](/explanation/architecture/) page describes the *logical* shap
 agentd never talks to PostgreSQL, NATS or Valkey. It gets each organization's agents, sealed secrets, connections and limits from the API server's pushes, and reports usage, cost and session summaries back in batches. A turn reads and writes only its session's shard, so the API server and PostgreSQL are off the turn path.
 
 :::note[Data plane v1 is deprecated]
-Earlier releases ran turns on a pool of workers that leased sessions from the API server, with every session in PostgreSQL ("data plane v1"). New organizations run on agentd. v1 is deprecated and will be removed; move existing organizations with [`dataplane move-orgs`](/sre/agentd/#move-organizations-from-v1).
+Earlier releases ran turns on a pool of workers that leased sessions from the API server, with every session in PostgreSQL ("data plane v1"). New organizations run on agentd. v1 is deprecated and will be removed; move existing organizations with [`dataplane move-orgs`](/agentd/operations/#move-organizations-from-v1).
 :::
 
 ## PostgreSQL, the only required stateful component
@@ -100,7 +100,7 @@ One image, `ghcr.io/everruns/agentd`, runs the three data plane roles:
 - **Executors** run turns. They keep no state: an executor writes each step to the session's shard under an epoch, and if it stops, another executor continues the turn from the session's log. Add executors for more concurrent turns.
 - **The edge** is the one address the proxy sends session calls to. It finds the shard that holds each session and forwards the call; calls it does not own go to the API server.
 
-Add shards for more sessions; nothing on a turn's path crosses shards. What agentd promises about committed writes, how much a failure can cost with one or three nodes per shard, and how to watch, check and restore it are on [Data plane (agentd)](/sre/agentd/).
+Add shards for more sessions; nothing on a turn's path crosses shards. What agentd promises about committed writes, how much a failure can cost with one or three nodes per shard, and how to watch, check and restore it are on [Data plane (agentd)](/agentd/operations/).
 
 The API server and agentd share two values, `EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY`: the token authenticates the link (`/dp/v1`) and the key wraps the secrets the API server pushes. Without the token the API server refuses every data plane call. See [Environment Variables](/sre/environment-variables/#data-plane-v2).
 
@@ -170,7 +170,7 @@ The same binaries collapse into smaller deployments for local work:
 - **`DEV_MODE=true` (single process).** Nothing to install or run beside the binary: the server starts a temporary PostgreSQL of its own and deletes it on exit. Data is lost on restart. Useful for UI iteration and API development.
 - **`just start-all` (full local).** Brings up PostgreSQL, Valkey and NATS as local processes (no Docker required) and starts the API server, the worker, a three-node agentd shard, an executor and the edge against them. Mirrors production wiring on a single machine.
 - **Docker Compose.** The production-shaped topology in one machine; see [Docker Compose](/getting-started/docker-compose/).
-- **agentd alone.** `agentd serve --dev` runs a shard, an executor and the edge in one process with no API server or database, as the backend for your own app's agents; see [Run agents with agentd](/getting-started/agentd/).
+- **agentd alone.** `agentd serve --dev` runs a shard, an executor and the edge in one process with no API server or database, as the backend for your own app's agents; see [Run agents with agentd](/agentd/quickstart/).
 
 ## Multi-instance deployment
 
@@ -188,7 +188,7 @@ Multiple API server instances can run behind a load balancer with no session aff
 ## Further reading
 
 - [Architecture](/explanation/architecture/), the logical model
-- [Data plane (agentd)](/sre/agentd/), what agentd promises and how to run it
+- [Data plane (agentd)](/agentd/operations/), what agentd promises and how to run it
 - [Environment Variables](/sre/environment-variables/), every knob and its default
 - [Network Access Control](/advanced/network-access/), per-agent and per-org outbound rules
 - [Docker Compose](/getting-started/docker-compose/), a production-shaped local setup

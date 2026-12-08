@@ -95,7 +95,7 @@ Agents run on data plane v2. Data plane v1 (the workers) is deprecated and
 `up` no longer offers it; an instance an older CLI set to v1 starts the shard
 on its next `up`, and its organizations that already have sessions keep
 running on the workers until you
-[move them](/sre/agentd/#move-organizations-from-v1).
+[move them](/agentd/operations/#move-organizations-from-v1).
 
 ## What it keeps
 

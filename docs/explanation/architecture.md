@@ -1,87 +1,161 @@
 ---
 title: Architecture
-description: How Everruns is structured, a control plane for configuration and an agentd data plane that runs sessions, and why it is API-first and headless.
+description: How the Everruns Platform is structured into a control plane for configuration and an agentd data plane that runs sessions, and why it is API-first and headless.
 sidebar:
   order: 3
 ---
 
-Everruns is **API-first** and **headless**. The web UI is optional, the SDKs are optional, and the entire platform is reachable through a documented REST API. This page explains how it is split and why.
+The Everruns Platform is **API-first** and **headless**. The web UI is
+optional, the SDKs are optional, and every capability is reachable through a
+documented HTTP API.
+
+This page explains how the Platform is split into a control plane and an
+`agentd` data plane, and why. If you want `agentd` on its own without the
+control plane, see [agentd](/agentd/); if you want agents inside your own Rust
+process, see the [Framework](/framework/).
 
 ## A control plane and a data plane
 
-A running Everruns deployment has two halves:
+A running Everruns Platform deployment has two halves behind one reverse proxy:
 
-- The **control plane** is the API server and PostgreSQL. It owns everything about *what* runs: organizations, people, auth, agents, harnesses, capability settings, secrets, connections, providers and budgets. It serves the management API, the UI and MCP, and pushes each organization's configuration to the data plane whenever it changes.
-- The **data plane** is [agentd](/sre/agentd/). It owns the *running*: every session's messages, events, workspace files and SQL databases live in an agentd **shard**, agentd **executors** run the turns (model calls and tools), and the agentd **edge** is the one address the proxy sends session calls to.
+- The **control plane** is the API server and PostgreSQL. It owns everything
+  about *what* runs: organizations, users, auth, agents, harnesses, capability
+  settings, secrets, connections, providers, channels, and budgets. It serves
+  the management API, the web UI, and MCP, and pushes each organization's
+  resolved configuration to the data plane whenever it changes.
+- The **data plane** is [agentd](/agentd/). It owns the *running*: each
+  session's messages, events, workspace files, and SQLite databases live in an
+  `agentd` **shard** backed by an object store (S3 or a local directory),
+  stateless `agentd` **executors** run turns (model calls and tools), and the
+  `agentd` **edge** routes session requests to the shard that holds each
+  session.
 
-![Platform overview: your application calls the API through the proxy; session calls go to the agentd edge, which sends each one to its session's shard; executors run the turns against the model providers; the API server and PostgreSQL hold configuration and push it to the data plane.](../images/architecture/platform-overview.svg)
+![Platform overview: your application calls one reverse proxy; management calls go to the API server and PostgreSQL (control plane), while session and SSE calls go to the agentd data plane (edge, shards with object store, and stateless executors calling LLM providers). Control plane pushes configuration and receives batched usage and summaries from shards.](../images/architecture/platform-overview.svg)
 
-A turn never touches the API server or PostgreSQL. The executor reads the agent's definition and sealed secrets from what the control plane pushed, checks spend against an allowance the shard holds, writes each step to the shard's replicated log and streams events to the client from the shard. The data plane reports usage, cost and session summaries back to the control plane in batches, which drive budgets, billing and session lists.
+Callers talk to one URL; the reverse proxy sends management calls to the API
+server and session calls to the `agentd` edge.
 
-Hosted capabilities that need the control plane's data (the person's connections, platform commands, knowledge, memory) reach the executor as MCP servers the control plane serves, so a capability runs the same way whichever executor picked up the turn.
+A running turn never touches the API server or PostgreSQL. The executor reads
+the agent definition and sealed secrets from what the control plane pushed,
+checks spend against an allowance the shard holds, commits each step to the
+shard's Raft log, and streams events directly from the shard. In the
+background, `agentd` ships log segments to the object store every 10 seconds
+and reports batched usage, cost, and session summaries back to the control
+plane for budgets, billing, and session lists.
 
-The API server runs as several instances behind a load balancer; NATS carries live updates between them. A **background worker** process runs the control plane's own jobs: agent triggers, scheduled channel posts, cleanup of leased resources. The data plane grows by adding executors for more turns and shards for more sessions. [Physical Architecture](/advanced/physical-architecture/) describes each deployable component, which ones are required, and how they connect.
+Hosted capabilities that need control-plane data (user connections, platform
+commands, knowledge, memory) reach the executor as MCP servers served by the
+control plane, so they behave identically on every executor.
 
-:::note[Data plane v1 is deprecated]
-Earlier releases ran turns on the API server's worker pool, with every session in PostgreSQL ("data plane v1"). New organizations run on agentd. v1 is deprecated and will be removed; move existing organizations with [`dataplane move-orgs`](/sre/agentd/#move-organizations-from-v1).
-:::
+The API server scales horizontally behind the proxy, with NATS carrying live
+updates between instances and a **background worker** running control-plane
+jobs (agent triggers, scheduled channel posts, leased-resource cleanup). The
+data plane scales independently: add shards for more sessions and executors for
+more concurrent turns. See [Physical Architecture](/advanced/physical-architecture/)
+for every deployable component and port.
 
 ## Why split the two?
 
-You could run the agentic loop in the API server process and keep sessions in the same database as everything else. Everruns used to, and moved away from it for four reasons:
+You could run the agentic loop in the API server process and store every
+session in PostgreSQL. Earlier versions of Everruns did, and moved away from it
+for four reasons:
 
-1. **LLM calls are long.** A single turn easily spends 10 to 60 seconds in network I/O. Tying that to the API process caps API throughput and makes deploys painful.
-2. **Nothing central on the turn path.** When every turn reads and writes the central database, that database caps how many agents run at once. A shard holds its sessions in memory, replicated across its nodes, and keeps history in an object store, so capacity grows by adding shards.
-3. **Failure isolation.** A misbehaving tool that hangs an executor does not take down the API, and a shard that is down affects only the sessions on it.
-4. **Durability.** An executor can stop mid-turn and another continues the turn from the session's log. See [Durable execution](/explanation/durable-execution/).
-
-End users only ever see the REST API: the proxy decides which half answers.
+1. **LLM calls are long.** A single turn regularly spends 10 to 60 seconds in
+   network I/O. Running turns inside API request handlers caps API throughput
+   and makes deploys disruptive.
+2. **Nothing central on the turn path.** When every turn reads and writes one
+   central database, that database caps how many agents can run in parallel.
+   `agentd` shards keep active sessions in Raft-replicated memory with history
+   in S3, so capacity grows horizontally by adding shards.
+3. **Failure isolation.** A slow or misbehaving tool on an executor cannot take
+   down the API server, and a degraded shard affects only the sessions placed
+   on it.
+4. **Durability.** If an executor crashes mid-turn, another executor takes over
+   under a higher epoch and resumes from the session's committed log. See
+   [Durable execution](/explanation/durable-execution/).
 
 ## Why headless
 
-Most agent platforms ship a chat UI and treat the API as a side-channel. Everruns inverts this: the API is the product, and the UI is one client among many (the SDK, the CLI, customer-built apps, and the bundled management UI all consume the same endpoints).
+Most agent platforms ship a chat UI and treat the API as a side-channel.
+Everruns inverts this: the API is the primary interface, and the UI is one
+client among many (the SDKs, CLI, your own applications, and the bundled
+management UI all call the same endpoints).
 
 The consequences:
 
-- Every feature has to land in the API before it lands in the UI. There are no "UI-only" features.
-- You can ship Everruns as backend infrastructure for a product whose UI looks nothing like ours.
-- Multitenancy, auth, and quotas are enforced at the API layer, so you cannot accidentally bypass them by using a different client.
+- Every feature lands in the API before it lands in the UI. There are no
+  UI-only features.
+- You can run Everruns as backend infrastructure behind an application whose UI
+  looks nothing like ours.
+- Multitenancy, auth, and quotas are enforced at the API boundary, so no client
+  can bypass them.
 
-The [management UI](/features/ui/) exists for operators, configuring providers, browsing sessions, debugging events, not as the primary interaction surface. It is not required in production.
+The [management UI](/features/ui/) exists for operators (configuring providers,
+inspecting sessions, debugging events) and is optional in production.
 
 ## Why REST + SSE, not WebSockets
 
-Sessions need a bidirectional flow: the client posts messages, the server streams events. WebSockets would be a natural fit, but Everruns uses **REST for writes and SSE for reads**.
+Sessions need a bidirectional flow: clients post messages and servers stream
+events. Everruns uses **REST for writes and Server-Sent Events (SSE) for
+reads**:
 
-- REST is cacheable, debuggable with `curl`, and works through ordinary reverse proxies.
-- SSE is a one-way streaming protocol that works through HTTP/1.1, HTTP/2, and HTTP/3 with no special infrastructure.
-- The events you'd want to push to the server (cancel, new message) are infrequent enough that a `POST` is the right shape.
+- REST writes are straightforward to debug with `curl`, retry with idempotency
+  keys, and route through standard HTTP proxies.
+- SSE streams work over HTTP/1.1, HTTP/2, and HTTP/3 without special upgrade
+  infrastructure.
+- Client-to-server actions (send a message, cancel a turn, approve a tool call)
+  are discrete requests where `POST` is the right shape.
 
-Combined with `since_id` resumption and 5-minute connection cycling, clients reconnect routinely and resume without missing events.
+Combined with `since_id` cursor resumption against the session's committed
+event log, clients reconnect routinely across restarts or shard moves without
+gaps or duplicates.
 
 ## Multitenancy and isolation
 
-Everruns is organization-scoped end-to-end:
+Everruns enforces organization boundaries across both planes:
 
-- All resources (agents, sessions, capabilities, providers) belong to exactly one organization.
-- API keys carry an org membership; the API enforces the boundary on every request.
-- Sessions are isolated at the database row level, there is no cross-session filesystem or key-value access.
-- Secrets are encrypted at rest with envelope encryption: each value gets its own data key, wrapped by a rotatable deployment-wide key.
+- **Control plane:** organizations, agents, harnesses, capabilities, providers,
+  and session summaries are scoped to one organization in PostgreSQL. API keys
+  and session tokens carry an organization claim checked on every request.
+- **Data plane (`agentd`):** each session owns an isolated event log, virtual
+  filesystem, and SQLite database inside its shard. There is no cross-session
+  filesystem or key-value access. The edge verifies short-lived signed org
+  tokens using the control plane's JWKS.
+- **Secrets at rest:** control-plane secrets use envelope encryption; when
+  pushed to `agentd`, each organization's secrets are sealed with that
+  organization's data key (wrapped by `EVERRUNS_DP_KEY`) and opened only by
+  executors running a turn.
 
 ## Where the boundaries are
 
-Things the control plane owns: auth, organizations, agent definitions and their revisions, secrets and connections, providers, budgets and billing, the background task queue, the capability registry, the MCP catalog, and the summaries it keeps for session lists and search.
+- **Control plane owns:** auth, organizations, agent definitions and revisions,
+  secrets and connections, providers, channels, budgets and billing, the
+  background task queue, the capability registry, the MCP catalog, and session
+  summaries for lists and search.
+- **Data plane (`agentd`) owns:** sessions and everything inside them
+  (messages, events, workspace files, SQLite databases), turn execution,
+  replicated Raft logs, and object-store restore points. Executors hold no
+  durable state.
+- **Your application owns:** agent definitions, prompts, custom tools, and any
+  product UI or channel glue. Everruns is neutral about both what you build and
+  which model vendor you use ([providers](/providers/)).
 
-Things the data plane owns: sessions and everything inside them (messages, events, workspace files, SQL databases), the turns running on them, and the restore points in the object store. Executors keep no state of their own: they read and write the session through its shard.
+If you already have your own auth, tenant model, and UI, you can skip the
+control plane and run [`agentd` standalone](/agentd/).
 
-Things your application owns: the agent definitions, the prompt design, and the channel-specific glue (Slack apps, webhooks, schedules). The platform is intentionally neutral about *what* you build with it.
-
-The platform is also neutral about the model vendor: agents can use OpenAI, Anthropic, Gemini, and the other [providers](/providers/), and switching one does not change the agent definition.
+:::note[Upgrading from data plane v1]
+Earlier releases ran turns on a worker pool backed by PostgreSQL ("data plane
+v1"). New organizations run on `agentd`, and v1 is deprecated. Move existing
+organizations with [`dataplane move-orgs`](/agentd/operations/#move-organizations-from-v1).
+:::
 
 ## Further reading
 
-- [Physical Architecture](/advanced/physical-architecture/): the API server, agentd, PostgreSQL, the object store, NATS and Valkey, and how they connect.
-- [Data plane (agentd)](/sre/agentd/): what agentd promises about your sessions and how to run it.
+- [Physical Architecture](/advanced/physical-architecture/): every process,
+  port, PostgreSQL, NATS, Valkey, and reverse-proxy route.
+- [agentd](/agentd/): run `agentd` standalone or read its
+  [guarantees, metrics, and restore procedures](/agentd/operations/).
+- [Durable execution](/explanation/durable-execution/): how turns recover from
+  crashed executors and shard failovers.
 - [Concepts](/getting-started/concepts/): the entities the API exposes.
-- [Durable execution](/explanation/durable-execution/): how a turn survives a crashed executor.
-- [API Reference](/api/): every endpoint.
+- [API Reference](/api/): every Platform REST endpoint.

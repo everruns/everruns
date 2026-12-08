@@ -8,7 +8,7 @@ products: [platform]
 release: "0.54.0"
 surfaces: [api]
 links:
-  docs: [/reference/agentd-api/]
+  docs: [/agentd/api/]
 ---
 
 When an agentd turn was sealed after exhausting its work budget or making no
@@ -18,4 +18,4 @@ failed outcome with the seal reason and reports the failure in its session
 feed. Streams stop forwarding live deltas for the ended turn, and cancel sees
 no running turn after a seal.
 
-See the [agentd API reference](/reference/agentd-api/) for message waits.
+See the [agentd API reference](/agentd/api/) for message waits.
