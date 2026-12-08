@@ -1,114 +1,59 @@
-// Agent-identity lifecycle shared by the lazy and eager creation paths.
+// Agent-identity lifecycle.
 //
-// An agent's identity appears lazily on its first unattended action (EVE-758)
-// and eagerly when an admin authorizes a service MCP grant for it (EVE-1030).
-// Both routes must end at the same identity with the same principal parent, so
-// the guarded write lives here once rather than in each caller.
+// Every agent has exactly one identity, created in the same statement as the
+// agent (database trigger `agent_identity_create`), never shared with another
+// agent (`agents_virtual_user_one_to_one`) and never rebound
+// (`agent_identity_immutable`). Its status follows the agent's. What is left
+// for the server is the identity's principal, which callers that start
+// unattended work need as the session owner.
 
 use crate::domains::users::PrincipalService;
 use crate::kernel_imports::Caller;
-use crate::storage::CreateVirtualUserRow;
 use crate::storage::StorageBackend;
 use crate::storage::{AgentRow, PrincipalRow};
 use everruns_contracts::typed_id::VirtualUserId;
 use std::sync::Arc;
 
-/// Resolve the virtual-user principal that owns this agent's unattended work,
-/// lazily creating the identity on the agent's first fire (EVE-758).
+/// Resolve the agent's identity and the principal that owns its unattended
+/// work (trigger fires, channels, room wakes, service grants).
 ///
-/// - If the agent is already linked to an identity (explicitly or from a prior
-///   fire), that identity's principal is ensured and returned — it is NEVER
-///   overridden (`ensure_virtual_user_principal` also preserves the existing
-///   parent at the principal layer).
-/// - Otherwise a fresh `virtual_users` row is created, its principal is
-///   ensured (parented to the internal caller's system-owner, so the effective
-///   human/system owner is unchanged), and the agent is linked with a guarded
-///   set that only writes when the link is still NULL.
-///
-/// Returns the identity id and its principal row (the durable session owner).
-///
-/// Shared rather than trigger-local because a service MCP grant needs an owner
-/// at authorize time (EVE-1030). Both the lazy first-fire path and the eager
-/// authorize path call this, so they converge on one identity with one parent:
-/// the guarded write below is what makes that safe under concurrency.
+/// The identity always exists; the principal is ensured on first use and
+/// parented to the org's system principal. Fails when the agent is archived,
+/// because its identity then is too and must not own new work.
 pub(crate) async fn ensure_identity_for_agent(
     db: &Arc<StorageBackend>,
     org_id: i64,
     agent: &AgentRow,
 ) -> anyhow::Result<(VirtualUserId, PrincipalRow)> {
-    let principals = PrincipalService::new(db.clone());
-    let caller = Caller::internal(org_id);
-
-    // Already linked: ensure and return without ever creating a new identity.
-    if let Some(identity_id) = agent.virtual_user_id {
-        let identity = db
-            .get_virtual_user(org_id, identity_id)
+    let identity_id = match agent.virtual_user_id {
+        Some(id) => id,
+        // A row read before the identity trigger existed; read it again.
+        None => db
+            .get_agent(org_id, agent.id)
             .await?
-            .ok_or_else(|| anyhow::anyhow!("Virtual user not found"))?;
-        if identity.status != "active" || identity.usage != "service" {
-            anyhow::bail!(
-                "Virtual user {} is not active and cannot own new trigger sessions",
-                identity_id
-            );
-        }
-        let principal = principals
-            .default_owner_principal(&caller, Some(identity_id))
-            .await?;
-        return Ok((identity_id, principal));
-    }
-
-    // First unattended action: create the agent's own identity.
-    let new_id = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
-        usage: "service".to_string(),
-        org_id,
-        id: new_id,
-        name: agent.name.clone(),
-        description: Some(format!("Identity for agent {}", agent.public_id)),
-        avatar_url: None,
-        locale: None,
-        timezone: None,
-    })
-    .await?;
-    let principal = principals
-        .default_owner_principal(&caller, Some(new_id))
-        .await?;
-
-    // Guarded link: only claims the agent when it is still unlinked. When a
-    // concurrent first-fire won the race this returns false; adopt the winner's
-    // identity and soft-archive our just-created orphan (best-effort).
-    if db.set_virtual_user_id(org_id, agent.id, new_id).await? {
-        return Ok((new_id, principal));
-    }
-
-    let winner = db
-        .get_agent(org_id, agent.id)
+            .and_then(|a| a.virtual_user_id)
+            .ok_or_else(|| anyhow::anyhow!("Agent {} has no identity", agent.public_id))?,
+    };
+    let identity = db
+        .get_virtual_user(org_id, identity_id)
         .await?
-        .and_then(|a| a.virtual_user_id)
-        .ok_or_else(|| anyhow::anyhow!("virtual user link missing after concurrent set"))?;
-    // Best-effort cleanup of the orphaned identity + its principal. Failure here
-    // is harmless: the orphan is an unreferenced, archivable row on a rare race.
-    let _ = db.delete_virtual_user(org_id, new_id).await;
-    let _ = principals
-        .sync_virtual_user_status(
-            org_id,
-            new_id,
-            crate::domains::users::record::PrincipalStatus::Archived,
-        )
-        .await;
-    let winner_principal = principals
-        .default_owner_principal(&caller, Some(winner))
+        .ok_or_else(|| anyhow::anyhow!("Virtual user not found"))?;
+    if identity.status != "active" || identity.usage != "service" {
+        anyhow::bail!(
+            "Virtual user {} is not active and cannot own new agent work",
+            identity_id
+        );
+    }
+    let principal = PrincipalService::new(db.clone())
+        .default_owner_principal(&Caller::internal(org_id), Some(identity_id))
         .await?;
-    Ok((winner, winner_principal))
+    Ok((identity_id, principal))
 }
 
 #[cfg(test)]
 mod tests {
-    //! The lazy first-fire path (EVE-758) is covered in
-    //! `domains::agent_triggers::tests`. These cover the property that made
-    //! this function shared: eager authorize-time creation (EVE-1030) races
-    //! the lazy path and every other authorize, and all of them must land on
-    //! one identity.
+    //! One agent, one identity: created with the agent, never shared, never
+    //! rebound, archived and restored with it.
 
     use super::*;
     use crate::kernel_imports::DEFAULT_ORG_ID;
@@ -117,13 +62,17 @@ mod tests {
 
     /// An agent needs a harness, so seed both. Mirrors the trigger-side helper
     /// rather than inventing a second shape.
-    async fn seed_unlinked_agent(db: &Arc<StorageBackend>) -> AgentRow {
+    async fn seed_agent(db: &Arc<StorageBackend>) -> AgentRow {
+        seed_named_agent(db, "service-mcp-agent").await
+    }
+
+    async fn seed_named_agent(db: &Arc<StorageBackend>, name: &str) -> AgentRow {
         let harness = db
             .create_harness(
                 DEFAULT_ORG_ID,
                 CreateHarnessRow {
                     localizations: Default::default(),
-                    name: "identity-harness".to_string(),
+                    name: format!("{name}-harness"),
                     display_name: Some("Identity Harness".to_string()),
                     icon: None,
                     description: None,
@@ -152,7 +101,7 @@ mod tests {
                     completion_check: Default::default(),
                     localizations: Default::default(),
                     public_id,
-                    name: "service-mcp-agent".to_string(),
+                    name: name.to_string(),
                     display_name: Some("Service MCP Agent".to_string()),
                     description: None,
                     intro_markdown: None,
@@ -176,89 +125,166 @@ mod tests {
             )
             .await
             .expect("create agent");
-        assert!(
-            created.virtual_user_id.is_none(),
-            "fixture must start unlinked or the race proves nothing"
-        );
         created
     }
 
     #[tokio::test]
-    async fn concurrent_first_authorize_resolves_to_a_single_identity() {
+    async fn an_agent_has_its_identity_from_creation() {
         let db = Arc::new(StorageBackend::test_database());
-        let agent = seed_unlinked_agent(&db).await;
-
-        // Both callers observe the same unlinked agent row, which is exactly
-        // the interleaving the guarded write exists for: two admins authorizing
-        // the same attachment, or an authorize racing a first trigger fire.
-        let (left, right) = tokio::join!(
-            ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent),
-            ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent),
-        );
-        let (left_id, _) = left.expect("first caller");
-        let (right_id, _) = right.expect("second caller");
-
-        assert_eq!(
-            left_id, right_id,
-            "a race must not leave the agent with two identities"
-        );
-
-        // The winner is what the agent is actually linked to — not merely what
-        // the two calls agreed to return.
-        let linked = db
-            .get_agent(DEFAULT_ORG_ID, agent.id)
+        let agent = seed_agent(&db).await;
+        let identity_id = agent
+            .virtual_user_id
+            .expect("identity created with the agent");
+        let identity = db
+            .get_virtual_user(DEFAULT_ORG_ID, identity_id)
             .await
             .unwrap()
-            .expect("agent still exists");
-        assert_eq!(linked.virtual_user_id, Some(left_id));
+            .expect("identity row");
+        assert_eq!(identity.usage, "service");
+        assert_eq!(identity.status, "active");
+
+        let (resolved, principal) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+            .await
+            .expect("resolve identity");
+        assert_eq!(resolved, identity_id);
+        let (again, again_principal) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+            .await
+            .expect("resolve identity again");
+        assert_eq!(again, identity_id);
+        assert_eq!(again_principal.id, principal.id);
     }
 
     #[tokio::test]
-    async fn eager_creation_reuses_the_identity_a_prior_run_created() {
-        // Authorizing a second service attachment on the same agent must reuse
-        // the identity, or the two grants would land on different owners and
-        // only one would ever resolve.
+    async fn two_agents_never_share_an_identity() {
         let db = Arc::new(StorageBackend::test_database());
-        let agent = seed_unlinked_agent(&db).await;
+        let first = seed_agent(&db).await;
+        let second = seed_named_agent(&db, "second-agent").await;
+        assert_ne!(first.virtual_user_id, second.virtual_user_id);
 
-        let (first, _) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
-            .await
-            .expect("first authorize");
-        let relinked = db
-            .get_agent(DEFAULT_ORG_ID, agent.id)
-            .await
-            .unwrap()
-            .unwrap();
-        let (second, _) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &relinked)
-            .await
-            .expect("second authorize");
-
-        assert_eq!(first, second);
-    }
-
-    #[tokio::test]
-    async fn an_archived_identity_cannot_own_a_new_grant() {
-        // Authorizing against an archived identity must fail loudly rather than
-        // write a grant nothing will ever resolve.
-        let db = Arc::new(StorageBackend::test_database());
-        let agent = seed_unlinked_agent(&db).await;
-        let (identity_id, _) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
-            .await
-            .expect("create identity");
-        db.delete_virtual_user(DEFAULT_ORG_ID, identity_id)
-            .await
-            .expect("archive identity");
-
-        let relinked = db
-            .get_agent(DEFAULT_ORG_ID, agent.id)
-            .await
-            .unwrap()
-            .unwrap();
-        let result = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &relinked).await;
-
+        let shared = sqlx::query("UPDATE agents SET virtual_user_id=$1 WHERE id=$2")
+            .bind(first.virtual_user_id)
+            .bind(second.id.uuid())
+            .execute(db.database().pool())
+            .await;
         assert!(
-            result.is_err(),
-            "an archived identity must not silently own a new service grant"
+            shared.is_err(),
+            "pointing a second agent at the first's identity must fail"
         );
+    }
+
+    #[tokio::test]
+    async fn an_agent_identity_cannot_be_rebound() {
+        let db = Arc::new(StorageBackend::test_database());
+        let agent = seed_agent(&db).await;
+        let other = VirtualUserId::new();
+        db.create_virtual_user(crate::storage::CreateVirtualUserRow {
+            usage: "service".to_string(),
+            org_id: DEFAULT_ORG_ID,
+            id: other,
+            name: "spare".to_string(),
+            description: None,
+            avatar_url: None,
+            locale: None,
+            timezone: None,
+        })
+        .await
+        .unwrap();
+        // Used identities (here: its principal exists) are fixed.
+        ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+            .await
+            .expect("principal ensured");
+        assert!(
+            db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, other)
+                .await
+                .is_err()
+        );
+        let rebound = sqlx::query("UPDATE agents SET virtual_user_id=$1 WHERE id=$2")
+            .bind(other)
+            .bind(agent.id.uuid())
+            .execute(db.database().pool())
+            .await;
+        assert!(rebound.is_err(), "an agent's identity is fixed");
+    }
+
+    #[tokio::test]
+    async fn an_unused_identity_can_be_swapped_for_an_existing_account() {
+        let db = Arc::new(StorageBackend::test_database());
+        let agent = seed_agent(&db).await;
+        let created = agent.virtual_user_id.unwrap();
+        let adopted = VirtualUserId::new();
+        db.create_virtual_user(crate::storage::CreateVirtualUserRow {
+            usage: "service".to_string(),
+            org_id: DEFAULT_ORG_ID,
+            id: adopted,
+            name: "ops-bot".to_string(),
+            description: None,
+            avatar_url: None,
+            locale: None,
+            timezone: None,
+        })
+        .await
+        .unwrap();
+        assert!(
+            db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, adopted)
+                .await
+                .unwrap()
+        );
+        let replaced = db
+            .get_virtual_user(DEFAULT_ORG_ID, created)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            replaced.status, "deleted",
+            "the unused identity is soft-deleted"
+        );
+        let agent = db
+            .get_agent(DEFAULT_ORG_ID, agent.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let (resolved, _) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+            .await
+            .expect("resolve adopted identity");
+        assert_eq!(resolved, adopted);
+    }
+
+    #[tokio::test]
+    async fn the_identity_follows_the_agent_through_archive_and_restore() {
+        let db = Arc::new(StorageBackend::test_database());
+        let agent = seed_agent(&db).await;
+        let identity_id = agent.virtual_user_id.unwrap();
+        ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+            .await
+            .expect("principal ensured while active");
+
+        assert!(db.delete_agent(DEFAULT_ORG_ID, agent.id).await.unwrap());
+        let identity = db
+            .get_virtual_user(DEFAULT_ORG_ID, identity_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(identity.status, "archived");
+        assert!(
+            ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+                .await
+                .is_err(),
+            "an archived agent's identity must not own new work"
+        );
+
+        sqlx::query("UPDATE agents SET status='active', archived_at=NULL WHERE id=$1")
+            .bind(agent.id.uuid())
+            .execute(db.database().pool())
+            .await
+            .unwrap();
+        let identity = db
+            .get_virtual_user(DEFAULT_ORG_ID, identity_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(identity.status, "active");
+        ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+            .await
+            .expect("restored agent's identity owns work again");
     }
 }

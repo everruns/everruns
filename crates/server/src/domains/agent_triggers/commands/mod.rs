@@ -1181,39 +1181,26 @@ pub(super) struct TriggerExecutionContext {
 /// Resolve the execution context (harness, owner principal, identity) that
 /// a trigger fire runs under.
 ///
-/// - Migrated schedules persist their original execution context on the
-///   trigger row (`execution_*`). Preserving it avoids silently changing harness
-///   capabilities, private memory scope, or identity-backed providers after the
-///   migration retargeted schedules to agent triggers.
-/// - Native Agent triggers have no persisted context: the session is owned by
-///   the agent's own identity principal, lazily created on first fire (EVE-758),
-///   so the agent acts as itself and the shared-session reuse key stays stable.
+/// Every fire is owned by the agent's own identity principal: identities are
+/// created with the agent and never change, so nothing about who acts is
+/// snapshotted on the trigger. Migrated schedules keep only their persisted
+/// harness (`execution_harness_id`), so the migration that retargeted them to
+/// agent triggers does not silently change their capabilities.
 pub(super) async fn resolve_trigger_execution_context(
     db: &Arc<StorageBackend>,
     org_id: i64,
     agent: &AgentRow,
     trigger: &AgentTriggerRow,
 ) -> Result<TriggerExecutionContext, CommandError> {
-    if let (Some(harness_id), Some(owner_principal_id)) = (
-        trigger.execution_harness_id,
-        trigger.execution_owner_principal_id,
-    ) {
-        return Ok(TriggerExecutionContext {
-            harness_id,
-            owner_principal_id,
-            resolved_owner_user_id: trigger.execution_resolved_owner_user_id,
-            virtual_user_id: trigger.execution_virtual_user_id,
-        });
-    }
-
     let (virtual_user_id, owner) = ensure_identity_for_agent(db, org_id, agent).await?;
-    let harness_id = if agent.harness_source == "organization_default" {
-        db.get_organization_settings(org_id)
+    let harness_id = match trigger.execution_harness_id {
+        Some(harness_id) => harness_id,
+        None if agent.harness_source == "organization_default" => db
+            .get_organization_settings(org_id)
             .await?
             .and_then(|settings| settings.default_harness_id)
-            .unwrap_or(agent.harness_id)
-    } else {
-        agent.harness_id
+            .unwrap_or(agent.harness_id),
+        None => agent.harness_id,
     };
 
     Ok(TriggerExecutionContext {

@@ -138,8 +138,19 @@ service use. Conversion UI is not needed for the initial refactor.
 
 Agent remains behavior/configuration. Persona remains instructions. An Agent's
 service virtual-user binding does not identify the person talking to it.
-One service virtual user may serve several agents where explicitly configured;
-one end user may use many agents and sessions.
+One end user may use many agents and sessions.
+
+Every agent has exactly one service virtual user, created in the same statement
+as the agent, never shared with another agent and never rebound; its status
+follows the agent's (archived with it, restored with it). An existing service
+account can become a new agent's identity only at creation and only while no
+other agent holds it. Channels and triggers do not snapshot that identity: they
+act as the agent's identity at the time they run. Two agents never point at one
+identity, because archiving one agent revokes its identity's connections; each
+agent connects its own accounts. The
+[one-to-one migration](../../crates/server/migrations/20261208221855_agent_identity_one_to_one.sql)
+split identities that agents shared before, recording each in
+`agent_identity_splits`.
 
 ### Bindings and principals
 
@@ -316,7 +327,7 @@ scope visible where it affects which account an action uses.
 | Settings: Members | Label as Team members to identify console operators and organization roles. |
 | Identities navigation | Replace with Virtual users, scoped to the selected org. Search/filter by end-user/service usage, lifecycle, and identity source. |
 | Virtual-user detail | Overview, Connections, Linked identities, and Sessions. Show usage, lifecycle, and links to assigned agents for service accounts. |
-| Agent detail | **More → Service account** selects the binding and links to its virtual-user detail. Distinguish tools that use the initiating end user's grants from those using the service account. |
+| Agent detail | **More → Service account** links to the agent's own virtual-user detail (fixed for the agent's life). Distinguish tools that use the initiating end user's grants from those using the service account. |
 | Session inspector | Participants and per-operation acting identity. Show management authorization separately in audit details. |
 | External chat/setup | Consumer-facing profile and connection setup through verified runtime auth. No console navigation or org membership requirement. |
 

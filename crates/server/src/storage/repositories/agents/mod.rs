@@ -509,11 +509,11 @@ impl Database {
         Ok(row)
     }
 
-    /// Link an agent to its lazily-created identity, but only when it is not
-    /// already linked (EVE-758). Returns `true` when this call performed the
-    /// assignment and `false` when the agent was already linked (e.g. a
-    /// concurrent first-fire won the race, or an identity was set explicitly),
-    /// so callers never override an existing link.
+    /// Make an existing service account the agent's identity, replacing the
+    /// identity created with the agent. The database allows this only while
+    /// that identity is unused (`agent_identity_immutable`) and the account is
+    /// no other agent's; otherwise the update fails. Returns `false` when the
+    /// agent already has this identity.
     pub async fn set_virtual_user_id(
         &self,
         org_id: i64,
@@ -524,7 +524,7 @@ impl Database {
             r#"
             UPDATE agents
             SET virtual_user_id = $3, updated_at = NOW()
-            WHERE org_id = $1 AND id = $2 AND virtual_user_id IS NULL
+            WHERE org_id = $1 AND id = $2 AND virtual_user_id IS DISTINCT FROM $3
             "#,
         )
         .bind(org_id)
