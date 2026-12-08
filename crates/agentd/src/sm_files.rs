@@ -13,12 +13,7 @@ impl Shared {
         limit: usize,
         idle_for: std::time::Duration,
     ) -> Vec<Command> {
-        type Job = (
-            SessionId,
-            Option<String>,
-            u64,
-            BTreeMap<String, crate::files::Entry>,
-        );
+        type Job = (SessionId, Option<String>, u64, crate::files::StoredList);
         let jobs: Vec<Job> = {
             let touched = self.touched.lock();
             let state = self.state.read();
@@ -31,21 +26,14 @@ impl Shared {
                         && touched.get(*id).is_none_or(|at| at.elapsed() >= idle_for)
                 })
                 .take(limit)
-                .map(|(id, s)| {
-                    (
-                        *id,
-                        s.tenant.clone(),
-                        s.files.version,
-                        s.files.entries.clone(),
-                    )
-                })
+                .map(|(id, s)| (*id, s.tenant.clone(), s.files.version, s.files.to_store()))
                 .collect()
         };
         stream::iter(jobs)
-            .map(|(session, owner, version, entries)| async move {
+            .map(|(session, owner, version, stored)| async move {
                 match self
                     .store
-                    .put_file_list(owner.as_deref(), session, version, &entries)
+                    .put_file_list(owner.as_deref(), session, version, &stored)
                     .await
                 {
                     Ok(list) => Some(Command::FilesStored { session, list }),
@@ -74,11 +62,11 @@ impl Shared {
         let Some(list) = list else {
             return Ok(());
         };
-        let entries = self.store.get_file_list(&list).await?;
+        let stored = self.store.get_file_list(&list).await?;
         let mut state = self.state.write();
         if let Some(s) = state.sessions.get_mut(&session) {
-            let count = entries.len();
-            if s.files.load(&list, entries) {
+            let count = stored.entries.len();
+            if s.files.load(&list, stored) {
                 FILES_LOADED.fetch_add(count as u64, Ordering::Relaxed);
             }
         }

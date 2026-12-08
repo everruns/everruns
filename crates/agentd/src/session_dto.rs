@@ -92,6 +92,7 @@ mod tests {
             placement: crate::state::Placement::Live,
             tenant: Some("group-a".into()),
             detached: 1,
+            files: Default::default(),
         };
         let dto = SessionResponse::from(view);
         let wire = serde_json::to_value(&dto).expect("session JSON");

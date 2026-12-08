@@ -348,10 +348,10 @@ impl Store {
         owner: Option<&str>,
         session: SessionId,
         version: u64,
-        entries: &std::collections::BTreeMap<String, crate::files::Entry>,
+        list: &crate::files::StoredList,
     ) -> anyhow::Result<crate::files::ListRef> {
         use sha2::Digest;
-        let bytes = serde_json::to_vec(entries)?;
+        let bytes = serde_json::to_vec(list)?;
         let sha256 = hex::encode(sha2::Sha256::digest(&bytes));
         let key = format!(
             "{}fs/lists/{session}/{version:020}-{sha256}.json",
@@ -362,15 +362,17 @@ impl Store {
             version,
             key,
             sha256,
-            count: entries.len(),
+            count: list.entries.len(),
+            last_op: list.ops.back().map(|(op, _)| op.clone()),
         })
     }
 
-    /// The entries `list` holds, checked against its digest and count.
+    /// What `list` holds, checked against its digest, count and latest
+    /// reply.
     pub async fn get_file_list(
         &self,
         list: &crate::files::ListRef,
-    ) -> anyhow::Result<std::collections::BTreeMap<String, crate::files::Entry>> {
+    ) -> anyhow::Result<crate::files::StoredList> {
         use sha2::Digest;
         let bytes = self.get(self.key(&list.key)).await?;
         let fault = |why: String| {
@@ -379,16 +381,28 @@ impl Store {
         if hex::encode(sha2::Sha256::digest(&bytes)) != list.sha256 {
             return Err(fault("failed SHA-256 verification".into()));
         }
-        let entries: std::collections::BTreeMap<String, crate::files::Entry> =
-            serde_json::from_slice(&bytes).map_err(|e| fault(e.to_string()))?;
-        if entries.len() != list.count {
+        // Lists stored before they held replies are a bare entry map.
+        let stored = serde_json::from_slice::<crate::files::StoredList>(&bytes)
+            .or_else(|_| {
+                serde_json::from_slice(&bytes).map(|entries| crate::files::StoredList {
+                    entries,
+                    ops: Default::default(),
+                })
+            })
+            .map_err(|e| fault(e.to_string()))?;
+        if stored.entries.len() != list.count {
             return Err(fault(format!(
                 "holds {} entries, not {}",
-                entries.len(),
+                stored.entries.len(),
                 list.count
             )));
         }
-        Ok(entries)
+        if list.last_op.is_some()
+            && stored.ops.back().map(|(op, _)| op.as_str()) != list.last_op.as_deref()
+        {
+            return Err(fault("latest reply does not match".into()));
+        }
+        Ok(stored)
     }
 
     /// Store one part of `session`'s model-call prompts under its digest
@@ -1166,8 +1180,12 @@ mod tests {
             .unwrap(),
         );
         let session = SessionId::new();
+        let stored = crate::files::StoredList {
+            entries,
+            ops: [("op1".to_string(), serde_json::json!({"version": 7}))].into(),
+        };
         let list = store
-            .put_file_list(Some("org_a"), session, 7, &entries)
+            .put_file_list(Some("org_a"), session, 7, &stored)
             .await
             .unwrap();
         assert!(
@@ -1175,12 +1193,18 @@ mod tests {
                 .starts_with(&format!("orgs/org_a/fs/lists/{session}/"))
         );
         assert_eq!((list.version, list.count), (7, 1));
-        assert_eq!(store.get_file_list(&list).await.unwrap(), entries);
+        assert_eq!(list.last_op.as_deref(), Some("op1"));
+        assert_eq!(store.get_file_list(&list).await.unwrap(), stored);
         let forged = crate::files::ListRef {
             count: 2,
             ..list.clone()
         };
         assert!(store.get_file_list(&forged).await.is_err());
+        let other_reply = crate::files::ListRef {
+            last_op: Some("op2".into()),
+            ..list.clone()
+        };
+        assert!(store.get_file_list(&other_reply).await.is_err());
 
         for bad in ["", "../x", "a/b", "org a"] {
             assert!(
