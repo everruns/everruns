@@ -18,7 +18,8 @@
 //!   executor resumes each turn from the journal.
 //! - Memory (memory design, "Executor"): an executor offers a shard the
 //!   smaller of its free slots and the turns its memory has room for
-//!   (`memwatch::turn_credits`). At 95% of its limit it starts nothing and
+//!   (`memwatch::turn_credits`). It reads its memory four times a second
+//!   (`memwatch::READ_EVERY`). At 95% of its limit it starts nothing and
 //!   hands its newest turns back, which resume on another executor from the
 //!   session's log; at 98% it drains and exits for a clean restart, before
 //!   the kernel would kill it. Past half its limit it drops its coldest idle
@@ -51,6 +52,13 @@ use crate::remote::{ExecutorId, Remote};
 use crate::state::{Placement, ShardId};
 use crate::store::Store;
 
+/// How often a quarantine executor tells each shard it is there while its
+/// one slot pulls elsewhere: well inside `dispatch::QUARANTINE_PRESENT`.
+const QUARANTINE_ANNOUNCE: Duration = Duration::from_secs(10);
+/// How long a quarantine executor's empty puller waits before taking its
+/// slot again, so the other shards' pullers get it in turn.
+const QUARANTINE_ROTATE: Duration = Duration::from_millis(100);
+
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
     pub id: ExecutorId,
@@ -75,6 +83,9 @@ pub struct ExecutorConfig {
     /// Bearer token on internal shard requests; standalone passes its
     /// generated token, hosted executors use `AGENTD_DP_TOKEN`.
     pub link_token: Option<String>,
+    /// Take only quarantined turns (`dispatch.rs`, "quarantine"): run with
+    /// one slot, so such a turn can take down nothing but itself.
+    pub quarantine: bool,
 }
 
 pub struct Executor {
@@ -124,6 +135,7 @@ impl Executor {
             crate::remote::EXECUTOR_IDS
         );
         let remote = Remote::new(cfg.id, cfg.store.clone())?;
+        remote.set_quarantine(cfg.quarantine);
         remote.set_link_token(cfg.link_token.clone());
         remote.set_shards(cfg.topology.read()?.shards);
         let hosting = RaftHosting::remote(remote.clone());
@@ -388,17 +400,23 @@ impl Executor {
         self.restart.load(Ordering::SeqCst)
     }
 
-    /// Every second: act on this executor's memory level.
+    /// Every [`READ_EVERY`](crate::memwatch::READ_EVERY): act on this
+    /// executor's memory level.
     async fn memory_loop(self: Arc<Self>) {
         use crate::memwatch::ExecLevel;
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut tick = tokio::time::interval(crate::memwatch::READ_EVERY);
         let mut parked_since: Option<std::time::Instant> = None;
+        // Trimming mirrors and handing turns back act once a second: what
+        // they free shows in the next readings, not the next one.
+        let mut acted_at: Option<std::time::Instant> = None;
         loop {
             tick.tick().await;
             let (used, limit) = crate::memwatch::reading(self.cfg.memory_limit);
+            let act = acted_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1));
             let idle = self.recent.lock().len();
             let trim = crate::memwatch::mirror_trim(used, limit, idle);
-            if trim > 0 {
+            if act && trim > 0 {
+                acted_at = Some(std::time::Instant::now());
                 self.forget_coldest(trim);
                 self.stats.add(&[("mirror", "trimmed")], trim as u64);
             }
@@ -416,22 +434,32 @@ impl Executor {
             };
             match level {
                 ExecLevel::Ok => {}
-                ExecLevel::Stop => {
+                ExecLevel::Stop if act => {
+                    acted_at = Some(std::time::Instant::now());
                     let handed = self.hand_back_newest();
                     if handed > 0 {
+                        let heap = crate::heap::heap();
                         tracing::warn!(
                             used_mb = used >> 20,
                             limit_mb = limit >> 20,
                             handed,
+                            running = self.running(),
+                            heap_allocated_mb = heap.allocated_mb,
+                            heap_resident_mb = heap.resident_mb,
                             "executor memory at 95%: handing its newest turns back"
                         );
                     }
                 }
+                ExecLevel::Stop => {}
                 ExecLevel::Restart => {
                     if !self.restart.swap(true, Ordering::SeqCst) {
+                        let heap = crate::heap::heap();
                         tracing::error!(
                             used_mb = used >> 20,
                             limit_mb = limit >> 20,
+                            running = self.running(),
+                            heap_allocated_mb = heap.allocated_mb,
+                            heap_resident_mb = heap.resident_mb,
                             "executor memory at 98%, or parked full and idle: draining to restart"
                         );
                         self.stats.inc(&[("memory", "restart")]);
@@ -624,6 +652,7 @@ impl Executor {
     }
 
     async fn puller(self: Arc<Self>, shard: ShardId) {
+        let mut announced: Option<std::time::Instant> = None;
         loop {
             if self.draining.load(Ordering::SeqCst) {
                 return;
@@ -635,6 +664,18 @@ impl Executor {
             }
             let credits = self.take_credits();
             if credits == 0 {
+                // A quarantine executor's one slot pulls from one shard at a
+                // time; the others still have to know it is there, or they
+                // give their quarantined turns to ordinary executors.
+                if self.cfg.quarantine
+                    && announced.is_none_or(|at| at.elapsed() >= QUARANTINE_ANNOUNCE)
+                {
+                    announced = Some(std::time::Instant::now());
+                    if let Err(error) = self.remote.pull(shard, 0, Duration::ZERO).await {
+                        tracing::debug!(shard, %error, "quarantine announce failed");
+                    }
+                    continue;
+                }
                 let _ =
                     tokio::time::timeout(Duration::from_millis(500), self.freed.notified()).await;
                 continue;
@@ -652,6 +693,11 @@ impl Executor {
                         self.clone().run(shard, session);
                     }
                     self.give_back(credits - used);
+                    if self.cfg.quarantine && used == 0 {
+                        // Let another shard's puller take the one slot, so it
+                        // reaches the shard where a quarantined turn waits.
+                        tokio::time::sleep(QUARANTINE_ROTATE).await;
+                    }
                 }
                 Err(error) => {
                     self.give_back(credits);

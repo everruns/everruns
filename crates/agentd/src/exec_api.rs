@@ -107,11 +107,17 @@ async fn pull(
             ..PullReply::default()
         }));
     }
+    if body.quarantine {
+        // Also with no credit: the presence that keeps quarantined turns here.
+        node.dispatch.quarantine_seen();
+    }
     if node.cfg.executors == crate::node::ExecutorMode::InNode || body.credits == 0 {
         return Ok(Json(PullReply::default()));
     }
     let pull = Pull {
-        ticket: node.dispatch.register(body.executor, body.credits),
+        ticket: node
+            .dispatch
+            .register(body.executor, body.credits, body.quarantine),
         node: node.clone(),
     };
     let ticket = &pull.ticket;

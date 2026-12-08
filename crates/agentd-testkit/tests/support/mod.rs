@@ -356,6 +356,21 @@ impl Fleet {
     /// Executor `n` that admits turns against a memory limit of `limit`
     /// bytes (measured as this process's resident set).
     pub fn executor_limited(&mut self, n: u64, slots: usize, limit: u64) -> Arc<Executor> {
+        self.executor_started(n, slots, limit, false)
+    }
+
+    /// Quarantine executor `n`: one slot, only quarantined turns.
+    pub fn executor_quarantine(&mut self, n: u64) -> Arc<Executor> {
+        self.executor_started(n, 1, 0, true)
+    }
+
+    fn executor_started(
+        &mut self,
+        n: u64,
+        slots: usize,
+        limit: u64,
+        quarantine: bool,
+    ) -> Arc<Executor> {
         let rt = runtime();
         let cfg = ExecutorConfig {
             id: EXECUTOR_IDS + n,
@@ -375,6 +390,7 @@ impl Fleet {
                 .configs
                 .values()
                 .find_map(|cfg| cfg.control_plane.as_ref().and_then(|cp| cp.token.clone())),
+            quarantine,
         };
         let executor = {
             let _guard = rt.enter();
@@ -662,6 +678,24 @@ impl Fleet {
     /// Wait until an executor holds `session`; its id.
     pub async fn held(&self, session: &str) -> u64 {
         self.holder(session).await["node"].as_u64().unwrap()
+    }
+
+    /// Wait until an executor other than `previous` holds `session`; its id.
+    pub async fn holder_other_than(&self, session: &str, previous: u64) -> u64 {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let view = self.get(&format!("/v1/sessions/{session}")).await;
+            if let Some(node) = view["active"]["node"].as_u64()
+                && node != previous
+            {
+                return node;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{session} stayed with {previous}: {view}"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     /// Wait until an executor holds `session`; the fence of its epoch.

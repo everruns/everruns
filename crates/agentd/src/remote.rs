@@ -94,6 +94,10 @@ pub struct PullRequest {
     pub credits: usize,
     /// How long the shard may hold the credits before returning them.
     pub wait_ms: u64,
+    /// A quarantine executor: it takes only turns whose holders kept
+    /// dying (`dispatch.rs`, "quarantine").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quarantine: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -275,6 +279,8 @@ pub struct Remote {
     pub calls: crate::prom::Counters,
     /// Where live deltas go (each session's stream node).
     deliver: crate::stream::Deliver,
+    /// Pull as a quarantine executor ([`PullRequest::quarantine`]).
+    quarantine: std::sync::atomic::AtomicBool,
 }
 
 /// How long one call to one member may take.
@@ -303,7 +309,14 @@ impl Remote {
             applied: Default::default(),
             calls: Default::default(),
             deliver: Default::default(),
+            quarantine: Default::default(),
         }))
+    }
+
+    /// Pull as a quarantine executor from now on.
+    pub fn set_quarantine(&self, quarantine: bool) {
+        self.quarantine
+            .store(quarantine, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub(crate) fn set_link_token(&self, token: Option<String>) {
@@ -676,6 +689,7 @@ impl Remote {
             executor: self.id,
             credits,
             wait_ms: wait.as_millis() as u64,
+            quarantine: self.quarantine.load(std::sync::atomic::Ordering::Relaxed),
         };
         for _ in 0..3 {
             let reply: PullReply = self

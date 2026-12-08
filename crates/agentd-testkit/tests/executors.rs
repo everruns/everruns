@@ -12,7 +12,8 @@
 //! out of memory takes no turns and drains; a shard that
 //! stops committing sheds new work and takes it again once it commits; only
 //! the leader says a session is missing; Raft's own listener takes large
-//! snapshot chunks.
+//! snapshot chunks; a turn whose executors keep dying finishes alone on
+//! the quarantine executor.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -129,6 +130,45 @@ async fn a_killed_executors_turn_finishes_on_another() {
     let kinds = types(&events);
     assert!(kinds.contains(&"turn.completed"), "{kinds:?}");
     assert!(pulled(&survivor) >= 1, "the survivor resumed the turn");
+}
+
+/// Prod 2026-12-07: one turn killed whichever executor ran it, and every
+/// other turn there died with it. After its holders died twice it runs
+/// its last try on the quarantine executor, alone, and never on another
+/// ordinary one while that executor is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_whose_executors_keep_dying_finishes_alone_on_the_quarantine_executor() {
+    let mut fleet = Fleet::start().await;
+    let quarantine = fleet.executor_quarantine(9);
+    fleet.executor(1);
+    let session = fleet.create("slow").await;
+    fleet.say(&session, "go").await;
+    let first = fleet.held(&session).await;
+    assert_eq!(first, EXECUTOR_IDS + 1, "ordinary turns skip quarantine");
+    // Both ordinary executors start before the handover, so the second
+    // holder dies as soon as it is seen: a resumed lease that reports
+    // progress (two stored phase boundaries) rightly resets the count.
+    let ordinary = [fleet.executor(2), fleet.executor(3)];
+    fleet.kill_executor(1);
+    let second = fleet.holder_other_than(&session, first).await;
+    fleet.kill_executor(second - EXECUTOR_IDS);
+    assert!(
+        [EXECUTOR_IDS + 2, EXECUTOR_IDS + 3].contains(&second),
+        "{second}"
+    );
+    let spare = if second == EXECUTOR_IDS + 2 {
+        &ordinary[1]
+    } else {
+        &ordinary[0]
+    };
+    let third = fleet.holder_other_than(&session, second).await;
+    assert_eq!(third, EXECUTOR_IDS + 9, "the last try runs alone");
+    fleet.turns(&session, 1).await;
+    let events = fleet.events(&session).await;
+    let kinds = types(&events);
+    assert!(kinds.contains(&"turn.completed"), "{kinds:?}");
+    assert!(pulled(&quarantine) >= 1);
+    assert_eq!(pulled(spare), 0, "no ordinary executor took it");
 }
 
 #[tokio::test(flavor = "multi_thread")]
