@@ -202,6 +202,11 @@ mod tests {
 /// Reserved durable approval records, unavailable to model-facing KV tools.
 pub const TOOL_APPROVAL_KV_PREFIX: &str = "tool_approval/";
 
+/// Session-storage prefix of the guardrails watch's open flags. Reserved from
+/// the model-facing `kv_store` tool like approvals: a model that could clear a
+/// flag would lift its own hold.
+pub const GUARDRAIL_WATCH_KV_PREFIX: &str = "guardrail_watch/";
+
 /// Maximum lifetime of an unused one-off approval.
 pub const ONE_OFF_DECISION_TTL_SECONDS: i64 = 3_600;
 

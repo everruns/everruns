@@ -32,6 +32,7 @@ use crate::{DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionsService}
 mod output;
 #[path = "guardrails_schema.rs"]
 mod schema;
+use super::guardrails_watch as watch;
 use output::MessageOutputGuardrail;
 
 pub const GUARDRAILS_CAPABILITY_ID: &str = "guardrails";
@@ -81,7 +82,8 @@ impl Capability for GuardrailsCapability {
     }
 
     fn validate_config(&self, config: &serde_json::Value) -> Result<(), String> {
-        GuardrailsConfig::from_value(config)?.compile().map(|_| ())
+        GuardrailsConfig::from_value(config)?.compile()?;
+        watch::WatchConfig::from_config(config).map(|_| ())
     }
 
     fn output_guardrails(&self) -> Vec<Arc<dyn OutputGuardrail>> {
@@ -104,20 +106,18 @@ impl Capability for GuardrailsCapability {
         &self,
         config: &serde_json::Value,
     ) -> Vec<Arc<dyn PreToolUseHook>> {
-        match compile_config_for_stage(config, GuardrailStage::ToolUse) {
-            Some(compiled) => vec![Arc::new(PolicyGate(GuardrailPreToolHook { compiled }))],
-            None => vec![],
-        }
+        let gate = compile_config_for_stage(config, GuardrailStage::ToolUse)
+            .map(|compiled| Arc::new(PolicyGate(GuardrailPreToolHook { compiled })) as _);
+        gate.into_iter().chain(watch::hold_hook(config)).collect()
     }
 
     fn post_tool_exec_hooks_with_config(
         &self,
         config: &serde_json::Value,
     ) -> Vec<Arc<dyn PostToolExecHook>> {
-        match compile_config_for_stage(config, GuardrailStage::ToolOutput) {
-            Some(compiled) => vec![Arc::new(GuardrailPostToolHook { compiled })],
-            None => vec![],
-        }
+        let hook = compile_config_for_stage(config, GuardrailStage::ToolOutput)
+            .map(|compiled| Arc::new(GuardrailPostToolHook { compiled }) as _);
+        hook.into_iter().chain(watch::untrusted(config)).collect()
     }
 }
 
