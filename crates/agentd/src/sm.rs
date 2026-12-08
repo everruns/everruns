@@ -107,7 +107,11 @@ fn unload_session(s: &mut SessionState) -> usize {
         FILES_UNLOADED.fetch_add(files as u64, Ordering::Relaxed);
     }
     let last = s.last_sequence().unwrap_or(0);
-    if s.events.is_empty() || s.flushed() < last {
+    if s.events.is_empty() {
+        crate::event_buffer::reclaim(&mut s.events);
+        return 0;
+    }
+    if s.flushed() < last {
         return 0;
     }
     let freed = s.events.len();
@@ -128,6 +132,7 @@ fn trim_session(s: &mut SessionState) -> usize {
     }
     let freed = ((cut - s.offloaded) as usize).min(s.events.len());
     s.events.drain(..freed);
+    crate::event_buffer::reclaim(&mut s.events);
     s.offloaded = cut;
     freed
 }
@@ -505,10 +510,9 @@ impl Shared {
 
     /// Estimated bytes of resident events in memory, and their count.
     ///
-    /// Decision: an event in memory takes about half again its encoded
-    /// size (parsed values, maps, string headers). Counting encoded bytes
-    /// put the journal at 115 MB on a node whose heap profile held 170 MB
-    /// of it (2026-11-23), so the budget let it grow past what it allows.
+    /// This is count times one sampled JSON-size EMA, not an exact sum of
+    /// live payloads or retained Vec backing. StateMemory reports backing
+    /// and slack separately; those diagnostics do not change this estimate.
     pub fn resident(&self) -> (u64, usize) {
         let events: usize = self
             .state

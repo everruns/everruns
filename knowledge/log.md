@@ -2,6 +2,13 @@
 
 ## 2026-12-08
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) separate nominal collection
+  capacity/slack from sampled event attribution, preserve those diagnostics in
+  soak samples, and reclaim oversized drained Event vector backing with bounded
+  moves/headroom. The original remainder target and gate formula stay unchanged;
+  sampled jemalloc profiling is an explicit diagnostic run.
+
 - [Budgeting](security/budgeting.md) and
   [data plane testing](execution/data-plane-v2/testing.md) compare-and-set
   period resets against their observed policy snapshot, preserving new-window
