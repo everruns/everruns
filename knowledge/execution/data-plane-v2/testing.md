@@ -58,6 +58,29 @@ measured throughput and turn/admission latency quantiles in its log summary so
 performance changes can be assessed on the same real workload without relying
 on artifact downloads. No latency or memory threshold is weakened.
 
+## Allowance policy caps
+
+Real-database allowance tests pause a direct monetary transaction under its org
+lock, then race the next grant. A $1 policy with a $0.50 committed usage debit
+and matching feed-cost posting leaves at most $0.50 for the next grant; a lost
+reply returns the same receipt. Exhausted/paused policies remain zero caps,
+disabled policies are excluded, and elapsed windows use the existing reset
+without releasing outstanding grants in the new window. Placement changes while
+an authenticated request waits are rechecked under its financial lock. These
+tests use BudgetService and repository transactions without an async inbox.
+Period regressions pass an expired snapshot after another checker reset and
+debited its new window, and after operator status/limit/period/policy edits;
+the stale reset must reload without changing those rows. A legacy null window
+start is accepted once using its created time.
+Concurrent policy edits also swap which of two policies refuses spending while
+a reset waits. Neither committed state permits a grant; the decision must not
+combine the allowing half of each state. Disabling a waiting policy excludes it
+without a stale reset reactivating it.
+Posting helpers must see their own uncommitted journal and costs. A forced
+rollback leaves no journal, cost, policy debit or feed-cost change, and retrying
+the same attempt succeeds. The existing many-shard grant concurrency test also
+guards against a lock holder needing an extra pool connection.
+
 ## Rules
 
 - **A successful wait need not advance another replica's read.** Fleet

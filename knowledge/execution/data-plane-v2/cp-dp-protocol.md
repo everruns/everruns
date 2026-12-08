@@ -312,6 +312,23 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   - The data plane owns sessions, files, placement and running usage counters.
   - For a connection whose `refresh_owner` is `DATA_PLANE`, the newest token arrives through the feed, and the control plane stores it without refreshing on its own.
   - The control plane owns budgets: its ledger and usage policies decide, and shards enforce locally from spend allowances it grants. The guarantee is a strict cap on authorized spend: grants are reserved when issued, shards reserve each operation's maximum cost before starting it, and money returns to the balance only through a closed settlement. A lost shard's open grants count as spent until disaster recovery reconciles them. If the control plane is down, shards run until their allowances are spent, then new turns wait.
+  - Allowance decisions lock the org before reading its policy cap, then
+    settle, compute exposure and save the idempotent grant in that same
+    transaction. A concurrent feed-cost posting cannot make an old cap combine
+    with newer exposure. The authenticated plane is checked against locked
+    placement. Paused/exhausted policies retain a zero cap; the existing period
+    reset runs before deciding whether a new window may spend. Disabled
+    policies remain excluded. Period reset compares the exact observed policy
+    snapshot; a changed row is reloaded without another reset, so stale checks
+    cannot erase new-window debits or revive a concurrent operator edit.
+    After rollover attempts, the cap uses one complete policy snapshot, so
+    concurrent policy edits cannot combine incompatible allowing versions.
+    Financial helper reads use the caller's transaction connection, including
+    timezone and posting lookups, so concurrent grants cannot exhaust the pool
+    while the lock holder waits for a second connection. Timezone read failure
+    refuses the grant rather than selecting a different calendar boundary.
+    Spend-hold HTTP refresh stays outside the grant
+    transaction.
   - Allowances carry the org's money only. A session's own budgets (its own, its agent's, its person's) are shared with other sessions, so the control plane checks them after each usage the feed brings, as a v1 worker checks between steps, and holds the session on its shard with the `spend-hold` session command when one stops or pauses it: the shard's gate then answers with that reading instead of a reservation. The call that crossed the line is not undone. The hold is released when a budget changes and re-checked in a bounded background task after the org's shard asks for an allowance, keeping shard HTTP calls off the grant response path ([spend_holds.rs](../../../crates/server/src/domains/data_plane/spend_holds.rs)).
   - A refreshed connection token carries a higher revision than the one it replaces; a lower revision (delayed feed, old snapshot) never overwrites it.
 - **Delivery and retention.** A shard keeps feed records until they are acknowledged, also while draining; a shard is retired only after its feed is fully acknowledged. The feed also stays in the shipped log for 30 days, so a restored control plane can replay from its own cursor.

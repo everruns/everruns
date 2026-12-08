@@ -779,6 +779,20 @@ impl Database {
         .await?)
     }
 
+    /// Serialize the budget cap read with feed-cost posting and grant exposure.
+    /// Authorization uses the placement and suspension state from this row.
+    pub async fn dp_lock_allowance_org(
+        &self,
+        org: i64,
+    ) -> anyhow::Result<Option<(String, String)>> {
+        anyhow::ensure!(
+            crate::storage::transaction::in_transaction(),
+            "allowance cap requires transaction"
+        );
+        Ok(sqlx::query_as("SELECT data_plane_id, state FROM dp_orgs WHERE org_id = $1 AND returned_at IS NULL FOR UPDATE")
+            .bind(org).fetch_optional(&self.pool).await?)
+    }
+
     pub async fn dp_add_feed_cost(&self, org_id: i64, micros: i64) -> Result<()> {
         sqlx::query(
             "UPDATE dp_orgs SET feed_cost_micros = feed_cost_micros + $2 WHERE org_id = $1",
