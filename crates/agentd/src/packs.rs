@@ -297,6 +297,23 @@ impl Store {
         .await
     }
 
+    /// Custody outlives transport Ack and may outlive the next archived
+    /// snapshot. Only an explicit custody erase may release this pin.
+    pub(crate) async fn pin_deleted_history(
+        &self,
+        session: everruns_contracts::typed_id::SessionId,
+        segment: SegRef,
+    ) -> anyhow::Result<()> {
+        let pack = segment
+            .pack
+            .ok_or_else(|| anyhow::anyhow!("deleted history needs a checked pack"))?;
+        self.put(
+            self.key(&format!("history-custody/{session}/{pack}.json")),
+            serde_json::to_vec(&[pack])?,
+        )
+        .await
+    }
+
     /// Delete the packs no restore point inside `window` can name (module
     /// decisions). Fleet-wide; the directory shard's leader runs it.
     pub async fn sweep_packs(&self, window: Duration, now_ms: i64) -> anyhow::Result<Swept> {
@@ -369,6 +386,18 @@ impl Store {
             let named: Vec<PackId> = serde_json::from_slice(&self.get(pin.location).await?)?;
             live.extend(named);
         }
+        // Stream the pin listing: the number of deleted sessions is not a
+        // reason to retain every object-store metadata row in memory.
+        let mut custody = self.inner.list(Some(&self.key("history-custody")));
+        while let Some(pin) = custody.try_next().await? {
+            let named: Vec<PackId> = serde_json::from_slice(&self.get(pin.location).await?)?;
+            live.extend(named);
+        }
+        let mut feed_pins = self.inner.list(Some(&self.key("feed-custody")));
+        while let Some(pin) = feed_pins.try_next().await? {
+            let named: Vec<PackId> = serde_json::from_slice(&self.get(pin.location).await?)?;
+            live.extend(named);
+        }
         let mut swept = Swept::default();
         for meta in packs {
             let old = meta.last_modified.timestamp_millis() < horizon;
@@ -390,6 +419,8 @@ fn packs_of(state: &[u8]) -> anyhow::Result<Vec<PackId>> {
     struct Scan {
         #[serde(default)]
         sessions: std::collections::HashMap<String, ScanSession>,
+        #[serde(default)]
+        deleted_history: std::collections::HashMap<String, ScanSession>,
     }
     #[derive(Deserialize)]
     struct ScanSession {
@@ -405,6 +436,7 @@ fn packs_of(state: &[u8]) -> anyhow::Result<Vec<PackId>> {
     let mut packs: Vec<PackId> = scan
         .sessions
         .values()
+        .chain(scan.deleted_history.values())
         .flat_map(|s| s.segments.iter().filter_map(|seg| seg.pack))
         .collect();
     packs.sort_unstable();

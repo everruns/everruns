@@ -21,6 +21,15 @@ session history, nothing noticed the runs achieved nothing, and nobody was
 told. This concept owns the first two, detection, polling without the model,
 the short model view for scheduled runs and the limits table.
 
+## Organization capacity on data plane v2
+
+[Schedule quota](../execution/data-plane-v2/schedule-quota.md) owns the
+cross-shard admission and recovery contract. The directory reserves capacity
+atomically from trusted organization policy before an enabled schedule is
+committed. Uncertain admissions retain their reservation until a committed
+session fence makes a delayed admission impossible. A count reports authorized
+capacity or an explicit unavailable error; it never invents an empty count.
+
 ## Lifetime
 
 - A schedule an agent creates as recurring must state how long it runs

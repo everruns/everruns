@@ -15,7 +15,9 @@
 //!   the shard's own routes (proposals, Raft) are never reachable from
 //!   outside, whatever address the API listens on.
 //! - The install is its own shards' control plane (`install_stream.rs`):
-//!   the node is linked to it over loopback with a token made at start, so
+//!   the node is linked to it over loopback with a private token kept in
+//!   `<data>/fleet.token` (mode 0600), so local operators can recover a lost
+//!   controller without exposing recovery authority on the public API, and
 //!   spend is metered per group and the feed becomes the stream with no
 //!   second mechanism.
 //! - The data plane key, which wraps every group's data key, comes from
@@ -245,8 +247,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         path: topology_path,
     };
 
-    use base64::Engine as _;
-    let link_token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(seal::random_key());
+    let link_token = crate::controller::serve_fleet_token(&cfg.data)?;
     let auth = cfg.auth.clone();
     let install = Install::new(
         INSTALL,

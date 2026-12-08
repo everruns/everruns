@@ -1469,7 +1469,26 @@ grants or feed, and nothing changes for it. What it covers:
   version, and org events are stored. Each source's stored position makes
   a retried batch cost nothing. Shards archive the feed to the object store
   before they drop acknowledged records, so `POST /dp/v1/feed/replay` can
-  resend it.
+  resend it. Archive replay keeps a bounded earliest prefix from unordered
+  object listings, preserving full index/ordinal order and overlapping retry
+  archives. It reads fixed-size version-bound ranges and decodes records on
+  blocking workers rather than materializing the whole archive or its metadata.
+  Each page may be short without reaching the end; its last logical position
+  is the continuation. Standalone stream merging retains metadata heads and
+  one cached source page, with bounded filtered scanning and response expansion.
+  An event pointer that cannot fit its expansion budget remains unexpanded,
+  never partially expanded while advancing its cursor. Health population arrays
+  are visited one bounded org leaf at a time, retaining only a small inline
+  population or an archive reference. Fixed part-root digests bind the exact
+  population without retaining it whole. The last part is exposed only after
+  the complete conditional archive and referenced header validate. Control-plane
+  replay advances the primary position only after its multipart custody helper
+  returns success; qualification includes the companion transport/server path.
+  Public streams keep ordinary Health shapes; large populations require an
+  explicit versioned reference mode with a distinct type and authenticated
+  population pages. Default refusal preserves the primary cursor, including an
+  actionable error without an id if encountered after SSE headers. No part
+  number becomes a primary feed ordinal. See the [stream API](../../../docs/agentd/api.md#stream).
 - **Grant ledger** (`allowances.rs`). A grant is reserved when issued.
   Money comes back only through a closed settlement, and settlements are
   cumulative, so a repeated one changes nothing. The cap is what the org's
@@ -2139,6 +2158,59 @@ values and secrets; a fork carries messages with their text and media but
 not tool calls, and its parent's files (copied since 2026-11-20) but not
 its databases, as on v1; bound secrets are refused.
 
+An install's recorded controller can hand pushes to another already configured
+identity without replacing its data keys, pushed agents, or group spend ledger.
+The handoff compares the current owner and a monotonic transfer/reset revision in replicated state; stale requests cannot
+replace a newer owner. API-key secret rotation that keeps the same identity needs
+no ownership handoff. Authentication credentials remain operator configuration;
+a handoff does not revoke an old key, and a push admitted before it may finish.
+
+A lost controller is recovered only through the private fleet authority. A local
+`serve` operator owns a separate private recovery credential in the data directory;
+it survives process restart and is never returned by the public API. Recovery
+clears the recorded owner with an expected-identity and revision comparison, after which the
+next authenticated push claims ownership. A public install credential cannot
+clear another owner's identity. Recovery and handoff require the next protocol
+ratchet, after every voter supports them; older active versions refuse them with
+an upgrade instruction. See [`controller.rs`](../../../crates/agentd/src/controller.rs)
+for the CLI and API contract and [`group.rs`](../../../crates/agentd/src/group.rs)
+for the ownership transition.
+
+Standalone record updates and deletion follow the [session lifecycle and feed
+custody contract](standalone-lifecycle.md). Record/configuration changes are atomic;
+deleted identifiers remain reserved and private feed history survives public
+session removal.
+
+Standalone installs also fork through the [native coordinator](../../../crates/agentd/src/session_fork.rs).
+A fork keeps its parent's pinned definition, session configuration, public record,
+labels and group. It selects the conversation through the chosen message's turn
+end, keeping text/media and excluding tool exchanges, live leases, tasks,
+schedules, webhook delivery and sandbox state as hosted forks do. History uses
+Engine's bounded seed contract; workspace entries and storage arrive in bounded
+pages, and the whole import has an explicit budget. A source token binds the committed session revision to its shard incarnation,
+placement generation and history branch, preventing equal local log indices
+after moves or restores from combining changing source pages. Group credential
+pages bind a per-org credential revision to the directory shard and incarnation.
+That revision advances for full/delta config, authenticated secret refresh,
+scoped cleanup, fork setup, and key/state administration independently of the
+control plane's config version. Other orgs, leases and budget/progress traffic do
+not invalidate it; counter exhaustion refuses a mutation before credential state
+changes.
+Large workspace blobs stay in their existing org namespace and are shared by
+reference. Session and scoped provider credentials are opened only at the gateway
+and sealed for the new session identity.
+
+A complete child image is imported closed to input. Directory-side credential
+setup and its scoped receipt commit together, so a lost reply cannot overwrite a
+later operator edit. The child's durable completion removes temporary credential
+copy material and opens input only after setup is durable. A caller-supplied fresh
+child id makes retries return the original fork, including after restart, without
+replacing the child's later history. Existing or deleted session ids cannot be
+reused. These transitions and consistent-read state require the shard's finalized
+protocol; older voters continue serving ordinary sessions until the rollout gate
+passes. The [install test](../../../crates/agentd-testkit/tests/install.rs) covers
+the public flow and a child that inherits only a session-scoped model key.
+
 An installed gateway exposes read-only shard inspection to its authenticated
 operator API. `agentd inspect --url` asks the gateway to run the existing
 inspector, so the CLI needs neither the seed topology nor the internal fleet
@@ -2710,6 +2782,22 @@ inline session-value footprints and metadata collection counts. They inspect
 lengths/capacities, without copying events or traversing JSON payloads. These
 figures overlap the event estimate and omit allocator rounding, map nodes and
 nested/shared payloads; they are not subtracted from the memory remainder.
+
+The calibration path uses stable event identity at the same average sampling
+rate on every replica. Only canonical applied events contribute: writing or
+compacting a leader's segments does not add observations of its own. Completed
+CPU observations publish in monotonically increasing Raft-entry/change order,
+with serialized EMA updates; a late or duplicate completion cannot replace a
+newer result. Change offsets follow the current vector-ordered reducer event
+paths; no exact ordering claim is made for a future unordered multi-session
+emitter. The JSON-size factor and one-eighth EMA weight are unchanged.
+Calibration still uses the bounded, nonblocking CPU lane: a busy lane skips an
+observation and an out-of-order completion can be discarded, so exact replica
+identity under arbitrary contention is not promised. Stable selection removes
+process-local sample-phase drift, not recent-sample/outlier bias. One global
+recent-size estimate can still overstate or understate a different retained
+tail, even exceed the whole live heap; same-workload soaks and actual heap
+profiles must qualify its convergence and the memory remainder.
 
 Draining stored history previously left Event vectors at their full high-water
 capacity. Empty buffers now release their backing. A large, very sparse buffer

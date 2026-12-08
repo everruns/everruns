@@ -103,3 +103,167 @@ async fn a_started_call_is_in_the_slowed_bucket_before_it_runs() {
         "the call ran again after the rebuild: {kinds:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn faulted_pack_and_snapshot_uploads_restore_original_history_without_repeating_work() {
+    use serde_json::json;
+    use std::collections::BTreeMap;
+    use std::time::Duration;
+    let ledger = setup();
+    let mut fleet = Fleet::start().await;
+    let mut queues = BTreeMap::new();
+    for (node, _) in fleet.addrs(0) {
+        fleet.restart_with(0, node, |cfg| {
+            let (store, queue) = cfg.store.clone().with_test_faults(concat!(
+                "put:packs/0/:503:1,put:packs/0/:429:1,put:packs/0/:lost_ack:1,",
+                "put:shards/0/snapshots/:503:1,put:shards/0/snapshots/:429:1,put:shards/0/snapshots/:lost_ack:1",
+            )).unwrap();
+            cfg.store = store;
+            // Existing idle-flush configuration, not a lower memory gate or
+            // a sleep pretending that an event was durably adopted.
+            cfg.unload_idle = Some(Duration::ZERO);
+            queues.insert(node, queue);
+        });
+    }
+    let leader = fleet.leader(0).await;
+    let queue = queues[&leader].clone();
+    assert_eq!(
+        queue.remaining(),
+        6,
+        "the fault schedule must start unconsumed"
+    );
+    fleet.executor(1);
+    let session = fleet.create_in("worker", 0).await;
+    fleet.say(&session, "store fault restore").await;
+    fleet.turns(&session, 1).await;
+    let original = fleet.events(&session).await;
+    let original_ids: Vec<_> = original.iter().map(|event| event["id"].clone()).collect();
+    let through = original
+        .iter()
+        .filter_map(|event| event["sequence"].as_i64())
+        .max()
+        .unwrap();
+    let addr = fleet
+        .addrs(0)
+        .into_iter()
+        .find(|(node, _)| *node == leader)
+        .unwrap()
+        .1;
+    fleet
+        .until(
+            "all original events adopted into real faulted packs",
+            || async {
+                let response = fleet
+                    .http
+                    .get(format!(
+                        "http://{addr}/shard/sessions/{session}/image?stub=true"
+                    ))
+                    .send()
+                    .await
+                    .unwrap();
+                let image: serde_json::Value = response.json().await.unwrap();
+                image["found"] == "here"
+                    && image["value"]["offloaded"]
+                        .as_i64()
+                        .is_some_and(|n| n >= through)
+                    && image["value"]["segments"]
+                        .as_array()
+                        .is_some_and(|s| !s.is_empty())
+                    && queue.remaining() == 3
+            },
+        )
+        .await;
+    assert_eq!(
+        fleet.leader(0).await,
+        leader,
+        "the selected queue's archive proof must stay on its writer"
+    );
+    let inspect: serde_json::Value = fleet
+        .http
+        .get(format!("http://{addr}/shard/inspect"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let checkpoint = inspect["applied"].as_u64().unwrap();
+    assert!(
+        fleet
+            .http
+            .post(format!("http://{addr}/shard/snapshot"))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    fleet
+        .until(
+            "actual archived snapshot covers Stored despite all three PUT faults",
+            || async {
+                queue.remaining() == 0
+                    && fleet
+                        .store()
+                        .snapshot_copies(0)
+                        .await
+                        .unwrap()
+                        .iter()
+                        .any(|copy| copy.index >= checkpoint)
+            },
+        )
+        .await;
+    assert_eq!(
+        executions(ledger, &session),
+        1,
+        "the original external work ran once"
+    );
+    // Prove the actual archived snapshot names readable packed events before
+    // losing every node disk; a Store-only upload roundtrip cannot prove this.
+    let restored = everruns_agentd::restore::state_at(&fleet.store(), 0, None)
+        .await
+        .unwrap();
+    assert!(restored.last >= checkpoint);
+    let typed: everruns_contracts::typed_id::SessionId = session.parse().unwrap();
+    let copy = &restored.state.sessions[&typed];
+    assert!(copy.offloaded >= through as i32 && !copy.segments.is_empty());
+    let packed = fleet
+        .store()
+        .load(typed, &copy.segments, 1, through as i32)
+        .await
+        .unwrap();
+    assert!(original_ids.iter().all(|id| {
+        packed
+            .iter()
+            .any(|event| serde_json::to_value(event.id).unwrap() == *id)
+    }));
+    fleet.rebuild(0, None).await;
+    fleet.turns(&session, 1).await;
+    let after = fleet.events(&session).await;
+    assert!(
+        original_ids
+            .iter()
+            .all(|id| after.iter().any(|event| event["id"] == *id)),
+        "store-only rebuild lost an original event ID"
+    );
+    assert_eq!(
+        types(&after)
+            .iter()
+            .filter(|kind| **kind == "turn.completed")
+            .count(),
+        1
+    );
+    assert_eq!(
+        types(&after)
+            .iter()
+            .filter(|kind| **kind == "tool.started")
+            .count(),
+        1
+    );
+    assert_eq!(
+        executions(ledger, &session),
+        1,
+        "bucket-only recovery repeated the external work"
+    );
+}

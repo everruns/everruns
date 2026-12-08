@@ -26,6 +26,30 @@ impl Shared {
     /// JSON size) are gathered, at least one. `more` when events in range
     /// remain. `None` when the session is not in this shard.
     pub async fn read_events_page(
+        self: &Arc<Self>,
+        session: SessionId,
+        after: i32,
+        to: i32,
+        max_bytes: usize,
+    ) -> Option<anyhow::Result<EventPage>> {
+        let permit = match crate::read_cpu::operation_permit().await {
+            Ok(permit) => permit,
+            Err(error) => return Some(Err(error.into())),
+        };
+        let shared = self.clone();
+        let runtime = tokio::runtime::Handle::current();
+        match tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            runtime.block_on(shared.read_events_page_inner(session, after, to, max_bytes))
+        })
+        .await
+        {
+            Ok(page) => page,
+            Err(error) => Some(Err(error.into())),
+        }
+    }
+
+    async fn read_events_page_inner(
         &self,
         session: SessionId,
         after: i32,
@@ -45,24 +69,27 @@ impl Shared {
             let (offloaded, segments, resident) = {
                 let state = self.state.read();
                 let s = state.sessions.get(&session)?;
+                // Clone at most one resident event, with no JSON sizing under
+                // the state guard. Event payloads cannot be borrowed past it.
                 let resident = if cursor >= s.offloaded {
-                    // Resident events are already in memory; copy only what
-                    // the page can take (sizes counted again below).
-                    let mut taken = 0usize;
                     s.resident_after(cursor)
-                        .iter()
-                        .take_while(|e| e.sequence.is_some_and(|q| q <= to))
-                        .take_while(|e| {
-                            let fits = taken == 0 || bytes + taken < max_bytes;
-                            taken += json_size(e);
-                            fits
-                        })
+                        .first()
+                        .filter(|e| e.sequence.is_some_and(|q| q <= to))
                         .cloned()
+                        .into_iter()
                         .collect()
                 } else {
                     Vec::new()
                 };
-                (s.offloaded, s.segments.clone(), resident)
+                let segments: Vec<_> = s
+                    .segments
+                    .iter()
+                    .filter(|seg| seg.to > cursor)
+                    .min_by_key(|seg| seg.to)
+                    .copied()
+                    .into_iter()
+                    .collect();
+                (s.offloaded, segments, resident)
             };
             let (chunk, end) = if cursor >= offloaded {
                 (resident, to)
@@ -82,36 +109,37 @@ impl Shared {
                 }
             };
             let resident_round = cursor >= offloaded;
-            let total = chunk.len();
-            for (i, mut event) in chunk.into_iter().enumerate() {
+            if resident_round && chunk.is_empty() {
+                return Some(Ok(page));
+            }
+            for event in chunk {
+                let mut one = vec![event];
                 if let Some(owner) = &blobs
-                    && let Err(error) = crate::payload::resolve(
-                        &self.store,
-                        owner.as_deref(),
-                        std::slice::from_mut(&mut event),
-                    )
-                    .await
+                    && let Err(error) =
+                        crate::payload::resolve_in_worker(&self.store, owner.as_deref(), &mut one)
+                            .await
                 {
                     return Some(Err(error));
                 }
+                let Some(event) = one.pop() else {
+                    return Some(Err(anyhow::anyhow!("resolved event disappeared")));
+                };
                 let size = json_size(&event);
-                if !page.events.is_empty() && bytes + size > max_bytes {
+                if !page.events.is_empty() && bytes.saturating_add(size) > max_bytes {
                     page.more = true;
                     return Some(Ok(page));
                 }
-                bytes += size;
+                bytes = bytes.saturating_add(size);
                 cursor = event.sequence.unwrap_or(cursor);
                 page.events.push(event);
-                if resident_round && i + 1 == total {
-                    // The copy stopped at the page's size or the range end.
+                if bytes >= max_bytes {
                     page.more = self.has_after(session, cursor, to);
                     return Some(Ok(page));
                 }
             }
-            if resident_round {
-                return Some(Ok(page));
+            if !resident_round {
+                cursor = end;
             }
-            cursor = end;
         }
     }
 
@@ -135,7 +163,7 @@ pub struct EventPage {
 
 /// The bytes a page reader counts for an event: its JSON size.
 pub(crate) fn json_size(event: &Event) -> usize {
-    serde_json::to_vec(event).map_or(0, |v| v.len())
+    crate::payload::encoded_len(event)
 }
 
 /// Bytes a shard event page holds at most (one larger event still makes a
@@ -290,5 +318,69 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+}
+
+#[cfg(test)]
+mod cpu_tests {
+    use super::*;
+    use crate::{state::SessionState, store::Store};
+    use everruns_core::events::{EventContext, InputMessageData};
+    #[tokio::test(flavor = "current_thread")]
+    async fn jumbo_stored_page_decode_and_payload_resolution_leave_heartbeat_running() {
+        for blobs in [false, true] {
+            let session = SessionId::new();
+            let store = Store::open("memory://").unwrap();
+            let text = if blobs {
+                let bytes = vec![b'x'; 32 << 20];
+                let hash = store.put_blob(None, bytes).await.unwrap();
+                crate::payload::reference(&hash, 32 << 20)
+            } else {
+                "x".repeat(32 << 20)
+            };
+            let mut original = Event::new(
+                session,
+                EventContext::empty(),
+                InputMessageData::new(everruns_core::RuntimeMessage::user(text)),
+            );
+            original.sequence = Some(1);
+            let segment = store.put_segment(session, &[original], 0).await.unwrap();
+            let shared = Shared::new(store, 0);
+            shared.state.write().sessions.insert(
+                session,
+                SessionState {
+                    blobs,
+                    offloaded: 1,
+                    segments: vec![segment],
+                    ..Default::default()
+                },
+            );
+            let (stop, mut stopped) = tokio::sync::oneshot::channel();
+            let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let observed = ticks.clone();
+            let heartbeat = tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = &mut stopped => break,
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(1)) => {
+                            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                }
+            });
+            let page = shared
+                .read_events_page(session, 0, 1, 4 << 20)
+                .await
+                .unwrap()
+                .unwrap();
+            stop.send(()).unwrap();
+            heartbeat.await.unwrap();
+            assert_eq!(page.events.len(), 1);
+            assert!(!page.more);
+            assert!(
+                ticks.load(std::sync::atomic::Ordering::Relaxed) > 0,
+                "current-thread heartbeat must execute during actual jumbo decode/JSON sizing"
+            );
+        }
     }
 }

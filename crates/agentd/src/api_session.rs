@@ -407,6 +407,19 @@ pub(crate) async fn platform(
     action: crate::platform::Op,
 ) -> Result<ShardReply, ApiError> {
     use crate::state::Command;
+    let potential = matches!(&action,crate::platform::Op::CreateSchedule {schedule} if schedule.enabled)
+        || matches!(&action,crate::platform::Op::UpdateSchedule {change,..} if change.enabled==Some(true) && !change.deleted);
+    if potential && node.shared.state.read().active_protocol_version() >= 4 {
+        let gateway = node.gateway.get().ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "schedule quota gateway is unavailable".into(),
+        ))?;
+        return match crate::schedule_quota_client::execute(gateway, id, action).await {
+            Ok(value) => Ok(ShardReply::Ok { value }),
+            Err((StatusCode::LOCKED, _)) => Ok(ShardReply::Frozen),
+            Err(error) => Err(error),
+        };
+    }
     let command = Command::Platform {
         session: id,
         action,

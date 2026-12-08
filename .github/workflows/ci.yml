@@ -1089,7 +1089,11 @@ jobs:
             -p serve-example-hello -p serve-example-revenue-analyst \
             -p serve-example-ag-ui -p serve-example-a2a -p serve-example-agentcore \
             -p serve-example-agentcore-workspace -p serve-example-celld \
-            -p everruns-agentd -p everruns-agentd-testkit
+            -p everruns-agentd -p everruns-agentd-testkit --message-format=json \
+            | tee "$RUNNER_TEMP/agentd-custody-build.jsonl"
+          python3 .github/scripts/ci/agentd_custody_artifact.py \
+            --build-log "$RUNNER_TEMP/agentd-custody-build.jsonl" \
+            --output "$RUNNER_TEMP/agentd-custody-qualification"
           for example in support-agent everruns-support-agent coding-review-agent research-agent incident-commander-agent bashkit-repo-agent code-mode-mcp-agent foreman-agent; do
             unexpected="$(find "examples/$example" -mindepth 1 -maxdepth 1 \
               ! -name .gitignore ! -name Cargo.toml ! -name README.md \
@@ -1215,6 +1219,80 @@ jobs:
 
               ;;
           esac
+      - name: Upload existing agentd qualification executable
+        if: matrix.shard == 'llm-core' && needs.changes.outputs.rust == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-custody-qualification
+          path: ${{ runner.temp }}/agentd-custody-qualification
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  # This consumes binaries already linked by unit-test and build-binaries.
+  # The exact ignored case is required here; a zero-test run fails the runner.
+  agentd-history-custody:
+    name: Agentd CP History Custody
+    runs-on: ubuntu-latest
+    needs: [changes, unit-test, build-binaries]
+    if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_USER: everruns
+          POSTGRES_PASSWORD: everruns
+          POSTGRES_DB: everruns_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://everruns:everruns@localhost:5432/everruns_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.changes.outputs.revision }}
+      - name: Download shared server binary
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: everruns-server
+          path: bin
+      - name: Download inventoried qualification executable
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: agentd-custody-qualification
+          path: custody-bin
+      - name: Install PostgreSQL client
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y postgresql-client
+      - name: Require real CP and Fleet history custody lifecycle
+        run: |
+          chmod +x bin/everruns-server
+          python3 scripts/agentd/prove_cp_history_custody.py \
+            --server-bin bin/everruns-server --artifact-dir custody-bin \
+            --out "$RUNNER_TEMP/agentd-custody-evidence"
+      - name: Retain synthetic qualification diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-history-custody-evidence
+          # Explicit files exclude sealed bodies, WALs and database credentials.
+          path: |
+            ${{ runner.temp }}/agentd-custody-evidence/report.json
+            ${{ runner.temp }}/agentd-custody-evidence/steps.jsonl
+            ${{ runner.temp }}/agentd-custody-evidence/command.json
+            ${{ runner.temp }}/agentd-custody-evidence/qualification.log
+            ${{ runner.temp }}/agentd-custody-evidence/server.log
+          if-no-files-found: error
+          retention-days: 7
+
   # Durable-worker PR coverage. Catches regressions in the worker crate's
   # durable execution paths (act/reason/input task handling, DLQ emission,
   # session.idled, org_id roundtripping, task error mapping) before merge.
@@ -2214,6 +2292,7 @@ jobs:
     needs:
       - changes
       - build-binaries
+      - agentd-history-custody
       - workflow-test-build
     if: needs.changes.outputs.mode != 'pr' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || (needs.changes.outputs.provider_live == 'true' && needs.changes.outputs.offline == 'true')) && needs.changes.outputs.skip_slow_rust != 'true'
     timeout-minutes: 30
@@ -3276,6 +3355,7 @@ jobs:
       - live-provider-matrix
       - s3-integration-test
       - build-binaries
+      - agentd-history-custody
       - workflow-test-build
       - workflow-test
       - chaos-test

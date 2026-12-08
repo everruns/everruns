@@ -65,12 +65,19 @@ impl SnapshotStamp {
     }
 }
 
-/// The packs a shard state's sessions name, sorted, once each.
+/// Packs named by live sessions or retained deleted history, sorted once each.
 pub(crate) fn packs_in(state: &ShardState) -> Vec<crate::packs::PackId> {
     let mut packs: Vec<_> = state
         .sessions
         .values()
-        .flat_map(|s| s.segments.iter().filter_map(|seg| seg.pack))
+        .flat_map(|s| s.segments.iter())
+        .chain(
+            state
+                .deleted_history
+                .values()
+                .flat_map(|s| s.segments.iter()),
+        )
+        .filter_map(|seg| seg.pack)
         .collect();
     packs.sort_unstable();
     packs.dedup();
@@ -89,6 +96,8 @@ fn scan_snapshot_file(id: &str, file: &fs::File) -> io::Result<SnapshotStamp> {
         clock_ms: i64,
         #[serde(default)]
         sessions: HashMap<String, ScanSession>,
+        #[serde(default)]
+        deleted_history: HashMap<String, ScanSession>,
     }
     #[derive(serde::Deserialize)]
     struct ScanSession {
@@ -109,6 +118,7 @@ fn scan_snapshot_file(id: &str, file: &fs::File) -> io::Result<SnapshotStamp> {
     let mut packs: Vec<_> = scan
         .sessions
         .into_values()
+        .chain(scan.deleted_history.into_values())
         .flat_map(|s| s.segments.into_iter().filter_map(|seg| seg.pack))
         .collect();
     packs.sort_unstable();
@@ -288,5 +298,95 @@ impl Shared {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::packs::{PACK_GRACE, PackBuilder, PackId};
+    use crate::store::Store;
+    use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
+    use everruns_core::events::{Event, EventContext, SessionActivatedData};
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn deleted_history_packs_survive_reopen_file_scan_and_snapshot_gc() {
+        let store = Store::open("memory://").unwrap();
+        let session = SessionId::new();
+        let mut event = Event::new(
+            session,
+            EventContext::default(),
+            SessionActivatedData {
+                turn_id: TurnId::new(),
+                input_message_id: MessageId::new(),
+            },
+        );
+        event.sequence = Some(1);
+        let mut pack = PackBuilder::new(PackId::new(0, 0, 1));
+        let retained = pack.add(std::slice::from_ref(&event), 0).unwrap();
+        store.put_pack(pack).await.unwrap();
+        let mut pack = PackBuilder::new(PackId::new(0, 0, 1));
+        let orphan = pack.add(&[event], 0).unwrap();
+        store.put_pack(pack).await.unwrap();
+        let mut state = ShardState::default();
+        state.deleted.insert(session);
+        state.deleted_history.insert(
+            session,
+            crate::deleted_history::DeletedHistory {
+                tenant: Some("org".into()),
+                segments: vec![retained, retained],
+                through: 1,
+                ..Default::default()
+            },
+        );
+        let expected = vec![retained.pack.unwrap()];
+        assert_eq!(
+            packs_in(&state),
+            expected,
+            "retained-only references are deduplicated"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let shared = Shared::new(store.clone(), 0);
+        let machine = super::super::StateMachine::open(dir.path(), shared).unwrap();
+        let meta = Meta {
+            last_log_id: None,
+            last_membership: Default::default(),
+            snapshot_id: "deleted-history".into(),
+        };
+        machine.write_current_from(&meta, &state).unwrap();
+        drop(machine);
+        let reopened = Shared::new(store.clone(), 0);
+        let _machine = super::super::StateMachine::open(dir.path(), reopened.clone()).unwrap();
+        assert_eq!(
+            reopened.snapshot_stamp.lock().as_ref().unwrap().packs,
+            expected
+        );
+        let (_, file) = open_snapshot_file(dir.path()).unwrap().unwrap();
+        let scanned = scan_snapshot_file(&meta.snapshot_id, &file).unwrap();
+        assert_eq!(
+            scanned.packs, expected,
+            "fallback scanning retains the same references"
+        );
+        // No explicit custody pin: this tests the archived snapshot sidecar itself.
+        store
+            .put_snapshot_file(
+                0,
+                &meta.snapshot_id,
+                0,
+                10,
+                crate::node::now_ms(),
+                &file,
+                &scanned.packs,
+            )
+            .await
+            .unwrap();
+        let window = Duration::from_secs(3600);
+        let later = crate::node::now_ms() + (window + PACK_GRACE).as_millis() as i64 + 60_000;
+        let swept = store.sweep_packs(window, later).await.unwrap();
+        assert_eq!(swept.skipped, None);
+        assert_eq!((swept.deleted, swept.kept), (1, 1));
+        assert!(store.load(session, &[retained], 1, 1).await.is_ok());
+        assert!(store.load(session, &[orphan], 1, 1).await.is_err());
     }
 }

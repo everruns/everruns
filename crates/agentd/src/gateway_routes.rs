@@ -42,6 +42,13 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
         Some(_) => post(create).get(crate::install::list_sessions),
         None => post(create),
     };
+    let session_route = if installed.is_some() {
+        get(session)
+            .delete(crate::session_lifecycle::delete)
+            .patch(crate::session_record::patch)
+    } else {
+        get(session)
+    };
     let install = match installed {
         Some(install) => match install.store.clone() {
             Some(store) => crate::install::routes().merge(crate::install_stream::routes(store)),
@@ -52,7 +59,7 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
     Router::new()
         .route("/v1/sessions", sessions)
         .merge(install)
-        .route("/v1/sessions/{session}", get(session))
+        .route("/v1/sessions/{session}", session_route)
         .route("/v1/sessions/{session}/agent", get(agent))
         .route("/v1/sessions/{session}/move", post(move_session))
         .route("/v1/sessions/{session}/wait", get(wait))
@@ -86,6 +93,7 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
         ))
         .layer(axum::middleware::from_fn(retry_after))
         .with_state(gateway.clone())
+        .merge(crate::mutable_recovery_api::gateway_router(gateway.clone()))
         .merge(crate::gateway_dp::router(gateway))
 }
 

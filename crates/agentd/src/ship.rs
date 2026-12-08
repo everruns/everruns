@@ -277,6 +277,10 @@ pub fn ships_first(command: &Command) -> bool {
         Command::Batch { commands } | Command::Chain { commands } => {
             commands.iter().any(ships_first)
         }
+        Command::AppendBatch { entries, .. } => entries.iter().any(|entry| matches!(
+            &entry.request.data, EventData::ToolStarted(started) if matches!(started.side_effect_class,
+                None | Some(SideEffectClass::AtMostOnce))
+        )),
         Command::Append { request, .. } => match &request.data {
             // An unknown tool is treated as the default class: not safe to
             // repeat.
@@ -294,7 +298,11 @@ pub fn ships_first(command: &Command) -> bool {
         | Command::Forward { .. }
         | Command::Drop { .. }
         | Command::Thaw { .. }
-        | Command::Revert { .. } => true,
+        | Command::Revert { .. }
+        | Command::RevertPrepare { .. }
+        | Command::FeedCustodyReady { .. }
+        | Command::DeleteSession { .. }
+        | Command::DeleteDirectory { .. } => true,
         _ => false,
     }
 }

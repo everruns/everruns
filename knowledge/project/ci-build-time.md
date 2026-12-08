@@ -314,6 +314,13 @@ compiling and 251.9s executing library/contracts. Remaining ordinary-PR latency 
 still dominated by Rust compilation; sub-ten-minute whole PR latency is unproven.
 Private database isolation is unchanged. See [concurrency trial](https://github.com/everruns/everruns/actions/runs/38659951614).
 
+The control-plane history custody consumer reuses the qualification executable
+from the existing llm-core invocation and the shared server binary producer. Cargo
+JSON identifies the executable from that invocation; a revision/checksum manifest
+and exact case inventory prevent selecting an older target directory artifact.
+The PostgreSQL consumer performs no Cargo build. Its additional wall time remains
+to be measured in hosted CI; binary reuse alone is not a measured speedup.
+
 ## Success Bar
 
 The agentd mixed-version workflow caches the same dedicated Cargo target directory

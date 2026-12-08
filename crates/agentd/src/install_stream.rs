@@ -43,6 +43,10 @@ use crate::state::{Command, Response as Reply};
 use crate::store::Store;
 
 type ApiError = (StatusCode, String);
+#[path = "install_stream_health.rs"]
+mod health;
+use crate::store::feed_replay::FeedItem;
+pub use health::PopulationReference;
 
 /// How long the stream keeps records.
 pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -56,6 +60,19 @@ const MAX_WAIT: Duration = Duration::from_secs(30);
 pub fn control_plane(gateway: Arc<Gateway>) -> Router {
     Router::new()
         .route("/dp/v1/feed", post(feed))
+        .route(
+            crate::dp::MUTABLE_RECONCILE_PATH,
+            post(crate::mutable_recovery_api::install_reconcile)
+                .layer(axum::extract::DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            crate::dp::FEED_MUTABLE_PATH,
+            post(feed).get(|| async { Json(crate::dp::LinkCapabilities::control_plane()) }),
+        )
+        .route(
+            "/dp/v1/capabilities",
+            get(|| async { Json(crate::dp::LinkCapabilities::control_plane()) }),
+        )
         .route("/dp/v1/tenants/{tenant}/allowances", post(allowance))
         .with_state(gateway)
 }
@@ -95,10 +112,16 @@ async fn allowance(
 
 /// `/v1/stream`, on a gateway that runs an install with a store.
 pub fn routes(store: Store) -> Router<Arc<Gateway>> {
-    Router::new().route(
-        "/v1/stream",
-        get(move |state, query, headers| stream(state, query, headers, store.clone())),
-    )
+    let population_store = store.clone();
+    Router::new()
+        .route(
+            "/v1/stream",
+            get(move |state, query, headers| stream(state, query, headers, store.clone())),
+        )
+        .route(
+            "/v1/stream/health-population",
+            get(move |state, query| health::population(state, query, population_store.clone())),
+        )
 }
 
 /// Each shard's position: `source` → (incarnation, index, ordinal).
@@ -146,6 +169,14 @@ impl Filter {
         if self.types.is_empty() {
             return true;
         }
+        if matches!(&record.record, crate::dp::Record::MutableReset { .. })
+            && self
+                .types
+                .iter()
+                .any(|kind| kind == "SessionResource" || kind == "Lease")
+        {
+            return true;
+        }
         let kind = record.record.kind();
         let event_types: Vec<&str> = match &record.record {
             crate::dp::Record::Event { event, .. } => event["type"].as_str().into_iter().collect(),
@@ -159,18 +190,17 @@ impl Filter {
 }
 
 /// One record as the stream gives it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct StreamRecord {
     pub shard: String,
     pub incarnation: u64,
     pub group: String,
-    #[serde(flatten)]
     pub record: FeedRecord,
     /// An `Events` pointer's events, read from the session when served
     /// ([`expand`]): the stream gives every tapped event, as it did when
     /// the feed carried copies.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub events: Option<Vec<Value>>,
+    pub population: Option<PopulationReference>,
 }
 
 /// Fill each `Events` pointer of `records` with the events it names, read
@@ -179,15 +209,17 @@ pub struct StreamRecord {
 /// With a type filter that names session event types (not the `Events`
 /// record itself), only events of those types come with a pointer.
 async fn expand(gateway: &Arc<Gateway>, records: &mut [StreamRecord], filter: &Filter) {
-    let only: Option<&[String]> = (!filter.types.is_empty()
-        && !filter.types.iter().any(|t| t == "Events"))
-    .then_some(&filter.types);
+    let only = (!filter.types.is_empty() && !filter.types.iter().any(|kind| kind == "Events"))
+        .then(|| filter.types.clone());
+    let mut remaining = crate::store::feed_replay::PAGE_BYTES;
     for record in records.iter_mut() {
         let crate::dp::Record::Events {
             session_id,
             from,
             to,
             types,
+            history_branch,
+            custody,
         } = &record.record.record
         else {
             continue;
@@ -195,22 +227,151 @@ async fn expand(gateway: &Arc<Gateway>, records: &mut [StreamRecord], filter: &F
         let Ok(session) = session_id.parse::<everruns_contracts::typed_id::SessionId>() else {
             continue;
         };
-        let Ok(events) = crate::gateway_v1::read_events(gateway, session, from - 1).await else {
-            continue;
-        };
-        record.events = Some(
-            events
-                .into_iter()
-                .filter(|e| e.sequence.is_some_and(|s| s <= *to))
-                .filter(|e| types.contains(&e.event_type))
-                .filter(|e| only.is_none_or(|only| only.contains(&e.event_type)))
-                .map(|e| serde_json::to_value(e.into_public()).unwrap_or(Value::Null))
-                .collect(),
-        );
+        let mut after = from.saturating_sub(1);
+        let mut expanded = Vec::new();
+        let mut used = 0usize;
+        let mut complete = true;
+        while after < *to {
+            let query = crate::deleted_history::FeedQuery {
+                org: None,
+                from: after.saturating_add(1),
+                to: *to,
+                types: types.join(","),
+                paged: Some(1),
+                raw: true,
+                feed_source: custody.as_ref().map(|_| record.shard.clone()),
+                feed_incarnation: custody.as_ref().map(|_| record.incarnation),
+                feed_index: custody.as_ref().map(|_| record.record.index),
+                feed_ordinal: custody.as_ref().map(|_| record.record.ordinal),
+                history_branch: custody.as_ref().and(*history_branch),
+                custody_sha256: custody
+                    .as_ref()
+                    .map(|custody| custody.manifest_sha256.clone()),
+            };
+            let Ok(Json(page)) = crate::deleted_history::gateway_page(
+                State(gateway.clone()),
+                Path((record.record.org_id.clone(), session.to_string())),
+                Query(query),
+            )
+            .await
+            else {
+                complete = false;
+                break;
+            };
+            let last = page.page.events.last().map(|event| event.sequence);
+            let more = page.page.more;
+            let types = types.clone();
+            let only = only.clone();
+            let budget = remaining.saturating_sub(used);
+            let result = tokio::task::spawn_blocking(move || {
+                let mut values = Vec::new();
+                let mut bytes = 0usize;
+                for value in page.raw_events.unwrap_or_default() {
+                    let kind = value["type"].as_str().ok_or(())?;
+                    if (!types.iter().any(|wanted| wanted == "*" || wanted == kind))
+                        || only.as_ref().is_some_and(|only| {
+                            !only.iter().any(|wanted| wanted == "*" || wanted == kind)
+                        })
+                    {
+                        continue;
+                    }
+                    let size = crate::payload::encoded_len(&value);
+                    if size > budget.saturating_sub(bytes) {
+                        return Err(());
+                    }
+                    bytes += size;
+                    values.push(value);
+                }
+                Ok((values, bytes))
+            })
+            .await;
+            let Ok(Ok((values, bytes))) = result else {
+                complete = false;
+                break;
+            };
+            expanded.extend(values);
+            used += bytes;
+            match last {
+                Some(last) if last > after => after = last,
+                _ if !more => break,
+                _ => {
+                    complete = false;
+                    break;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        // An unexpanded pointer is honest and replayable; never publish only
+        // part of its range while advancing the feed cursor past the pointer.
+        if complete {
+            remaining -= used;
+            record.events = Some(expanded);
+        }
     }
 }
 
-/// A page of the stream after `cursor`, at most `limit` records.
+#[derive(Clone)]
+struct Head {
+    source: String,
+    incarnation: u64,
+    position: (u64, u32),
+    time: i64,
+}
+
+struct CachedRun {
+    source: String,
+    incarnation: u64,
+    rows: std::collections::VecDeque<FeedItem>,
+}
+impl CachedRun {
+    fn head(&self) -> Option<Head> {
+        self.rows.front().map(|record| Head {
+            source: self.source.clone(),
+            incarnation: self.incarnation,
+            position: record.position(),
+            time: record.header().at_unix_ms,
+        })
+    }
+}
+
+async fn next_head(store: &Store, source: &str, cursor: &Cursor) -> Result<Option<Head>, ApiError> {
+    let position = cursor.0.get(source).copied();
+    let mut incarnation = match position {
+        Some((incarnation, _, _)) => Some(incarnation),
+        None => store
+            .next_feed_incarnation(source, None)
+            .await
+            .map_err(unavailable)?,
+    };
+    while let Some(inc) = incarnation {
+        let after = position
+            .filter(|(at, _, _)| *at == inc)
+            .map(|(_, index, ordinal)| (index, ordinal));
+        if let Some(record) = store
+            .feed_page(source, inc, after, 1)
+            .await
+            .map_err(unavailable)?
+            .pop()
+        {
+            return Ok(Some(Head {
+                source: source.to_owned(),
+                incarnation: inc,
+                position: record.position(),
+                time: record.header().at_unix_ms,
+            }));
+        }
+        incarnation = store
+            .next_feed_incarnation(source, Some(inc))
+            .await
+            .map_err(unavailable)?;
+    }
+    Ok(None)
+}
+
+/// A count/byte-bounded page. A short/empty filtered page can still advance its
+/// cursor; consumers continue from that cursor instead of rescanning history.
 pub async fn read(
     store: &Store,
     sources: &[String],
@@ -218,16 +379,27 @@ pub async fn read(
     filter: &Filter,
     limit: usize,
 ) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
-    let mut found: Vec<(String, u64, FeedRecord)> = Vec::new();
+    read_mode(store, sources, cursor, filter, limit, false).await
+}
+
+async fn read_mode(
+    store: &Store,
+    sources: &[String],
+    cursor: &Cursor,
+    filter: &Filter,
+    limit: usize,
+    health_references: bool,
+) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
     let mut scanned = cursor.clone();
+    if limit == 0 {
+        return Ok((Vec::new(), scanned));
+    }
+    let mut heads = BTreeMap::new();
     for source in sources {
-        let at = cursor.0.get(source).copied();
-        // Checked against the mark, not the listing: a fully trimmed
-        // incarnation has no objects left to list.
-        if let Some((incarnation, index, _)) = at
+        if let Some((incarnation, index, _)) = cursor.0.get(source).copied()
             && trimmed(store, source, incarnation)
                 .await
-                .is_some_and(|t| index + 1 < t)
+                .is_some_and(|trimmed| index.saturating_add(1) < trimmed)
         {
             return Err((
                 StatusCode::GONE,
@@ -237,70 +409,104 @@ pub async fn read(
                 ),
             ));
         }
-        for incarnation in incarnations(store, source).await.map_err(unavailable)? {
-            if at.is_some_and(|(inc, _, _)| incarnation < inc) {
-                continue;
-            }
-            let after = at.filter(|(inc, _, _)| *inc == incarnation);
-            let from = after.map_or(0, |(_, index, _)| index);
-            let records = store
-                .feed_since(source, incarnation, from)
-                .await
-                .map_err(unavailable)?;
-            for record in records {
-                if after.is_some_and(|(_, index, ordinal)| {
-                    (record.index, record.ordinal) <= (index, ordinal)
-                }) {
-                    continue;
-                }
-                found.push((source.clone(), incarnation, record));
-            }
+        if let Some(head) = next_head(store, source, cursor).await? {
+            heads.insert(source.clone(), head);
         }
     }
-    // Per shard in its own order (index, ordinal), whatever the records'
-    // times: one apply's records carry the times of different events, so an
-    // `Events` pointer can be older than the `Usage` record before it.
-    // Across shards, by time: merge the shards' runs by each run's next
-    // record. Sorting by time alone and skipping what fell behind its
-    // shard's position dropped such records.
-    found.sort_by(|a, b| {
-        (&a.0, a.1, a.2.index, a.2.ordinal).cmp(&(&b.0, b.1, b.2.index, b.2.ordinal))
-    });
-    let mut runs: Vec<std::collections::VecDeque<(String, u64, FeedRecord)>> = Vec::new();
-    for item in found {
-        match runs.last_mut() {
-            Some(run) if run.back().is_some_and(|last| last.0 == item.0) => run.push_back(item),
-            _ => runs.push(std::collections::VecDeque::from([item])),
-        }
-    }
-    let mut found = Vec::new();
-    while let Some(next) = runs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, run)| run.front().map(|r| (i, r.2.at_unix_ms, r.0.clone())))
-        .min_by(|a, b| (a.1, &a.2).cmp(&(b.1, &b.2)))
-        .map(|(i, _, _)| i)
-    {
-        found.extend(runs[next].pop_front());
-    }
+    // Keep only a small head per source; large record bodies are fetched only
+    // for the selected source, never retained once per historical archive/shard.
     let mut out = Vec::new();
-    for (source, incarnation, record) in found {
-        if out.len() >= limit {
+    let mut bytes = 0usize;
+    let mut visited = 0usize;
+    let mut cached: Option<CachedRun> = None;
+    while out.len() < limit && visited < crate::store::feed_replay::PAGE_RECORDS {
+        let Some(source) = heads
+            .values()
+            .min_by(|a, b| (a.time, &a.source).cmp(&(b.time, &b.source)))
+            .map(|head| head.source.clone())
+        else {
             break;
+        };
+        let head = heads
+            .remove(&source)
+            .ok_or_else(|| unavailable("stream head disappeared"))?;
+        let after = scanned
+            .0
+            .get(&source)
+            .filter(|(inc, _, _)| *inc == head.incarnation)
+            .map(|(_, index, ordinal)| (*index, *ordinal));
+        if cached.as_ref().is_none_or(|cache| {
+            cache.source != source
+                || cache.incarnation != head.incarnation
+                || cache
+                    .head()
+                    .is_none_or(|next| next.position != head.position)
+        }) {
+            cached = Some(CachedRun {
+                source: source.clone(),
+                incarnation: head.incarnation,
+                rows: store
+                    .feed_page(
+                        &source,
+                        head.incarnation,
+                        after,
+                        crate::store::feed_replay::PAGE_RECORDS,
+                    )
+                    .await
+                    .map_err(unavailable)?
+                    .into(),
+            });
         }
-        let position = (incarnation, record.index, record.ordinal);
-        if scanned.0.get(&source).is_some_and(|p| *p >= position) {
-            continue;
+        let record = cached
+            .as_mut()
+            .and_then(|cache| cache.rows.pop_front())
+            .ok_or_else(|| unavailable("stream archive changed while reading"))?;
+        if record.position() != head.position || record.header().at_unix_ms != head.time {
+            return Err(unavailable("stream archive changed its next position"));
         }
-        scanned.0.insert(source.clone(), position);
-        if filter.wants(&record) {
-            out.push(StreamRecord {
-                shard: source,
-                incarnation,
+        if filter.wants(record.header()) {
+            let (record, population) =
+                health::project(record, &source, head.incarnation, health_references)?;
+            let item = StreamRecord {
+                shard: source.clone(),
+                incarnation: head.incarnation,
                 group: record.org_id.clone(),
                 record,
                 events: None,
-            });
+                population,
+            };
+            let (item, size) = tokio::task::spawn_blocking(move || {
+                let size = crate::payload::encoded_len(&item);
+                (item, size)
+            })
+            .await
+            .map_err(unavailable)?;
+            if !out.is_empty() && bytes.saturating_add(size) > crate::store::feed_replay::PAGE_BYTES
+            {
+                break;
+            }
+            if size > crate::dp::FEED_INGEST_MAX_BYTES {
+                return Err(unavailable("stream record exceeds its byte limit"));
+            }
+            bytes += size;
+            out.push(item);
+        }
+        visited += 1;
+        scanned.0.insert(
+            source.clone(),
+            (head.incarnation, head.position.0, head.position.1),
+        );
+        if bytes >= crate::store::feed_replay::PAGE_BYTES {
+            break;
+        }
+        let next = cached
+            .as_ref()
+            .filter(|cache| cache.source == source)
+            .and_then(CachedRun::head);
+        if let Some(head) = next {
+            heads.insert(source, head);
+        } else if let Some(head) = next_head(store, &source, &scanned).await? {
+            heads.insert(source, head);
         }
     }
     Ok((out, scanned))
@@ -415,6 +621,16 @@ async fn stream_inner(
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.clone())
     };
+    let health_references = match param("health").as_deref() {
+        None | Some("inline") => false,
+        Some("references-v1") => true,
+        Some(_) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "health must be inline or references-v1".into(),
+            ));
+        }
+    };
     let filter = Filter {
         labels: crate::install::label_filter(&query)?,
         types: query
@@ -451,14 +667,25 @@ async fn stream_inner(
         .is_some_and(|a| a.contains("text/event-stream"));
     if sse {
         // First read here, so a bad cursor answers with its status.
-        let (mut first, next) = read(&store, &sources()?, &cursor, &filter, limit).await?;
+        let (mut first, next) = read_mode(
+            &store,
+            &sources()?,
+            &cursor,
+            &filter,
+            limit,
+            health_references,
+        )
+        .await?;
         expand(&gateway, &mut first, &filter).await;
         // Each event's id is the cursor just past it, so a client that
         // reconnects with `Last-Event-ID` resumes there. Records filtered out
         // after the last one sent are read again then, and skipped again.
         let events = futures::stream::unfold(
-            (first, cursor, next, gateway, store, filter),
-            move |(mut pending, mut sent, mut next, gateway, store, filter)| async move {
+            (first, cursor, next, gateway, store, filter, false),
+            move |(mut pending, mut sent, mut next, gateway, store, filter, stopped)| async move {
+                if stopped {
+                    return None;
+                }
                 loop {
                     if !pending.is_empty() {
                         let record = pending.remove(0);
@@ -477,7 +704,7 @@ async fn stream_inner(
                             .unwrap_or_default();
                         return Some((
                             Ok::<_, std::convert::Infallible>(event),
-                            (pending, sent, next, gateway, store, filter),
+                            (pending, sent, next, gateway, store, filter, false),
                         ));
                     }
                     sent = next.clone();
@@ -486,11 +713,23 @@ async fn stream_inner(
                         Ok(t) => t.shards.keys().map(|s| format!("shard-{s}")).collect(),
                         Err(_) => continue,
                     };
-                    match read(&store, &sources, &next, &filter, 500).await {
+                    match read_mode(&store, &sources, &next, &filter, 500, health_references).await
+                    {
                         Ok((mut page, after)) => {
                             expand(&gateway, &mut page, &filter).await;
                             pending = page;
                             next = after;
+                        }
+                        Err((StatusCode::PAYLOAD_TOO_LARGE, message)) => {
+                            let Ok(event) = axum::response::sse::Event::default().event("error").json_data(json!({
+                                "code": "health_population_reference_required", "status": 413, "message": message,
+                            })) else { return None; };
+                            // No event id: the last successfully delivered cursor
+                            // stays before the oversized primary record.
+                            return Some((
+                                Ok(event),
+                                (pending, sent, next, gateway, store, filter, true),
+                            ));
                         }
                         Err(_) => return None,
                     }
@@ -503,7 +742,15 @@ async fn stream_inner(
     }
     let deadline = tokio::time::Instant::now() + wait;
     loop {
-        let (mut records, next) = read(&store, &sources()?, &cursor, &filter, limit).await?;
+        let (mut records, next) = read_mode(
+            &store,
+            &sources()?,
+            &cursor,
+            &filter,
+            limit,
+            health_references,
+        )
+        .await?;
         if !records.is_empty() || tokio::time::Instant::now() >= deadline {
             expand(&gateway, &mut records, &filter).await;
             return Ok(Json(json!({ "data": records, "cursor": next.encode() })).into_response());
@@ -614,5 +861,64 @@ mod tests {
         );
         assert_eq!(trimmed(&store, "shard-0", 1).await, Some(2));
         assert_eq!(trimmed(&store, "shard-0", 2).await, None);
+    }
+    #[tokio::test]
+    async fn stream_pages_cap_filtered_work_and_keep_cursor_progress() {
+        let store = Store::open("memory://").unwrap();
+        let rows: Vec<_> = (1..=300)
+            .map(|index| record(index, index as i64, &[]))
+            .collect();
+        store.put_feed("shard-0", 1, &rows).await.unwrap();
+        let sources = vec!["shard-0".into()];
+        let no_match = Filter {
+            types: vec!["never".into()],
+            ..Default::default()
+        };
+        let (first, cursor) = read(&store, &sources, &Cursor::default(), &no_match, 5000)
+            .await
+            .unwrap();
+        assert!(first.is_empty());
+        assert_eq!(cursor.0["shard-0"], (1, 256, 0));
+        let (next, cursor) = read(&store, &sources, &cursor, &Filter::default(), 5000)
+            .await
+            .unwrap();
+        assert_eq!(next.len(), 44);
+        assert_eq!(cursor.0["shard-0"], (1, 300, 0));
+    }
+
+    #[tokio::test]
+    async fn large_stream_records_page_without_skipping_same_index_ordinals() {
+        let store = Store::open("memory://").unwrap();
+        let rows: Vec<_> = (0..3)
+            .map(|ordinal| FeedRecord {
+                index: 7,
+                ordinal,
+                org_id: "g".into(),
+                at_unix_ms: 100 - i64::from(ordinal),
+                labels: Default::default(),
+                record: crate::dp::Record::OrgEvent {
+                    kind: "large".into(),
+                    detail: "x".repeat(600 << 10),
+                },
+            })
+            .collect();
+        store.put_feed("shard-0", 1, &rows).await.unwrap();
+        let sources = vec!["shard-0".into()];
+        let mut cursor = Cursor::default();
+        for ordinal in 0..3 {
+            let (page, next) = read(&store, &sources, &cursor, &Filter::default(), 5000)
+                .await
+                .unwrap();
+            assert_eq!(page.len(), 1);
+            assert_eq!(page[0].record.ordinal, ordinal);
+            cursor = next;
+        }
+        assert!(
+            read(&store, &sources, &cursor, &Filter::default(), 5000)
+                .await
+                .unwrap()
+                .0
+                .is_empty()
+        );
     }
 }
