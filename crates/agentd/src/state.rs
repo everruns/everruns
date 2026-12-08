@@ -359,6 +359,13 @@ pub enum Command {
         session: SessionId,
         seg: crate::store::SegRef,
     },
+    /// The shard's leader stored the session's workspace list in the object
+    /// store (`files.rs`). Every replica records it, if the workspace is
+    /// still at that version, and may then unload the list.
+    FilesStored {
+        session: SessionId,
+        list: crate::files::ListRef,
+    },
     /// Piece `seq` of `total` of a command too big for one Raft entry (its
     /// JSON, cut on character boundaries). Replicas collect the pieces; the
     /// last one applies the whole command and answers for it. The proposer
@@ -740,6 +747,12 @@ impl ShardState {
             Command::Stored { session, seg } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
                     s.record(seg);
+                }
+                Response::Ok
+            }
+            Command::FilesStored { session, list } => {
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    s.files.record_stored(list);
                 }
                 Response::Ok
             }

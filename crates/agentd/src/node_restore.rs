@@ -82,11 +82,33 @@ impl Node {
         }
     }
 
+    /// Leader only: store idle sessions' workspace lists and record them
+    /// with `FilesStored`, so every replica can unload them (`files.rs`).
+    /// Only once the shard runs protocol 3: an older member would read an
+    /// unloaded list as an empty workspace.
+    async fn store_file_lists(&self, idle_for: Duration) {
+        let active = self.shared.state.read().active_protocol_version();
+        if active < 3 {
+            return;
+        }
+        let commands = self.shared.store_file_lists(256, idle_for).await;
+        if commands.is_empty() {
+            return;
+        }
+        if let Err(error) = self
+            .propose(crate::state::Command::Batch { commands })
+            .await
+        {
+            tracing::debug!(%error, "recording stored workspace lists failed");
+        }
+    }
+
     /// Leader only: store sessions' unstored events in the object store and
     /// record the segments with `Stored`, so every replica can unload them.
     /// Legacy segments a compaction replaced are marked retired; replaced
     /// pack entries need nothing (`packs.rs` sweeps unnamed packs).
     pub(crate) async fn store_events(&self, idle_for: Duration) {
+        self.store_file_lists(idle_for).await;
         let stored = self.shared.flush(512, idle_for, self.cfg.node_id).await;
         if stored.is_empty() {
             return;

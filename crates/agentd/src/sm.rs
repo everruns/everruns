@@ -13,7 +13,7 @@
 //! pages histories in on demand, and each snapshot is also copied to the
 //! object store.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Seek};
 use std::path::PathBuf;
@@ -28,7 +28,7 @@ use openraft::{
 use parking_lot::RwLock;
 use tokio::sync::{broadcast, watch};
 
-use crate::state::{Change, Response, SessionState, ShardId, ShardState};
+use crate::state::{Change, Command, Response, SessionState, ShardId, ShardState};
 use crate::store::{SegRef, Store};
 use crate::types::{Entry, LogId, NodeId, StorageError, TypeConfig};
 use everruns_contracts::typed_id::SessionId;
@@ -88,9 +88,22 @@ pub type ChangeHook = Box<dyn Fn(&Change) + Send + Sync>;
 /// Keep a memory pressure pass from monopolizing the Raft state lock.
 const SHED_LOCK_BATCH: usize = 128;
 
+/// Workspace entries this process dropped from memory, and loaded back.
+pub static FILES_UNLOADED: AtomicU64 = AtomicU64::new(0);
+pub static FILES_LOADED: AtomicU64 = AtomicU64::new(0);
+
 fn unload_session(s: &mut SessionState) -> usize {
+    if !s.idle() {
+        return 0;
+    }
+    // A stored workspace list goes with the events (`files.rs`). Counted
+    // apart: the callers weigh events.
+    let files = s.files.unload();
+    if files > 0 {
+        FILES_UNLOADED.fetch_add(files as u64, Ordering::Relaxed);
+    }
     let last = s.last_sequence().unwrap_or(0);
-    if !s.idle() || s.events.is_empty() || s.flushed() < last {
+    if s.events.is_empty() || s.flushed() < last {
         return 0;
     }
     let freed = s.events.len();
@@ -267,6 +280,11 @@ impl Shared {
         after: i32,
         stub: bool,
     ) -> Option<anyhow::Result<SessionState>> {
+        // An image carries the whole list: the shard it moves to may not
+        // read a stored one (an older build, or another store).
+        if let Err(error) = self.load_files(session).await {
+            return Some(Err(error));
+        }
         let mut image = {
             let state = self.state.read();
             let s = state.sessions.get(&session)?;
@@ -304,6 +322,167 @@ impl Shared {
             }
         }
         freed
+    }
+
+    /// Leader only: store the workspace lists of up to `limit` sessions
+    /// idle for `idle_for` whose list is not stored at its version, and
+    /// return the `FilesStored` commands that record them.
+    pub async fn store_file_lists(
+        &self,
+        limit: usize,
+        idle_for: std::time::Duration,
+    ) -> Vec<Command> {
+        let jobs: Vec<(
+            SessionId,
+            Option<String>,
+            u64,
+            BTreeMap<String, crate::files::Entry>,
+        )> = {
+            let touched = self.touched.lock();
+            let state = self.state.read();
+            state
+                .sessions
+                .iter()
+                .filter(|(id, s)| {
+                    s.idle()
+                        && s.files.wants_storing()
+                        && touched.get(*id).is_none_or(|at| at.elapsed() >= idle_for)
+                })
+                .take(limit)
+                .map(|(id, s)| {
+                    (
+                        *id,
+                        s.tenant.clone(),
+                        s.files.version,
+                        s.files.entries.clone(),
+                    )
+                })
+                .collect()
+        };
+        stream::iter(jobs)
+            .map(|(session, owner, version, entries)| async move {
+                match self
+                    .store
+                    .put_file_list(owner.as_deref(), session, version, &entries)
+                    .await
+                {
+                    Ok(list) => Some(Command::FilesStored { session, list }),
+                    Err(error) => {
+                        tracing::debug!(%session, %error, "storing a workspace list failed");
+                        None
+                    }
+                }
+            })
+            .buffer_unordered(8)
+            .filter_map(|c| async move { c })
+            .collect()
+            .await
+    }
+
+    /// Load `session`'s workspace list back into memory if it is unloaded
+    /// (`files.rs`). Readers call this before they read the entries.
+    pub async fn load_files(&self, session: SessionId) -> anyhow::Result<()> {
+        let list = {
+            let state = self.state.read();
+            match state.sessions.get(&session) {
+                Some(s) if s.files.unloaded() => s.files.stored.clone(),
+                _ => None,
+            }
+        };
+        let Some(list) = list else {
+            return Ok(());
+        };
+        let entries = self.store.get_file_list(&list).await?;
+        let mut state = self.state.write();
+        if let Some(s) = state.sessions.get_mut(&session) {
+            let count = entries.len();
+            if s.files.load(&list, entries) {
+                FILES_LOADED.fetch_add(count as u64, Ordering::Relaxed);
+            }
+        }
+        Ok(())
+    }
+
+    /// Sessions whose workspace `entries` commit to, pieces of an
+    /// assembled command (`Command::Part`) included.
+    fn workspace_targets(&self, entries: &[Entry]) -> Vec<SessionId> {
+        fn sessions(command: &Command, out: &mut Vec<SessionId>) {
+            match command {
+                Command::Files { session, .. } => out.push(*session),
+                Command::Batch { commands } | Command::Chain { commands } => {
+                    commands.iter().for_each(|c| sessions(c, out))
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        // Assemblies as they will stand when each piece applies.
+        let mut pending: HashMap<uuid::Uuid, String> = HashMap::new();
+        for entry in entries {
+            let EntryPayload::Normal(command) = &entry.payload else {
+                continue;
+            };
+            match command {
+                Command::Part {
+                    id,
+                    seq,
+                    total,
+                    data,
+                    ..
+                } => {
+                    let mut text = if *seq == 0 {
+                        String::new()
+                    } else {
+                        pending.remove(id).unwrap_or_else(|| {
+                            self.state
+                                .read()
+                                .parts
+                                .get(id)
+                                .map(|a| a.data.clone())
+                                .unwrap_or_default()
+                        })
+                    };
+                    text.push_str(data);
+                    if seq + 1 < *total {
+                        pending.insert(*id, text);
+                    } else if let Ok(whole) = serde_json::from_str::<Command>(&text) {
+                        sessions(&whole, &mut out);
+                    }
+                }
+                other => sessions(other, &mut out),
+            }
+        }
+        let mut seen = HashSet::new();
+        out.retain(|id| seen.insert(*id));
+        out
+    }
+
+    /// Load the unloaded workspace lists of `sessions`, so apply never
+    /// meets one. Retries the store until it answers: a replica that cannot
+    /// apply a commit must not skip it. A list the store does not hold, or
+    /// holds other bytes for, is a storage fault.
+    async fn load_for_apply(&self, sessions: &[SessionId]) -> Result<(), StorageError> {
+        for &session in sessions {
+            let mut delay = std::time::Duration::from_millis(100);
+            loop {
+                match self.load_files(session).await {
+                    Ok(()) => break,
+                    Err(error)
+                        if crate::store::is_not_found(&error)
+                            || error.downcast_ref::<crate::store::ListFault>().is_some() =>
+                    {
+                        tracing::error!(%session, %error, "a workspace list is not loadable");
+                        return Err(sm_err(io::Error::other(error.to_string())));
+                    }
+                    Err(error) => {
+                        tracing::warn!(%session, %error, "loading a workspace list to apply a commit");
+                        tokio::time::sleep(delay).await;
+                        delay = (delay * 2).min(std::time::Duration::from_secs(5));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Leader only: store up to `limit` sessions' events that are not in
@@ -555,7 +734,7 @@ impl Shared {
         let mut idle: Vec<(Option<Instant>, SessionId)> = state
             .sessions
             .iter()
-            .filter(|(_, s)| s.idle() && !s.events.is_empty())
+            .filter(|(_, s)| s.idle() && (!s.events.is_empty() || !s.files.entries.is_empty()))
             .map(|(id, _)| (touched.get(id).copied(), *id))
             .collect();
         idle.sort_by_key(|(at, _)| *at);
@@ -571,7 +750,7 @@ impl Shared {
             .iter()
             .filter(|&(id, s)| {
                 s.idle()
-                    && !s.events.is_empty()
+                    && (!s.events.is_empty() || !s.files.entries.is_empty())
                     && touched.get(id).is_none_or(|at| at.elapsed() > age)
             })
             .map(|(id, _)| *id)
@@ -1110,10 +1289,25 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         let mut changes = Vec::new();
         let mut indexed_changes = Vec::new();
         let mut last = None;
+        let entries: Vec<Entry> = entries.into_iter().collect();
+        let targets = self.shared.workspace_targets(&entries);
         let t = std::time::Instant::now();
         {
             let lock = std::time::Instant::now();
-            let mut state = self.shared.state.write();
+            let mut state = loop {
+                if !targets.is_empty() {
+                    self.shared.load_for_apply(&targets).await?;
+                }
+                let state = self.shared.state.write();
+                // Unloading is a local choice that may run between the load
+                // and the lock: load again rather than apply to an empty map.
+                if targets
+                    .iter()
+                    .all(|id| state.sessions.get(id).is_none_or(|s| !s.files.unloaded()))
+                {
+                    break state;
+                }
+            };
             crate::prof::add("apply_lock", lock, 1);
             for entry in entries {
                 let index = entry.log_id.index;

@@ -142,12 +142,14 @@ impl ShardFiles {
 
     pub(crate) async fn entry(&self, session: SessionId, path: &str) -> Result<Option<Entry>> {
         self.inner
-            .read(session, |s| s.files.entries.get(path).cloned())
+            .read_files(session, |s| s.files.entries.get(path).cloned())
             .await
     }
 
     pub(crate) async fn entries(&self, session: SessionId) -> Result<BTreeMap<String, Entry>> {
-        self.inner.read(session, |s| s.files.entries.clone()).await
+        self.inner
+            .read_files(session, |s| s.files.entries.clone())
+            .await
     }
 
     /// The workspace's version and entries, read together.
@@ -156,7 +158,7 @@ impl ShardFiles {
         session: SessionId,
     ) -> Result<(u64, BTreeMap<String, Entry>)> {
         self.inner
-            .read(session, |s| (s.files.version, s.files.entries.clone()))
+            .read_files(session, |s| (s.files.version, s.files.entries.clone()))
             .await
     }
 

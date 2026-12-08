@@ -51,6 +51,7 @@ const COMMANDS: &[&str] = &[
     r#"{"op":"adopt","slot":17,"entries":[["$S",{"shard":1,"generation":2}]]}"#,
     r#"{"op":"drop_slot","slot":17}"#,
     r#"{"op":"stored","session":"$S","seg":{"from":1,"to":64}}"#,
+    r#"{"op":"files_stored","session":"$S","list":{"version":4,"key":"orgs/org_1/fs/lists/$S/00000000000000000004-ab.json","sha256":"ab","count":2}}"#,
     r#"{"op":"batch","commands":[{"op":"locate","session":"$S"}]}"#,
     r#"{"op":"chain","commands":[{"op":"locate","session":"$S"}]}"#,
 ];
