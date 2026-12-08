@@ -286,7 +286,7 @@ async fn create(
 async fn session(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
-) -> Result<Json<crate::session_dto::Session>, ApiError> {
+) -> Result<Json<crate::session_dto::SessionResponse>, ApiError> {
     let id = parse(&session)?;
     let gw = gateway.clone();
     let view = gateway
@@ -298,7 +298,7 @@ async fn session(
             }
         })
         .await?;
-    Ok(Json(crate::session_dto::Session::from(view)))
+    Ok(Json(crate::session_dto::SessionResponse::from(view)))
 }
 
 /// `GET /v1/tools`: the tools nodes offer, ready to copy into an agent
@@ -547,7 +547,7 @@ async fn wait(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
     Query(query): Query<WaitQuery>,
-) -> Result<Json<crate::session_dto::Session>, ApiError> {
+) -> Result<Json<crate::session_dto::SessionResponse>, ApiError> {
     let id = parse(&session)?;
     let timeout = query.timeout_ms.unwrap_or(30_000);
     let turns = query.turns;
@@ -570,7 +570,7 @@ async fn wait(
     )
     .await;
     match waited {
-        Ok(view) => Ok(Json(crate::session_dto::Session::from(view?))),
+        Ok(view) => Ok(Json(crate::session_dto::SessionResponse::from(view?))),
         Err(_) => Err((
             WAIT_NOT_YET,
             format!("turn {turns} of {id} not done within {timeout} ms; wait again"),

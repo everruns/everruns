@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Existing session fields remain stable within this public API version.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Session {
+pub struct SessionResponse {
     #[serde(default)]
     pub api_version: ApiVersion,
     pub id: SessionId,
@@ -43,7 +43,7 @@ pub enum Placement {
     Prepared,
 }
 
-impl From<crate::api::SessionView> for Session {
+impl From<crate::api::SessionView> for SessionResponse {
     fn from(view: crate::api::SessionView) -> Self {
         Self {
             api_version: ApiVersion::V1,
@@ -93,7 +93,7 @@ mod tests {
             tenant: Some("group-a".into()),
             detached: 1,
         };
-        let dto = Session::from(view);
+        let dto = SessionResponse::from(view);
         let wire = serde_json::to_value(&dto).expect("session JSON");
         assert_eq!(
             wire,
@@ -104,7 +104,7 @@ mod tests {
             })
         );
         assert_eq!(
-            serde_json::from_value::<Session>(wire).expect("public response"),
+            serde_json::from_value::<SessionResponse>(wire).expect("public response"),
             dto
         );
         let mut legacy = serde_json::to_value(&dto).expect("legacy fixture");
@@ -113,7 +113,7 @@ mod tests {
             .expect("object")
             .remove("api_version");
         assert_eq!(
-            serde_json::from_value::<Session>(legacy).expect("legacy response"),
+            serde_json::from_value::<SessionResponse>(legacy).expect("legacy response"),
             dto
         );
     }

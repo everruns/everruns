@@ -870,7 +870,7 @@ async fn public_session_detail_and_wait_have_a_versioned_contract() {
         assert_eq!(status, 200, "{view}");
         assert_eq!(view["api_version"], "v1");
         assert_eq!(view["id"], session);
-        let typed: everruns_agentd::session_dto::Session =
+        let typed: everruns_agentd::session_dto::SessionResponse =
             serde_json::from_value(view.clone()).unwrap();
         assert_eq!(serde_json::to_value(typed).unwrap(), view);
     }
