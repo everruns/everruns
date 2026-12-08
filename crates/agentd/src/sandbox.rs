@@ -411,10 +411,19 @@ impl Call<'_> {
             )
             .await?;
         if !response.success {
+            // Some providers (Daytona) return one combined stream in stdout.
+            let output = match response.stderr.trim() {
+                "" => response.stdout.trim(),
+                stderr => stderr,
+            };
+            let start = output.len().saturating_sub(500);
+            let start = (start..=output.len())
+                .find(|&i| output.is_char_boundary(i))
+                .unwrap_or(output.len());
             return Err(tool_error(format!(
                 "exit {}: {}",
                 response.exit_code,
-                response.stderr.trim()
+                &output[start..]
             )));
         }
         Ok(response.stdout)
