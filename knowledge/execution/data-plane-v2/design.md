@@ -2122,6 +2122,13 @@ The session ID breaks timestamp ties so pages do not skip equal-time sessions.
 Older shard nodes ignore the new page query during a rolling upgrade, and the
 gateway filters and truncates their replies until all nodes are upgraded.
 
+Gateway session detail and wait responses use the explicit public v1 DTO
+(`crates/agentd/src/session_dto.rs`), rather than serializing shard state types.
+The version marker is additive: existing diagnostic fields keep their names and
+values, and a response from an older gateway without the marker is read as v1.
+Future shard fields cannot appear in this public response without an explicit
+projection change.
+
 **11.6 continued: attachments and the Work tab.** Uploads stay org records
 on the control plane. A message that refers to one (`image_file`, `file`)
 goes through the control plane: the edge looks at the body of a v2

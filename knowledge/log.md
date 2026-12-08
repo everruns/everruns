@@ -6,6 +6,10 @@
   used by both binaries in the agentd mixed-version proof, preserving compiled
   dependencies instead of caching an unused repository target directory.
 
+- [CI build time](project/ci-build-time.md) gives the foundation test group
+  bounded cold-build headroom after its forty-minute limit cancelled a run
+  during documentation tests with no reported test failures.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [threat model](security/threat-model.md) require the private fleet token on
   standalone node-side gateway routes and an install caller on standalone
@@ -152,6 +156,10 @@
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) adds
   standalone `agentd run` and `agentd chat` clients for the install's
   existing session API.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) freezes gateway
+  session detail and wait responses in an explicit v1 DTO, preserving existing
+  diagnostics without exposing future internal shard fields automatically.
 
 ## 2026-12-06
 

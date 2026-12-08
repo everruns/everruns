@@ -827,3 +827,51 @@ async fn the_install_groups_stream_and_meter_turns_after_a_push() {
     );
     drop(served);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn public_session_detail_and_wait_have_a_versioned_contract() {
+    use reqwest::Method;
+    let data = tempfile::tempdir().unwrap();
+    let served = start(
+        config(data.path(), true, Auth::open()),
+        Arc::new(everruns_agentd::StandardHost::new()),
+    )
+    .await
+    .unwrap();
+    let client = Client::new(&served, None);
+    client
+        .ready(
+            Method::PUT,
+            "/v1/agents/plain",
+            json!({
+                "name": "plain", "instructions": "Answer.",
+                "model": {"provider": "p", "model": "m"}
+            }),
+        )
+        .await;
+    let created = client
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({
+                "agent_id": "plain", "labels": {"org": "o1"}
+            }),
+        )
+        .await;
+    let session = created["id"].as_str().unwrap();
+    for suffix in ["", "/wait?turns=0&timeout_ms=1000"] {
+        let (status, view) = client
+            .call(
+                Method::GET,
+                &format!("/v1/sessions/{session}{suffix}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, 200, "{view}");
+        assert_eq!(view["api_version"], "v1");
+        assert_eq!(view["id"], session);
+        let typed: everruns_agentd::session_dto::SessionResponse =
+            serde_json::from_value(view.clone()).unwrap();
+        assert_eq!(serde_json::to_value(typed).unwrap(), view);
+    }
+}

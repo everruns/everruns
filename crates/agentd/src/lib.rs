@@ -99,6 +99,7 @@ pub mod secret_sources;
 pub mod secrets;
 pub mod senders;
 pub mod serve;
+pub mod session_dto;
 pub mod session_records;
 pub mod session_storage;
 mod shard_http;
