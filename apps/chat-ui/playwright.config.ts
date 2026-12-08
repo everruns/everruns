@@ -13,7 +13,9 @@ export default defineConfig({
     { command: "pnpm exec tsx e2e/fixture-api.ts", port: 9141, reuseExistingServer: false },
     {
       command:
-        process.env.CHAT_TEST_PRODUCTION === "1"
+        // Offline cold launches require the immutable production shell, not
+        // Next's development-only HMR and on-demand route bootstrap.
+        process.env.CHAT_TEST_PRODUCTION === "1" || process.env.CI === "true"
           ? "pnpm exec next start --port 9140"
           : "pnpm exec next dev --port 9140",
       port: 9140,

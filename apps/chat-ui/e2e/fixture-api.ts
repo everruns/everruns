@@ -16,6 +16,7 @@ const channel = "appchan_01933b5a000070008000000000000001";
 let mode = "multi_chat";
 let viewPlacement = "none";
 let appearance = { theme: "current", color_mode: "system" };
+let published = true;
 function config() {
   return {
     channel_id: channel,
@@ -30,6 +31,11 @@ function config() {
 }
 createServer((request, response) => {
   const path = request.url?.split("?")[0] ?? "";
+  if (path.startsWith("/publication/")) {
+    published = path.endsWith("/published");
+    response.end("ok");
+    return;
+  }
   if (path.startsWith("/appearance/")) {
     appearance = { theme: path.split("/")[2], color_mode: path.split("/")[3] };
     response.end("ok");
@@ -45,18 +51,26 @@ createServer((request, response) => {
     response.end("ok");
     return;
   }
-  if (path === "/v1/application-hosts/studio") {
-    response.setHeader("Content-Type", "application/json");
-    response.end(
-      JSON.stringify({ application_id: "application_01933b5a000070008000000000000001" }),
-    );
-    return;
-  }
-  if (path === "/v1/applications/application_01933b5a000070008000000000000001/config") {
+  if (
+    ["/v1/application-hosts/studio", "/v1/application-hosts/library"].includes(path) &&
+    published
+  ) {
     response.setHeader("Content-Type", "application/json");
     response.end(
       JSON.stringify({
-        name: "Studio",
+        application_id: `application_01933b5a00007000800000000000000${path.endsWith("library") ? "2" : "1"}`,
+      }),
+    );
+    return;
+  }
+  if (
+    /^\/v1\/applications\/application_01933b5a00007000800000000000000[12]\/config$/.test(path) &&
+    published
+  ) {
+    response.setHeader("Content-Type", "application/json");
+    response.end(
+      JSON.stringify({
+        name: path.includes("000002/config") ? "Library" : "Studio",
         description: "A shared workspace for the team.",
         appearance,
       }),

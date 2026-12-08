@@ -71,6 +71,44 @@ Application agents see the same live files under
 Enable **Show in the Everruns sidebar** to add a launcher for organization members.
 The launcher opens the published host and uses the same audience admission rules.
 
+## Install on your desktop
+
+Open the published Application URL. When your browser offers an installation
+prompt, **Install application** appears at the bottom of the sidebar and opens
+that prompt directly. The action stays hidden when no prompt is available or the
+Application is already running in its own window. No instruction dialog appears.
+Browsers such as Safari can still install through their own menus.
+
+The installed app uses the publisher's Application name and a matching initial icon.
+It opens the Application overview in its own window, with the configured Chats,
+Rooms, Memory and appearance. Each published hostname has its own installation;
+use the default address when sharing an install link. No separate package or
+administrator setting is required beyond publishing the Application over HTTPS.
+
+Signing in and audience permissions work the same way in the installed app.
+Installation does not grant access to private resources. Publisher changes appear
+on subsequent online requests.
+
+## Read chats and write drafts offline
+
+After you open a Chat online, its recent text and drafts are saved on this device.
+When disconnected, reopen the Application to read saved chats and keep writing.
+Drafts survive closing the window. When connected again, choose **Back to live chat**
+and press **Send**. Reconnecting never sends a message automatically; unconfirmed
+messages keep their original **Retry message** action.
+
+The device keeps up to 25 opened conversations, with the latest 250 text messages
+each, within a 3 MiB history budget. Saved history expires after seven days.
+Files, interactive widgets, Room feeds and live Agent execution require a connection.
+Use **Clear offline data** to remove saved history and drafts. Signing out, signing
+in again, or an online access denial also clears them. Clearing site data or browser
+storage eviction can remove your drafts. A disconnected copy remains readable until
+it expires or reconnects, even if an administrator has revoked access meanwhile.
+
+On mobile, all themes and Chat modes use a navigation drawer, touch-sized controls,
+and a composer that follows the available viewport. Work and file panels open at
+full width; long conversation titles and code blocks stay within the screen.
+
 ## Appearance and language
 
 Authors choose the theme under **Settings → Appearance** in the Application editor.

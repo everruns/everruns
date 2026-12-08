@@ -63,6 +63,72 @@ access. Automations have a reserved configuration boundary, rejected when enable
 an automation runtime ships. Published browser presentation follows the shared
 [Work Chat appearance contract](work-chat.md#appearance-and-interface-language).
 
+## Desktop installation
+
+Published browser Applications are installable PWAs over HTTPS. Installation uses
+only the public presentation projection: the configured name, description and a
+name-initial icon. It never fetches the authenticated resource manifest to produce
+install metadata. The hostname owns the install identity, root scope and overview
+launch URL, so installing from a resource deep link does not pin a conversation.
+Aliases are separate browser origins and therefore separate installations; share
+the default address for a consistent install link.
+
+The sidebar offers installation only after the browser emits a deferred install
+prompt. Capability detection, rather than browser-name sniffing, governs the action.
+It opens the native prompt directly, with no instruction dialog or unsupported-browser
+fallback. Dismissed and failed prompts are consumed; the action returns only when
+the browser offers a fresh prompt. Standalone windows hide it. Browsers without
+programmatic installation retain their own installation menus.
+Installation grants no audience admission or credentials.
+The broker, standalone Work Chat hosts and unavailable Applications do not advertise
+Application manifests, icons or workers. Install metadata is revalidated online,
+including after unpublication, even when hostname resolution is cached.
+
+## Offline chat and mobile behavior
+
+After an authenticated visit, Applications retain a bounded text projection of
+opened Chats and their drafts on this device. The service worker caches only the
+public offline reader and immutable build assets. It never caches authenticated
+HTML, API responses, credentials, Room feeds, files, questions, approvals, tools or
+widgets. Network failures on workspace navigation open the saved reader; HTTP
+access denials never trigger a cached-response fallback. Shared links and auth
+routes stay outside the offline navigation allowlist.
+
+History keeps up to 25 recently opened conversations and the last 250 text messages
+in each, with a three-MiB total budget and seven-day expiry. Drafts and unconfirmed
+sends use durable browser storage for Application Chats, retaining the existing
+login/session namespace, request identities and explicit retry window. Standalone
+Work Chat retains tab-local recovery. New-chat drafts are additionally resource-bound.
+No reconnect, reload or background worker sends an instruction. Users return to the
+live Chat, revalidate admission and press Send or Retry themselves. Unuploaded files
+and new offline conversations are not queued.
+
+Logout, a new login and observed access rejection clear local history and recovery.
+A shared browser epoch rejects late authenticated responses from a retired login,
+including in another tab. Removed conversations are dropped on an online not-found
+response. The sidebar and reader also offer explicit local-data clearing. Browser
+quota/storage restrictions surface a recovery warning instead of claiming persistence.
+As with any downloaded document, remote revocation cannot erase an offline copy on
+a disconnected device; expiry and the next online admission check bound that exposure.
+Device users and same-origin scripts can read local plaintext; this is not a secret store.
+
+All themes and both conversation modes share mobile drawers, large touch targets,
+safe-area padding, 16px entry controls and visual-viewport sizing for keyboards.
+Workspace panels occupy the available mobile viewport. Published page/Chat links
+remain inside their Application resource. Coverage includes portrait, landscape,
+short keyboard-sized viewports, light/dark, all view placements and both Chromium
+and WebKit. These browser checks do not replace physical-device qualification.
+Offline cold-launch qualification uses the production build so the worker
+exercises the same immutable shell that users install.
+
+See [offline storage](../../apps/chat-ui/src/client/offline.ts),
+[offline browser checks](../../apps/chat-ui/e2e/application-offline.spec.ts), and
+[mobile browser checks](../../apps/chat-ui/e2e/application-mobile.spec.ts).
+
+See the [install routes](../../apps/chat-ui/src/app/manifest.webmanifest/route.ts),
+[install controls](../../apps/chat-ui/src/components/install-application.tsx) and
+[browser coverage](../../apps/chat-ui/e2e/application-install.spec.ts).
+
 ## Ownership and publication
 
 URL slugs are immutable and unique only within their owning organization. The

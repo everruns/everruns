@@ -2,6 +2,11 @@
 
 ## 2026-12-08
 
+- [Applications](integrations/applications.md) defines per-host PWA installation,
+  capability-detected native prompts, bounded offline chat text and durable drafts,
+  explicit online sends, login-scoped clearing and mobile qualification across themes,
+  chat modes and view placements, with production-build offline cold launches in CI.
+
 - [Live stream buffer lifetime](execution/data-plane-v2/design.md) releases unused delta-channel backing when its last subscription exits; generation-safe cleanup preserves reconnects without relying on future traffic.
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [testing](execution/data-plane-v2/testing.md) separate nominal collection
