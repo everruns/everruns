@@ -15,7 +15,14 @@
 //!   provider's network policy may not reach fsd, an image may lack FUSE),
 //!   with the reason in its state.
 //! - Stopped sandboxes lose their mounts; a resume clears `mounted`
-//!   ([`MOUNT_KEY`]) and the next call mounts again.
+//!   ([`MOUNT_KEY`]) and the next call mounts again. Only the first mount
+//!   of a sandbox falls back to pushes: once its folder is the session's
+//!   files, a failed remount (fsd briefly unreachable) fails the call and
+//!   the next one tries again, rather than leaving the agent a folder that
+//!   silently stopped being durable.
+//! - A mount is found in `/proc/mounts`, not with `mountpoint`, which
+//!   fails with EIO while fsd is unreachable; the mount itself answers EIO
+//!   then and recovers on its own when fsd is back (checked live).
 //! - The token is a file in the sandbox that `fsdmount` reads on every
 //!   request, never in a command's text; it is replaced before it expires.
 
@@ -123,7 +130,8 @@ pub(crate) fn mount_script(url: &str, root: &str) -> String {
     let script = format!(
         r#"set -e
 D={root}
-mountpoint -q "$D" 2>/dev/null && exit 0
+mounted() {{ awk -v d="$D" '$2 == d {{ f = 1 }} END {{ exit !f }}' /proc/mounts; }}
+mounted && exit 0
 if ! command -v fsdmount >/dev/null 2>&1; then
   T=$(mktemp)
   A=$(uname -m)
@@ -144,7 +152,7 @@ U=$(id -u); G=$(id -g)
 sudo setsid -f sh -c 'FSDMOUNT_TOKEN_FILE={token} exec fsdmount --server {url} --uid '"$U"' --gid '"$G"' '"'$D'"' >>/tmp/fsdmount.log 2>&1'
 i=0
 while [ $i -lt 100 ]; do
-  mountpoint -q "$D" && exit 0
+  mounted && exit 0
   i=$((i + 1)); sleep 0.1
 done
 tail -n 20 /tmp/fsdmount.log >&2 2>/dev/null || true
@@ -206,6 +214,7 @@ impl Call<'_> {
             record.save(self, state).await?;
             return Ok(Outcome::Mounted("refresh"));
         }
+        let remount = MountRecord::of(state).is_some_and(|r| r.mode == "mount");
         let mounted = async {
             let exp_ms = self.write_token(state, link).await?;
             self.exec(state, mount_script(&link.url, root)).await?;
@@ -225,6 +234,18 @@ impl Call<'_> {
                 .save(self, state)
                 .await?;
                 Ok(Outcome::Mounted("mount"))
+            }
+            Err(error) if remount => {
+                tracing::warn!(
+                    session = %self.context.session_id,
+                    sandbox = %sandbox,
+                    ?error,
+                    "could not mount the session's files again"
+                );
+                Err(ToolExecutionResult::tool_error(
+                    "The sandbox could not reach the session's files after it restarted. \
+                     Try the command again in a moment.",
+                ))
             }
             Err(error) => {
                 let reason = match &error {

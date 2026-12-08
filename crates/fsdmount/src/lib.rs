@@ -172,7 +172,9 @@ impl<R: Remote> Fs<R> {
                 dir: true,
                 size: 0,
                 readonly: false,
-                updated_ms: 0,
+                updated_ms: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as i64),
             });
         }
         let entry = state.tree.as_ref()?.entries.get(path)?.clone();
