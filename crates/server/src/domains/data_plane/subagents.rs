@@ -29,20 +29,16 @@
 //! - A parent not recorded yet holds the record back rather than drop it: a
 //!   grandchild started on one shard can reach the feed before its parent,
 //!   a child of another shard, does (codex review, 2026-11-24). The record
-//!   fails, so the feed stops there and the shard sends it again
-//!   (`feed.rs`). Only for [`PARENT_WAIT`] after the record was made: a
-//!   parent that never arrives must not stall its shard's feed forever, so
-//!   after that the record is skipped and logged. A parent of another org
-//!   is skipped at once.
+//!   fails, so its durable inbox record retries independently of other
+//!   organizations and ready records (`feed_worker.rs`). Accepted custody
+//!   never expires merely because the parent projection has not arrived;
+//!   known foreign ownership is skipped, and durable dependencies retry.
 
 use everruns_contracts::dataplane::SubagentOrigin;
 use everruns_contracts::typed_id::{AgentId, HarnessId, SessionId};
 
 use super::ControlPlane;
 use crate::storage::{CreateSessionRow, DpSessionSummary};
-
-/// How long after it was made a record waits for its parent's (module notes).
-pub const PARENT_WAIT_MS: i64 = 10 * 60 * 1000;
 
 /// Give the child `session_id` a session record under its id. `at_unix_ms`:
 /// when the shard made the feed record.
@@ -51,13 +47,21 @@ pub async fn record(
     org_id: i64,
     session_id: &str,
     origin: &SubagentOrigin,
-    at_unix_ms: i64,
+    _at_unix_ms: i64,
 ) -> anyhow::Result<()> {
     let child: SessionId = session_id.parse()?;
     let parent: SessionId = origin.parent_session_id.parse()?;
     let named_harness: HarnessId = origin.harness_id.parse()?;
     let named: Option<AgentId> = origin.agent_id.as_deref().map(str::parse).transpose()?;
-    if cp.db.get_session(org_id, child).await?.is_some() {
+    if let Some(existing) = cp.db.get_session_unscoped(child).await? {
+        if existing.org_id != org_id {
+            tracing::warn!(
+                org_id,
+                session_id,
+                "a subagent id already belongs to another org"
+            );
+        }
+        // Includes a soft-deleted child: historical replay never resurrects it.
         return Ok(());
     }
     let parent_org = cp.db.dp_session_org(&parent.to_string()).await?;
@@ -66,19 +70,26 @@ pub async fn record(
         return Ok(());
     }
     let parent_row = match parent_org {
-        Some(_) if super::sessions::runs_on_data_plane(cp, org_id, parent).await? => {
-            cp.db.get_session(org_id, parent).await?
-        }
+        Some(_) if super::sessions::runs_on_data_plane(cp, org_id, parent).await? => cp
+            .db
+            .get_session_unscoped(parent)
+            .await?
+            .filter(|row| row.org_id == org_id),
         _ => None,
     };
     let Some(parent_row) = parent_row else {
-        if chrono::Utc::now().timestamp_millis() - at_unix_ms < PARENT_WAIT_MS {
-            anyhow::bail!(
-                "subagent {session_id}: parent {parent} has no record yet; the feed sends it again"
-            );
+        if cp
+            .db
+            .get_session_unscoped(parent)
+            .await?
+            .is_some_and(|row| row.org_id != org_id)
+        {
+            tracing::warn!(org_id, session_id, %parent, "a subagent parent belongs to another org");
+            return Ok(());
         }
-        tracing::warn!(org_id, session_id, %parent, "a subagent whose parent never got a record; skipped");
-        return Ok(());
+        anyhow::bail!(
+            "subagent {session_id}: parent {parent} has no projection yet; durable custody retries"
+        )
     };
     // A child of its parent's own agent names the Engine's session-local ids
     // for that agent and its harness, which nothing here has (the v2

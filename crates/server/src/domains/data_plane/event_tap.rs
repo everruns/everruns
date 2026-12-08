@@ -113,73 +113,123 @@ pub async fn resync(db: &StorageBackend, org_id: i64) {
     }
 }
 
-/// The tapped events a pointer names (`Record::Events`), read from the
-/// session's history on its data plane: each as its stream form, in
-/// sequence order. An unreachable data plane fails the read, so the feed
-/// position is tried again.
-pub async fn read_range(
+/// One byte/row-bounded page of a pointer. The durable worker checkpoints
+/// `next` after delivery; no attempt gathers an entire long-session range.
+pub(super) struct TapPage {
+    pub events: Vec<Value>,
+    pub next: Option<i32>,
+}
+
+#[cfg(test)]
+pub(super) async fn read_page(
     cp: &ControlPlane,
     org_id: i64,
     session_id: &str,
     from: i32,
     to: i32,
     types: &[String],
-) -> anyhow::Result<Vec<Value>> {
+) -> anyhow::Result<TapPage> {
     let Ok(session) = session_id.parse::<SessionId>() else {
-        return Ok(Vec::new());
+        return Ok(TapPage {
+            events: Vec::new(),
+            next: None,
+        });
     };
-    let Some(plane) = super::session_plane::SessionPlane::with(cp, org_id, session).await? else {
-        tracing::warn!(
-            org_id,
-            session_id,
-            "tapped events of a session not on a data plane; dropped"
-        );
-        return Ok(Vec::new());
-    };
-    let types: Vec<&str> = types.iter().map(String::as_str).collect();
-    // Pages are bounded by bytes; the pointer names the whole range.
-    let mut rows = Vec::new();
-    let mut next = from;
-    loop {
-        let page = plane.events_page(next, to, &types, None).await?;
-        let last = page.events.last().map(|r| r.sequence.saturating_add(1));
-        rows.extend(page.events);
-        match last {
-            Some(last) if page.more && last > next && last <= to => next = last,
-            _ => break,
+    match cp.db.session_org_id(session).await? {
+        Some(owner) if owner != org_id => {
+            return Ok(TapPage {
+                events: Vec::new(),
+                next: None,
+            });
         }
+        None => anyhow::bail!("tapped session {session_id} has no control plane projection yet"),
+        _ => {}
     }
-    Ok(rows
+    let plane = super::for_org(cp, org_id).await?;
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("from", &from.to_string())
+        .append_pair("to", &to.to_string())
+        .append_pair("types", &types.join(","))
+        .append_pair("paged", "1")
+        .finish();
+    let value = plane
+        .feed_events(&super::org_public(org_id), session, &query)
+        .await?;
+    let page: everruns_contracts::dataplane::SessionEventPage = if value.is_array() {
+        let events: Vec<everruns_contracts::dataplane::SessionEventRow> =
+            serde_json::from_value(value)?;
+        let more = events.len() >= everruns_contracts::dataplane::SESSION_EVENTS_MAX_ROWS;
+        everruns_contracts::dataplane::SessionEventPage { events, more }
+    } else {
+        serde_json::from_value(value)?
+    };
+    let next = if page.more {
+        let next = page
+            .events
+            .last()
+            .and_then(|row| row.sequence.checked_add(1))
+            .ok_or_else(|| anyhow::anyhow!("tapped event page did not advance"))?;
+        anyhow::ensure!(next > from, "tapped event page did not advance");
+        (next <= to).then_some(next)
+    } else {
+        None
+    };
+    let events = page
+        .events
         .into_iter()
         .map(|row| {
             serde_json::json!({
-                "id": row.id,
-                "type": row.event_type,
-                "ts": row.ts,
-                "session_id": session_id,
-                "context": row.context,
-                "data": row.data,
+                "id": row.id, "type": row.event_type, "ts": row.ts,
+                "session_id": session_id, "context": row.context, "data": row.data,
                 "sequence": row.sequence,
             })
         })
-        .collect())
+        .collect();
+    Ok(TapPage { events, next })
 }
 
-/// Hand the tapped events a pointer names to the listeners, in order.
-pub async fn deliver_range(
+/// A durable record's page, from its original authenticated plane and exact
+/// immutable escrow context. The source is the raw shard, never the CP cursor.
+pub(super) async fn read_record_page(
     cp: &ControlPlane,
-    listeners: &[Arc<dyn EventListener>],
-    org_id: i64,
-    session_id: &str,
+    batch: &everruns_contracts::dataplane::FeedBatch,
+    record: &everruns_contracts::dataplane::FeedRecord,
     from: i32,
-    to: i32,
-    types: &[String],
-) -> anyhow::Result<Vec<Value>> {
-    let events = read_range(cp, org_id, session_id, from, to, types).await?;
-    for event in &events {
-        deliver(cp, listeners, org_id, session_id, event).await?;
+) -> anyhow::Result<TapPage> {
+    let pointer = super::feed_custody::pointer(batch, record, from)?;
+    match cp.db.session_org_id(pointer.session).await? {
+        Some(owner) => anyhow::ensure!(
+            owner == pointer.org,
+            "tapped session belongs to another organization"
+        ),
+        None => anyhow::bail!("tapped session has no control plane projection yet"),
     }
-    Ok(events)
+    let plane = super::feed_custody::original_plane(cp, &batch.data_plane).await?;
+    let page = super::feed_custody::page(
+        plane
+            .feed_events(
+                &super::org_public(pointer.org),
+                pointer.session,
+                &pointer.query,
+            )
+            .await?,
+    )?;
+    super::feed_custody::validates_rows(&pointer, &page.events)?;
+    let next = if page.more {
+        let next = page
+            .events
+            .last()
+            .and_then(|row| row.sequence.checked_add(1))
+            .ok_or_else(|| anyhow::anyhow!("event custody page did not advance"))?;
+        (next <= pointer.to).then_some(next)
+    } else {
+        None
+    };
+    let events=page.events.into_iter().map(|row|serde_json::json!({
+        "id":row.id,"type":row.event_type,"ts":row.ts,"session_id":pointer.session.to_string(),
+        "context":row.context,"data":row.data,"sequence":row.sequence,
+    })).collect();
+    Ok(TapPage { events, next })
 }
 
 /// Hand one tapped event of `org_id` to the listeners that take its type.

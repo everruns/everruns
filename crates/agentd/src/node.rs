@@ -377,6 +377,8 @@ impl Node {
         tokio::spawn(self.clone().tenants_loop());
         tokio::spawn(self.clone().restore_points_loop());
         tokio::spawn(self.clone().protocol_loop());
+        tokio::spawn(self.clone().schedule_quota_recovery_loop());
+        tokio::spawn(self.clone().mutable_recovery_loop());
     }
 
     /// On the directory shard's leader: move work from the busiest shard to
@@ -629,15 +631,39 @@ impl Node {
             let Ok(directory) = gateway.directory_shard() else {
                 continue;
             };
-            let command = Command::RegisterShard {
-                shard: self.cfg.shard,
-                members: members.clone().into_iter().collect(),
+            let local_protocol = self.shared.state.read().active_protocol_version();
+            let directory_protocol = gateway
+                .call::<crate::inspect::ShardReport>(directory, "/shard/inspect", None)
+                .await
+                .map(|report| report.active_protocol_version)
+                .unwrap_or(1);
+            let command = if local_protocol >= 4 && directory_protocol >= 4 {
+                Command::RegisterQuotaShard {
+                    shard: self.cfg.shard,
+                    members: members.clone().into_iter().collect(),
+                    active_protocol: local_protocol,
+                    empty_metered_schedules: !self
+                        .shared
+                        .state
+                        .read()
+                        .schedule_inventory
+                        .has_metered(),
+                }
+            } else {
+                Command::RegisterShard {
+                    shard: self.cfg.shard,
+                    members: members.clone().into_iter().collect(),
+                }
             };
             match gateway.propose(directory, &command).await {
-                Ok(_) => {
+                Ok(Response::Ok | Response::Duplicate) => {
                     tracing::info!(shard = self.cfg.shard, ?members, "shard registered");
                     registered = Some(members);
                 }
+                Ok(other) => tracing::debug!(
+                    ?other,
+                    "shard registration refused; finalize protocol4 for an empty new shard when quota is active"
+                ),
                 Err((_, error)) => tracing::debug!(%error, "shard registration failed"),
             }
         }
@@ -796,6 +822,12 @@ impl Node {
             "command needs protocol {} but shard is at {active}",
             command.minimum_write_protocol()
         );
+        if active >= 4
+            && (crate::mutable_projection::requests_mutable(&command)
+                || crate::node_mutable_projection::enabling(&command))
+        {
+            Box::pin(self.maybe_enable_mutable(&command)).await?;
+        }
         let started = Instant::now();
         // THREAT[TM-DURABLE-017]: replay accepts legacy WAL entries, but a
         // new leader must not commit an unfenced detach from an old caller.

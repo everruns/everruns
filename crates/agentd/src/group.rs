@@ -53,6 +53,10 @@ pub struct Group {
     /// The caller that pushes to this install (on the install's group only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub controller: Option<String>,
+    /// Revision of the latest protocol-4 ownership transfer/reset. Legacy
+    /// Claim leaves this unchanged, preserving old/new replica equivalence.
+    #[serde(default)]
+    pub controller_revision: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -76,6 +80,13 @@ pub enum GroupOp {
     Ask { request: AllowanceRequest },
     /// Record the install's controller; refused for another one.
     Claim { controller: String },
+    /// Compare-and-swap the install owner. Reset is an internal fleet operation;
+    /// public handoffs always name their authenticated caller as `expected`.
+    Transfer {
+        expected: String,
+        expected_revision: u64,
+        controller: Option<String>,
+    },
 }
 
 /// What a group reports (`GET /v1/groups/{value}`).
@@ -183,6 +194,41 @@ pub fn apply(
         GroupOp::Ask { request } => Response::Value {
             value: serde_json::to_value(group.ask(&request, now_ms)).unwrap_or_default(),
         },
+        GroupOp::Transfer {
+            expected,
+            expected_revision,
+            controller,
+        } => {
+            // THREAT[TM-AUTH-046]: stale requests cannot replace a newer owner.
+            if !valid_controller(&expected)
+                || controller
+                    .as_deref()
+                    .is_some_and(|id| !valid_controller(id))
+            {
+                return Response::Rejected {
+                    reason: "invalid controller identity".into(),
+                };
+            }
+            let Some(next_revision) = expected_revision.checked_add(1) else {
+                return Response::Rejected {
+                    reason: "controller revision exhausted".into(),
+                };
+            };
+            if group.controller_revision == next_revision && group.controller == controller {
+                return Response::Duplicate;
+            }
+            if group.controller_revision != expected_revision
+                || group.controller.as_deref() != Some(expected.as_str())
+            {
+                return Response::Rejected {
+                    reason: "the controller changed; read its current identity before retrying"
+                        .into(),
+                };
+            }
+            group.controller = controller;
+            group.controller_revision = next_revision;
+            Response::Ok
+        }
         GroupOp::Claim { controller } => match &group.controller {
             Some(current) if *current == controller => Response::Duplicate,
             Some(current) => Response::Rejected {
@@ -194,6 +240,12 @@ pub fn apply(
             }
         },
     }
+}
+
+/// Controller identities come from API-key ids, JWT subjects, or certificate
+/// subjects. Keep their existing syntax, but bound the persisted identity.
+pub fn valid_controller(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 1024 && !id.chars().any(char::is_control)
 }
 
 #[cfg(test)]
@@ -264,6 +316,213 @@ mod tests {
         let again = group.ask(&ask("a", 600_000, vec![]), 5);
         assert_eq!(first, again);
         assert_eq!(group.view().reserved_micros, 600_000);
+    }
+
+    #[test]
+    fn handoff_reset_and_stale_retries_preserve_the_group_ledger() {
+        use crate::state::Response;
+        let mut orgs = crate::control::Orgs::default();
+        apply(
+            &mut orgs,
+            "install",
+            GroupOp::Claim {
+                controller: "old".into(),
+            },
+            0,
+        );
+        let group = orgs
+            .orgs
+            .get_mut("install")
+            .unwrap()
+            .group
+            .as_mut()
+            .unwrap();
+        group.max_turns = Some(7);
+        group.spend_limit_micros = Some(100);
+        group.ask(&ask("grant", 40, vec![]), 0);
+        let before = group.view();
+        let transfer = |expected: &str, next: Option<&str>, revision: u64| GroupOp::Transfer {
+            expected: expected.into(),
+            expected_revision: revision,
+            controller: next.map(str::to_owned),
+        };
+        assert!(matches!(
+            apply(&mut orgs, "install", transfer("other", Some("new"), 0), 1),
+            Response::Rejected { .. }
+        ));
+        assert!(matches!(
+            apply(&mut orgs, "install", transfer("old", Some("new"), 0), 2),
+            Response::Ok
+        ));
+        assert!(matches!(
+            apply(&mut orgs, "install", transfer("old", Some("new"), 0), 3),
+            Response::Duplicate
+        ));
+        assert!(matches!(
+            apply(&mut orgs, "install", transfer("old", None, 0), 4),
+            Response::Rejected { .. }
+        ));
+        let bytes = serde_json::to_vec(&orgs).unwrap();
+        let mut restored: crate::control::Orgs = serde_json::from_slice(&bytes).unwrap();
+        assert!(matches!(
+            apply(&mut restored, "install", transfer("new", None, 1), 5),
+            Response::Ok
+        ));
+        assert!(matches!(
+            apply(&mut restored, "install", transfer("new", None, 1), 6),
+            Response::Duplicate
+        ));
+        assert!(matches!(
+            apply(
+                &mut restored,
+                "install",
+                GroupOp::Claim {
+                    controller: "recovered".into()
+                },
+                7
+            ),
+            Response::Ok
+        ));
+        assert!(matches!(
+            apply(&mut restored, "install", transfer("new", None, 1), 8),
+            Response::Rejected { .. }
+        ));
+        let group = restored.orgs["install"].group.as_ref().unwrap();
+        assert_eq!(group.controller.as_deref(), Some("recovered"));
+        assert_eq!(group.view(), before);
+        assert_eq!(group.grants["grant"].amount_micros, 40);
+        assert_eq!(group.answered.len(), 1);
+    }
+
+    #[test]
+    fn an_old_reset_cannot_clear_a_new_claim_with_the_same_identity() {
+        use crate::state::Response;
+        let mut orgs = crate::control::Orgs::default();
+        let claim = || GroupOp::Claim {
+            controller: "same".into(),
+        };
+        let reset = || GroupOp::Transfer {
+            expected: "same".into(),
+            expected_revision: 0,
+            controller: None,
+        };
+        apply(&mut orgs, "install", claim(), 0);
+        assert!(matches!(
+            apply(&mut orgs, "install", reset(), 1),
+            Response::Ok
+        ));
+        apply(&mut orgs, "install", claim(), 2);
+        assert!(matches!(
+            apply(&mut orgs, "install", reset(), 3),
+            Response::Rejected { .. }
+        ));
+        let group = orgs.orgs["install"].group.as_ref().unwrap();
+        assert_eq!(group.controller.as_deref(), Some("same"));
+        assert_eq!(group.controller_revision, 1);
+    }
+
+    #[test]
+    fn a_handoff_cycle_and_limits_push_do_not_reset_the_revision() {
+        use crate::state::Response;
+        let mut orgs = crate::control::Orgs::default();
+        apply(
+            &mut orgs,
+            "install",
+            GroupOp::Claim {
+                controller: "old".into(),
+            },
+            0,
+        );
+        let transfer = |from: &str, to: &str, expected_revision| GroupOp::Transfer {
+            expected: from.into(),
+            expected_revision,
+            controller: Some(to.into()),
+        };
+        apply(&mut orgs, "install", transfer("old", "new", 0), 1);
+        apply(
+            &mut orgs,
+            "install",
+            GroupOp::Set {
+                max_turns: Some(3),
+                spend_limit_micros: Some(100),
+            },
+            2,
+        );
+        orgs.apply(
+            "install",
+            &crate::dp::ConfigUpdate {
+                epoch: 1,
+                version: 1,
+                base_version: 0,
+                changes: vec![],
+            },
+        );
+        assert_eq!(
+            orgs.orgs["install"]
+                .group
+                .as_ref()
+                .unwrap()
+                .controller_revision,
+            1
+        );
+        apply(&mut orgs, "install", transfer("new", "old", 1), 3);
+        assert!(matches!(
+            apply(&mut orgs, "install", transfer("old", "new", 0), 4),
+            Response::Rejected { .. }
+        ));
+        let group = orgs.orgs["install"].group.as_ref().unwrap();
+        assert_eq!(group.controller.as_deref(), Some("old"));
+        assert_eq!(group.controller_revision, 2);
+        assert_eq!(group.max_turns, Some(3));
+    }
+
+    #[test]
+    fn controller_identities_are_bounded_without_constraining_auth_provider_syntax() {
+        for id in [
+            "app",
+            "jwt:user@example.com",
+            "cert:CN=Controller, O=Example",
+        ] {
+            assert!(valid_controller(id));
+        }
+        for id in ["", "bad\nsubject", "bad\0subject", &"x".repeat(1025)] {
+            assert!(!valid_controller(id));
+        }
+    }
+
+    #[test]
+    fn controller_transfer_is_gated_before_it_can_enter_an_old_voter_log() {
+        use crate::state::Command;
+        let transfer = Command::Group {
+            org: "install".into(),
+            change: GroupOp::Transfer {
+                expected: "old".into(),
+                expected_revision: 0,
+                controller: Some("new".into()),
+            },
+            now_ms: 0,
+        };
+        let encoded = serde_json::to_value(&transfer).unwrap();
+        let decoded: Command = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded.minimum_write_protocol(), 4);
+        assert_eq!(
+            Command::Chain {
+                commands: vec![decoded]
+            }
+            .minimum_write_protocol(),
+            4
+        );
+        assert_eq!(
+            Command::Group {
+                org: "install".into(),
+                change: GroupOp::Claim {
+                    controller: "old".into()
+                },
+                now_ms: 0
+            }
+            .minimum_write_protocol(),
+            1
+        );
     }
 
     #[test]

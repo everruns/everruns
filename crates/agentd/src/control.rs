@@ -43,6 +43,12 @@ pub struct Orgs {
 pub struct OrgConfig {
     pub epoch: u64,
     pub applied_version: u64,
+    /// Fork source CAS for every credential/key/config mutation after protocol4.
+    /// Independent of CP versions: refreshes and scoped cleanup also advance it.
+    #[serde(default, skip_serializing_if = "credential_revision_is_zero")]
+    pub credential_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_quota: Option<crate::schedule_quota::Ledger>,
     /// The current revision of each agent.
     pub agents: BTreeMap<String, AgentDefinition>,
     /// The newest revision of each tenant secret, sealed.
@@ -77,6 +83,10 @@ pub struct OrgConfig {
     /// What agentd keeps for the org as a group (`group.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<crate::group::Group>,
+}
+
+fn credential_revision_is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 /// An org's data key as `OrgEnable` delivered it.
@@ -502,6 +512,8 @@ pub struct Feed {
     /// `(index, ordinal)` of the last record acknowledged.
     #[serde(default)]
     pub acked: (u64, u32),
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody: Option<crate::event_custody::Seal>,
 }
 
 /// Apply a config update in the directory shard; a new version goes on
@@ -588,6 +600,13 @@ impl Feed {
 
     /// Drop the records the control plane stored, through `through`.
     pub fn ack(&mut self, through: (u64, u32)) {
+        if self
+            .custody
+            .as_ref()
+            .is_some_and(|seal| through >= seal.through)
+        {
+            self.custody = None;
+        }
         while self
             .records
             .front()

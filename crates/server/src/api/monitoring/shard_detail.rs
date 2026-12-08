@@ -8,13 +8,14 @@
 
 use axum::{
     Json,
-    extract::{Path, Query},
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use super::AppState;
 use crate::{
     api::common::{ApiResult, ErrorResponse},
     auth::PlatformUser,
@@ -122,6 +123,7 @@ fn points(series: NodeSeries) -> Vec<ShardNodePoint> {
         (status = 403, description = "Platform access required", body = ErrorResponse)))]
 pub async fn get_fleet_monitoring_shard_detail(
     _platform: PlatformUser,
+    State(state): State<AppState>,
     Path(shard): Path<String>,
     Query(query): Query<ShardDetailQuery>,
 ) -> ApiResult<MonitoringShardDetail> {
@@ -136,12 +138,22 @@ pub async fn get_fleet_monitoring_shard_detail(
     let to = Utc::now();
     let from = to - Duration::minutes(i64::from(minutes));
     let config = DetailConfig::from_env();
-    Ok(Json(answer(config, &shard, from, to).await))
+    let scope = state
+        .db
+        .monitoring_shard_detail_scope(&shard)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error,"load shard detail scope");
+            ErrorResponse::new("could not resolve shard authority")
+                .into_response(StatusCode::INTERNAL_SERVER_ERROR)
+        })?;
+    Ok(Json(answer(config, &shard, scope.as_ref(), from, to).await))
 }
 
 pub(super) async fn answer(
     config: &DetailConfig,
     shard: &str,
+    scope: Option<&(String, Vec<String>)>,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> MonitoringShardDetail {
@@ -160,22 +172,30 @@ pub(super) async fn answer(
             out.reason = Some("No detail store is configured (MONITORING_DETAIL).".into());
         }
         DetailConfig::Invalid(why) => out.reason = Some(why.clone()),
-        DetailConfig::Prometheus { url } => match detail::read_shard(url, shard, from, to).await {
-            Ok(nodes) => {
-                out.available = true;
-                out.nodes = nodes
-                    .into_iter()
-                    .map(|(node, series)| ShardNodeDetail {
-                        node,
-                        points: points(series),
-                    })
-                    .collect();
+        DetailConfig::Prometheus { url } => {
+            let Some((label, planes)) = scope else {
+                out.reason = Some(
+                    "This history has no registered plane authority for scoped detail.".into(),
+                );
+                return out;
+            };
+            match detail::read_shard(url, label, planes, from, to).await {
+                Ok(nodes) => {
+                    out.available = true;
+                    out.nodes = nodes
+                        .into_iter()
+                        .map(|(node, series)| ShardNodeDetail {
+                            node,
+                            points: points(series),
+                        })
+                        .collect();
+                }
+                Err(error) => {
+                    tracing::warn!(%error, shard, "Monitoring detail store did not answer");
+                    out.reason = Some(format!("The detail store did not answer: {error}"));
+                }
             }
-            Err(error) => {
-                tracing::warn!(%error, shard, "Monitoring detail store did not answer");
-                out.reason = Some(format!("The detail store did not answer: {error}"));
-            }
-        },
+        }
     }
     out
 }
@@ -187,7 +207,7 @@ mod tests {
     #[tokio::test]
     async fn without_a_store_the_answer_says_why() {
         let now = Utc::now();
-        let off = answer(&DetailConfig::Off, "shard-01", now, now).await;
+        let off = answer(&DetailConfig::Off, "shard-01", None, now, now).await;
         assert!(!off.available);
         assert!(off.reason.unwrap().contains("MONITORING_DETAIL"));
         let down = answer(
@@ -195,6 +215,7 @@ mod tests {
                 url: "http://127.0.0.1:1".into(),
             },
             "shard-01",
+            Some(&("1".into(), vec!["plane-a".into()])),
             now - Duration::minutes(5),
             now,
         )

@@ -284,7 +284,31 @@ pub fn injected_faults() -> u64 {
     crate::store_throttle::injected_faults()
 }
 
+/// An owned deterministic test fault queue. Cloned Stores keep the same queue;
+/// a different fleet cannot satisfy this handle's consumption assertion.
+#[cfg(any(test, feature = "store-faults"))]
+#[derive(Clone, Debug)]
+pub struct StoreFaults(Arc<crate::store_throttle::Slow>);
+
+#[cfg(any(test, feature = "store-faults"))]
+impl StoreFaults {
+    pub fn remaining(&self) -> usize {
+        self.0.remaining_faults()
+    }
+}
+
 impl Store {
+    /// Attach an instance-scoped test fault queue without process environment.
+    /// Normal binaries do not expose this feature-only fixture hook.
+    #[cfg(any(test, feature = "store-faults"))]
+    pub fn with_test_faults(mut self, spec: &str) -> anyhow::Result<(Self, StoreFaults)> {
+        let wrapper = Arc::new(
+            crate::store_throttle::Slow::new(self.inner, Duration::ZERO).with_faults(spec)?,
+        );
+        self.inner = wrapper.clone();
+        Ok((self, StoreFaults(wrapper)))
+    }
+
     /// Open `url`: `file:///dir`, `memory://`, or `s3://bucket/prefix`.
     pub fn open(url: &str) -> anyhow::Result<Self> {
         let parsed = url::Url::parse(url)?;
@@ -521,38 +545,6 @@ impl Store {
             .await
     }
 
-    /// The archived feed records of `source` from `from_index` on, in order.
-    pub async fn feed_since(
-        &self,
-        source: &str,
-        incarnation: u64,
-        from_index: u64,
-    ) -> anyhow::Result<Vec<crate::dp::FeedRecord>> {
-        let dir = self.key(&format!("feed/{source}/{incarnation}"));
-        let mut metas: Vec<_> = self.inner.list(Some(&dir)).try_collect().await?;
-        metas.sort_by(|a, b| a.location.as_ref().cmp(b.location.as_ref()));
-        let mut out: Vec<crate::dp::FeedRecord> = Vec::new();
-        for meta in metas {
-            // `<first index>-<ordinal>-<last index>-<ordinal>.json`
-            let last = meta
-                .location
-                .filename()
-                .and_then(|f| f.split('-').nth(2))
-                .and_then(|n| n.parse::<u64>().ok());
-            if last.is_some_and(|last| last < from_index) {
-                continue;
-            }
-            let bytes = self.get(meta.location.clone()).await?;
-            let records: Vec<crate::dp::FeedRecord> = serde_json::from_slice(&bytes)?;
-            out.extend(records.into_iter().filter(|r| r.index >= from_index));
-        }
-        // Overlapping archives (a resend after a lost ack) hold the same
-        // records under the same ids.
-        out.sort_by_key(|r| (r.index, r.ordinal));
-        out.dedup_by_key(|r| (r.index, r.ordinal));
-        Ok(out)
-    }
-
     /// `owner`'s blob named `sha256`; for an org, a blob written before
     /// blobs were kept per org is read from where it was written.
     pub async fn get_blob(
@@ -564,17 +556,22 @@ impl Store {
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             anyhow::bail!("not a blob name: {sha256}");
         }
+        let permit = crate::read_cpu::permit().await?;
         let bytes = match self.get_immutable(self.blob_key(owner, sha256)?).await {
             Err(error) if owner.is_some() && is_not_found(&error) => {
                 self.get_immutable(self.blob_key(None, sha256)?).await?
             }
             other => other?,
         };
-        anyhow::ensure!(
-            hex::encode(sha2::Sha256::digest(&bytes)) == sha256,
-            "blob {sha256} failed SHA-256 verification"
-        );
-        Ok(bytes)
+        let sha256 = sha256.to_owned();
+        crate::read_cpu::run(permit, move || {
+            anyhow::ensure!(
+                hex::encode(sha2::Sha256::digest(&bytes)) == sha256,
+                "blob {sha256} failed SHA-256 verification"
+            );
+            Ok(bytes)
+        })
+        .await
     }
 
     /// `get` for content that never changes under its key, through the cache.
@@ -771,6 +768,7 @@ impl Store {
         session: SessionId,
         seg: SegRef,
     ) -> anyhow::Result<Vec<Event>> {
+        let permit = crate::read_cpu::permit().await?;
         let bytes = match seg.pack {
             Some(pack) => {
                 self.get_immutable_range(self.pack_key(pack), seg.events)
@@ -778,35 +776,47 @@ impl Store {
             }
             None => self.get_immutable(self.segment_key(session, seg)).await?,
         };
-        if seg.pack.is_some() {
-            verify_pack_range(seg, seg.events, seg.events_sha256, &bytes, "events")?;
-        }
-        Ok(serde_json::from_slice(&bytes)?)
+        crate::read_cpu::run(permit, move || {
+            if seg.pack.is_some() {
+                verify_pack_range(seg, seg.events, seg.events_sha256, &bytes, "events")?;
+            }
+            Ok(serde_json::from_slice(&bytes)?)
+        })
+        .await
     }
 
-    /// One segment's context events: its pack's context range, the
-    /// messages object beside a legacy segment, or (for a segment stored
-    /// before messages were) the segment itself, filtered.
+    /// Context decoding shares the bounded CPU lane, with no state guard.
     pub(crate) async fn segment_context(
         &self,
         session: SessionId,
         seg: SegRef,
     ) -> anyhow::Result<Vec<Event>> {
+        let permit = crate::read_cpu::permit().await?;
         if let Some(pack) = seg.pack {
             let bytes = self
                 .get_immutable_range(self.pack_key(pack), seg.context)
                 .await?;
-            verify_pack_range(seg, seg.context, seg.context_sha256, &bytes, "context")?;
-            return Ok(serde_json::from_slice(&bytes)?);
+            return crate::read_cpu::run(permit, move || {
+                verify_pack_range(seg, seg.context, seg.context_sha256, &bytes, "context")?;
+                Ok(serde_json::from_slice(&bytes)?)
+            })
+            .await;
         }
         match self.get_immutable(self.messages_key(session, seg)).await {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                crate::read_cpu::run(permit, move || Ok(serde_json::from_slice(&bytes)?)).await
+            }
             Err(error) if is_not_found(&error) => {
+                // Release before calling another operation on the same lane.
+                drop(permit);
                 let events = self.segment_events(session, seg).await?;
-                Ok(events
-                    .into_iter()
-                    .filter(|e| is_context(&e.event_type))
-                    .collect())
+                crate::read_cpu::spawn(move || {
+                    Ok(events
+                        .into_iter()
+                        .filter(|e| is_context(&e.event_type))
+                        .collect())
+                })
+                .await
             }
             Err(error) => Err(error),
         }
@@ -1293,3 +1303,10 @@ mod tests {
         );
     }
 }
+
+#[path = "store_feed.rs"]
+pub(crate) mod feed_replay;
+
+#[cfg(test)]
+#[path = "store_fault_upload_tests.rs"]
+mod fault_uploads;

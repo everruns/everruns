@@ -130,11 +130,11 @@ async fn a_v2_tasks_transitions_reach_its_webhooks_once() {
             transition(2, "awaiting_input", vec![push.clone()]),
         ],
     };
-    feed::ingest(&cp, &budgets, &[], batch.clone())
+    ingest_and_process(&cp, &budgets, &[], batch.clone())
         .await
         .unwrap();
     // A repeated batch delivers nothing again.
-    feed::ingest(&cp, &budgets, &[], batch).await.unwrap();
+    ingest_and_process(&cp, &budgets, &[], batch).await.unwrap();
     let requests = sent(&egress, 3).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let requests_after = egress.0.lock().clone();

@@ -126,6 +126,34 @@ pub enum Command {
     },
     /// The control plane stored the feed through `(index, ordinal)`.
     FeedAcked { through: (u64, u32) },
+    /// Bind this exact feed prefix to durable, GC-pinned immutable history.
+    FeedCustodyReady {
+        incarnation: u64,
+        expected_acked: (u64, u32),
+        start: (u64, u32),
+        through: (u64, u32),
+        manifest_sha256: String,
+    },
+    CompleteMutableRecovery {
+        step: crate::dp::MutableRecoveryStep,
+        now_ms: i64,
+    },
+    EnableMutableProjection {
+        session: SessionId,
+        expected_generation: u64,
+        expected_branch: u64,
+        expected_revision: u64,
+        now_ms: i64,
+    },
+    /// Fence a restore before waiting for pre-restore feed delivery.
+    RevertPrepare {
+        session: SessionId,
+        incarnation: u64,
+        generation: u64,
+        current_branch: u64,
+        expected_pending: Option<u64>,
+        branch: u64,
+    },
     /// The event types each org taps, as the directory holds them (`tap.rs`).
     Taps {
         taps: std::collections::BTreeMap<String, Vec<String>>,
@@ -205,6 +233,17 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         blobs: bool,
     },
+    /// Atomic ordered epoch events, enabled only after the protocol-4 ratchet.
+    AppendBatch {
+        session: SessionId,
+        fence: u64,
+        ordinal: u64,
+        batch_id: EventId,
+        entries: Vec<crate::authority::batches::BatchEntry>,
+        now_ms: i64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        blobs: bool,
+    },
     /// A Framework write under epoch `fence`.
     Write {
         session: SessionId,
@@ -255,12 +294,72 @@ pub enum Command {
         generation: u64,
         previous: u64,
     },
+    /// Reserve a deleted id permanently in its directory slot, before copies
+    /// are removed. A repeated deletion resumes its idempotent cleanup.
+    DeleteDirectory { session: SessionId },
+    /// Fence and remove an authority copy; its tombstone rejects delayed
+    /// creates, epochs, imports and restores of this session id.
+    DeleteSession { session: SessionId, now_ms: i64 },
+    /// Atomic standalone record and trusted live-configuration update.
+    PatchSession {
+        session: SessionId,
+        patch: crate::session_record::SessionPatch,
+        now_ms: i64,
+        seed: EventId,
+    },
+    /// Freeze and fence an authority while its retained history is copied.
+    DeletePrepare { session: SessionId },
+    /// One immutable, verified page of feed-owned deleted history.
+    DeleteHistoryPart {
+        session: SessionId,
+        seg: crate::store::SegRef,
+        now_ms: i64,
+        standalone: bool,
+    },
+    /// Remove one bounded page of credentials scoped to a deleted session.
+    DeleteScopedRecords {
+        org: String,
+        session: SessionId,
+        names: Vec<crate::scoped_records::ScopedName>,
+    },
+    /// Carry deleted ids with a directory slot handoff.
+    AdoptDeleted { slot: u16, sessions: Vec<SessionId> },
     /// Directory: read `session`'s entry through the log, so the answer
     /// ([`Response::Placement`]) is current, not a replica's lagging view.
     Locate { session: SessionId },
     /// Record `shard`'s current members in the registry (directory shard).
     /// A list, not a map: integer map keys do not survive serde's
     /// internally tagged enums.
+    ScheduleQuota {
+        org: String,
+        operation: crate::schedule_quota::DirectoryOp,
+        now_ms: i64,
+    },
+    ScheduleAdmission {
+        session: SessionId,
+        permit: crate::schedule_quota::Permit,
+        action: crate::platform::Op,
+        now_ms: i64,
+        seed: EventId,
+    },
+    ScheduleFence {
+        session: SessionId,
+        expected: crate::schedule_quota::Context,
+    },
+    ScheduleRestore {
+        session: SessionId,
+        image: Box<SessionState>,
+        branch: u64,
+        expected_revision: u64,
+        permits: Vec<crate::schedule_quota::Permit>,
+        now_ms: i64,
+    },
+    RegisterQuotaShard {
+        shard: ShardId,
+        members: Vec<(NodeId, String)>,
+        active_protocol: u32,
+        empty_metered_schedules: bool,
+    },
     RegisterShard {
         shard: ShardId,
         members: Vec<(NodeId, String)>,
@@ -323,6 +422,24 @@ pub enum Command {
         session: SessionId,
         image: Box<SessionState>,
     },
+    /// Initial fork installation; requires an absent or identical child.
+    ImportFork {
+        session: SessionId,
+        image: Box<SessionState>,
+    },
+    /// Open a complete standalone fork after its copied credential bindings
+    /// are durable. A retained fingerprint makes a lost reply safe to retry.
+    FinishFork {
+        session: SessionId,
+        request_hash: String,
+    },
+    /// Directory-side, retry-safe setup of a new fork's session namespace.
+    CopyForkCredentials {
+        org: String,
+        session: SessionId,
+        request_hash: String,
+        changes: Vec<serde_json::Value>,
+    },
     /// The directory committed this shard's prepared copy at `generation`:
     /// it may run now.
     Activate { session: SessionId, generation: u64 },
@@ -379,35 +496,10 @@ pub enum Command {
     },
 }
 
-impl Command {
-    /// Proposal time, or the newest time in a batch or chain.
-    pub fn time(&self) -> Option<i64> {
-        match self {
-            Command::Batch { commands } | Command::Chain { commands } => {
-                commands.iter().filter_map(Command::time).max()
-            }
-            Command::Host { now_ms, .. }
-            | Command::Config { now_ms, .. }
-            | Command::Admin { now_ms, .. }
-            | Command::Group { now_ms, .. }
-            | Command::Secret { now_ms, .. }
-            | Command::Reserve { now_ms, .. }
-            | Command::Claim { now_ms, .. }
-            | Command::Renew { now_ms, .. }
-            | Command::Progress { now_ms, .. }
-            | Command::Release { now_ms, .. }
-            | Command::Append { now_ms, .. }
-            | Command::Write { now_ms, .. }
-            | Command::Files { now_ms, .. }
-            | Command::SqlDb { now_ms, .. }
-            | Command::Platform { now_ms, .. }
-            | Command::Revoke { now_ms, .. }
-            | Command::Revert { now_ms, .. }
-            | Command::Part { at_ms: now_ms, .. } => Some(*now_ms),
-            _ => None,
-        }
-    }
-}
+#[path = "state_event_commands.rs"]
+mod event_commands;
+#[path = "state_schedule_quota.rs"]
+mod schedule_commands;
 
 #[path = "state_protocol.rs"]
 mod protocol_gate;
@@ -465,90 +557,28 @@ pub struct Placed {
 pub struct Left {
     pub shard: ShardId,
     pub generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_branch: Option<u64>,
+    #[serde(default, skip_serializing_if = "crate::mutable_projection::is_zero")]
+    pub mutation_revision: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mutable_projection: bool,
 }
 
-/// One session: its canonical log, inbox and current turn.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct SessionState {
-    /// The agent's name, from its definition (for metrics and listings).
-    pub agent: String,
-    /// The agent this session runs: an Everruns agent package manifest,
-    /// exactly as the client sent it. Every turn rebuilds the agent from it,
-    /// so the runtime knows no agents of its own.
-    ///
-    /// Sessions of the same agent share one copy in memory (see
-    /// [`definitions`]), and a snapshot stores each definition once.
-    #[serde(default, with = "definitions")]
-    pub definition: std::sync::Arc<serde_json::Value>,
-    /// In a snapshot: the key of `definition` in [`ShardState::definitions`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub definition_ref: Option<String>,
-    /// The definition the session runs from its next turn
-    /// ([`Command::Redefine`]), until a claim takes it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_definition: Option<serde_json::Value>,
-    pub created_ms: i64,
-    /// Events `1..=offloaded` are only in the object store; `events` holds
-    /// the rest, in order. A replica unloads an idle session by flushing its
-    /// events to segments and raising this; it never changes the history.
-    #[serde(default)]
-    pub offloaded: i32,
-    /// The session's segments in the object store, contiguous from
-    /// sequence 1. Replicated: only the leader writes segments, and records
-    /// each with a `Stored` command, so the shard keeps one copy.
-    #[serde(default)]
-    pub segments: Vec<crate::store::SegRef>,
-    pub events: Vec<Event>,
-    /// What Engine's hosting contract asks the shard to own for the session:
-    /// binding, admission, epoch, receipts, values (see `authority`).
-    #[serde(default)]
-    pub authority: crate::authority::Authority,
-    pub placement: Placement,
-    /// The tenant this session's spend is billed to (`None`: unmetered).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tenant: Option<String>,
-    /// Placement generation of this copy. It only grows: every move takes
-    /// the next one, an abandoned move the one after.
-    #[serde(default)]
-    pub generation: u64,
-    /// The shard this session is being moved to, while frozen for a move.
-    #[serde(default)]
-    pub moving_to: Option<ShardId>,
-    /// Sequence of the latest `turn.started` event (0: none yet). A turn
-    /// resumes from the log after it, so an executor reads every event from
-    /// here on and only the messages before (see `Shared::context`).
-    #[serde(default)]
-    pub turn_start: i32,
-    /// The latest compaction checkpoint per provider, model and format.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub checkpoints: Vec<Checkpoint>,
-    /// The session's workspace (see `files`).
-    #[serde(default, skip_serializing_if = "crate::files::Files::is_empty")]
-    pub files: crate::files::Files,
-    /// The session's schedules (`platform.rs`).
-    #[serde(default, skip_serializing_if = "crate::platform::Platform::is_empty")]
-    pub platform: crate::platform::Platform,
-    /// The session's SQL databases (see `sqldb`).
-    #[serde(default, skip_serializing_if = "crate::sqldb::Databases::is_empty")]
-    pub sqldb: crate::sqldb::Databases,
-    /// Closed to messages while a moved v1 session is imported into it
-    /// ([`Command::Importing`]).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub importing: bool,
-    /// The session's history branch: 0 until a restore takes it back to an
-    /// earlier point, then a newer number no earlier branch of it used
-    /// (`new_branch`). The segments it writes carry it (`store::SegRef`).
-    #[serde(default, skip_serializing_if = "branch::is_zero")]
-    pub branch: u64,
-    /// The labels it was created with ([`Command::Assign`]); copied onto
-    /// every feed record about it, so agentd's stream filters on them.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub labels: BTreeMap<String, String>,
-    /// Some event holds a payload by reference (`payload.rs`): readers
-    /// that hand events out resolve them. Never unset.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub blobs: bool,
-}
+#[path = "state_movement.rs"]
+mod movement;
+
+#[path = "state_session_model.rs"]
+mod session_model;
+pub use session_model::{MutableCatalogSize, SessionState};
+
+#[path = "state_credentials.rs"]
+mod credentials;
+#[path = "state_custody.rs"]
+mod custody;
+
+#[path = "state_lifecycle.rs"]
+mod lifecycle;
 
 #[path = "state_branch.rs"]
 mod branch;
@@ -574,6 +604,13 @@ pub struct ShardState {
     #[serde(default)]
     pub clock_ms: i64,
     pub sessions: HashMap<SessionId, SessionState>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::schedule_inventory::Inventory::is_empty"
+    )]
+    pub schedule_inventory: crate::schedule_inventory::Inventory,
+    #[serde(default, skip_serializing_if = "crate::schedule_quota::zero")]
+    pub registry_revision: u64,
     /// Sessions this shard handed to another shard, or dropped a stale copy
     /// of. A copy that comes back removes its entry: that copy's
     /// generation is above it.
@@ -615,6 +652,19 @@ pub struct ShardState {
     /// Commands arriving in pieces, by id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parts: std::collections::BTreeMap<uuid::Uuid, Assembly>,
+    /// Deleted session ids. Never pruned: reusing an id could authorize delayed
+    /// writes or resurrect a moved/restored copy. Slot handoffs carry them.
+    #[serde(default, skip_serializing_if = "std::collections::HashSet::is_empty")]
+    pub deleted: std::collections::HashSet<SessionId>,
+    #[serde(default, skip_serializing_if = "std::collections::HashSet::is_empty")]
+    pub directory_deleted: std::collections::HashSet<SessionId>,
+    /// Private immutable history retained for already archived feed pointers.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub deleted_history:
+        std::collections::HashMap<SessionId, crate::deleted_history::DeletedHistory>,
+    /// Removed payloads reclaimed outside the state lock and Raft runtime.
+    #[serde(skip)]
+    pub(crate) deleted_discard: Vec<SessionState>,
     /// Sessions a create will make closed to messages ([`Command::Importing`]):
     /// the import's mark, taken before the session exists.
     #[serde(default, skip_serializing_if = "std::collections::HashSet::is_empty")]
@@ -658,6 +708,7 @@ impl ShardState {
             // Bindings and suspensions from before the SHA-256 keys.
             s.recover_legacy_build_key();
         }
+        self.schedule_inventory.rebuild(&self.sessions);
     }
 }
 
@@ -706,13 +757,74 @@ impl Change {
 impl ShardState {
     /// [`ShardState::apply`] without the event tap (`tap.rs`): nested
     /// commands come through here so the tap sees each change once.
-    fn apply_command(&mut self, command: Command, changes: &mut Vec<Change>) -> Response {
+    fn apply_inner(&mut self, command: Command, changes: &mut Vec<Change>) -> Response {
         if let Some(at) = command.time()
             && at > self.clock_ms
         {
             self.clock_ms = at;
         }
+        if let Some(response) = self.guard_custody(&command, changes) {
+            return response;
+        }
+        if let Some(response) = self.guard_schedule_quota(&command) {
+            return response;
+        }
+        if let Some(response) = self.guard_command(&command) {
+            return response;
+        }
         match command {
+            Command::CompleteMutableRecovery { step, now_ms } => {
+                self.apply_mutable_recovery(step, now_ms, changes)
+            }
+            Command::EnableMutableProjection {
+                session,
+                expected_generation,
+                expected_branch,
+                expected_revision,
+                now_ms,
+            } => self.apply_mutable_enable(
+                session,
+                expected_generation,
+                expected_branch,
+                expected_revision,
+                now_ms,
+                changes,
+            ),
+            Command::ScheduleQuota {
+                org,
+                operation,
+                now_ms,
+            } => self.apply_schedule_directory(org, operation, now_ms),
+            command @ (Command::ScheduleAdmission { .. }
+            | Command::ScheduleFence { .. }
+            | Command::ScheduleRestore { .. }) => self.apply_schedule_session(command, changes),
+            Command::RegisterQuotaShard {
+                shard,
+                members,
+                active_protocol,
+                empty_metered_schedules,
+            } => {
+                self.apply_quota_registry(shard, members, active_protocol, empty_metered_schedules)
+            }
+            command @ (Command::FeedCustodyReady { .. } | Command::RevertPrepare { .. }) => {
+                self.apply_custody(command, changes)
+            }
+            Command::DeleteScopedRecords {
+                org,
+                session,
+                names,
+            } => self.delete_scoped_records(&org, session, names),
+            Command::PatchSession {
+                session,
+                patch,
+                now_ms,
+                seed,
+            } => self.apply_patch(session, patch, now_ms, seed, changes),
+            command @ (Command::DeleteDirectory { .. }
+            | Command::DeleteSession { .. }
+            | Command::DeletePrepare { .. }
+            | Command::DeleteHistoryPart { .. }
+            | Command::AdoptDeleted { .. }) => self.apply_delete(command, changes),
             Command::BumpProtocol { version, members } => {
                 self.apply_protocol_bump(version, members)
             }
@@ -730,6 +842,9 @@ impl ShardState {
                 // The slot is back here (or here for the first time).
                 self.sealed.remove(&slot);
                 for (session, placed) in entries {
+                    if self.directory_deleted.contains(&session) {
+                        continue;
+                    }
                     let entry = self.directory.entry(session).or_insert(placed);
                     if placed.generation > entry.generation {
                         *entry = placed;
@@ -928,9 +1043,35 @@ impl ShardState {
                 }
                 let same = definition == *state.definition;
                 state.next_definition = (!same).then_some(definition);
+                changes.push(Change::Session(session));
                 Response::Value {
                     value: serde_json::json!({ "next_turn": !same }),
                 }
+            }
+            Command::CopyForkCredentials {
+                org,
+                session,
+                request_hash,
+                changes,
+            } => {
+                let Some(config) = self.orgs.orgs.get_mut(&org) else {
+                    return Response::NotFound;
+                };
+                crate::session_fork::copy_credentials(config, session, &request_hash, changes)
+            }
+            Command::FinishFork {
+                session,
+                request_hash,
+            } => {
+                let Some(state) = self.session_mut(session) else {
+                    return self.missing(session);
+                };
+                let response = crate::session_fork::ready(state, &request_hash);
+                if matches!(response, Response::Ok) {
+                    self.importing.remove(&session);
+                    changes.push(Change::Session(session));
+                }
+                response
             }
             Command::Importing { session, on } => {
                 if on {
@@ -1064,44 +1205,9 @@ impl ShardState {
             } => self.apply_release(
                 session, &holder, fence, consumed, hand_off, receipts, now_ms, release_id, changes,
             ),
-            Command::Append {
-                session,
-                fence,
-                event_id,
-                request,
-                expected,
-                now_ms,
-                blobs,
-            } => {
-                let Some(state) = self.session_mut(session) else {
-                    return self.missing(session);
-                };
-                state.blobs |= blobs;
-                let applied = state.append(fence, event_id, request, expected, now_ms);
-                self.applied(session, applied, changes)
-            }
-            Command::Write {
-                session,
-                fence,
-                change,
-                now_ms,
-            } => {
-                let index = self.last_applied.map_or(0, |l| l.index);
-                let Some(state) = self.sessions.get_mut(&session) else {
-                    return self.missing(session);
-                };
-                if let Some(value) = state.replay_take(&change) {
-                    return Response::Value { value };
-                }
-                let before = state.turns_completed();
-                let applied = state.write(fence, change, now_ms);
-                if state.turns_completed() > before {
-                    self.feed.turn_finished(index, &session.to_string(), state);
-                    self.turns_finished.extend(state.last_turn_ms());
-                }
-                changes.push(Change::Session(session));
-                self.applied(session, applied, changes)
-            }
+            command @ (Command::Append { .. }
+            | Command::AppendBatch { .. }
+            | Command::Write { .. }) => self.apply_event_command(command, changes),
             Command::Files {
                 session,
                 fence,
@@ -1142,6 +1248,9 @@ impl ShardState {
                 generation,
                 previous,
             } => {
+                if self.directory_deleted.contains(&session) {
+                    return Response::NotFound;
+                }
                 if let Some(to) = self.sealed.get(&slot_of(session)) {
                     return Response::Moved { shard: *to };
                 }
@@ -1176,6 +1285,11 @@ impl ShardState {
                 if self.shards.get(&shard) == Some(&members) {
                     return Response::Duplicate;
                 }
+                if !self.advance_registry_revision() {
+                    return Response::Rejected {
+                        reason: "registry revision exhausted".into(),
+                    };
+                }
                 self.shards.insert(shard, members);
                 Response::Ok
             }
@@ -1207,6 +1321,11 @@ impl ShardState {
                 // only the shard does; whoever retires it checks that it is
                 // empty first (the gateway does). A placement still naming
                 // it is dropped here so lookups fail fast, not into a void.
+                if !self.advance_registry_revision() {
+                    return Response::Rejected {
+                        reason: "registry revision exhausted".into(),
+                    };
+                }
                 self.directory.retain(|_, p| p.shard != shard);
                 self.draining.remove(&shard);
                 self.shards.remove(&shard);
@@ -1255,33 +1374,8 @@ impl ShardState {
                 session,
                 image,
                 branch,
-                now_ms: _,
-            } => {
-                let index = self.last_applied.map_or(0, |l| l.index);
-                let Some(state) = self.sessions.get_mut(&session) else {
-                    return self.missing(session);
-                };
-                if state.branch == branch {
-                    return Response::Duplicate;
-                }
-                if state.placement != Placement::Live {
-                    return Response::Rejected {
-                        reason: "the session is moving; restore it once it settles".into(),
-                    };
-                }
-                let mut image = *image;
-                image.authority.fence = state.authority.fence.max(image.authority.fence) + 1;
-                image.authority.holder = None;
-                image.placement = state.placement;
-                image.generation = state.generation;
-                image.moving_to = None;
-                image.tenant = state.tenant.clone();
-                image.branch = branch;
-                *state = image;
-                self.feed.turn_finished(index, &session.to_string(), state);
-                changes.push(Change::Session(session));
-                Response::Ok
-            }
+                now_ms,
+            } => self.apply_revert(session, image, branch, now_ms, changes),
             Command::Thaw {
                 session,
                 generation,
@@ -1311,114 +1405,19 @@ impl ShardState {
                 changes.push(Change::Session(session));
                 Response::Ok
             }
-            Command::Import { session, image } => {
-                let generation = image.generation;
-                let held = self.sessions.get(&session).map(|s| s.generation);
-                if held == Some(generation) {
-                    return Response::Duplicate;
-                }
-                let left = self.forwarded.get(&session).map_or(0, |l| l.generation);
-                if generation <= held.unwrap_or(0).max(left) {
-                    return Response::Rejected {
-                        reason: format!("import at stale generation {generation}"),
-                    };
-                }
-                self.forwarded.remove(&session);
-                let mut image = *image;
-                image.placement = Placement::Prepared;
-                image.moving_to = None;
-                self.sessions.insert(session, image);
-                changes.push(Change::Session(session));
-                Response::Ok
-            }
-            Command::Activate {
+            Command::ImportFork { session, image } => match crate::session_fork::import_guard(
                 session,
-                generation,
-            } => {
-                let Some(state) = self.session_mut(session) else {
-                    return self.missing(session);
-                };
-                match (state.placement, state.generation == generation) {
-                    (Placement::Prepared, true) => {
-                        state.placement = Placement::Live;
-                        changes.push(Change::Session(session));
-                        Response::Ok
-                    }
-                    // Already activated, and possibly leaving again since.
-                    (_, true) => Response::Duplicate,
-                    _ => Response::Rejected {
-                        reason: format!("no prepared copy at generation {generation}"),
-                    },
-                }
-            }
-            Command::Forward {
-                session,
-                shard,
-                generation,
-            } => {
-                match self.sessions.get(&session) {
-                    Some(s)
-                        if s.placement == Placement::Frozen && s.generation + 1 == generation => {}
-                    Some(_) => {
-                        return Response::Rejected {
-                            reason: format!("no leaving copy for generation {generation}"),
-                        };
-                    }
-                    None => {
-                        return match self.forwarded.get(&session) {
-                            Some(left) if left.generation + 1 >= generation => Response::Duplicate,
-                            _ => Response::NotFound,
-                        };
-                    }
-                }
-                // The move waited for the epoch to hand off or expire; a
-                // reservation still open is a call that died mid-way.
-                if let Some(left) = self.sessions.remove(&session) {
-                    self.allowances
-                        .close_dangling(left.tenant.as_deref(), session);
-                }
-                self.forwarded.insert(
-                    session,
-                    Left {
-                        shard,
-                        generation: generation - 1,
-                    },
-                );
-                changes.push(Change::Session(session));
-                Response::Ok
-            }
-            Command::Drop {
-                session,
-                shard,
-                generation,
-            } => {
-                match self.sessions.get(&session) {
-                    Some(s) if s.placement == Placement::Prepared && s.generation <= generation => {
-                    }
-                    Some(_) => {
-                        return Response::Rejected {
-                            reason: "not a stale prepared copy".into(),
-                        };
-                    }
-                    None => {
-                        return match self.forwarded.contains_key(&session) {
-                            true => Response::Duplicate,
-                            false => Response::NotFound,
-                        };
-                    }
-                }
-                if let Some(s) = self.sessions.remove(&session) {
-                    self.forwarded.insert(
-                        session,
-                        Left {
-                            shard,
-                            generation: s.generation,
-                        },
-                    );
-                }
-                changes.push(Change::Session(session));
-                Response::Ok
-            }
+                &image,
+                self.sessions.get(&session),
+                self.forwarded.contains_key(&session),
+            ) {
+                Some(response) => response,
+                None => self.apply_command(Command::Import { session, image }, changes),
+            },
+            command @ (Command::Import { .. }
+            | Command::Activate { .. }
+            | Command::Forward { .. }
+            | Command::Drop { .. }) => self.apply_movement(command, changes),
         }
     }
 

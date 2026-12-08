@@ -191,3 +191,6 @@ async fn a_shard_restart_after_an_external_effect_runs_it_once() {
     let completed = kinds.iter().filter(|t| **t == "tool.completed").count();
     assert_eq!(completed, 3, "{kinds:?}");
 }
+
+#[path = "qualification/history_custody.rs"]
+mod history_custody;

@@ -32,6 +32,9 @@ use serde_json::{Value, json};
 
 use crate::types::NodeId;
 
+#[path = "authority_batches.rs"]
+pub mod batches;
+
 /// Per-turn receipts kept for this many recent turns.
 ///
 /// Decision: Everruns' authorities keep every receipt; a session of 5,000
@@ -119,6 +122,9 @@ pub struct Authority {
     /// busy. A lost proposal reply must not hand out another epoch.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     pub claim_replies: VecDeque<(EventId, Option<Value>)>,
+    /// Latest atomic event batch retry result; at most 128 positions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_reply: Option<batches::BatchReceipt>,
     /// Recent release replies, including a lost-lease answer. Replaying a
     /// release must not change a newer holder or finish a turn twice.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]

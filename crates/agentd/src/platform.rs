@@ -56,6 +56,10 @@ pub struct Platform {
     /// session's record, and never fire).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub schedules: BTreeMap<String, SessionSchedule>,
+    /// Restored org schedules retain their trigger while directory capacity is
+    /// reacquired. Cancellation removes the marker and prevents auto-resume.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub quota_reauthorization_required: BTreeMap<String, ScheduleId>,
     /// Its tasks by id, as JSON with their raw spec (`tasks.rs`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tasks: BTreeMap<String, serde_json::Value>,
@@ -121,6 +125,7 @@ pub struct ApprovalClaim {
 impl Platform {
     pub fn is_empty(&self) -> bool {
         self.schedules.is_empty()
+            && self.quota_reauthorization_required.is_empty()
             && self.tasks.is_empty()
             && self.task_messages.is_empty()
             && self.task_push_configs.is_empty()
@@ -179,7 +184,7 @@ impl Platform {
         })
     }
 
-    fn active(&self) -> u32 {
+    pub(crate) fn active(&self) -> u32 {
         self.schedules.values().filter(|s| live(s)).count() as u32
     }
 }
@@ -426,10 +431,16 @@ impl ShardState {
         seed: EventId,
         changes: &mut Vec<Change>,
     ) -> Response {
+        let active4 = self.active_protocol_version() >= 4;
         let Some(state) = self.session_mut(session) else {
             return self.missing(session);
         };
-        if state.placement != Placement::Live {
+        let recovery_cleanup = (matches!(&op,Op::Records(op) if crate::mutable_recovery::cleanup(op))
+            || matches!(&op,Op::UpdateSchedule {change,..} if change.deleted || change.enabled==Some(false)))
+            && crate::mutable_recovery::marker(state)
+                .is_some_and(|pending| pending.pending && pending.frozen)
+            && state.moving_to.is_none();
+        if state.placement != Placement::Live && !recovery_cleanup {
             return Response::Frozen;
         }
         if let Op::Call(op) = op {
@@ -452,13 +463,24 @@ impl ShardState {
         }
         if let Op::Records(op) = op {
             let org = state.tenant.clone();
+            let labels = (active4 && state.mutable_projection).then(|| state.labels.clone());
             let mut notices = Vec::new();
-            let response =
-                crate::session_records::apply(state, session, op, now_ms, changes, &mut notices);
+            let response = crate::mutable_projection::apply_records(
+                state,
+                session,
+                op,
+                now_ms,
+                active4,
+                changes,
+                &mut notices,
+            );
             if let Some(org) = org {
                 let index = self.last_applied.map_or(0, |l| l.index);
                 for record in notices {
                     self.feed.push(index, &org, now_ms, record);
+                    if let (Some(labels), Some(last)) = (&labels, self.feed.records.back_mut()) {
+                        last.labels = labels.clone();
+                    }
                 }
             }
             return response;
@@ -559,6 +581,7 @@ impl ShardState {
             };
         }
         let now = at(now_ms);
+        let active_schedules = state.platform.active();
         let schedules = &mut state.platform.schedules;
         let response = match op {
             Op::CreateSchedule { schedule } => {
@@ -586,6 +609,18 @@ impl ShardState {
                 let Some(schedule) = schedules.get_mut(&id.to_string()) else {
                     return no_schedule();
                 };
+                if change.enabled == Some(true)
+                    && !change.deleted
+                    && !schedule.enabled
+                    && schedule.deleted_at.is_none()
+                    && active_schedules >= MAX_ACTIVE_SCHEDULES_PER_SESSION
+                {
+                    return Response::Rejected {
+                        reason: format!(
+                            "Maximum {MAX_ACTIVE_SCHEDULES_PER_SESSION} active schedules per session. Cancel an existing schedule first."
+                        ),
+                    };
+                }
                 if change.deleted && schedule.deleted_at.is_none() {
                     schedule.deleted_at = Some(now);
                     schedule.enabled = false;
@@ -614,6 +649,15 @@ impl ShardState {
                 }
                 if let Some(limit) = change.budget_usd {
                     schedule.budget = Some(budget(schedule, limit));
+                    if schedule
+                        .budget
+                        .as_ref()
+                        .is_some_and(|budget| budget.status == BUDGET_EXHAUSTED)
+                    {
+                        schedule.enabled = false;
+                        schedule.next_trigger_at = None;
+                        schedule.stop_reason = Some(stop_reason::BUDGET_EXHAUSTED.into());
+                    }
                 }
                 schedule.updated_at = now;
                 Response::Value {

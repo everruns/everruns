@@ -107,7 +107,8 @@ summaries, and agent updates). It returns `{"data": [records], "cursor": "..."}`
 | `wait` | Long-poll up to 30 seconds when no new records are available yet. |
 | `label` | `name=value`; repeat to require multiple labels. |
 | `type` | Record kind (`Usage`, `Session`, `Event`, ...) or session event type (`turn.completed`); repeat for multiple filters. |
-| `limit` | Records per page (default 500, max 5000). |
+| `limit` | Upper record limit per page (default 500, max 5000). Byte and scan budgets can return a shorter page. |
+| `health` | `inline` (default) or `references-v1` to receive typed population references for oversized Health records. |
 
 Send `Accept: text/event-stream` to receive the same feed as Server-Sent Events
 with each record's cursor as the SSE `id`, so reconnecting with `Last-Event-ID`
@@ -117,6 +118,34 @@ Each record carries `type`, `shard` (cell id), `incarnation`, `index`, and
 `ordinal` (its position), `group`, `at_unix_ms`, the session's `labels`, and
 kind-specific fields. Cursors older than the 30-day retention window return
 `410 Gone`.
+
+Continue from the returned cursor even when a filtered page is empty: the server
+may have advanced past records that do not match your filters. Large event-pointer
+expansions remain pointers when they cannot fit the response budget; the server
+does not return a partial event range as if it were complete.
+
+Health records normally keep their existing inline `orgs` array. A large
+population above the inline budget returns `413 Payload Too Large` with directions
+to retry using `?health=references-v1`; the refused record does not advance the
+cursor. If it is encountered after SSE headers were sent, an `error` event carries
+`health_population_reference_required` without an event id, then closes the stream.
+Reconnect from the last delivered cursor with the reference mode enabled.
+
+In reference mode, the oversized record has the distinct type
+`HealthPopulationReferenceV1`, its original primary position and global metrics,
+and a `population` descriptor. It does not masquerade as a Health record with an
+empty population. The descriptor identifies its shard source, incarnation, index,
+ordinal, org count, population digest, and a relative `population_url`.
+
+Follow that URL using the same install credential in the Authorization header.
+`GET /v1/stream/health-population` returns one bounded `HealthPopulationPageV1`:
+up to 1,024 org rows, the unchanged primary identity and population digest, the
+part's digest, and `next_part` (null at the end). Replace the URL's `part` value
+with `next_part` to continue. These part numbers do not create new feed ordinals
+or repeat the primary Health counters. Reference pages require the install's
+normal API-key, mTLS or admin-JWT authorization; no credential appears in the URL.
+References expire with archive retention and return `410 Gone` when trimmed.
+
 
 ## Health
 

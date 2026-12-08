@@ -308,6 +308,9 @@ enum Mode {
         #[command(flatten)]
         options: InstallOptions,
     },
+    /// Transfer install ownership or recover it with the private fleet credential.
+    #[command(subcommand)]
+    Controller(crate::controller::Controller),
     /// Push every agent file in a folder to an install (`push.rs`).
     Push {
         /// A folder of agent definitions, one `.json` or `.yaml` per agent.
@@ -768,6 +771,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             (None, Some(url)) => inspect_url(&url, api_key.as_deref(), json, what).await,
             _ => anyhow::bail!("give --topology or --url"),
         },
+        Mode::Controller(command) => crate::controller::run(command).await,
         Mode::Usage => {
             println!("{}", serde_json::to_string(&crate::container::read())?);
             Ok(())
@@ -1447,3 +1451,7 @@ mod tests {
         assert_eq!(super::ordinal("shard0-x"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "cli_controller_tests.rs"]
+mod controller_tests;

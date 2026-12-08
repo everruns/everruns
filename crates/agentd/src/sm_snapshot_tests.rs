@@ -647,3 +647,214 @@ async fn a_leader_streams_its_snapshot_copy_and_skips_one_the_store_holds() {
     let newest = copies.iter().find(|c| c.inc == 4).expect("scanned copy");
     assert_eq!(newest.clock_ms, 66);
 }
+
+#[test]
+fn capture_reopen_and_move_preserve_mutable_recovery_quota_and_deletion_metadata() {
+    use super::{Meta, Shared, StateMachine};
+    use crate::state::{MutableCatalogSize, SessionState};
+    use crate::store::{SegRef, Store};
+    use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
+    use everruns_core::events::{Event, EventContext, SessionActivatedData};
+    use std::sync::Arc;
+
+    let id = SessionId::new();
+    let deleted = SessionId::new();
+    let events: Vec<_> = (1..=4)
+        .map(|sequence| {
+            let mut event = Event::new(
+                id,
+                EventContext::default(),
+                SessionActivatedData {
+                    turn_id: TurnId::new(),
+                    input_message_id: MessageId::new(),
+                },
+            );
+            event.sequence = Some(sequence);
+            event
+        })
+        .collect();
+    let mut session = SessionState {
+        tenant: Some("org".into()),
+        definition: Arc::new(serde_json::json!({"name":"snapshot-agent"})),
+        events,
+        segments: vec![SegRef::legacy(1, 2, 0)],
+        branch: 17,
+        generation: 9,
+        mutation_revision: 73,
+        mutable_projection: true,
+        mutable_baseline_revision: 61,
+        mutable_catalog_size: Some(MutableCatalogSize {
+            catalog_bytes: 1234,
+            notice_bytes: 567,
+        }),
+        state_revision: 101,
+        ..Default::default()
+    };
+    session.record.title = Some("durable record".into());
+    crate::mutable_recovery::suspend(&mut session, false);
+    let now = chrono::DateTime::from_timestamp_millis(1_800_000_000_000).unwrap();
+    let schedule = crate::platform_store::build(
+        id,
+        "later".into(),
+        None,
+        Some(now + chrono::Duration::hours(1)),
+        "UTC".into(),
+        now,
+    )
+    .unwrap();
+    let schedule_id = schedule.id;
+    session
+        .platform
+        .schedules
+        .insert(schedule.id.to_string(), schedule);
+    session
+        .platform
+        .quota_reauthorization_required
+        .insert("pending".into(), schedule_id);
+    let expected_session = serde_json::to_value(&session).unwrap();
+
+    // Move images change only event residency, not causal authority or fences.
+    let mut expected_image = expected_session.clone();
+    expected_image["offloaded"] = serde_json::json!(2);
+    expected_image["events"] = serde_json::json!(&session.events[2..]);
+    let moved = super::move_image(&session);
+    let moved: SessionState = serde_json::from_slice(&serde_json::to_vec(&moved).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&moved).unwrap(), expected_image);
+    assert!(crate::mutable_recovery::blocked(&moved));
+    let mut target = crate::state::ShardState {
+        active_protocol_version: 4,
+        ..Default::default()
+    };
+    assert!(matches!(
+        target.apply(
+            crate::state::Command::Import {
+                session: id,
+                image: Box::new(moved),
+            },
+            &mut Vec::new()
+        ),
+        crate::state::Response::Ok
+    ));
+    let imported = &target.sessions[&id];
+    assert_eq!(imported.mutation_revision, 73);
+    assert!(imported.mutable_projection);
+    assert_eq!(imported.mutable_baseline_revision, 61);
+    assert_eq!(imported.branch, 17);
+    assert!(crate::mutable_recovery::blocked(imported));
+    let measured = crate::mutable_catalog::full_size(imported, id).unwrap();
+    let retained_size = imported.mutable_catalog_size.unwrap();
+    assert_eq!(retained_size.catalog_bytes, measured.catalog_bytes);
+    assert_eq!(retained_size.notice_bytes, measured.notice_bytes);
+
+    let dir = tempfile::tempdir().unwrap();
+    let shared = Shared::new(Store::open("memory://").unwrap(), 0);
+    let machine = StateMachine::open(dir.path(), shared.clone()).unwrap();
+    {
+        let mut state = shared.state.write();
+        state.active_protocol_version = 4;
+        state.incarnation = 5;
+        state.registry_revision = 29;
+        state.sessions.insert(id, session);
+        state.schedule_inventory = serde_json::from_value(serde_json::json!({
+            "versions":{"org":13}, "exhausted":["exhausted-org"]
+        }))
+        .unwrap();
+        let crate::state::ShardState {
+            schedule_inventory,
+            sessions,
+            ..
+        } = &mut *state;
+        schedule_inventory.rebuild(sessions);
+        state.deleted.insert(deleted);
+        state.directory_deleted.insert(deleted);
+        state.deleted_history.insert(
+            deleted,
+            crate::deleted_history::DeletedHistory {
+                tenant: Some("org".into()),
+                generation: 8,
+                branch: 6,
+                segments: vec![SegRef::legacy(1, 12, 0)],
+                through: 12,
+                expires_ms: None,
+            },
+        );
+        state.deleted_discard.push(SessionState::default());
+        state.feed.custody = Some(crate::event_custody::Seal {
+            start: (20, 0),
+            through: (23, 1),
+            manifest_sha256: "a".repeat(64),
+        });
+        state
+            .orgs
+            .orgs
+            .entry("org".into())
+            .or_default()
+            .schedule_quota = Some(crate::schedule_quota::Ledger {
+            permits: Default::default(),
+            revision: 31,
+        });
+    }
+    let mut expected = serde_json::to_value(&*shared.state.read()).unwrap();
+    expected["sessions"][id.to_string()] = expected_image;
+    let mut captured = machine.snapshot_state();
+    assert!(
+        captured.deleted_discard.is_empty(),
+        "removed payloads are process-local work"
+    );
+    assert_eq!(shared.state.read().deleted_discard.len(), 1);
+    assert_eq!(shared.state.read().sessions[&id].events.len(), 4);
+    assert_eq!(
+        captured.sessions[&id].events.len(),
+        2,
+        "only the unstored tail is copied"
+    );
+    assert_eq!(serde_json::to_value(&captured).unwrap(), expected);
+    captured.share_definitions();
+    machine
+        .write_current_from(
+            &Meta {
+                last_log_id: None,
+                last_membership: Default::default(),
+                snapshot_id: "metadata".into(),
+            },
+            &captured,
+        )
+        .unwrap();
+    drop(captured);
+    drop(machine);
+    let reopened = Shared::new(Store::open("memory://").unwrap(), 0);
+    let _machine = StateMachine::open(dir.path(), reopened.clone()).unwrap();
+    let restored = reopened.state.read();
+    assert_eq!(serde_json::to_value(&*restored).unwrap(), expected);
+    assert_eq!(restored.schedule_inventory.revision("org").unwrap(), 13);
+    assert!(
+        restored
+            .schedule_inventory
+            .revision("exhausted-org")
+            .is_err()
+    );
+    assert_eq!(restored.schedule_inventory.page("org", None).0.len(), 1);
+    assert_eq!(restored.schedule_inventory.pending_page(None).len(), 1);
+    assert_eq!(
+        restored.schedule_inventory.mutable_pending_page(None),
+        vec![id]
+    );
+    assert!(crate::mutable_recovery::blocked(&restored.sessions[&id]));
+
+    // Both full and incremental executor copies carry the same causal metadata.
+    let mut mirror = crate::state::ShardState::default();
+    assert!(crate::remote::merge(
+        &mut mirror,
+        id,
+        crate::remote::delta(&restored, 101, id, None)
+    ));
+    assert!(crate::remote::merge(
+        &mut mirror,
+        id,
+        crate::remote::delta(&restored, 102, id, Some(3))
+    ));
+    assert_eq!(
+        serde_json::to_value(&mirror.sessions[&id]).unwrap(),
+        expected["sessions"][id.to_string()]
+    );
+}

@@ -33,14 +33,17 @@ pub mod cli;
 pub mod cluster;
 pub mod container;
 pub mod control;
+mod controller;
 #[cfg(test)]
 mod controller_fixture;
+pub mod deleted_history;
 pub mod detach;
 pub mod dispatch;
 pub mod dp;
 pub mod edge;
 mod edge_commands;
 mod event_buffer;
+pub mod event_custody;
 pub mod event_pages;
 mod event_previews;
 pub mod exec_api;
@@ -78,6 +81,7 @@ pub mod moves;
 pub mod network;
 pub mod node;
 pub mod node_control;
+mod node_health_transport;
 mod node_restore;
 pub mod org_token;
 pub mod packs;
@@ -92,6 +96,7 @@ pub mod prompt_parts;
 pub mod protocol;
 pub mod providers;
 pub mod push;
+mod read_cpu;
 pub mod remote;
 pub mod restore;
 pub mod restore_points;
@@ -99,11 +104,16 @@ mod run_chat;
 pub mod sandbox;
 pub mod sandbox_mount;
 mod saved_scripts;
+pub mod scoped_records;
 pub mod secret_sources;
 pub mod secrets;
 pub mod senders;
 pub mod serve;
 pub mod session_dto;
+mod session_fork;
+mod session_fork_source;
+mod session_lifecycle;
+pub mod session_record;
 pub mod session_records;
 pub mod session_storage;
 mod shard_http;
@@ -124,5 +134,24 @@ pub mod thread_turns;
 pub mod types;
 mod user_mcp;
 pub mod wal;
+#[cfg(feature = "store-faults")]
+mod wal_faults;
 
 pub use host::{Host, StandardHost};
+
+mod mutable_projection;
+
+mod node_mutable_projection;
+
+mod mutable_catalog;
+
+mod schedule_inventory;
+pub mod schedule_quota;
+mod schedule_quota_api;
+mod schedule_quota_client;
+mod schedule_quota_session;
+
+mod node_schedule_quota;
+
+mod mutable_recovery;
+mod mutable_recovery_api;

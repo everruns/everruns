@@ -555,6 +555,7 @@ async fn feed_isolates_usage_and_cursors_but_keeps_valid_siblings_progressing() 
         assert_eq!(status, StatusCode::OK, "{reply}");
         assert_eq!(reply["stored_through"], json!([2, 0]), "{reply}");
     }
+    drain_feed_core(&f.cp).await;
     for (org, cost, count) in [(2_i64, 1000_i64, 1_i64), (3, 0, 0)] {
         let stored: i64 =
             sqlx::query_scalar("SELECT feed_cost_micros FROM dp_orgs WHERE org_id = $1")
@@ -600,6 +601,7 @@ async fn feed_isolates_usage_and_cursors_but_keeps_valid_siblings_progressing() 
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{reply}");
+    drain_feed_core(&f.cp).await;
     let cost: i64 = sqlx::query_scalar("SELECT feed_cost_micros FROM dp_orgs WHERE org_id = 3")
         .fetch_one(f.cp.db.pool())
         .await
@@ -622,6 +624,7 @@ async fn feed_isolates_usage_and_cursors_but_keeps_valid_siblings_progressing() 
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{reply}");
+    drain_feed_core(&f.cp).await;
     let cost: i64 = sqlx::query_scalar("SELECT feed_cost_micros FROM dp_orgs WHERE org_id = 2")
         .fetch_one(f.cp.db.pool())
         .await
@@ -733,6 +736,7 @@ async fn feed_cannot_overwrite_another_organizations_existing_summary() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{reply}");
+    drain_feed_core(&f.cp).await;
     let stored: (i64, String, String, i64) = sqlx::query_as("SELECT org_id, data_plane_id, title, session_version FROM dp_session_summaries WHERE session_id = 'existing-session'")
         .fetch_one(f.cp.db.pool()).await.unwrap();
     assert_eq!(stored, (3, "plane-b".into(), "private title".into(), 1));
@@ -935,4 +939,12 @@ async fn a_plane_renamed_before_credentials_keeps_the_environment_link() {
         cp.db.dp_feed_position(&cursor, 1).await.unwrap(),
         Some((41, 0))
     );
+}
+
+async fn drain_feed_core(cp: &ControlPlane) {
+    for _ in 0..32 {
+        everruns_server::domains::data_plane::feed_worker::process_one(cp, &[], false)
+            .await
+            .unwrap();
+    }
 }

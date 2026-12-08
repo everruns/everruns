@@ -59,6 +59,10 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .route("/dp/v1/orgs/{org}/sessions", post(org_session))
         .route("/dp/v1/orgs/{org}/session-checks", post(org_session_check))
         .route(
+            "/dp/v1/orgs/{org}/sessions/{session}/feed-events",
+            get(crate::deleted_history::gateway_http),
+        )
+        .route(
             "/dp/v1/orgs/{org}/sessions/{session}/storage-batch",
             post(org_session_storage_batch).layer(axum::extract::DefaultBodyLimit::max(
                 session_commands::STORAGE_BATCH_MAX_BYTES,

@@ -22,7 +22,13 @@ on:
       - 'scripts/agentd/drill.py'
       - 'scripts/agentd/fleet.py'
       - 'scripts/agentd/prove_rejoin_under_load.py'
+      - 'scripts/agentd/prove_memory_restart.py'
+      - 'scripts/agentd/memory_restart_stall.py'
       - 'scripts/agentd/prove_store_outage.py'
+      - 'scripts/agentd/prove_raft_process_faults.py'
+      - 'crates/agentd/src/wal.rs'
+      - 'crates/agentd/src/wal_faults.rs'
+      - 'scripts/agentd/standalone_store_probe.py'
       - '.github/workflows/agentd-drill.yml'
   schedule:
     - cron: '17 9 * * 1'
@@ -138,6 +144,50 @@ jobs:
             exit 1
           fi
 
+      # Reuse the already-built nodes; no extra Rust compile/link invocation.
+      - name: Prove real Raft moves and allowances under process and disk faults
+        if: matrix.mode == 'file'
+        timeout-minutes: 5
+        run: |
+          timeout --signal=TERM --kill-after=15s 240s \
+            python3 scripts/agentd/prove_raft_process_faults.py \
+              --node-bin target/release/agentd-testnode \
+              --drive-bin target/release/agentd-drive \
+              --seed 104729 --out "$RUNNER_TEMP/agentd-raft-process-faults"
+
+      - name: Retain real process fault evidence
+        if: always() && matrix.mode == 'file'
+        uses: actions/upload-artifact@v6
+        with:
+          name: agentd-raft-process-faults
+          path: |
+            ${{ runner.temp }}/agentd-raft-process-faults/report.json
+            ${{ runner.temp }}/agentd-raft-process-faults/logs/
+            ${{ runner.temp }}/agentd-raft-process-faults/data/*/wal/write-fault-fired.json
+          retention-days: 7
+
+      - name: Prove a stalled memory candidate cannot restart its peers
+        if: matrix.mode == 'file'
+        timeout-minutes: 12
+        run: |
+          timeout --signal=TERM --kill-after=20s 660s \
+            python3 scripts/agentd/prove_memory_restart.py \
+              --sessions 100 --turns 3 --think 0.2 --limit-mb 512 \
+              --warm-s 5 --max-s 600 --stall-s 65 --base-port 19500 \
+              --out "$RUNNER_TEMP/agentd-stalled-memory-restart"
+
+      - name: Retain stalled memory restart evidence
+        if: always() && matrix.mode == 'file'
+        uses: actions/upload-artifact@v7
+        with:
+          name: agentd-stalled-memory-restart
+          path: |
+            ${{ runner.temp }}/agentd-stalled-memory-restart/memory_restart.json
+            ${{ runner.temp }}/agentd-stalled-memory-restart/stall_guard.json
+            ${{ runner.temp }}/agentd-stalled-memory-restart/drive.log
+            ${{ runner.temp }}/agentd-stalled-memory-restart/logs/
+          retention-days: 7
+
       - name: Run the drill
         if: matrix.mode == 'file' || matrix.mode == 's3-survivor'
         env:
@@ -167,7 +217,7 @@ jobs:
           OUTAGE_S: ${{ github.event_name == 'pull_request' && '90' || '600' }}
         run: |
           python3 scripts/agentd/prove_store_outage.py \
-            --sessions "$SESSIONS" --outage "$OUTAGE_S"
+            --sessions "$SESSIONS" --outage "$OUTAGE_S" --standalone-probe
 
       - name: Summarize
         if: always()
@@ -209,6 +259,8 @@ jobs:
             .shard/drill.json
             .shard/rejoin.json
             .shard/store_outage.json
+            .shard/standalone/report.json
+            .shard/standalone/*.log
             .shard/drive.log
             .shard/logs
           if-no-files-found: warn

@@ -26,6 +26,7 @@
   explicit online sends, login-scoped clearing and mobile qualification across themes,
   chat modes and view placements, with production-build offline cold launches in CI.
 
+- [Collection calibration](execution/data-plane-v2/design.md) now uses one stable applied-event sampling path across roles, with monotonic serialized EMA publication and unchanged sampling rate/weight/factor; bounded contention still permits dropped observations.
 - [Live stream buffer lifetime](execution/data-plane-v2/design.md) releases unused delta-channel backing when its last subscription exits; generation-safe cleanup preserves reconnects without relying on future traffic.
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [testing](execution/data-plane-v2/testing.md) separate nominal collection
@@ -34,10 +35,64 @@
   moves/headroom. The original remainder target and gate formula stay unchanged;
   sampled jemalloc profiling is an explicit diagnostic run.
 
+- [Mutable projections](execution/data-plane-v2/mutable-projections.md) now
+  authorize opaque restore branches through current registered fleet quorum
+  proof, fence slow probe tickets and invalidate CP PIT proofs using the live
+  PostgreSQL database identity. The [operations contract](execution/data-plane-v2/operations.md)
+  includes same-database logical restore invalidation.
+
+- [Mutable projections](execution/data-plane-v2/mutable-projections.md) now
+  authorize opaque restore branches through current registered fleet quorum
+  proof, fence slow probe tickets and invalidate CP PIT proofs using the live
+  PostgreSQL database identity. The [operations contract](execution/data-plane-v2/operations.md)
+  includes same-database logical restore invalidation.
+
+- [Mutable projections](execution/data-plane-v2/mutable-projections.md) fence
+  resource and lease mirrors with session revisions, durable snapshot floors
+  and bounded receipts. [Schedule quota](execution/data-plane-v2/schedule-quota.md)
+  reserves organization capacity in the directory and reauthorizes restored
+  schedules before resuming their pending trigger.
+
 - [Budgeting](security/budgeting.md) and
   [data plane testing](execution/data-plane-v2/testing.md) compare-and-set
   period resets against their observed policy snapshot, preserving new-window
   debits and operator edits when a stale checker retries.
+
+- [Event custody](execution/data-plane-v2/event-custody.md) specifies bounded
+  offworker read/resolve/pack/calibration admission, logarithmic immutable index
+  seeks, and active4 stale-flush branch fencing; [testing](execution/data-plane-v2/testing.md)
+  records the actual jumbo/timer, cancellation, delayed-Revert and index-count
+  contracts awaiting combined qualification. Memory thresholds remain unchanged.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) and
+  [testing](execution/data-plane-v2/testing.md) distinguish durable asynchronous
+  feed custody from transactional per-org core work and bounded external effects,
+  with capacity budgets, wake isolation and absolute fenced lease deadlines.
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) separates logical
+  summary receipts from latest projections, preserves accepted mutable inbox
+  order, locks mirrors against CP deletion and fences older CLI return-to-v1.
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds deferred event
+  reads to the original plane/history tuple, withholds legacy prefix Ack until
+  bounded effects finish, retains completed receipts and spools valid jumbo pages.
+
+- [Immutable feed event custody](execution/data-plane-v2/event-custody.md) binds
+  branch-specific event ranges to retained checked packs before fast feed Ack,
+  fences destructive history changes until custody seals, and requires legacy
+  pointers to drain before finalizing protocol four.
+
+- [Data plane v2](execution/data-plane-v2/design.md) records authenticated
+  controller handoff and private fleet recovery, preserving group state and
+  refusing stale ownership changes; [testing](execution/data-plane-v2/testing.md)
+  covers restart, protocol gating, local recovery, and private token storage.
+- [Standalone session lifecycle and feed history custody](execution/data-plane-v2/standalone-lifecycle.md)
+  defines atomic record updates, irreversible identifiers, resumable deletion,
+  scoped credential cleanup, and private retained history with explicit pack custody.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md),
+  [testing](execution/data-plane-v2/testing.md) and the
+  [threat model](security/threat-model.md) describe bounded standalone forks,
+  consistent source capture, child-bound credentials, exactly-once scoped setup
+  and a durable closed-to-ready transition with same-id retry recovery.
 
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
   [testing](execution/data-plane-v2/testing.md) and the
@@ -58,6 +113,31 @@
   reads from encoded WAL locations before decoding, preserves full apply reads,
   and removes the extra network sizing serialization. Soak summaries retain
   the driver's measured throughput and latency quantiles.
+
+- [Committed shard event batches](execution/data-plane-v2/event-batches.md) removes
+  predicted journal sequences, bounds atomic commands by encoded bytes and count,
+  retains canonical retry receipts with semantic terminal identity, and keeps
+  cancellation-safe ownership until commitment and materialization. Legacy writes
+  stay awaited until the protocol-4 all-member ratchet.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) page archived feeds through
+  bounded range reads and ordered overlap merging, cap standalone stream
+  scanning/expansion, and stream oversized Health populations through
+  digest-bound parts and explicit authenticated public references without
+  inventing feed ordinals or truncating populations.
+
+  [monitoring](operations/monitoring.md) retain one Health primary identity
+  through bounded negotiated population custody, explicit root finalization,
+  original-shape legacy transport and idempotent fragment recovery. Persisted
+  monitoring and detail queries distinguish independent plane authorities from
+  their shared local shard labels.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) and
+  [testing](execution/data-plane-v2/testing.md) distinguish durable feed custody
+  from independently retried per-org billing/projections and external effects,
+  with transactional monetary receipts, backlog budgets, fenced leases, bounded
+  event-page checkpoints and historical pointer ownership through deletion.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [testing](execution/data-plane-v2/testing.md) keep buffered group flushes,

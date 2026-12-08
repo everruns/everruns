@@ -29,6 +29,8 @@ const COMMANDS: &[&str] = &[
     r#"{"op":"assign","session":"$S","tenant":"org_1"}"#,
     r#"{"op":"tenant","session":"$S"}"#,
     r#"{"op":"importing","session":"$S","on":true}"#,
+    r#"{"op":"finish_fork","session":"$S","request_hash":"0000000000000000000000000000000000000000000000000000000000000000"}"#,
+    r#"{"op":"copy_fork_credentials","org":"org-1","session":"$S","request_hash":"0000000000000000000000000000000000000000000000000000000000000000","changes":[]}"#,
     r#"{"op":"feed_acked","through":[7,2]}"#,
     r#"{"op":"reserve","session":"$S","now_ms":5}"#,
     r#"{"op":"claim","session":"$S","holder":"e1","node":2,"ttl_ms":30000,"now_ms":5}"#,
@@ -89,6 +91,9 @@ fn stored_shard_state_keeps_its_names() {
     state.forwarded.insert(
         session,
         Left {
+            history_branch: None,
+            mutation_revision: 0,
+            mutable_projection: false,
             shard: 2,
             generation: 3,
         },
