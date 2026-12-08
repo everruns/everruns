@@ -2,6 +2,17 @@
 
 ## 2026-12-08
 
+- [Budgeting](security/budgeting.md) and
+  [data plane testing](execution/data-plane-v2/testing.md) compare-and-set
+  period resets against their observed policy snapshot, preserving new-window
+  debits and operator edits when a stale checker retries.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
+  [testing](execution/data-plane-v2/testing.md) and the
+  [threat model](security/threat-model.md) serialize allowance cap reads with
+  financial exposure under locked organization ownership and preserve
+  exhausted/paused caps through existing period rollover.
+
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
   allowance retries to the authenticated organization and rejects cross-org
   identity collisions without committing grants or settlements.
