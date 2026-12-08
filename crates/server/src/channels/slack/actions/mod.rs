@@ -86,6 +86,7 @@ impl DbSlackActionInvoker {
     async fn resolve_context(
         &self,
         input_message_id: Option<&str>,
+        reply_to: Option<&str>,
     ) -> Result<SlackActionContext, SlackActionError> {
         let org = self.org_id;
         let session_id = self.session_id;
@@ -114,7 +115,13 @@ impl DbSlackActionInvoker {
 
         if let Some(input_message_id) = input_message_id {
             return self
-                .resolve_post_context(input_message_id, app_public_id, &bound_channel, config)
+                .resolve_post_context(
+                    input_message_id,
+                    reply_to,
+                    app_public_id,
+                    &bound_channel,
+                    config,
+                )
                 .await;
         }
 
@@ -223,13 +230,15 @@ impl SlackActionContext {
 impl SlackActionInvoker for DbSlackActionInvoker {
     async fn invoke(&self, action: SlackAction) -> Result<SlackActionOutcome, SlackActionError> {
         let kind = action.kind();
-        let input_id = match &action {
+        let (input_id, reply_to) = match &action {
             SlackAction::PostMessage {
-                input_message_id, ..
-            } => Some(input_message_id.as_str()),
-            _ => None,
+                input_message_id,
+                reply_to,
+                ..
+            } => (Some(input_message_id.as_str()), reply_to.as_deref()),
+            _ => (None, None),
         };
-        let context = self.resolve_context(input_id).await?;
+        let context = self.resolve_context(input_id, reply_to).await?;
         let provider_context = context.delivery_context(self.egress.clone());
 
         let outcome = match action {
@@ -238,6 +247,7 @@ impl SlackActionInvoker for DbSlackActionInvoker {
                 tool_call_id,
                 text,
                 files,
+                reply_to: _,
             } => {
                 let outcome = post_message::post_message(
                     &self.api_base,

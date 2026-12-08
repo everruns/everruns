@@ -118,6 +118,7 @@ async fn answer_goes_to_the_thread_of_the_message_that_steered_the_turn() {
             tool_call_id: "call-1".into(),
             text: "hello".into(),
             files: vec![],
+            reply_to: None,
         })
     };
     // A second question steers the running turn; the answer belongs under it.
@@ -158,6 +159,7 @@ async fn untrusted_missing_and_sibling_endpoint_inputs_cannot_authorize_posts() 
                 tool_call_id: "call-1".into(),
                 text: "hello".into(),
                 files: vec![],
+                reply_to: None,
             })
             .await;
         assert!(matches!(result, Err(SlackActionError::NoSlackSession)));
@@ -195,6 +197,7 @@ async fn posting_reports_rate_limits_and_does_not_blindly_retry_uncertain_sends(
                 tool_call_id: "call-1".into(),
                 text: "hello".into(),
                 files: vec![],
+                reply_to: None,
             })
             .await;
         if expected_rate_limit {
@@ -310,6 +313,7 @@ async fn slack_ingress_principal_provenance_authorizes_the_neutral_post() {
             tool_call_id: "resume-call".into(),
             text: "Continuing".into(),
             files: vec![],
+            reply_to: None,
         })
         .await
         .unwrap();
@@ -395,6 +399,7 @@ async fn native_agent_channel_posts_and_edits_without_an_archival_app() {
         tool_call_id: "native-call".into(),
         text: "Hello".into(),
         files: vec![],
+        reply_to: None,
     };
     assert!(
         matches!(invoker.invoke(action.clone()).await.unwrap(), SlackActionOutcome::MessagePosted {channel,timestamp} if channel=="C1" && timestamp=="9.8")
@@ -538,6 +543,7 @@ async fn a_top_level_dm_input_is_answered_in_the_dm_itself() {
             tool_call_id: "call-1".into(),
             text: "hello".into(),
             files: vec![],
+            reply_to: None,
         })
         .await
         .unwrap();
@@ -614,6 +620,7 @@ async fn post_scheduled(
             tool_call_id: "call-1".into(),
             text: "07:00 briefing".into(),
             files: vec![],
+            reply_to: None,
         })
         .await
 }
@@ -828,6 +835,7 @@ async fn a_failed_file_after_the_text_says_the_text_was_delivered() {
                 filename: "chart.png".into(),
                 content: b"\x89PNG".to_vec(),
             }],
+            reply_to: None,
         })
         .await
         .expect_err("the file upload failed");
@@ -842,4 +850,114 @@ async fn a_failed_file_after_the_text_says_the_text_was_delivered() {
     assert_eq!(confirmed, ["C_FIRST:9.8"]);
     assert_eq!(retry_after_secs, None);
     assert!(reason.contains("files:write"), "{reason}");
+}
+
+/// The input a platform wake-up injects: an origin, no Slack metadata.
+async fn wake_input(fixture: &Fixture, session: SessionId) -> MessageId {
+    let id = MessageId::new();
+    fixture
+        .db
+        .create_event(CreateEventRow {
+            session_id: session,
+            event_type: "input.message".into(),
+            ts: chrono::Utc::now(),
+            context: json!({"input_message_id": id}),
+            data: json!({"message": {"id": id, "metadata": {
+                everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY: {"kind": "task_wake"},
+            }}}),
+            metadata: Some(json!({"initiator": {"type": "system"}})),
+            tags: None,
+        })
+        .await
+        .unwrap();
+    id
+}
+
+async fn post_reply(
+    fixture: &Fixture,
+    session: SessionId,
+    slack: &MockServer,
+    input_message_id: MessageId,
+    reply_to: Option<&str>,
+) -> Result<SlackActionOutcome, SlackActionError> {
+    fixture
+        .invoker(1, session)
+        .with_api_base(slack.uri())
+        .invoke(SlackAction::PostMessage {
+            input_message_id: input_message_id.to_string(),
+            tool_call_id: "call-1".into(),
+            text: "Done: deepsec removed".into(),
+            files: vec![],
+            reply_to: reply_to.map(str::to_owned),
+        })
+        .await
+}
+
+#[tokio::test]
+async fn a_wake_up_turn_reports_to_the_sessions_thread_instead_of_dropping_it() {
+    let (fixture, session, app, endpoint) = setup_bound("per_thread").await;
+    let slack = slack_ok().await;
+    input(&fixture, session, &app, &endpoint, "C1", "3.4", true).await;
+    let wake = wake_input(&fixture, session).await;
+    post_reply(&fixture, session, &slack, wake, None)
+        .await
+        .unwrap();
+    let payloads =
+        posted(&crate::channels::slack::events::tests_support::provider_requests(&slack).await);
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["channel"], "C1");
+    assert_eq!(payloads[0]["thread_ts"], "3.4");
+}
+
+#[tokio::test]
+async fn a_wake_up_turn_without_a_signed_slack_input_still_has_no_slack_session() {
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    input(&fixture, session, &app, &endpoint, "C_EVIL", "6.6", false).await;
+    let wake = wake_input(&fixture, session).await;
+    let result = post_reply(&fixture, session, &slack, wake, None).await;
+    assert!(
+        matches!(result, Err(SlackActionError::NoSlackSession)),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn reply_to_answers_the_named_message_in_its_own_thread() {
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    input(&fixture, session, &app, &endpoint, "C1", "1.1", true).await;
+    input(&fixture, session, &app, &endpoint, "C1", "2.2", true).await;
+    // An unsigned input claiming the same ts must not hide the signed one.
+    input(&fixture, session, &app, &endpoint, "C_EVIL", "1.1", false).await;
+    let wake = wake_input(&fixture, session).await;
+    post_reply(&fixture, session, &slack, wake, Some("1.1"))
+        .await
+        .unwrap();
+    let payloads =
+        posted(&crate::channels::slack::events::tests_support::provider_requests(&slack).await);
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["channel"], "C1");
+    assert_eq!(payloads[0]["thread_ts"], "1.1");
+}
+
+#[tokio::test]
+async fn reply_to_an_unknown_unsigned_or_malformed_reference_is_refused() {
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    input(&fixture, session, &app, &endpoint, "C1", "1.1", true).await;
+    input(&fixture, session, &app, &endpoint, "C_EVIL", "6.6", false).await;
+    let wake = wake_input(&fixture, session).await;
+    for reference in ["9.9", "6.6", "not-a-ts", "1."] {
+        let result = post_reply(&fixture, session, &slack, wake, Some(reference)).await;
+        assert!(
+            matches!(result, Err(SlackActionError::InvalidArgument(_))),
+            "{reference}: {result:?}"
+        );
+    }
+    assert!(
+        crate::channels::slack::events::tests_support::provider_requests(&slack)
+            .await
+            .is_empty()
+    );
 }
