@@ -232,7 +232,18 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
     let mut last = restored.last;
     let shipped_id = restored.state.last_applied;
     let mut joined = shipped_id.is_none();
-    if let Some((meta, data)) = crate::sm::read_snapshot_file(&dir.join("snapshots"))?
+    let snapshot = crate::sm::read_snapshot_file(&dir.join("snapshots"))?;
+    let bootstrap_snapshot = if shipped_id.is_some_and(|id| id.index == 0) {
+        survivor_base::prove_bootstrap_membership(
+            &mut wal,
+            &restored.state.membership,
+            snapshot.as_ref(),
+        )
+        .await?
+    } else {
+        None
+    };
+    if let Some((meta, data)) = snapshot
         && meta
             .last_log_id
             .is_some_and(|id| shipped_id.is_none_or(|last| id.index > last.index))
@@ -243,8 +254,22 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
         if let Some(expected) = shipped_id {
             survivor_base::prove_snapshot_join(&mut wal, log.last_purged_log_id, expected).await?;
         }
-        let mut state: ShardState = serde_json::from_slice(&data)?;
+        let mut state = match bootstrap_snapshot {
+            Some(state) => state,
+            None => serde_json::from_slice::<ShardState>(&data)?,
+        };
         state.resolve_definitions();
+        if meta
+            .last_membership
+            .log_id()
+            .is_some_and(|id| id.index == 0)
+            || state.membership.log_id().is_some_and(|id| id.index == 0)
+        {
+            anyhow::ensure!(
+                state.membership == meta.last_membership,
+                "the survivor's bootstrap membership metadata and snapshot state disagree"
+            );
+        }
         if state.last_applied != meta.last_log_id {
             anyhow::bail!("the survivor's snapshot metadata and state disagree on the last log ID");
         }
@@ -317,6 +342,8 @@ fn replay(
     entry: Entry,
     changes: &mut Vec<crate::state::Change>,
 ) -> anyhow::Result<()> {
+    // THREAT[TM-DURABLE-021]: modern replay needs actual bootstrap authority;
+    // never fabricate voters from the ratchet command being replayed.
     if let EntryPayload::Normal(command) = &entry.payload {
         anyhow::ensure!(
             state.membership.nodes().next().is_some() || command.minimum_write_protocol() == 1,

@@ -99,3 +99,69 @@ pub(super) async fn local_snapshot_base(
         from_survivor: 0,
     }))
 }
+
+/// Bootstrap log IDs are shared by independently initialized groups. At that
+/// boundary, authority requires the full actual membership, including node
+/// addresses and joint voter sets. Later joins retain the existing LogId trust
+/// within the operator-selected Raft group; this is not a hash chain.
+pub(super) async fn prove_bootstrap_membership(
+    wal: &mut crate::wal::Wal,
+    expected: &StoredMembership<NodeId, BasicNode>,
+    snapshot: Option<&(crate::sm::Meta, Vec<u8>)>,
+) -> anyhow::Result<Option<ShardState>> {
+    anyhow::ensure!(
+        expected.log_id().is_some_and(|id| id.index == 0),
+        "archived index0 has no bootstrap membership authority"
+    );
+    let entries = wal
+        .try_get_log_entries(0..=0)
+        .await
+        .map_err(|error| anyhow::anyhow!("read survivor bootstrap membership: {error}"))?;
+    let wal_verified = if let Some(entry) = entries.first() {
+        anyhow::ensure!(
+            Some(entry.log_id) == *expected.log_id(),
+            "the survivor's bootstrap is not this shard's log"
+        );
+        anyhow::ensure!(
+            matches!(&entry.payload, EntryPayload::Membership(membership)
+            if membership == expected.membership()),
+            "the survivor's bootstrap membership payload is not this shard's log"
+        );
+        true
+    } else {
+        false
+    };
+    let mut verified_snapshot = None;
+    if let Some((meta, data)) = snapshot
+        && meta
+            .last_membership
+            .log_id()
+            .is_some_and(|id| id.index == 0)
+    {
+        let state: ShardState = serde_json::from_slice(data)?;
+        anyhow::ensure!(
+            state.last_applied == meta.last_log_id,
+            "the survivor's snapshot metadata and state disagree on the last log ID"
+        );
+        if meta.last_log_id.is_some_and(|id| id.index == 0) {
+            anyhow::ensure!(
+                meta.last_log_id == *expected.log_id(),
+                "the survivor's snapshot bootstrap log identity is not this shard's log"
+            );
+        }
+        anyhow::ensure!(
+            state.membership == meta.last_membership,
+            "the survivor's bootstrap membership metadata and snapshot state disagree"
+        );
+        anyhow::ensure!(
+            &meta.last_membership == expected,
+            "the survivor's snapshot bootstrap membership payload is not this shard's log"
+        );
+        verified_snapshot = Some(state);
+    }
+    anyhow::ensure!(
+        wal_verified || verified_snapshot.is_some(),
+        "the survivor's bootstrap membership payload is unavailable; a purged LogId alone cannot prove bootstrap authority"
+    );
+    Ok(verified_snapshot)
+}

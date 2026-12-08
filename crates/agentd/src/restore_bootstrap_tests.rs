@@ -447,3 +447,225 @@ async fn an_unarchived_local_snapshot_recovers_old_archive_ratchets_only_after_a
         "provisional recovery never writes Store"
     );
 }
+
+fn other_bootstrap(entry: &Entry, address_only: bool) -> Entry {
+    let member = if address_only { 1 } else { 2 };
+    Entry {
+        log_id: entry.log_id,
+        payload: EntryPayload::Membership(Membership::new(
+            vec![BTreeSet::from([member])],
+            BTreeMap::from([(
+                member,
+                BasicNode {
+                    addr: "127.0.0.1:9999".into(),
+                },
+            )]),
+        )),
+    }
+}
+
+async fn bootstrap_payload_survivor(
+    store: &Store,
+    bootstrap: Entry,
+    snapshot: bool,
+    purged: bool,
+    snapshot_membership: Option<StoredMembership<u64, BasicNode>>,
+    disagree: bool,
+) -> anyhow::Result<Restored> {
+    use openraft::storage::RaftLogStorage;
+    let dir = tempfile::tempdir().unwrap();
+    let mut wal = crate::wal::Wal::open(dir.path().join("wal")).unwrap();
+    let log = vec![bootstrap, crate::wal::tests::entry(1, 1)];
+    append_durable(&wal, log.clone()).await;
+    if purged {
+        wal.purge(log[0].log_id).await.unwrap();
+    }
+    if snapshot {
+        let mut state = ShardState::default();
+        for entry in &log {
+            replay(&mut state, entry.clone(), &mut Vec::new()).unwrap();
+        }
+        if let Some(membership) = snapshot_membership {
+            state.membership = membership;
+        }
+        let meta = SnapshotMeta {
+            last_log_id: state.last_applied,
+            last_membership: state.membership.clone(),
+            snapshot_id: "bootstrap-payload".into(),
+        };
+        if disagree {
+            let EntryPayload::Membership(membership) = other_bootstrap(&log[0], true).payload
+            else {
+                unreachable!()
+            };
+            state.membership = StoredMembership::new(Some(log[0].log_id), membership);
+        }
+        crate::sm::write_snapshot_file(
+            &dir.path().join("snapshots"),
+            &meta,
+            &serde_json::to_vec(&state).unwrap(),
+        )
+        .unwrap();
+    }
+    with_survivor(store, 0, dir.path()).await
+}
+
+#[tokio::test]
+async fn bootstrap_join_compares_full_membership_payload_even_when_log_ids_match() {
+    let (_, log) = fixture();
+    let store = Store::open("memory:///").unwrap();
+    store
+        .put_log(0, 0, 0, 0, serde_json::to_vec(&log[..1]).unwrap())
+        .await
+        .unwrap();
+    let expected = state_at(&store, 0, None).await.unwrap().state.membership;
+    for snapshot in [false, true] {
+        let valid =
+            bootstrap_payload_survivor(&store, log[0].clone(), snapshot, false, None, false)
+                .await
+                .unwrap();
+        assert_eq!(valid.last, 1);
+        assert_eq!(valid.state.membership, expected);
+        for address_only in [false, true] {
+            let error = bootstrap_payload_survivor(
+                &store,
+                other_bootstrap(&log[0], address_only),
+                snapshot,
+                false,
+                None,
+                false,
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("bootstrap membership payload is not this shard's log"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_purged_bootstrap_needs_the_actual_matching_snapshot_membership_payload() {
+    let (_, log) = fixture();
+    let store = Store::open("memory:///").unwrap();
+    store
+        .put_log(0, 0, 0, 0, serde_json::to_vec(&log[..1]).unwrap())
+        .await
+        .unwrap();
+    let expected = state_at(&store, 0, None).await.unwrap().state.membership;
+    let valid = bootstrap_payload_survivor(&store, log[0].clone(), true, true, None, false)
+        .await
+        .unwrap();
+    assert_eq!(valid.state.membership, expected);
+    for address_only in [false, true] {
+        let error = bootstrap_payload_survivor(
+            &store,
+            other_bootstrap(&log[0], address_only),
+            true,
+            true,
+            None,
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("snapshot bootstrap membership payload is not this shard's log"),
+            "{error}"
+        );
+    }
+    let error = bootstrap_payload_survivor(&store, log[0].clone(), true, true, None, true)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("membership metadata and snapshot state disagree"),
+        "{error}"
+    );
+    let error = bootstrap_payload_survivor(&store, log[0].clone(), false, true, None, false)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("bootstrap membership payload is unavailable"),
+        "{error}"
+    );
+    // A later membership is not evidence of what the purged bootstrap held.
+    let later = StoredMembership::new(Some(log[1].log_id), expected.membership().clone());
+    let error = bootstrap_payload_survivor(&store, log[0].clone(), true, true, Some(later), false)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("bootstrap membership payload is unavailable"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_matching_wal_bootstrap_does_not_authorize_conflicting_snapshot_bootstrap_metadata() {
+    let (_, log) = fixture();
+    let store = Store::open("memory:///").unwrap();
+    store
+        .put_log(0, 0, 0, 0, serde_json::to_vec(&log[..1]).unwrap())
+        .await
+        .unwrap();
+    let EntryPayload::Membership(other) = other_bootstrap(&log[0], true).payload else {
+        unreachable!()
+    };
+    let changed = StoredMembership::new(Some(log[0].log_id), other);
+    let error =
+        bootstrap_payload_survivor(&store, log[0].clone(), true, false, Some(changed), false)
+            .await
+            .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("snapshot bootstrap membership payload is not this shard's log"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn bootstrap_snapshot_at_zero_must_have_the_same_applied_and_membership_log_identity() {
+    use openraft::storage::RaftLogStorage;
+    let (_, log) = fixture();
+    let store = Store::open("memory:///").unwrap();
+    store
+        .put_log(0, 0, 0, 0, serde_json::to_vec(&log[..1]).unwrap())
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut wal = crate::wal::Wal::open(dir.path().join("wal")).unwrap();
+    append_durable(&wal, vec![log[0].clone(), crate::wal::tests::entry(1, 1)]).await;
+    wal.purge(log[0].log_id).await.unwrap();
+    let mut state = state_at(&store, 0, None).await.unwrap().state;
+    // Metadata and body agree with each other, but an index0 snapshot cannot
+    // simultaneously apply a different log entry from its sole membership0.
+    state.last_applied = Some(crate::wal::tests::entry(2, 0).log_id);
+    let meta = SnapshotMeta {
+        last_log_id: state.last_applied,
+        last_membership: state.membership.clone(),
+        snapshot_id: "incoherent-zero".into(),
+    };
+    crate::sm::write_snapshot_file(
+        &dir.path().join("snapshots"),
+        &meta,
+        &serde_json::to_vec(&state).unwrap(),
+    )
+    .unwrap();
+    let error = with_survivor(&store, 0, dir.path()).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("snapshot bootstrap log identity is not this shard's log"),
+        "{error}"
+    );
+}
