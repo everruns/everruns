@@ -1,0 +1,17 @@
+diff --git a/crates/agentd/src/state.rs b/crates/agentd/src/state.rs
+index 3a6a89c..9d10b8c 100644
+--- a/crates/agentd/src/state.rs
++++ b/crates/agentd/src/state.rs
+@@ -1280,11 +1280,7 @@ impl ShardState {
+                 if state.placement != Placement::Frozen {
+                     return Response::Duplicate;
+                 }
+-                if generation.is_none() && state.moving_to != to {
+-                    return Response::Rejected {
+-                        reason: "thaw of another freeze".into(),
+-                    };
+-                }
++
+                 if let Some(generation) = generation {
+                     if generation <= state.generation {
+                         return Response::Rejected {
