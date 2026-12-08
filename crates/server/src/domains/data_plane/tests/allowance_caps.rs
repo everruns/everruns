@@ -274,7 +274,9 @@ async fn a_policy_disabled_while_its_expired_window_waits_is_excluded() {
     org_policy(&cp, 1.0).await;
     sqlx::query("UPDATE budgets SET period = '{\"type\":\"duration\",\"seconds\":3600}', period_started_at = now() - interval '2 hours', balance = 0, status = 'exhausted' WHERE org_id = $1")
         .bind(ORG).execute(cp.db.pool()).await.unwrap();
-    let mut editing = cp.db.pool().begin().await.unwrap();
+    let mut editing = everruns_durable::begin_transaction(cp.db.pool())
+        .await
+        .unwrap();
     sqlx::query("UPDATE budgets SET status = 'disabled' WHERE org_id = $1")
         .bind(ORG)
         .execute(&mut *editing)
@@ -290,7 +292,7 @@ async fn a_policy_disabled_while_its_expired_window_waits_is_excluded() {
         .await
     });
     wait_for_lock(&cp, "UPDATE budgets").await;
-    editing.commit().await.unwrap();
+    everruns_durable::commit_transaction(editing).await.unwrap();
     assert_eq!(granting.await.unwrap().unwrap().granted_micros, 1000);
     let status: String = sqlx::query_scalar("SELECT status FROM budgets WHERE org_id = $1")
         .bind(ORG)
@@ -322,7 +324,9 @@ async fn concurrent_policy_edits_cannot_combine_two_incompatible_allowing_snapsh
             .unwrap();
     sqlx::query("UPDATE budgets SET period = '{\"type\":\"duration\",\"seconds\":3600}', period_started_at = now() - interval '2 hours', status = 'exhausted', balance = 0 WHERE id = $1")
         .bind(second).execute(cp.db.pool()).await.unwrap();
-    let mut editing = cp.db.pool().begin().await.unwrap();
+    let mut editing = everruns_durable::begin_transaction(cp.db.pool())
+        .await
+        .unwrap();
     sqlx::query("UPDATE budgets SET period_started_at = now(), status = 'active', balance = 1 WHERE id = $1")
         .bind(second).execute(&mut *editing).await.unwrap();
     let grant_cp = cp.clone();
@@ -340,7 +344,7 @@ async fn concurrent_policy_edits_cannot_combine_two_incompatible_allowing_snapsh
         .execute(&mut *editing)
         .await
         .unwrap();
-    editing.commit().await.unwrap();
+    everruns_durable::commit_transaction(editing).await.unwrap();
     assert_eq!(
         granting.await.unwrap().unwrap().granted_micros,
         0,
@@ -398,7 +402,9 @@ async fn authenticated_ownership_is_decided_from_the_locked_placement() {
         .dp_upsert_data_plane("dp-2", "http://127.0.0.1:1", "http://127.0.0.1:1")
         .await
         .unwrap();
-    let mut changing = cp.db.pool().begin().await.unwrap();
+    let mut changing = everruns_durable::begin_transaction(cp.db.pool())
+        .await
+        .unwrap();
     sqlx::query("SELECT org_id FROM dp_orgs WHERE org_id = $1 FOR UPDATE")
         .bind(ORG)
         .execute(&mut *changing)
@@ -420,7 +426,9 @@ async fn authenticated_ownership_is_decided_from_the_locked_placement() {
         .execute(&mut *changing)
         .await
         .unwrap();
-    changing.commit().await.unwrap();
+    everruns_durable::commit_transaction(changing)
+        .await
+        .unwrap();
     assert!(request.await.unwrap().unwrap().is_none());
     let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM dp_grants WHERE org_id = $1")
         .bind(ORG)
