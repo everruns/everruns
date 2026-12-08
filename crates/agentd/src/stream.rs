@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Weak};
 use std::time::Duration;
 
 use axum::extract::{Path, RawQuery, State};
@@ -57,8 +57,6 @@ pub const CYCLE: Duration = Duration::from_secs(300);
 const CURSOR_WAIT: Duration = Duration::from_secs(10);
 /// Deltas a watcher may fall behind before it skips them.
 const WATCHER_DELTAS: usize = 1024;
-/// Sweep abandoned watcher slots periodically, amortizing the map walk.
-const WATCHER_SWEEP_EVERY: usize = 1024;
 /// How long a stream node waits to apply a newer owner's claim before it
 /// drops that owner's live deltas: a follower learns of a new epoch a
 /// replication round after the executor starts publishing under it.
@@ -141,8 +139,7 @@ pub struct Live {
 /// The deltas of the sessions this node streams.
 #[derive(Default)]
 pub struct LiveHub {
-    sessions: Mutex<HashMap<SessionId, Slot>>,
-    subscriptions: std::sync::atomic::AtomicUsize,
+    sessions: Arc<Mutex<HashMap<SessionId, Slot>>>,
 }
 
 struct Slot {
@@ -153,26 +150,65 @@ struct Slot {
     seq: Option<u64>,
 }
 
-impl LiveHub {
-    pub fn subscribe(&self, session: SessionId) -> broadcast::Receiver<Live> {
-        let sweep = self
-            .subscriptions
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            .wrapping_add(1)
-            .is_multiple_of(WATCHER_SWEEP_EVERY);
-        let mut sessions = self.sessions.lock();
-        if sweep {
-            sessions.retain(|_, slot| slot.tx.receiver_count() > 0);
+/// A stream owns its subscription and releases its unused ring on exit, even
+/// when no future subscription or delta arrives to sweep the hub.
+pub struct LiveSubscription {
+    receiver: Option<broadcast::Receiver<Live>>,
+    channel: broadcast::Sender<Live>,
+    sessions: Weak<Mutex<HashMap<SessionId, Slot>>>,
+    session: SessionId,
+}
+
+impl LiveSubscription {
+    pub async fn recv(&mut self) -> Result<Live, broadcast::error::RecvError> {
+        match self.receiver.as_mut() {
+            Some(receiver) => receiver.recv().await,
+            None => Err(broadcast::error::RecvError::Closed),
         }
-        sessions
-            .entry(session)
-            .or_insert_with(|| Slot {
-                tx: broadcast::channel(WATCHER_DELTAS).0,
-                fence: 0,
-                seq: None,
-            })
-            .tx
-            .subscribe()
+    }
+
+    pub fn try_recv(&mut self) -> Result<Live, broadcast::error::TryRecvError> {
+        match self.receiver.as_mut() {
+            Some(receiver) => receiver.try_recv(),
+            None => Err(broadcast::error::TryRecvError::Closed),
+        }
+    }
+}
+
+// THREAT[TM-DOS-063]: ended streams release channel backing without later traffic.
+impl Drop for LiveSubscription {
+    fn drop(&mut self) {
+        // Receiver::drop releases unread payloads. The hub's Sender would
+        // otherwise keep the fixed 1024-slot allocation after that cleanup.
+        drop(self.receiver.take());
+        let Some(sessions) = self.sessions.upgrade() else {
+            return;
+        };
+        let mut sessions = sessions.lock();
+        // Another stream may subscribe between the receiver drop and this
+        // lock, or replace an unused channel. Never remove its live generation.
+        if sessions.get(&self.session).is_some_and(|slot| {
+            slot.tx.same_channel(&self.channel) && slot.tx.receiver_count() == 0
+        }) {
+            sessions.remove(&self.session);
+        }
+    }
+}
+
+impl LiveHub {
+    pub fn subscribe(&self, session: SessionId) -> LiveSubscription {
+        let mut sessions = self.sessions.lock();
+        let slot = sessions.entry(session).or_insert_with(|| Slot {
+            tx: broadcast::channel(WATCHER_DELTAS).0,
+            fence: 0,
+            seq: None,
+        });
+        LiveSubscription {
+            receiver: Some(slot.tx.subscribe()),
+            channel: slot.tx.clone(),
+            sessions: Arc::downgrade(&self.sessions),
+            session,
+        }
     }
 
     /// Hand `deltas` of epoch `fence` to the session's watchers; how many
@@ -619,7 +655,7 @@ pub async fn serve(
 /// A stream's subscriptions: committed changes and live deltas.
 struct Feeds {
     changes: broadcast::Receiver<Change>,
-    live: broadcast::Receiver<Live>,
+    live: LiveSubscription,
     _permit: OwnedSemaphorePermit,
 }
 
@@ -1025,6 +1061,78 @@ mod tests {
                     phase: None,
                 },
             ),
+        }
+    }
+
+    #[test]
+    fn the_last_subscription_releases_its_ring_without_future_traffic() {
+        let hub = LiveHub::default();
+        let session = SessionId::new();
+        let rx = hub.subscribe(session);
+        let event = Arc::new(delta(0, "m").event);
+        let payload = Arc::downgrade(&event);
+        hub.sessions.lock()[&session]
+            .tx
+            .send(Live {
+                stream: "m".into(),
+                event,
+            })
+            .unwrap();
+        assert!(payload.upgrade().is_some());
+        // Tokio already drops unread payloads with its last receiver. The hub
+        // must also stop owning the now-unused fixed-capacity channel array.
+        drop(rx);
+        assert!(payload.upgrade().is_none());
+        assert!(hub.sessions.lock().is_empty());
+        assert_eq!(hub.watched(), 0);
+    }
+
+    #[test]
+    fn dropping_one_subscription_preserves_other_receivers() {
+        let hub = LiveHub::default();
+        let session = SessionId::new();
+        let first = hub.subscribe(session);
+        let mut second = hub.subscribe(session);
+        drop(first);
+        assert_eq!(hub.watched(), 1);
+        assert_eq!(hub.publish(session, 1, vec![delta(0, "kept")]), 1);
+        assert_eq!(second.try_recv().unwrap().stream, "kept");
+        drop(second);
+        assert!(hub.sessions.lock().is_empty());
+    }
+
+    #[test]
+    fn a_stale_subscription_cannot_remove_a_replacement_channel() {
+        let hub = LiveHub::default();
+        let session = SessionId::new();
+        let mut first = hub.subscribe(session);
+        // Model the window after the old receiver drops and before its
+        // cleanup locks the map, with a replacement generation installed.
+        drop(first.receiver.take());
+        hub.sessions.lock().remove(&session);
+        let mut replacement = hub.subscribe(session);
+        drop(first);
+        assert_eq!(hub.watched(), 1);
+        assert_eq!(hub.publish(session, 1, vec![delta(0, "new")]), 1);
+        assert_eq!(replacement.try_recv().unwrap().stream, "new");
+        drop(replacement);
+        assert!(hub.sessions.lock().is_empty());
+    }
+
+    #[test]
+    fn concurrent_resubscription_survives_old_receiver_cleanup() {
+        for _ in 0..64 {
+            let hub = Arc::new(LiveHub::default());
+            let session = SessionId::new();
+            let previous = hub.subscribe(session);
+            let cleanup = std::thread::spawn(move || drop(previous));
+            let mut current = hub.subscribe(session);
+            cleanup.join().unwrap();
+            assert_eq!(hub.watched(), 1);
+            assert_eq!(hub.publish(session, 1, vec![delta(0, "current")]), 1);
+            assert_eq!(current.try_recv().unwrap().stream, "current");
+            drop(current);
+            assert!(hub.sessions.lock().is_empty());
         }
     }
 

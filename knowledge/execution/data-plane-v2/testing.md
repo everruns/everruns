@@ -172,6 +172,11 @@ release, look at what the release changed in `crates/agentd*`:
 
 Record the decision and its reason in the PR.
 
+The one-shard soak gates live heap not accounted for by the memory ledger at
+45% of the node limit, tightened from 50% after two December 7 runs peaked at
+40.1% and 39.0%. The design target remains 15%; the next reduction follows
+measurements of the remaining uncounted holders.
+
 ## Which check covers which promise
 
 | Guarantee | Checks |
@@ -227,3 +232,29 @@ Known, in the order we would close them:
    order.
 8. **Cross-region restore.** Bucket replication and the second-region drill
    wait on the production bucket setup.
+
+## Collection capacity and remainder diagnosis
+
+`state_memory` snapshots and the structural gauges report nominal Event Vec
+backing/slack and bounded metadata categories independently from the sampled
+payload-size EMA. Soak samples retain those diagnostics and summarize peak event
+buffer slack. They do not change the remainder formula or its target.
+
+The Event buffer regressions preserve a busy session's current turn and an
+executor mirror's unstored tail while releasing oversized drained capacity;
+normal slack, large live tails, repeated trims and zero-sized buffers cover the
+compaction limits. Stats keep additive/defaulted compatibility with older nodes.
+
+For allocation attribution use the soak's opt-in `heap_profile` dispatch input;
+it builds the existing testkit profiling feature with symbols and retains the
+matching binary alongside sampled profiles. Each diagnostic run uses a fresh
+private profile directory and records observed node/executor PIDs, matching
+binary hash and nonempty new profile files in a manifest. A diagnostic with no
+matching profile or a changed binary fails; normal soak gates are unchanged.
+The diagnostic build also verifies retained debug symbols before starting the
+workload: a matching stripped binary proves artifact identity, but cannot support
+source-level allocation attribution. Shipped release stripping stays separate
+from this diagnostic requirement.
+Profiling has overhead, so compare
+fresh same-revision profiled samples and a normal qualification run. Old soak
+remainders and a capacity-only unit example do not qualify final heap/RSS benefit.
