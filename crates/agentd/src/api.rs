@@ -19,6 +19,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 
+use crate::inspect::diagnostics_unavailable;
 use crate::node::{Node, Proposed};
 use crate::state::{Change, Command, Placement, Response, SessionState, ShardId};
 use crate::types::NodeId;
@@ -245,7 +246,7 @@ fn cpu_usage() -> (f32, f32) {
     ((cores * 100.0).round() / 100.0, limit)
 }
 
-async fn stats(State(node): State<Arc<Node>>) -> Json<Stats> {
+async fn stats(State(node): State<Arc<Node>>) -> Result<Json<Stats>, StatusCode> {
     // One guard for every read here: two temporary reads in one expression
     // deadlock the fair lock when a write queues between them (CI soak).
     let (sessions, active_turns, queued_inputs, turns_completed, unloaded_sessions, feed) = {
@@ -264,7 +265,9 @@ async fn stats(State(node): State<Arc<Node>>) -> Json<Stats> {
         )
     };
     let (resident_bytes, resident_events) = node.shared.resident();
-    Json(Stats {
+    let sampled = node.wal.diagnostics().await;
+    let wal = sampled.map_err(diagnostics_unavailable)?;
+    Ok(Json(Stats {
         shard: node.cfg.shard,
         node: node.cfg.node_id,
         leader: node.leader(),
@@ -278,8 +281,8 @@ async fn stats(State(node): State<Arc<Node>>) -> Json<Stats> {
         resident_events,
         resident_mb: resident_bytes / (1024 * 1024),
         rss_mb: rss_mb(),
-        wal: node.wal.stats(),
-        wal_held_mb: node.wal.resident_bytes() >> 20,
+        wal: wal.stats,
+        wal_held_mb: wal.resident_bytes >> 20,
         feed_held_mb: feed.1,
         feed_pending: feed.0,
         heap: crate::heap::heap(),
@@ -287,12 +290,14 @@ async fn stats(State(node): State<Arc<Node>>) -> Json<Stats> {
         container_limit_mb: crate::memwatch::working().1 >> 20,
         oom_kills: crate::memwatch::oom_kills(),
         metrics: node.metrics.report(),
-    })
+    }))
 }
 
 /// `GET /metrics`: Prometheus text format. See `prom.rs` for which series
 /// are per node and which per shard.
-async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
+async fn metrics(State(node): State<Arc<Node>>) -> Result<impl IntoResponse, StatusCode> {
+    let sampled = node.wal.diagnostics().await;
+    let wal = sampled.map_err(diagnostics_unavailable)?;
     use crate::prom::{Writer, render};
     let shard = node.cfg.shard.to_string();
     let id = node.cfg.node_id.to_string();
@@ -483,7 +488,7 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
         "Pages the allocator holds resident, including kept free pages and metadata (jemalloc).",
         (heap.resident_mb << 20) as f64,
     );
-    crate::pressure::write_ledger(&node, &mut w);
+    crate::pressure::write_ledger(&node, &mut w, wal);
     let (working, limit) = crate::memwatch::working();
     w.gauge(
         "agentd_memory_container_bytes",
@@ -507,16 +512,15 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
         "1 while this follower is far behind its leader and steps aside (no elections, no session requests).",
         f64::from(u8::from(node.catchup.behind())),
     );
-    let wal = node.wal.stats();
     w.counter(
         "agentd_shard_wal_fsyncs_total",
         "WAL fsyncs.",
-        wal.fsyncs as f64,
+        wal.stats.fsyncs as f64,
     );
     w.counter(
         "agentd_shard_wal_entries_total",
         "Raft entries written to the WAL.",
-        wal.entries as f64,
+        wal.stats.entries as f64,
     );
     w.counter(
         "agentd_shard_unloaded_events_total",
@@ -592,7 +596,7 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
             state.forwarded.len() as f64,
         );
     }
-    ([("content-type", "text/plain; version=0.0.4")], w.out)
+    Ok(([("content-type", "text/plain; version=0.0.4")], w.out))
 }
 
 async fn reset_metrics(State(node): State<Arc<Node>>) -> StatusCode {

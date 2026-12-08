@@ -680,8 +680,15 @@ impl Node {
                 .borrow()
                 .snapshot
                 .map_or(0, |id| id.index);
+            let backlog = match self.wal.held_after(snapshot).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(%error, "WAL backlog sampling failed; requesting a conservative snapshot");
+                    u64::MAX
+                }
+            };
             if crate::sm::log_wants_snapshot(
-                self.wal.held_after(snapshot),
+                backlog,
                 self.cfg.memory_budget,
                 self.cfg.node_id,
                 last_snapshot.elapsed(),

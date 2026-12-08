@@ -2,6 +2,12 @@
 
 ## 2026-12-08
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) keep buffered group flushes,
+  commit-index hints and WAL diagnostic/snapshot-spacing mutex waits off
+  heartbeat workers, while retaining concurrent append batching and error
+  fencing for every group callback.
+
 - [Data plane v2 file system](execution/data-plane-v2/fs.md) records the
   as-built mount mode (fsd, fsdmount, which sandboxes mount, `/repos`), the
   live Daytona check, idle workspace lists leaving shard memory behind

@@ -792,9 +792,13 @@ pub fn write_metrics(p: &Pressure, w: &mut crate::prom::Writer) {
 /// design's ledger. `unaccounted` is live heap beyond the counted sources
 /// (the remainder the design keeps under 15% of the limit); `fragmentation`
 /// is what the allocator holds beyond live bytes.
-pub(crate) fn write_ledger(node: &Node, w: &mut crate::prom::Writer) {
+pub(crate) fn write_ledger(
+    node: &Node,
+    w: &mut crate::prom::Writer,
+    wal: crate::wal::WalDiagnostics,
+) {
     let events = node.shared.resident().0;
-    let log = node.wal.resident_bytes();
+    let log = wal.resident_bytes;
     w.gauge(
         "agentd_shard_wal_held_bytes",
         "Resident WAL index payload and writer buffer capacity; disk backlog is separate.",
@@ -803,7 +807,7 @@ pub(crate) fn write_ledger(node: &Node, w: &mut crate::prom::Writer) {
     w.gauge(
         "agentd_shard_wal_backlog_bytes",
         "Encoded unpurged WAL bytes on disk; not resident memory.",
-        node.wal.held_bytes() as f64,
+        wal.held_bytes as f64,
     );
 
     let (feed, inline_files) = {

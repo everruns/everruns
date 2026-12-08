@@ -144,11 +144,22 @@ pub struct TailEvent {
     pub ts: Option<String>,
 }
 
+pub(crate) fn diagnostics_unavailable(error: std::io::Error) -> StatusCode {
+    tracing::warn!(%error, "WAL diagnostic sampling failed");
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
 /// `GET /shard/inspect`.
-pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
+pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Result<Json<ShardReport>, StatusCode> {
     // Before the state lock: `resident` takes it too.
     let resident_mb = node.shared.resident().0 >> 20;
-    let log_mb = node.wal.resident_bytes() >> 20;
+    let log_mb = node
+        .wal
+        .diagnostics()
+        .await
+        .map_err(diagnostics_unavailable)?
+        .resident_bytes
+        >> 20;
     let state = node.shared.state.read();
     let mut moves: Vec<MoveView> = state
         .sessions
@@ -164,7 +175,7 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
     let moves_total = moves.len();
     moves.sort_by_key(|m| m.session.to_string());
     moves.truncate(MOVES_SHOWN);
-    Json(ShardReport {
+    Ok(Json(ShardReport {
         shard: node.cfg.shard,
         node: node.cfg.node_id,
         leader: node.leader(),
@@ -193,7 +204,7 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
         log_mb,
         moves_total,
         moves,
-    })
+    }))
 }
 
 /// `GET /shard/sessions/{session}/sandbox`: the session's managed sandbox as

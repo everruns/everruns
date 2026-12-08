@@ -20,7 +20,11 @@ page is the state of it.
 
 The WAL suite covers buffered-tail replication reads, descriptor lifetime after
 segment unlink, corruption discovered after startup, and slow read work on a
-one-thread Raft runtime. EIO and ENOSPC are injected after a valid write prefix
+one-thread Raft runtime. Group-commit buffer flushes and commit-index hint
+updates, diagnostic sampling, and snapshot-spacing backlog reads also wait
+behind an injected disk mutex while a one-thread runtime continues ticking;
+the hint and subsequent append survive reopening. A failed group sync refuses
+every callback in the batch and fences subsequent reads and writes. EIO and ENOSPC are injected after a valid write prefix
 and a torn record: the failed batch receives no acknowledgement, speculative
 reads and future writes are fenced, and restart preserves earlier acknowledged
 entries. Existing seeded crash/rewrite tests, the OpenRaft storage suite and

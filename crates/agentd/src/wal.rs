@@ -52,6 +52,16 @@ pub struct WalStats {
     pub appends: u64,
 }
 
+/// One coherent metrics sample, captured without making an async worker wait
+/// behind disk I/O. Encoded backlog drives snapshots; resident payload drives
+/// the memory ledger, so they must never be substituted for one another.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct WalDiagnostics {
+    pub stats: WalStats,
+    pub held_bytes: u64,
+    pub resident_bytes: u64,
+}
+
 /// A location pins its segment through purge/unlink and replacement rewrites.
 /// Readers own a separate descriptor from the writer; seeking is serialized
 /// only with readers of the same segment, on blocking workers.
@@ -478,32 +488,36 @@ impl Wal {
         .map_err(io::Error::other)?
     }
 
-    pub fn stats(&self) -> WalStats {
-        self.inner.lock().stats
-    }
-
-    /// Encoded bytes on disk not yet purged; not a resident-memory estimate.
-    pub fn held_bytes(&self) -> u64 {
-        self.inner.lock().held
+    pub async fn diagnostics(&self) -> io::Result<WalDiagnostics> {
+        let inner = self.inner.clone();
+        tokio::task::spawn_blocking(move || {
+            let inner = inner.lock();
+            WalDiagnostics {
+                stats: inner.stats,
+                held_bytes: inner.held,
+                // B-tree node slack, segment handles and transient decodes
+                // remain unaccounted, rather than mistaking disk bytes for RAM.
+                resident_bytes: (inner.entries.len() * std::mem::size_of::<(u64, IndexedEntry)>()
+                    + inner.writer.capacity()) as u64,
+            }
+        })
+        .await
+        .map_err(io::Error::other)
     }
 
     /// Encoded disk backlog after `index`, for snapshot and purge spacing.
-    pub fn held_after(&self, index: u64) -> u64 {
-        let inner = self.inner.lock();
-        inner
-            .entries
-            .range(index.saturating_add(1)..)
-            .map(|(_, entry)| entry.record_len())
-            .sum()
-    }
-
-    /// Conservative resident payload estimate: indexed locations and the writer
-    /// buffer. B-tree node slack, segment handles and transient read/decode
-    /// allocations stay in the unaccounted ledger instead of counting disk bytes.
-    pub fn resident_bytes(&self) -> u64 {
-        let inner = self.inner.lock();
-        (inner.entries.len() * std::mem::size_of::<(u64, IndexedEntry)>() + inner.writer.capacity())
-            as u64
+    pub async fn held_after(&self, index: u64) -> io::Result<u64> {
+        let inner = self.inner.clone();
+        tokio::task::spawn_blocking(move || {
+            inner
+                .lock()
+                .entries
+                .range(index.saturating_add(1)..)
+                .map(|(_, entry)| entry.record_len())
+                .sum()
+        })
+        .await
+        .map_err(io::Error::other)
     }
 
     /// The group-commit loop: fsync once for everything written so far, then
@@ -515,52 +529,62 @@ impl Wal {
             loop {
                 notify.notified().await;
                 let Some(inner) = inner.upgrade() else { return };
-                let (file, callbacks, fail_sync) = {
-                    let mut guard = inner.lock();
-                    if guard.pending.is_empty() {
-                        continue;
-                    }
-                    if let Err(error) = guard.ensure_healthy() {
-                        guard.fence(&error);
-                        continue;
-                    }
-                    let flushed = guard.writer.flush();
-                    let file = flushed.and_then(|_| guard.writer.get_ref().try_clone());
-                    guard.stats.fsyncs += 1;
-                    #[cfg(test)]
-                    let fail_sync = std::mem::take(&mut guard.fail_next_sync);
-                    #[cfg(not(test))]
-                    let fail_sync = false;
-                    (file, std::mem::take(&mut guard.pending), fail_sync)
-                };
-                let t = std::time::Instant::now();
-                let n = callbacks.len() as u64;
-                let result = match file {
-                    Ok(file) => tokio::task::spawn_blocking(move || {
-                        if fail_sync {
-                            return Err(io::Error::other("injected WAL sync error"));
-                        }
-                        let r = file.sync_data();
-                        crate::prof::add("fsync", t, 1);
-                        r
+                // The buffered flush, descriptor clone and mutex wait are disk
+                // work too. Keep the whole batch off the heartbeat runtime, but
+                // release Inner before fsync so new appends can form its next batch.
+                let batch = inner.clone();
+                if let Err(error) = tokio::task::spawn_blocking(move || flush_batch(&batch)).await {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        inner.lock().fence(&io::Error::other(error));
                     })
-                    .await
-                    .unwrap_or_else(|e| Err(io::Error::other(e))),
-                    Err(error) => Err(error),
-                };
-                if let Err(error) = &result {
-                    inner.lock().fence(error);
-                }
-                crate::prof::add("fsync_callbacks", std::time::Instant::now(), n);
-                for callback in callbacks {
-                    let result = match &result {
-                        Ok(()) => Ok(()),
-                        Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
-                    };
-                    callback.done(result);
+                    .await;
                 }
             }
         });
+    }
+}
+
+/// The one in-flight group fsync. Appenders may keep filling the writer while
+/// this descriptor is syncing; their callbacks stay for the next notification.
+fn flush_batch(inner: &Mutex<Inner>) {
+    let (file, callbacks, fail_sync) = {
+        let mut guard = inner.lock();
+        if guard.pending.is_empty() {
+            return;
+        }
+        if let Err(error) = guard.ensure_healthy() {
+            guard.fence(&error);
+            return;
+        }
+        let flushed = guard.writer.flush();
+        let file = flushed.and_then(|_| guard.writer.get_ref().try_clone());
+        guard.stats.fsyncs += 1;
+        #[cfg(test)]
+        let fail_sync = std::mem::take(&mut guard.fail_next_sync);
+        #[cfg(not(test))]
+        let fail_sync = false;
+        (file, std::mem::take(&mut guard.pending), fail_sync)
+    };
+    let t = std::time::Instant::now();
+    let n = callbacks.len() as u64;
+    let result = file.and_then(|file| {
+        if fail_sync {
+            return Err(io::Error::other("injected WAL sync error"));
+        }
+        let result = file.sync_data();
+        crate::prof::add("fsync", t, 1);
+        result
+    });
+    if let Err(error) = &result {
+        inner.lock().fence(error);
+    }
+    crate::prof::add("fsync_callbacks", std::time::Instant::now(), n);
+    for callback in callbacks {
+        let result = match &result {
+            Ok(()) => Ok(()),
+            Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+        };
+        callback.done(result);
     }
 }
 
@@ -829,24 +853,30 @@ impl RaftLogStorage<TypeConfig> for Wal {
         // memory five times before it caught up. With the index on disk,
         // Raft re-applies the log at startup 64 entries at a time. A lost
         // write only makes the index older, which is the old behaviour.
-        let write = {
-            let mut inner = self.inner.lock();
-            inner.ensure_healthy().map_err(io_err)?;
-            inner.committed = committed;
-            let due = inner
-                .committed_saved
-                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(1));
-            if due {
-                inner.committed_saved = Some(std::time::Instant::now());
+        // The lock can wait behind a rolling segment or rewrite. Serialize
+        // the entire hint update on blocking workers, including after a caller
+        // cancels its waiter, so an older write cannot replace a newer hint.
+        self.blocking(move |wal| {
+            let write = {
+                let mut inner = wal.inner.lock();
+                inner.ensure_healthy()?;
+                inner.committed = committed;
+                let due = inner
+                    .committed_saved
+                    .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(1));
+                if due {
+                    inner.committed_saved = Some(std::time::Instant::now());
+                }
+                due.then(|| inner.dir.clone())
+            };
+            if let (Some(dir), Some(committed)) = (write, committed) {
+                // Best effort: the index is a hint, so a failed write is not an error.
+                let _ = write_committed(&dir, committed);
             }
-            due.then(|| inner.dir.clone())
-        };
-        if let (Some(dir), Some(committed)) = (write, committed) {
-            // Best effort: the index is a hint, so a failed write is not an error.
-            // File and directory syncs must not block the Raft runtime thread.
-            let _ = tokio::task::spawn_blocking(move || write_committed(&dir, committed)).await;
-        }
-        Ok(())
+            Ok(())
+        })
+        .await
+        .map_err(io_err)
     }
 
     async fn read_committed(&mut self) -> Result<Option<LogId>, StorageError> {

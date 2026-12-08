@@ -2660,6 +2660,12 @@ and rewrites copy checked encoded records before retargeting the index after
 its existing durable rename commit. Checksums and log identities are rechecked
 on reads; an I/O or integrity failure fences later reads and writes.
 
+Group-commit flushing and commit-index hints run wholly on blocking workers,
+including their mutex waits. The flusher releases the writer lock before its
+fsync so appends continue to accumulate for the next group. Inspection and
+snapshot-spacing samples also wait off the heartbeat runtime; metrics read one
+coherent WAL sample instead of acquiring the disk mutex repeatedly.
+
 Encoded disk backlog still drives snapshot spacing. The resident ledger counts
 index payloads and the writer buffer, with node/descriptor overhead and transient
 read allocations left unaccounted; disk bytes are never subtracted from RSS.

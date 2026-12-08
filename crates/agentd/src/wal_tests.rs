@@ -47,6 +47,110 @@ async fn a_slow_wal_write_does_not_block_the_raft_runtime() {
     vote.await.unwrap().unwrap();
 }
 
+/// Group commit itself waits for the same disk mutex as a segment roll. That
+/// wait must not stop the only heartbeat worker, even before reaching fsync.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_group_flush_does_not_block_the_raft_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = Wal::open(dir.path()).unwrap();
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+    let inner = wal.inner.clone();
+    let flush = wal.flush.clone();
+    let disk_wait = tokio::task::spawn_blocking(move || {
+        let mut guard = inner.lock();
+        guard.pending.push(Ack::Test(ack_tx));
+        flush.notify_one();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    });
+    let started = std::time::Instant::now();
+    locked_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(300),
+        "the Raft runtime waited behind group-commit disk work"
+    );
+    disk_wait.await.unwrap();
+    ack_rx.await.unwrap().unwrap();
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    drop(wal);
+    assert_eq!(held(&Wal::open(dir.path()).unwrap()).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_commit_hint_does_not_block_the_raft_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = Wal::open(dir.path()).unwrap();
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let inner = wal.inner.clone();
+    let held = tokio::task::spawn_blocking(move || {
+        let _guard = inner.lock();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    });
+    locked_rx.await.unwrap();
+    let started = std::time::Instant::now();
+    let (saving_tx, saving_rx) = tokio::sync::oneshot::channel();
+    let mut writer = wal.clone();
+    let saved = tokio::spawn(async move {
+        saving_tx.send(()).unwrap();
+        writer.save_committed(Some(entry(1, 1).log_id)).await
+    });
+    saving_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(300),
+        "the Raft runtime waited behind the committed-index mutex"
+    );
+    held.await.unwrap();
+    saved.await.unwrap().unwrap();
+    drop(wal);
+    let mut reopened = Wal::open(dir.path()).unwrap();
+    assert_eq!(
+        reopened.read_committed().await.unwrap(),
+        Some(entry(1, 1).log_id)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn wal_diagnostics_and_snapshot_backlog_do_not_block_the_raft_runtime() {
+    for snapshot_backlog in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = Wal::open(dir.path()).unwrap();
+        append_durable(&wal, vec![entry(1, 1)]).await;
+        let expected = wal.diagnostics().await.unwrap().held_bytes;
+        let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+        let inner = wal.inner.clone();
+        let held = tokio::task::spawn_blocking(move || {
+            let _guard = inner.lock();
+            locked_tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(900));
+        });
+        locked_rx.await.unwrap();
+        let started = std::time::Instant::now();
+        let (reading_tx, reading_rx) = tokio::sync::oneshot::channel();
+        let reader = wal.clone();
+        let read = tokio::spawn(async move {
+            reading_tx.send(()).unwrap();
+            if snapshot_backlog {
+                reader.held_after(0).await.unwrap()
+            } else {
+                reader.diagnostics().await.unwrap().held_bytes
+            }
+        });
+        reading_rx.await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(300),
+            "the Raft runtime waited behind WAL diagnostics (snapshot={snapshot_backlog})"
+        );
+        held.await.unwrap();
+        assert_eq!(read.await.unwrap(), expected);
+    }
+}
+
 #[tokio::test]
 async fn a_cancelled_vote_waiter_cannot_reorder_persisted_votes() {
     let dir = tempfile::tempdir().unwrap();
@@ -334,6 +438,32 @@ async fn a_crash_anywhere_in_a_rewrite_keeps_every_entry_before_the_truncation()
 }
 
 #[tokio::test]
+async fn a_group_sync_failure_refuses_every_batched_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), SEGMENT_BYTES);
+    wal.inner.lock().fail_next_sync = true;
+    let mut callbacks = Vec::new();
+    // No await until every append is buffered, so one fsync covers them all.
+    for index in 1..=4 {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        wal.write_entries(vec![entry(1, index)], Ack::Test(tx))
+            .unwrap();
+        callbacks.push(rx);
+    }
+    for callback in callbacks {
+        let error = callback
+            .await
+            .unwrap()
+            .expect_err("the shared fsync failed");
+        assert!(error.to_string().contains("injected WAL sync error"));
+    }
+    let mut reader = wal.clone();
+    assert!(reader.try_get_log_entries(..).await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(wal.write_entries(vec![entry(1, 5)], Ack::Test(tx)).is_err());
+}
+
+#[tokio::test]
 async fn a_failed_fsync_fences_speculative_entries_and_future_appends() {
     let dir = tempfile::tempdir().expect("tempdir");
     let wal = open(dir.path(), SEGMENT_BYTES);
@@ -485,18 +615,25 @@ async fn held_after_counts_only_the_entries_past_an_index() {
     let dir = tempfile::tempdir().expect("tempdir");
     let wal = open(dir.path(), 1 << 20);
     append_durable(&wal, (1..=40).map(|index| entry(1, index)).collect()).await;
-    let all = wal.held_bytes();
-    assert_eq!(wal.held_after(0), all);
-    assert_eq!(wal.held_after(40), 0);
-    let tail = wal.held_after(30);
-    assert!(tail > 0 && tail < wal.held_after(20) && wal.held_after(20) < all);
+    let all = wal.diagnostics().await.unwrap().held_bytes;
+    assert_eq!(wal.held_after(0).await.unwrap(), all);
+    assert_eq!(wal.held_after(40).await.unwrap(), 0);
+    let tail = wal.held_after(30).await.unwrap();
+    assert!(
+        tail > 0
+            && tail < wal.held_after(20).await.unwrap()
+            && wal.held_after(20).await.unwrap() < all
+    );
     let mut store = wal.clone();
     store
         .purge(openraft::LogId::new(CommittedLeaderId::new(1, 1), 20))
         .await
         .expect("purge");
-    assert_eq!(wal.held_bytes(), wal.held_after(20));
-    assert_eq!(wal.held_after(30), tail);
+    assert_eq!(
+        wal.diagnostics().await.unwrap().held_bytes,
+        wal.held_after(20).await.unwrap()
+    );
+    assert_eq!(wal.held_after(30).await.unwrap(), tail);
 }
 
 /// A restarted node re-applies its own log at startup only up to the
