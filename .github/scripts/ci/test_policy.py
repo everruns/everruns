@@ -82,13 +82,15 @@ class Policy(unittest.TestCase):
                         self.assertTrue(evaluate(condition, {
                             'github.event_name': 'push', 'github.ref': 'refs/heads/main'}))
 
-    def test_focused_server_budget_covers_cold_compile_and_full_tests(self):
+    def test_focused_rust_budgets_cover_cold_compile_and_full_tests(self):
         timeout = self.jobs['focused-rust']['timeout-minutes']
-        server = expression_value(timeout, {'matrix.group': 'server'})
-        # The measured cold compile plus selected tests exceeds forty minutes.
-        self.assertGreaterEqual(server, 50)
-        self.assertLessEqual(server, 60)
-        for group in ['foundation', 'runtime', 'facade']:
+        # Both measured cold groups exceeded forty minutes without test failures.
+        for group in ['server', 'foundation']:
+            with self.subTest(group=group):
+                budget = expression_value(timeout, {'matrix.group': group})
+                self.assertGreaterEqual(budget, 50)
+                self.assertLessEqual(budget, 60)
+        for group in ['runtime', 'facade']:
             self.assertEqual(expression_value(timeout, {'matrix.group': group}), 40)
 
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
