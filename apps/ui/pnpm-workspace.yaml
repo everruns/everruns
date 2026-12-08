@@ -19,6 +19,11 @@ overrides:
   '@babel/core': 7.29.6
   brace-expansion@1: 1.1.21
   brace-expansion@2: 2.1.7
+  # cross-spawn 7.1.2 is the first release outside GHSA-ghv9-86vm-4v8m
+  # (Windows cmd.exe argument escaping, every 7.0.x) and GHSA-w3gc-668g-rf8f
+  # (batch-file command detection bypass, 7.1.0); transitive via
+  # @modelcontextprotocol/sdk and execa.
+  cross-spawn: 7.1.2
   dompurify: 3.5.0
   fast-uri: 3.1.9
   body-parser: 2.4.0
