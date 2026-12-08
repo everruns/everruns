@@ -18,6 +18,12 @@ page is the state of it.
 
 ## Rules
 
+- **A successful wait need not advance another replica's read.** Fleet
+  requests rotate across shard members. After waiting for a turn, poll the
+  event view for its terminal event with a deadline before asserting that
+  event's contents; retain the outcome and side-effect assertions. Do not
+  substitute a fixed sleep or treat a stale follower view as lost data.
+
 - **A test double must not be kinder than the real thing.** Where a
   guarantee rests on what the object store does (a conditional create, a
   listing after a write, timestamps on a rewrite), the fake's behavior is

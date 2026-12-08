@@ -53,7 +53,22 @@ async fn turns_run_on_executors_not_nodes() {
     let session = fleet.create("worker").await;
     fleet.say(&session, "go").await;
     fleet.turns(&session, 1).await;
-    let events = fleet.events(&session).await;
+    // The wait and events requests can reach different replicas. Observe the
+    // terminal event before asserting its contents, rather than assuming the
+    // next follower has applied the head the wait already acknowledged.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let events = loop {
+        let events = fleet.events(&session).await;
+        if types(&events).contains(&"turn.completed") {
+            break events;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "terminal event did not become visible: {:?}",
+            types(&events)
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
     let kinds = types(&events);
     assert!(kinds.contains(&"tool.completed"), "{kinds:?}");
     assert!(kinds.contains(&"turn.completed"), "{kinds:?}");

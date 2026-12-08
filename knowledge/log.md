@@ -40,6 +40,10 @@
   fork storage imports, retain destination-bound secret sealing and older
   gateway compatibility, and use existing Raft commands under byte/count limits.
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) waits for
+  terminal events in follower views after a successful turn wait, preserving
+  outcome assertions when consecutive requests reach different replicas.
+
 - [CI build time](project/ci-build-time.md) scopes local Clippy to changed
   packages and their reverse Cargo dependencies, keeps both rename owners,
   and retains full-workspace fallbacks and the full CI lint gate.
