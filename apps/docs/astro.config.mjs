@@ -121,6 +121,10 @@ export default defineConfig({
     // behavior it describes is on the memory scopes page.
     "/advanced/memory-model/": "/features/memory-scopes/",
     "/advanced/command-path/": "/explanation/command-path/",
+    // agentd documentation consolidated under /agentd/.
+    "/getting-started/agentd/": "/agentd/quickstart/",
+    "/reference/agentd-api/": "/agentd/api/",
+    "/sre/agentd/": "/agentd/operations/",
   }).map(([from, to]) => [from, withBase(to)])),
   // Screenshots are mostly text. Astro's default WebP quality (80) smears
   // small type and colored UI text, so encode at 92 with smart chroma
@@ -294,10 +298,10 @@ export default defineConfig({
           },
         ]),
         starlightSidebarTopics(
-          // Four tracks: Start here (choose Framework, self-hosted, or Everruns
-          // Cloud), Framework, Platform (shared by self-hosted and Cloud), and
-          // Reference (catalogs and API). Order Framework, self-hosted, Cloud
-          // wherever the three appear. Each page belongs to one topic only.
+          // Tracks: Start here (choose Framework, agentd, self-hosted Platform,
+          // or Everruns Demo), Framework, agentd, Platform (shared by
+          // self-hosted and Demo), Reference (catalogs and API), and Changelog.
+          // Each page belongs to one topic only.
           [
             {
               label: "Start here",
@@ -311,7 +315,6 @@ export default defineConfig({
                     { label: "Self-hosted: on your machine", slug: "getting-started/run-locally" },
                     { label: "Self-hosted: Docker Compose", slug: "getting-started/docker-compose" },
                     { label: "Self-hosted: Kubernetes", slug: "getting-started/kubernetes" },
-                    { label: "agentd on its own", slug: "getting-started/agentd" },
                     { label: "Everruns Demo", slug: "getting-started/cloud" },
                     { label: "Concepts", slug: "getting-started/concepts" },
                     { label: "Use in AI Tools", slug: "getting-started/use-in-ai-tools" },
@@ -428,6 +431,28 @@ export default defineConfig({
               ],
             },
             {
+              label: "agentd",
+              link: "/agentd/",
+              icon: "setting",
+              items: [
+                {
+                  label: "Start",
+                  items: [
+                    { label: "Overview", slug: "agentd" },
+                    { label: "Quickstart", slug: "agentd/quickstart" },
+                    { label: "Production & HA", slug: "agentd/production" },
+                  ],
+                },
+                {
+                  label: "Reference & Operations",
+                  items: [
+                    { label: "HTTP API", slug: "agentd/api" },
+                    { label: "Guarantees & Operations", slug: "agentd/operations" },
+                  ],
+                },
+              ],
+            },
+            {
               // Everything a self-hosted Platform and Everruns Cloud share,
               // plus what only a self-hosted operator needs (Operations).
               label: "Platform",
@@ -479,8 +504,6 @@ export default defineConfig({
                     { label: "Environment Variables", slug: "sre/environment-variables" },
                     { label: "Admin Container", slug: "sre/admin-container" },
                     { label: "System Doctor", slug: "sre/system-doctor" },
-                    { label: "Data Plane (agentd)", slug: "sre/agentd" },
-                    { label: "agentd API", slug: "reference/agentd-api" },
                     { label: "Custom Agent Workers", slug: "how-to/custom-agent-workers" },
                     { label: "Cloudflare Agent", slug: "how-to/cloudflare-agent" },
                     {
@@ -805,10 +828,11 @@ export default defineConfig({
           // you run Everruns" table in the repository README — keep the two in
           // sync. llmstxt.org allows no headings here, so this is prose only.
           details: [
-            "Everruns is used in three ways, in increasing order of what it operates for you:",
+            "Everruns is used in four ways, in increasing order of what it operates for you:",
             "",
             `- **Framework**: embed Everruns in a Rust application with the \`everruns\` crate. You own the process, deployment, integrations, and data path. Start at <${SITE}${BASE}/framework/quickstart/>.`,
-            `- **Self-hosted platform**: run the shared runtime in infrastructure you manage when you need a control plane, server, workers, UI, remote API, and durable execution. Start at <${SITE}${BASE}/getting-started/run-locally/> on your machine (\`everruns docker up\`), <${SITE}${BASE}/getting-started/docker-compose/> on a server, or <${SITE}${BASE}/getting-started/kubernetes/> with the Helm chart.`,
+            `- **agentd**: run the standalone durable agent runtime as the backend for your own app (push agents and keys, run labeled sessions, read one stream, scale to Raft shards and S3). Start at <${SITE}${BASE}/agentd/>.`,
+            `- **Self-hosted platform**: run the shared runtime in infrastructure you manage when you need a control plane, API server, agentd data plane, PostgreSQL, UI, and durable execution. Start at <${SITE}${BASE}/getting-started/run-locally/> on your machine (\`everruns docker up\`), <${SITE}${BASE}/getting-started/docker-compose/> on a server, or <${SITE}${BASE}/getting-started/kubernetes/> with the Helm chart.`,
             `- **Everruns Demo**: explore the hosted open-source platform with available promotional credit for built-in models or your own provider keys. Credit purchases and top-ups are unavailable. Start at <${SITE}${BASE}/getting-started/cloud/>.`,
             "",
             "The documentation sets below are organised the same way, so a reader with a narrow question can take one set instead of the complete text. Every page in them carries a `Source:` line with its canonical URL; cite that rather than the text file.",
@@ -825,10 +849,11 @@ export default defineConfig({
             {
               label: "Start here",
               description:
-                "choose between the Framework, a self-hosted Platform, and Everruns Cloud, then the first steps for each",
+                "choose between the Framework, agentd, a self-hosted Platform, and Everruns Demo, then the first steps for each",
               paths: [
                 "index",
                 "getting-started/introduction",
+                "getting-started/run-locally",
                 "getting-started/docker-compose",
                 "getting-started/kubernetes",
                 "getting-started/cloud",
@@ -841,6 +866,12 @@ export default defineConfig({
               description:
                 "build and run agents inside a Rust application with the everruns crate",
               paths: ["index", "framework/**"],
+            },
+            {
+              label: "agentd",
+              description:
+                "run agentd standalone or as the Platform data plane: quickstart, production HA, HTTP API, durability guarantees, and restore",
+              paths: ["agentd", "agentd/**"],
             },
             {
               label: "Platform",

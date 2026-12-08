@@ -21,7 +21,7 @@ Anywhere in that chain, the process running the turn can crash, the container ca
 
 ## The mechanism
 
-Everruns treats each session as an **actor** whose state is its event log. On the Platform that log lives in an [agentd](/sre/agentd/) shard: every message, model response, tool call and tool result is committed to the session's log, on one node or on two of a shard's three, before anything acts on it. A turn is never held anywhere else: the log is enough to pick it up again.
+Everruns treats each session as an **actor** whose state is its event log. On the Platform that log lives in an [agentd](/agentd/operations/) shard: every message, model response, tool call and tool result is committed to the session's log, on one node or on two of a shard's three, before anything acts on it. A turn is never held anywhere else: the log is enough to pick it up again.
 
 - Sending a message commits it to the session's log and makes the session's next turn owed.
 - The shard activates the turn on an executor that offered it a free slot. The executor runs the whole turn: reason, act, reason again, until the model answers or the turn waits on a person.
@@ -37,7 +37,7 @@ When an executor stops mid-turn, the shard sees its connection drop and activate
 
 The shard refuses writes from an earlier epoch, so an executor that lost the turn cannot change the session again. It cannot revoke an external request that was already sent.
 
-Behind the shard's log sits the object store: the shard copies its log there every 10 seconds, and a shard whose disks are gone is rebuilt from it. What each failure can cost, with one or three nodes per shard, is on [Data plane (agentd)](/sre/agentd/#what-agentd-promises).
+Behind the shard's log sits the object store: the shard copies its log there every 10 seconds, and a shard whose disks are gone is rebuilt from it. What each failure can cost, with one or three nodes per shard, is on [Data plane (agentd)](/agentd/operations/#what-agentd-promises).
 
 ## Why a custom engine
 
@@ -63,7 +63,7 @@ What it doesn't give you:
 - **Idempotence of side effects.** A tool that declares itself idempotent is run again after a crash, so if it POSTs to an external API it must make the repeat harmless, for example by forwarding the call's idempotency key (`ToolContext::idempotency_key`). An unfinished tool call with the default at-most-once declaration is not automatically replayed after a recorded start, but a crash after it acted and before its result was recorded leaves its outcome unknown.
 - **Real-time latency guarantees.** Committing every step adds replication latency; streaming deltas are not committed. LLM latency often dominates a turn, but that does not make storage overhead negligible under every workload.
 
-Earlier releases kept the session log in PostgreSQL and ran turns on leased workers (data plane v1). The guarantees above held there too; v1 is deprecated and will be removed, see [Move organizations from v1](/sre/agentd/#move-organizations-from-v1).
+Earlier releases kept the session log in PostgreSQL and ran turns on leased workers (data plane v1). The guarantees above held there too; v1 is deprecated and will be removed, see [Move organizations from v1](/agentd/operations/#move-organizations-from-v1).
 
 ## Durability in the Framework
 
@@ -87,4 +87,4 @@ In practice, LLM provider rate limits tend to cap throughput long before agentd 
 
 - [The agentic loop](/explanation/agentic-loop/), what each step inside a turn looks like.
 - [Architecture](/explanation/architecture/), how the control plane and agentd interact.
-- [Data plane (agentd)](/sre/agentd/), what agentd promises and what a failure can cost.
+- [Data plane (agentd)](/agentd/operations/), what agentd promises and what a failure can cost.

@@ -1,0 +1,22 @@
+%%{init: {'look': 'handDrawn'}}%%
+graph LR
+    App[Your Application<br/>owns users, auth, billing, UI]
+
+    subgraph AGENTD["agentd (single binary or HA cluster)"]
+        GW[Gateway :7700<br/>API keys · JWKS · mTLS<br/>push API &amp; /v1/stream]
+        Shard[Raft Shard<br/>Leader + Followers<br/>WAL · sessions · files · SQLite · limits]
+        Exec[Stateless Executors<br/>epoch-fenced turns<br/>sealed secret open · crash takeover]
+    end
+
+    Store[(Object Store — S3 / local<br/>10 s segments · ship-first · 7 d PITR)]
+    LLM[LLM Providers<br/>OpenAI · Anthropic · Gemini]
+    Tools[MCP, Sandboxes &amp; Client-side Tools]
+
+    App -->|PUT agents / secrets / groups<br/>POST sessions &amp; messages| GW
+    GW -->|GET /v1/stream SSE &amp; cursors| App
+    GW <--> Shard
+    Shard <-->|credit / epoch claim| Exec
+    Shard -.->|10 s segments| Store
+    Shard -->|ship-first writes| Store
+    Exec --> LLM
+    Exec --> Tools

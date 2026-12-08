@@ -1,69 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 310" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 315" fill="none">
   <style>
     text { font-family: 'Geist', 'Inter', system-ui, sans-serif; }
-    .label { font-size: 13px; fill: #0A0A0A; font-weight: 600; }
-    .sublabel { font-size: 11px; fill: #404040; font-weight: 400; }
-    .header-text { font-size: 11px; fill: #A0A0A0; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; }
+    .label { font-size: 12px; fill: #0A0A0A; font-weight: 600; }
+    .sublabel { font-size: 10.5px; fill: #404040; font-weight: 400; }
+    .header-text { font-size: 10.5px; fill: #666666; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
     .mono { font-family: 'Geist Mono', 'SF Mono', monospace; font-size: 10px; fill: #404040; }
-    .step-num { font-size: 10px; fill: #FFFFFF; font-weight: 600; }
     .arrow-label { font-size: 10px; fill: #0A1636; font-weight: 500; }
   </style>
 
   <!-- White background -->
-  <rect width="800" height="310" fill="#FFFFFF"/>
+  <rect width="820" height="315" fill="#FFFFFF"/>
 
   <!-- Section header -->
-  <text x="400" y="24" text-anchor="middle" class="header-text">ONE AGENT, THREE PLACES TO RUN IT</text>
+  <text x="410" y="24" text-anchor="middle" class="header-text">ONE AGENT, FOUR PLACES TO RUN IT</text>
 
-  <!-- The agent (terminal style) -->
-  <rect x="270" y="38" width="260" height="50" fill="#F5F5F5" stroke="#0A1636" stroke-width="2"/>
-  <text x="400" y="59" text-anchor="middle" class="label">Your agent</text>
-  <text x="400" y="77" text-anchor="middle" class="sublabel">same agent, session and event model</text>
+  <!-- The agent -->
+  <rect x="275" y="38" width="270" height="48" fill="#F5F5F5" stroke="#0A1636" stroke-width="2"/>
+  <text x="410" y="59" text-anchor="middle" class="label">Your agent</text>
+  <text x="410" y="76" text-anchor="middle" class="sublabel">same agent, session and event model</text>
 
   <!-- Fan-out connector -->
-  <line x1="400" y1="88" x2="400" y2="102" stroke="#0A1636" stroke-width="1.5"/>
-  <line x1="140" y1="102" x2="660" y2="102" stroke="#0A1636" stroke-width="1.5"/>
-  <line x1="140" y1="102" x2="140" y2="112" stroke="#0A1636" stroke-width="1.5"/>
-  <line x1="400" y1="102" x2="400" y2="112" stroke="#0A1636" stroke-width="1.5"/>
-  <line x1="660" y1="102" x2="660" y2="112" stroke="#0A1636" stroke-width="1.5"/>
-  <polygon points="136,112 140,120 144,112" fill="#0A1636"/>
-  <polygon points="396,112 400,120 404,112" fill="#0A1636"/>
-  <polygon points="656,112 660,120 664,112" fill="#0A1636"/>
+  <line x1="410" y1="86" x2="410" y2="100" stroke="#0A1636" stroke-width="1.5"/>
+  <line x1="110" y1="100" x2="710" y2="100" stroke="#0A1636" stroke-width="1.5"/>
+  <line x1="110" y1="100" x2="110" y2="112" stroke="#0A1636" stroke-width="1.5"/>
+  <line x1="310" y1="100" x2="310" y2="112" stroke="#0A1636" stroke-width="1.5"/>
+  <line x1="510" y1="100" x2="510" y2="112" stroke="#0A1636" stroke-width="1.5"/>
+  <line x1="710" y1="100" x2="710" y2="112" stroke="#0A1636" stroke-width="1.5"/>
+  <polygon points="106,112 110,120 114,112" fill="#0A1636"/>
+  <polygon points="306,112 310,120 314,112" fill="#0A1636"/>
+  <polygon points="506,112 510,120 514,112" fill="#0A1636"/>
+  <polygon points="706,112 710,120 714,112" fill="#0A1636"/>
 
-  <!-- Framework -->
-  <rect x="20" y="120" width="240" height="140" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <rect x="20" y="120" width="240" height="4" fill="#0A1636"/>
-  <text x="140" y="144" text-anchor="middle" class="header-text">FRAMEWORK</text>
-  <text x="140" y="168" text-anchor="middle" class="label">Embedded crate</text>
-  <text x="140" y="186" text-anchor="middle" class="sublabel">inside your Rust process</text>
-  <line x1="36" y1="200" x2="244" y2="200" stroke="#A0A0A0" stroke-width="1"/>
-  <text x="140" y="220" text-anchor="middle" class="sublabel">You run: your application</text>
-  <text x="140" y="242" text-anchor="middle" class="mono">cargo add everruns</text>
+  <!-- 1. Framework -->
+  <rect x="20" y="120" width="180" height="142" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
+  <rect x="20" y="120" width="180" height="4" fill="#0A1636"/>
+  <text x="110" y="144" text-anchor="middle" class="header-text">FRAMEWORK</text>
+  <text x="110" y="168" text-anchor="middle" class="label">Embedded crate</text>
+  <text x="110" y="185" text-anchor="middle" class="sublabel">inside your Rust binary</text>
+  <line x1="34" y1="200" x2="186" y2="200" stroke="#A0A0A0" stroke-width="1"/>
+  <text x="110" y="220" text-anchor="middle" class="sublabel">You run: your process</text>
+  <text x="110" y="242" text-anchor="middle" class="mono">cargo add everruns</text>
 
-  <!-- Self-hosted Platform -->
-  <rect x="280" y="120" width="240" height="140" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <rect x="280" y="120" width="240" height="4" fill="#0A1636"/>
-  <text x="400" y="144" text-anchor="middle" class="header-text">SELF-HOSTED</text>
-  <text x="400" y="168" text-anchor="middle" class="label">Control plane + agentd</text>
-  <text x="400" y="186" text-anchor="middle" class="sublabel">on your infrastructure</text>
-  <line x1="296" y1="200" x2="504" y2="200" stroke="#A0A0A0" stroke-width="1"/>
-  <text x="400" y="220" text-anchor="middle" class="sublabel">You run: API, agentd, PostgreSQL</text>
-  <text x="400" y="242" text-anchor="middle" class="mono">docker compose up -d</text>
+  <!-- 2. agentd -->
+  <rect x="220" y="120" width="180" height="142" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
+  <rect x="220" y="120" width="180" height="4" fill="#D4A43A"/>
+  <text x="310" y="144" text-anchor="middle" class="header-text">AGENTD</text>
+  <text x="310" y="168" text-anchor="middle" class="label">Standalone daemon</text>
+  <text x="310" y="185" text-anchor="middle" class="sublabel">sessions, Raft shards + S3</text>
+  <line x1="234" y1="200" x2="386" y2="200" stroke="#A0A0A0" stroke-width="1"/>
+  <text x="310" y="220" text-anchor="middle" class="sublabel">You run: agentd (+ S3)</text>
+  <text x="310" y="242" text-anchor="middle" class="mono">agentd serve --dev</text>
 
-  <!-- Everruns Demo -->
-  <rect x="540" y="120" width="240" height="140" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <rect x="540" y="120" width="240" height="4" fill="#0A1636"/>
-  <text x="660" y="144" text-anchor="middle" class="header-text">EVERRUNS DEMO</text>
-  <text x="660" y="168" text-anchor="middle" class="label">Hosted Platform</text>
-  <text x="660" y="186" text-anchor="middle" class="sublabel">run by Everruns</text>
-  <line x1="556" y1="200" x2="764" y2="200" stroke="#A0A0A0" stroke-width="1"/>
-  <text x="660" y="220" text-anchor="middle" class="sublabel">You run: nothing</text>
-  <text x="660" y="242" text-anchor="middle" class="mono">app.everruns.com</text>
+  <!-- 3. Self-hosted Platform -->
+  <rect x="420" y="120" width="180" height="142" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
+  <rect x="420" y="120" width="180" height="4" fill="#0A1636"/>
+  <text x="510" y="144" text-anchor="middle" class="header-text">SELF-HOSTED</text>
+  <text x="510" y="168" text-anchor="middle" class="label">Control plane + agentd</text>
+  <text x="510" y="185" text-anchor="middle" class="sublabel">orgs, UI, channels, auth</text>
+  <line x1="434" y1="200" x2="586" y2="200" stroke="#A0A0A0" stroke-width="1"/>
+  <text x="510" y="220" text-anchor="middle" class="sublabel">You run: API, agentd, PG</text>
+  <text x="510" y="242" text-anchor="middle" class="mono">everruns docker up</text>
 
-  <!-- How you talk to it -->
-  <path d="M 30,268 L 30,276 L 250,276 L 250,268" stroke="#A0A0A0" stroke-width="1" fill="none"/>
-  <text x="140" y="294" text-anchor="middle" class="arrow-label">Rust API, in process</text>
+  <!-- 4. Everruns Demo -->
+  <rect x="620" y="120" width="180" height="142" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
+  <rect x="620" y="120" width="180" height="4" fill="#0A1636"/>
+  <text x="710" y="144" text-anchor="middle" class="header-text">EVERRUNS DEMO</text>
+  <text x="710" y="168" text-anchor="middle" class="label">Hosted Platform</text>
+  <text x="710" y="185" text-anchor="middle" class="sublabel">run by Everruns</text>
+  <line x1="634" y1="200" x2="786" y2="200" stroke="#A0A0A0" stroke-width="1"/>
+  <text x="710" y="220" text-anchor="middle" class="sublabel">You run: nothing</text>
+  <text x="710" y="242" text-anchor="middle" class="mono">app.everruns.com</text>
 
-  <path d="M 290,268 L 290,276 L 770,276 L 770,268" stroke="#A0A0A0" stroke-width="1" fill="none"/>
-  <text x="530" y="294" text-anchor="middle" class="arrow-label">Same Platform API: REST, SDKs, CLI, UI, MCP</text>
+  <!-- Bottom brackets -->
+  <path d="M 28,270 L 28,278 L 192,278 L 192,270" stroke="#A0A0A0" stroke-width="1" fill="none"/>
+  <text x="110" y="296" text-anchor="middle" class="arrow-label">Rust API, in process</text>
+
+  <path d="M 228,270 L 228,278 L 392,278 L 392,270" stroke="#A0A0A0" stroke-width="1" fill="none"/>
+  <text x="310" y="296" text-anchor="middle" class="arrow-label">HTTP push API + SSE</text>
+
+  <path d="M 428,270 L 428,278 L 792,278 L 792,270" stroke="#A0A0A0" stroke-width="1" fill="none"/>
+  <text x="610" y="296" text-anchor="middle" class="arrow-label">Platform API: REST, SDKs, CLI, UI, MCP</text>
 </svg>
