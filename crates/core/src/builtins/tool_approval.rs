@@ -773,52 +773,19 @@ impl ToolApprovalHook {
         mode: ApprovalMode,
         review_note: Option<String>,
     ) -> PreToolUseDecision {
-        let asked_at = Utc::now();
-        let window = i64::try_from(self.config.timeout_seconds)
-            .unwrap_or(MAX_APPROVAL_TIMEOUT_SECONDS as i64)
-            .clamp(
-                MIN_APPROVAL_TIMEOUT_SECONDS as i64,
-                MAX_APPROVAL_TIMEOUT_SECONDS as i64,
-            );
-        let expires_at = asked_at + chrono::Duration::seconds(window);
-        let (arguments, arguments_truncated) = preview_tool_arguments(&tool_call.arguments);
-        let error = format!(
-            "`{name}` needs a person's approval before it runs, so it did not run. The request \
-             has been sent to them. If they approve, you will be told; then call `{name}` again \
-             with exactly the same arguments. If nobody answers by {expires}, treat it as \
-             rejected. Do not try to reach the same outcome another way.",
-            name = tool_call.name,
-            expires = expires_at.to_rfc3339(),
-        );
-        let request = ToolApprovalRequired {
-            code: TOOL_APPROVAL_REQUIRED_CODE.to_string(),
-            error: error.clone(),
-            tool_call_id: tool_call.id.clone(),
-            tool: tool_call.name.clone(),
-            display_name: tool_def.display_name().map(str::to_string),
-            arguments,
-            arguments_truncated,
-            fingerprint: approval_fingerprint(&tool_call),
-            risk: if self.policy.is_some() {
-                "policy".to_string()
-            } else {
-                risk_label(tool_def).to_string()
-            },
-            mode: mode.as_str().to_string(),
-            asked_at: asked_at.to_rfc3339(),
-            expires_at: expires_at.to_rfc3339(),
+        let risk = if self.policy.is_some() {
+            "policy".to_string()
+        } else {
+            risk_label(tool_def).to_string()
+        };
+        approval_deferral(
+            tool_call,
+            tool_def,
+            self.config.timeout_seconds,
+            mode,
+            risk,
             review_note,
-        };
-        let result = ToolResult {
-            details: None,
-            tool_call_id: tool_call.id.clone(),
-            result: Some(serde_json::to_value(&request).unwrap_or_default()),
-            images: None,
-            error: Some(error),
-            connection_required: None,
-            raw_output: None,
-        };
-        PreToolUseDecision::Defer { tool_call, result }
+        )
     }
 
     /// Ask the host approver, as every mode but `auto` always has.
@@ -1095,6 +1062,61 @@ impl PreToolUseHook for ToolApprovalHook {
             _ => None,
         }
     }
+}
+
+/// A call parked on a durable approval request: the result a deferring gate
+/// returns, shared by `tool_approval` and other hard gates (guardrail hold
+/// points) so every parked call looks and resumes the same way.
+pub(crate) fn approval_deferral(
+    tool_call: ToolCall,
+    tool_def: &ToolDefinition,
+    timeout_seconds: u64,
+    mode: ApprovalMode,
+    risk: String,
+    review_note: Option<String>,
+) -> PreToolUseDecision {
+    let asked_at = Utc::now();
+    let window = i64::try_from(timeout_seconds)
+        .unwrap_or(MAX_APPROVAL_TIMEOUT_SECONDS as i64)
+        .clamp(
+            MIN_APPROVAL_TIMEOUT_SECONDS as i64,
+            MAX_APPROVAL_TIMEOUT_SECONDS as i64,
+        );
+    let expires_at = asked_at + chrono::Duration::seconds(window);
+    let (arguments, arguments_truncated) = preview_tool_arguments(&tool_call.arguments);
+    let error = format!(
+        "`{name}` needs a person's approval before it runs, so it did not run. The request \
+             has been sent to them. If they approve, you will be told; then call `{name}` again \
+             with exactly the same arguments. If nobody answers by {expires}, treat it as \
+             rejected. Do not try to reach the same outcome another way.",
+        name = tool_call.name,
+        expires = expires_at.to_rfc3339(),
+    );
+    let request = ToolApprovalRequired {
+        code: TOOL_APPROVAL_REQUIRED_CODE.to_string(),
+        error: error.clone(),
+        tool_call_id: tool_call.id.clone(),
+        tool: tool_call.name.clone(),
+        display_name: tool_def.display_name().map(str::to_string),
+        arguments,
+        arguments_truncated,
+        fingerprint: approval_fingerprint(&tool_call),
+        risk,
+        mode: mode.as_str().to_string(),
+        asked_at: asked_at.to_rfc3339(),
+        expires_at: expires_at.to_rfc3339(),
+        review_note,
+    };
+    let result = ToolResult {
+        details: None,
+        tool_call_id: tool_call.id.clone(),
+        result: Some(serde_json::to_value(&request).unwrap_or_default()),
+        images: None,
+        error: Some(error),
+        connection_required: None,
+        raw_output: None,
+    };
+    PreToolUseDecision::Defer { tool_call, result }
 }
 
 #[cfg(test)]
