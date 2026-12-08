@@ -238,6 +238,10 @@ services:
       UTILITY_LLM_MODEL: ${UTILITY_LLM_MODEL:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Where sandboxes reach fsd to mount session files at /workspace:
+      # Caddy routes /v1/fsd/* to it. Sandboxes run at the provider, so this
+      # must be public; without PUBLIC_APP_URL they get one-way pushes.
+      AGENTD_FSD_SANDBOX_URL: ${PUBLIC_APP_URL:-}
     configs:
       - source: agentd_topology
         target: /etc/agentd/topology.json
@@ -269,6 +273,21 @@ services:
     configs:
       - source: agentd_topology
         target: /etc/agentd/topology.json
+    depends_on:
+      - agentd
+    restart: unless-stopped
+
+  # The file service: sandboxes' mounted /workspace folders read and write
+  # session files through it, contents straight to the store.
+  fsd:
+    image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
+    command: ["fsd", "--listen", "0.0.0.0:7200"]
+    environment: *agentd-env
+    configs:
+      - source: agentd_topology
+        target: /etc/agentd/topology.json
+    volumes:
+      - agentd_store:/store
     depends_on:
       - agentd
     restart: unless-stopped
@@ -395,6 +414,7 @@ configs:
     content: |
       # Reverse proxy routes:
       #   /api/v1/platform/sessions* /api/v1/platform/commands* workspace files -> edge, else API
+      #   /v1/fsd/*  -> fsd (sandbox file mounts)
       #   /api/*     -> API
       #   /oauth/*   -> API
       #   /mcp       -> API
@@ -409,6 +429,13 @@ configs:
       # Server handles 5-min connection cycling with disconnecting events;
       # SDK reconnects transparently (no retry budget cost).
       :9300 {
+        # Sandboxes' mounted /workspace folders: the file service (fsd), the
+        # only route a sandbox at the provider uses (AGENTD_FSD_SANDBOX_URL).
+        handle /v1/fsd/* {
+          reverse_proxy fsd:7200 {
+            flush_interval -1
+          }
+        }
         # Session calls go to the data plane's edge router first: it serves a
         # v2 org's sessions from the shard and passes everything else to the
         # API unchanged. While the edge is down they go straight to the API.

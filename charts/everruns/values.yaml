@@ -8,7 +8,8 @@ image:
 imagePullSecrets: []
 
 # Public origin people use to reach Everruns, such as https://everruns.example.com.
-# Used for sign-in callbacks and links. Leave empty for a cluster-internal try.
+# Used for sign-in callbacks and links, and by sandboxes to mount session files
+# (/v1/fsd). Leave empty for a cluster-internal try.
 publicUrl: ""
 
 # "prod" or "dev". dev turns on experimental features and is required for
@@ -197,6 +198,13 @@ dataPlane:
     resources:
       requests: { cpu: 50m, memory: 64Mi }
       limits: { memory: 256Mi }
+  # The file service sandboxes mount session files from at /workspace. It is
+  # reached at publicUrl + /v1/fsd; without publicUrl, sandboxes get pushes.
+  fsd:
+    replicas: 1
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 768Mi }
   extraEnv: []
 
 ui:

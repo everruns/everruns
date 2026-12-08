@@ -903,7 +903,7 @@ fn install_gateway(
         auth.clone(),
     );
     gateway.set_install(install.clone());
-    if let Some(store) = store {
+    if let Some(store) = store.clone() {
         tokio::spawn(crate::install_stream::trim_loop(gateway.clone(), store));
     }
     // As `serve` does: the install's own group, and the environment's
@@ -915,7 +915,7 @@ fn install_gateway(
         options.env_secrets(false),
     ));
     let token = crate::node_control::link_token().map(Arc::from);
-    Ok(crate::gateway::router(gateway.clone())
+    let app = crate::gateway::router(gateway.clone())
         // Open, like `serve`'s: probes and `agentd k8s up` read it.
         .route("/health", axum::routing::get(|| async { "ok" }))
         .layer(axum::middleware::from_fn_with_state(
@@ -924,7 +924,13 @@ fn install_gateway(
         ))
         .merge(crate::install_stream::control_plane(gateway.clone()).layer(
             axum::middleware::from_fn_with_state(token, crate::node_control::require_link_token),
-        )))
+        ));
+    // As `serve` does: the file service, which checks its own per-sandbox
+    // tokens, so sandboxes mount from the install's public address.
+    Ok(match store {
+        Some(store) => app.merge(crate::fsd::Fsd::new(gateway.clone(), store).router()),
+        None => app,
+    })
 }
 
 /// What the `restore` command restores from.

@@ -207,6 +207,10 @@ spec:
             - { name: http, containerPort: 7000 }
           env:
             {{- include "agentd.haEnv" . | nindent 12 }}
+            {{- with .Values.publicUrl }}
+            {{- /* Gateways serve fsd on the public port. */}}
+            - { name: AGENTD_FSD_SANDBOX_URL, value: {{ . | quote }} }
+            {{- end }}
           {{- include "agentd.envFrom" . | nindent 10 }}
           readinessProbe:
             httpGet: { path: /health, port: http }
