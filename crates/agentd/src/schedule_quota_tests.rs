@@ -666,6 +666,72 @@ fn active_restore_additions_need_exact_capacity_and_old_protocol_bytes_stay_lega
 }
 
 #[test]
+fn existing_schedule_retry_requires_the_same_history_but_preserves_lost_reply_idempotence() {
+    let id = SessionId::new();
+    let mut shard = session(id);
+    let planned = schedule(id);
+    let mut directory = directory(1);
+    let held = taken(reserve(&mut directory, permit(&shard, id, planned.id)));
+    assert!(matches!(
+        admit(&mut shard, held.clone(), planned.clone()),
+        Response::Value { .. }
+    ));
+    let accepted = serde_json::to_value(&shard.sessions[&id]).unwrap();
+    assert!(shard.sessions[&id].mutation_revision > held.context.revision);
+    assert!(
+        matches!(
+            admit(&mut shard, held.clone(), planned.clone()),
+            Response::Value { .. }
+        ),
+        "the committed create's own revision increment must not break a lost-reply retry"
+    );
+    assert_eq!(
+        serde_json::to_value(&shard.sessions[&id]).unwrap(),
+        accepted
+    );
+    for context in [
+        Context {
+            incarnation: held.context.incarnation + 1,
+            ..held.context
+        },
+        Context {
+            generation: held.context.generation + 1,
+            ..held.context
+        },
+        Context {
+            branch: held.context.branch + 1,
+            ..held.context
+        },
+    ] {
+        let stale = Permit {
+            context,
+            ..held.clone()
+        };
+        assert!(
+            matches!(
+                admit(&mut shard, stale, planned.clone()),
+                Response::Rejected { .. }
+            ),
+            "existing schedule must not bypass history authority: {context:?}"
+        );
+        assert_eq!(
+            serde_json::to_value(&shard.sessions[&id]).unwrap(),
+            accepted
+        );
+    }
+    assert_eq!(shard.sessions[&id].platform.active(), 1);
+    assert_eq!(
+        directory.orgs.orgs["org"]
+            .schedule_quota
+            .as_ref()
+            .unwrap()
+            .permits
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn rebuilding_an_old_active_schedule_cannot_reclaim_released_capacity() {
     let id = SessionId::new();
     let other = SessionId::new();
@@ -730,10 +796,17 @@ fn rebuilding_an_old_active_schedule_cannot_reclaim_released_capacity() {
     shard.schedule_inventory.rebuild(&shard.sessions);
     assert_eq!(shard.sessions[&id].platform.active(), 0);
     assert_eq!(shard.schedule_inventory.pending_page(None).len(), 1);
+    let pending = serde_json::to_value(&shard.sessions[&id]).unwrap();
     assert!(matches!(
         admit(&mut shard, held, planned.clone()),
         Response::Rejected { .. }
     ));
+    assert_eq!(
+        serde_json::to_value(&shard.sessions[&id]).unwrap(),
+        pending,
+        "rejected historical admission must retain disabled state and recovery intent"
+    );
+    assert_eq!(shard.schedule_inventory.pending_page(None).len(), 1);
     assert!(matches!(
         reserve(&mut directory, permit(&shard, id, planned.id)),
         Response::Rejected { .. }

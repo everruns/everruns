@@ -16,8 +16,11 @@ last slot. After protocol four, the directory owns atomic capacity reservations
 from the trusted organization policy; a caller cannot choose a larger limit.
 Every active increase, including re-enabling a disabled schedule, needs that
 reservation and an exact session incarnation, generation, branch and revision.
-The session commits only while its view still matches. Existing per-session
-limits apply to both creation and re-enabling.
+The session commits only while its view still matches. A lost create reply may
+return the already-created row after its own revision increment, but that
+read-only retry still requires the same incarnation, generation and branch.
+A restored existing row cannot acknowledge an old history's permit. Existing
+per-session limits apply to both creation and re-enabling.
 
 A lost reply retains capacity conservatively. Reconciliation first proves the
 schedule is inactive and commits a session revision fence, then releases the

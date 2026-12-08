@@ -11,6 +11,11 @@ fn stamp(revision: u64) -> MutableStamp {
     }
 }
 async fn tracked(cp: &ControlPlane) -> SessionId {
+    let id = tracked_legacy(cp).await;
+    authorize(cp, id, 0).await;
+    id
+}
+async fn tracked_legacy(cp: &ControlPlane) -> SessionId {
     let h = harness(&cp.db, ORG).await;
     let mut row = crate::storage::test_database::test_session_row(ORG);
     row.harness_id = Some(h);
@@ -18,39 +23,51 @@ async fn tracked(cp: &ControlPlane) -> SessionId {
     sessions::created(cp, ORG, id, h, None, &[], None)
         .await
         .unwrap();
-    authorize(cp, id, 0).await;
     id
 }
-pub(super) async fn authorize(cp: &ControlPlane, id: SessionId, branch: u64) {
-    let request = everruns_contracts::typed_id::EventId::new().to_string();
-    assert!(
-        cp.db
-            .dp_begin_mutable_reconcile(ORG, id, &request)
-            .await
-            .unwrap()
-    );
-    let plane = cp.db.dp_org(ORG).await.unwrap().unwrap().data_plane_id;
-    let proof_boot = super::super::mutable_recovery::boot(cp).await.unwrap();
-    let authority = json!({"session":id,"org":org_public(ORG),"incarnation":1,"generation":1,"history_branch":branch,"revision":0,"pending":true});
-    crate::storage::transaction::scope(
-        &cp.db,
-        async {
-            assert!(
-                cp.db
-                    .dp_commit_mutable_authority(ORG, id, &request, &proof_boot, &plane, &authority)
-                    .await
-                    .unwrap()
-            );
-            Ok::<_, anyhow::Error>(())
-        },
-        |error| error,
-    )
-    .await
-    .unwrap();
-    cp.db
-        .dp_finish_mutable_reconcile(ORG, id, &request)
+pub(super) fn authorize<'a>(
+    cp: &'a ControlPlane,
+    id: SessionId,
+    branch: u64,
+) -> impl std::future::Future<Output = ()> + 'a {
+    Box::pin(async move {
+        let request = everruns_contracts::typed_id::EventId::new().to_string();
+        assert!(
+            cp.db
+                .dp_begin_mutable_reconcile(ORG, id, &request)
+                .await
+                .unwrap()
+        );
+        let plane = cp.db.dp_org(ORG).await.unwrap().unwrap().data_plane_id;
+        let proof_boot = super::super::mutable_recovery::boot(cp).await.unwrap();
+        let authority = json!({"session":id,"org":org_public(ORG),"incarnation":1,"generation":1,"history_branch":branch,"revision":0,"pending":true});
+        crate::storage::transaction::scope(
+            &cp.db,
+            async {
+                assert!(
+                    cp.db
+                        .dp_commit_mutable_authority(
+                            ORG,
+                            id,
+                            &request,
+                            &proof_boot,
+                            &plane,
+                            &authority
+                        )
+                        .await
+                        .unwrap()
+                );
+                Ok::<_, anyhow::Error>(())
+            },
+            |error| error,
+        )
         .await
         .unwrap();
+        cp.db
+            .dp_finish_mutable_reconcile(ORG, id, &request)
+            .await
+            .unwrap();
+    })
 }
 fn resource(id: SessionId, key: &str, name: Option<&str>, stamp: Option<MutableStamp>) -> Record {
     Record::SessionResource {session_id:id.to_string(),resource_id:key.into(),stamp,
@@ -68,9 +85,17 @@ fn lease(
         lease: json!({"id":key,"session_id":id,"provider":"test","resource_type":"browser","external_id":"mutable-test","status":if released {"released"}else{"active"},"lease_duration_seconds":900,"last_touched_at":"2026-01-01T00:00:00Z","lease_expires_at":"2026-01-01T00:15:00Z","cleanup_attempts":0,"metadata":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}),
     }
 }
-async fn send(cp: &ControlPlane, source: &str, recording: Record) {
-    enqueue(cp, input(source, vec![record(1, recording)])).await;
-    drain(cp).await;
+// Heap-own the worker-driving future once per fixture operation. Repeated
+// inline send awaits otherwise inflate debug test poll frames past their stack.
+fn send<'a>(
+    cp: &'a ControlPlane,
+    source: &'a str,
+    recording: Record,
+) -> impl std::future::Future<Output = ()> + 'a {
+    Box::pin(async move {
+        enqueue(cp, input(source, vec![record(1, recording)])).await;
+        drain(cp).await;
+    })
 }
 async fn reset(cp: &ControlPlane, id: SessionId, source: &str, revision: u64) {
     send(
@@ -97,13 +122,15 @@ async fn ready(cp: &ControlPlane) {
 #[tokio::test]
 async fn snapshot_items_newer_keys_and_older_resets_commute_across_source_histories() {
     let (cp, _, _) = control_plane().await;
-    let id = tracked(&cp).await;
+    let id = tracked_legacy(&cp).await;
     send(
         &cp,
         "legacy-only",
         resource(id, "cp-only", Some("stale"), None),
     )
     .await;
+    // Seed the pre-opt-in mirror before sticky branch authority rejects legacy writes.
+    authorize(&cp, id, 0).await;
     send(
         &cp,
         "snapshot-before-reset",
@@ -167,9 +194,11 @@ async fn snapshot_items_newer_keys_and_older_resets_commute_across_source_histor
 #[tokio::test]
 async fn a_delete_tombstone_and_released_lease_prevent_older_source_resurrection() {
     let (cp, _, _) = control_plane().await;
-    let id = tracked(&cp).await;
+    let id = tracked_legacy(&cp).await;
     let key = LeasedResourceId::new();
     send(&cp, "legacy-lease", lease(id, key, false, None)).await;
+    // Seed the pre-opt-in mirror before sticky branch authority rejects legacy writes.
+    authorize(&cp, id, 0).await;
     reset(&cp, id, "new-history", 10).await;
     let status: String =
         sqlx::query_scalar("SELECT status FROM leased_resources WHERE session_id=$1")

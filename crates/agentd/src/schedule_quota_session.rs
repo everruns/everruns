@@ -72,6 +72,13 @@ impl ShardState {
                 if id != permit.schedule {
                     return reject("schedule permit names another schedule");
                 }
+                let current = crate::schedule_quota::Context::of(state, incarnation);
+                // A lost create reply may retry after its own revision advance,
+                // but an existing historical row is not proof that a permit
+                // from another incarnation, placement or branch is still held.
+                if !current.same_history(&permit.context) {
+                    return reject("session history changed before schedule admission; retry");
+                }
                 if let Op::CreateSchedule { .. } = &action
                     && let Some(existing) = state.platform.schedules.get(&id.to_string())
                 {
@@ -79,7 +86,7 @@ impl ShardState {
                         value: serde_json::json!(existing),
                     };
                 }
-                if crate::schedule_quota::Context::of(state, incarnation) != permit.context {
+                if current != permit.context {
                     return reject("session changed before schedule admission; retry");
                 }
                 if state.next_mutation_revision().is_none() {
