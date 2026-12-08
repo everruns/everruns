@@ -156,7 +156,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Manage organization provider accounts": "Керуйте обліковими записами постачальників організацій",
   "Manage Sandbox Templates": "Керування шаблонами пісочниці",
   "Manage service account and connections": "Керуйте обліковим записом служби та підключеннями",
-  "The agent acts as its own service account, created with the agent.": "Агент діє від імені власного службового облікового запису, створеного разом з агентом.",
+  "The agent acts as its own service account, created with the agent.":
+    "Агент діє від імені власного службового облікового запису, створеного разом з агентом.",
   "Manage workspaces": "Керуйте робочими просторами",
   "Managed by Everruns and read-only. Copy it to make an editable version.":
     "Керується Everruns і доступний лише для читання. Скопіюйте його, щоб створити редаговану версію.",

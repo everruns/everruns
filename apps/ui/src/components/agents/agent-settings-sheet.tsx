@@ -269,10 +269,7 @@ export function AgentSettingsSheet({
               )}
               {active === "credentials" && <AgentCredentialsPanel agentId={agent.id} />}
               {active === "service" && (
-                <AgentServiceAccount
-                  agentId={agent.id}
-                  value={agent.service_virtual_user_id}
-                />
+                <AgentServiceAccount agentId={agent.id} value={agent.service_virtual_user_id} />
               )}
               {active === "files" && (
                 <InitialFilesEditor

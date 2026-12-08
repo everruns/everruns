@@ -803,17 +803,6 @@ async fn binding_torn_down_on_delete() {
     );
 }
 
-// ---- ensure_identity_for_agent (EVE-758) --------------------------------
-
-/// Full `AgentRow` for identity tests (the helper above returns only ids).
-async fn seed_agent_row(db: &Arc<StorageBackend>) -> crate::storage::AgentRow {
-    let (public_id, _) = seed_agent(db).await;
-    db.get_agent_by_public_id(DEFAULT_ORG_ID, &public_id)
-        .await
-        .unwrap()
-        .expect("seeded agent row")
-}
-
 /// EVE-1005: one `SessionBinding` now spans messaging and invocations, so the
 /// constraint that used to be carried by the type system — triggers simply had
 /// no `per_thread` to express — has to be enforced at write time instead.
