@@ -342,6 +342,18 @@ async fn a_session_in_a_turn_is_not_moved_and_an_org_moves_the_rest() {
 #[tokio::test]
 async fn a_batch_enables_v1_orgs_moves_their_sessions_and_leaves_other_planes_alone() {
     let (cp, _, _) = control_plane().await;
+    use base64::Engine as _;
+    // Materialize the bootstrap authority before registering an independent plane.
+    credentials::configure(
+        &cp,
+        "dp-1",
+        credentials::CredentialInput {
+            dp_key: base64::engine::general_purpose::STANDARD.encode(cp.link.dp_key.unwrap()),
+            token: format!("first-{}", uuid::Uuid::new_v4()),
+        },
+    )
+    .await
+    .unwrap();
     let idle = v1_session(&cp).await;
     // ORG is on dp-1 already; ORG + 1 is still v1; ORG + 2 is on dp-2.
     let v1_org = ORG + 1;
@@ -350,6 +362,16 @@ async fn a_batch_enables_v1_orgs_moves_their_sessions_and_leaves_other_planes_al
         .dp_upsert_data_plane("dp-2", &stub, &stub)
         .await
         .unwrap();
+    credentials::configure(
+        &cp,
+        "dp-2",
+        credentials::CredentialInput {
+            dp_key: base64::engine::general_purpose::STANDARD.encode(seal::random_key()),
+            token: format!("second-{}", uuid::Uuid::new_v4()),
+        },
+    )
+    .await
+    .unwrap();
     enable_org(&cp, ORG + 2, "dp-2").await.unwrap();
 
     let reports = moves::move_orgs(

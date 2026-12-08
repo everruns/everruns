@@ -493,6 +493,7 @@ async fn feed_isolates_usage_and_cursors_but_keeps_valid_siblings_progressing() 
     use everruns_contracts::dataplane::{FeedBatch, FeedRecord, Record};
     let f = fixture().await;
     let usage = |org: i64, index: u64| FeedRecord {
+        labels: Default::default(),
         index,
         ordinal: 0,
         org_id: org_public(org),
@@ -681,6 +682,7 @@ async fn feed_cannot_overwrite_another_organizations_existing_summary() {
         source: "summary-source".into(),
         incarnation: 1,
         records: vec![FeedRecord {
+            labels: Default::default(),
             index: 1,
             ordinal: 0,
             org_id: org_public(2),
