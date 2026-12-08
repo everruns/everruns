@@ -48,6 +48,8 @@ impl Command for CreateAgentScript {
         let agent_public = q::parse_agent_id(&self.agent_id)?;
         let agent = q::require_active_agent(&ctx.db, ctx.org_id(), &agent_public).await?;
         let req = self.req;
+        // A new script is local; a two-way GitHub source writes it back.
+        crate::domains::agents::source::ensure_trigger_writable(ctx, agent.id, false).await?;
 
         validate_name(&req.name)?;
         validate_description(&req.description)?;
@@ -190,9 +192,16 @@ impl Command for UpdateAgentScriptCmd {
     type Output = AgentScript;
 
     async fn execute(self, ctx: &Ctx) -> Result<AgentScript, CommandError> {
-        let (_, existing) =
+        let (agent, existing) =
             q::resolve_script_for_agent(&ctx.db, ctx.org_id(), &self.agent_id, &self.script_id)
                 .await?;
+        // A pull-only GitHub source owns the scripts its package declares.
+        crate::domains::agents::source::ensure_trigger_writable(
+            ctx,
+            agent.id,
+            existing.package_owned,
+        )
+        .await?;
         let req = self.req;
         if let Some(description) = &req.description {
             validate_description(description)?;
@@ -247,9 +256,15 @@ impl Command for DeleteAgentScript {
     type Output = serde_json::Value;
 
     async fn execute(self, ctx: &Ctx) -> Result<serde_json::Value, CommandError> {
-        let (_, script) =
+        let (agent, script) =
             q::resolve_script_for_agent(&ctx.db, ctx.org_id(), &self.agent_id, &self.script_id)
                 .await?;
+        crate::domains::agents::source::ensure_trigger_writable(
+            ctx,
+            agent.id,
+            script.package_owned,
+        )
+        .await?;
         if ctx.db.delete_agent_script(ctx.org_id(), script.id).await? {
             Ok(json!({ "deleted": true }))
         } else {

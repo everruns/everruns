@@ -27,6 +27,8 @@ mod fs;
 pub use assets::{ALLOWED_DOT_ENTRIES, DENIED_DOT_ENTRIES};
 mod diff;
 pub use diff::Change;
+mod scripts;
+pub use scripts::{MAX_SCRIPTS, Script};
 mod setup;
 pub use setup::{Setup, SetupBinding, SetupConversation};
 
@@ -371,6 +373,9 @@ pub struct Manifest {
     /// Named triggers: schedules and events that start the agent's work.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub triggers: BTreeMap<String, Trigger>,
+    /// Named saved scripts the agent and its triggers run.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scripts: BTreeMap<String, Script>,
     /// What the destination organization must provide.
     #[serde(default, skip_serializing_if = "Requirements::is_empty")]
     pub requires: Requirements,
@@ -909,6 +914,9 @@ impl AgentPackage {
                     "trigger config must not contain credentials, resource IDs or a target conversation",
                 );
             }
+        }
+        for (path, message) in scripts::problems(&m.scripts) {
+            fail(path, message);
         }
         let requires = &m.requires;
         if requires.providers.len()

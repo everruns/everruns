@@ -24904,6 +24904,10 @@ export interface components {
        * @description Portable format version. Currently 1; omitted values default to 1.
        */
       schema_version?: number;
+      /** @description Named saved scripts the agent and its triggers run. */
+      scripts?: {
+        [key: string]: components["schemas"]["Script"];
+      };
       setup?: components["schemas"]["Setup"] | null;
       /** @description Optional short description for agent discovery surfaces. */
       short_description?: string | null;
@@ -32817,6 +32821,18 @@ export interface components {
           /** @enum {string} */
           method: "system_compaction";
         };
+    /**
+     * @description A saved shell script the agent runs with `tools scripts <name>`, or a
+     *     trigger runs instead of asking the model.
+     */
+    Script: {
+      /** @description Shell script source, 1 to 65536 bytes. */
+      body: string;
+      /** @description One-line description, 1 to 300 characters. */
+      description: string;
+      /** @description JSON Schema (`"type": "object"`) of the input the script reads on stdin. */
+      input_schema?: Record<string, unknown> | null;
+    };
     /** @description A saved script a trigger runs instead of sending its message to the model. */
     ScriptRun: {
       /** @description The script's input object, passed on its stdin. */

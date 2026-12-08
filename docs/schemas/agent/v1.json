@@ -448,6 +448,16 @@
           ],
           "default": 1
         },
+        "scripts": {
+          "type": "object",
+          "description": "Named saved scripts the agent and its triggers run.",
+          "additionalProperties": {
+            "$ref": "#/definitions/Script"
+          },
+          "propertyNames": {
+            "type": "string"
+          }
+        },
         "setup": {
           "oneOf": [
             {
@@ -927,6 +937,32 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Script": {
+      "type": "object",
+      "description": "A saved shell script the agent runs with `tools scripts <name>`, or a\ntrigger runs instead of asking the model.",
+      "required": [
+        "description",
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "description": "Shell script source, 1 to 65536 bytes."
+        },
+        "description": {
+          "type": "string",
+          "description": "One-line description, 1 to 300 characters."
+        },
+        "input_schema": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "JSON Schema (`\"type\": \"object\"`) of the input the script reads on stdin."
         }
       },
       "additionalProperties": false
