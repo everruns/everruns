@@ -387,9 +387,16 @@ async fn a_mounted_workspace_keeps_checkouts_under_repos() {
         &fixture.checkout("app"),
         "echo change > change.txt && git add change.txt && git commit -qm change",
     );
-    let pushed = fixture.ok(&config, "repo_push", json!({ "repo": "acme/app" })).await;
+    let pushed = fixture
+        .ok(&config, "repo_push", json!({ "repo": "acme/app" }))
+        .await;
     assert_eq!(pushed["uncommitted_files"], 0, "{pushed}");
-    assert!(pushed["head_sha"].as_str().is_some_and(|sha| sha.len() == 40), "{pushed}");
+    assert!(
+        pushed["head_sha"]
+            .as_str()
+            .is_some_and(|sha| sha.len() == 40),
+        "{pushed}"
+    );
 }
 
 #[tokio::test]
@@ -674,14 +681,8 @@ async fn the_model_is_told_what_the_tools_enforce() {
     let config = two_repositories();
     let session = SessionId::from_seed(7);
     let block = environment_block(&RepositoriesConfig::parse(&config).unwrap(), session);
-    assert!(
-        block.contains("`acme/app` as `app` (write)"),
-        "{block}"
-    );
-    assert!(
-        block.contains("`acme/lib` as `lib` (read)"),
-        "{block}"
-    );
+    assert!(block.contains("`acme/app` as `app` (write)"), "{block}");
+    assert!(block.contains("`acme/lib` as `lib` (read)"), "{block}");
     let branch = RepositoriesConfig::default().work_branch(session);
     assert!(branch.starts_with("everruns/") && branch.len() == "everruns/".len() + 8);
     assert!(block.contains(&branch), "{block}");

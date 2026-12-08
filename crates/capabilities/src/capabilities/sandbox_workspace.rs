@@ -186,14 +186,8 @@ impl SandboxWorkspace for ManagedSandboxWorkspace {
         }
         let mut response = ran?;
         checkpoint_session_sandbox(context, provider.as_ref(), config, &mut state).await?;
-        response.stdout = redact(
-            canonicalize_output(&response.stdout, &instance),
-            secret,
-        );
-        response.stderr = redact(
-            canonicalize_output(&response.stderr, &instance),
-            secret,
-        );
+        response.stdout = redact(canonicalize_output(&response.stdout, &instance), secret);
+        response.stderr = redact(canonicalize_output(&response.stderr, &instance), secret);
         response.raw_output = response
             .raw_output
             .map(|raw| redact(canonicalize_output(&raw, &instance), secret));

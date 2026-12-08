@@ -80,10 +80,7 @@ impl Fsd {
     pub fn router(self: &Arc<Self>) -> Router {
         Router::new()
             .route("/v1/fsd/tree", get(tree))
-            .route(
-                "/v1/fsd/file/{*path}",
-                get(read).put(write).delete(remove),
-            )
+            .route("/v1/fsd/file/{*path}", get(read).put(write).delete(remove))
             .route("/v1/fsd/mkdir/{*path}", post(mkdir))
             .route("/v1/fsd/rename", post(rename))
             .route("/v1/fsd/fsdmount/{arch}", get(binary))
@@ -262,12 +259,18 @@ async fn read(
                 .map_err(|_| (StatusCode::BAD_GATEWAY, "a stored file is not text".into()))?
         }
         None => {
-            let raw = fsd.call(grant.session, FsOp::Raw { path: path.clone() }).await?;
+            let raw = fsd
+                .call(grant.session, FsOp::Raw { path: path.clone() })
+                .await?;
             raw["content"].as_str().unwrap_or_default().to_owned()
         }
     };
-    let bytes = everruns_core::SessionFile::decode_content(&content, &encoding)
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "a stored file is not valid base64".into()))?;
+    let bytes = everruns_core::SessionFile::decode_content(&content, &encoding).map_err(|_| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "a stored file is not valid base64".into(),
+        )
+    })?;
     let version = entry["version"].as_u64().unwrap_or(0);
     Ok((
         [
@@ -333,7 +336,12 @@ async fn write(
         expected,
     };
     let reply = fsd
-        .call(grant.session, FsOp::Commit { changes: vec![change] })
+        .call(
+            grant.session,
+            FsOp::Commit {
+                changes: vec![change],
+            },
+        )
         .await?;
     Ok(Json(json!({ "version": reply["version"] })))
 }
@@ -358,7 +366,12 @@ async fn remove(
         recursive: query.recursive,
     };
     let reply = fsd
-        .call(grant.session, FsOp::Commit { changes: vec![change] })
+        .call(
+            grant.session,
+            FsOp::Commit {
+                changes: vec![change],
+            },
+        )
         .await?;
     Ok(Json(json!({ "version": reply["version"] })))
 }
@@ -374,7 +387,12 @@ async fn mkdir(
         path: path_of(&raw)?,
     };
     let reply = fsd
-        .call(grant.session, FsOp::Commit { changes: vec![change] })
+        .call(
+            grant.session,
+            FsOp::Commit {
+                changes: vec![change],
+            },
+        )
         .await?;
     Ok(Json(json!({ "version": reply["version"] })))
 }
@@ -397,7 +415,12 @@ async fn rename(
         to: path_of(&body.to)?,
     };
     let reply = fsd
-        .call(grant.session, FsOp::Commit { changes: vec![change] })
+        .call(
+            grant.session,
+            FsOp::Commit {
+                changes: vec![change],
+            },
+        )
         .await?;
     Ok(Json(json!({ "version": reply["version"] })))
 }

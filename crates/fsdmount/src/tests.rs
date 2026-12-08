@@ -64,7 +64,13 @@ impl Remote for Fake {
                 updated_ms: 1_700_000_000_000,
             })
             .collect();
-        out.extend(self.dirs.lock().unwrap().iter().map(|d| TreeEntry::folder(d)));
+        out.extend(
+            self.dirs
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|d| TreeEntry::folder(d)),
+        );
         Ok(out)
     }
 
@@ -135,12 +141,18 @@ fn names(nodes: &[Node]) -> Vec<&str> {
 
 #[test]
 fn lists_files_and_implied_folders() {
-    let fs = Fs::new(Fake::with(&[("/notes.md", "hi"), ("/outputs/a/report.txt", "r")]));
+    let fs = Fs::new(Fake::with(&[
+        ("/notes.md", "hi"),
+        ("/outputs/a/report.txt", "r"),
+    ]));
     assert_eq!(names(&fs.readdir(ROOT).unwrap()), ["/notes.md", "/outputs"]);
     let outputs = fs.lookup(ROOT, "outputs").unwrap();
     assert!(outputs.dir);
     let a = fs.lookup(outputs.ino, "a").unwrap();
-    assert_eq!(names(&fs.readdir(a.ino).unwrap()), ["/outputs/a/report.txt"]);
+    assert_eq!(
+        names(&fs.readdir(a.ino).unwrap()),
+        ["/outputs/a/report.txt"]
+    );
     assert_eq!(fs.lookup(ROOT, "notes.md").unwrap().size, 2);
     assert_eq!(fs.lookup(ROOT, "missing").unwrap_err(), libc::ENOENT);
     let note = fs.lookup(ROOT, "notes.md").unwrap();
@@ -243,7 +255,12 @@ fn create_stores_an_empty_file_at_once() {
 #[test]
 fn read_only_files_refuse_truncate_and_report_the_service_error() {
     let fake = Fake::with(&[("/attachments/in.pdf", "pdf")]);
-    fake.files.lock().unwrap().get_mut("/attachments/in.pdf").unwrap().1 = true;
+    fake.files
+        .lock()
+        .unwrap()
+        .get_mut("/attachments/in.pdf")
+        .unwrap()
+        .1 = true;
     let fs = Fs::new(fake);
     let dir = fs.lookup(ROOT, "attachments").unwrap();
     let node = fs.lookup(dir.ino, "in.pdf").unwrap();
@@ -273,7 +290,11 @@ fn folders_mkdir_rmdir() {
 
 #[test]
 fn rename_moves_files_replaces_targets_and_refuses_folders() {
-    let fs = Fs::new(Fake::with(&[("/a.txt", "a"), ("/b.txt", "b"), ("/d/x", "x")]));
+    let fs = Fs::new(Fake::with(&[
+        ("/a.txt", "a"),
+        ("/b.txt", "b"),
+        ("/d/x", "x"),
+    ]));
     let a = fs.lookup(ROOT, "a.txt").unwrap().ino;
     let fh = fs.open(a, false).unwrap();
     fs.rename(ROOT, "a.txt", ROOT, "b.txt").unwrap();
@@ -285,7 +306,10 @@ fn rename_moves_files_replaces_targets_and_refuses_folders() {
     fs.release(fh).unwrap();
     assert_eq!(fs.remote.body("/b.txt").unwrap(), "a!");
     assert_eq!(fs.rename(ROOT, "d", ROOT, "e").unwrap_err(), libc::EXDEV);
-    assert_eq!(fs.rename(ROOT, "b.txt", ROOT, "d").unwrap_err(), libc::EISDIR);
+    assert_eq!(
+        fs.rename(ROOT, "b.txt", ROOT, "d").unwrap_err(),
+        libc::EISDIR
+    );
 }
 
 #[test]

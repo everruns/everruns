@@ -127,7 +127,10 @@ async fn a_mounted_folder_reads_and_writes_session_files() {
     })
     .await;
     assert_eq!(read(&fleet, &session, "/small.txt").await.unwrap(), "hello");
-    assert_eq!(read(&fleet, &session, "/outputs/big.log").await.unwrap(), big);
+    assert_eq!(
+        read(&fleet, &session, "/outputs/big.log").await.unwrap(),
+        big
+    );
     assert_eq!(
         read(&fleet, &session, "/notes/plan.md").await.unwrap(),
         "step one, two"
@@ -139,11 +142,17 @@ async fn a_mounted_folder_reads_and_writes_session_files() {
         f.rename(ROOT, "small.txt", ROOT, "renamed.txt").unwrap();
         let notes = f.lookup(ROOT, "notes").unwrap();
         f.unlink(notes.ino, "plan.md").unwrap();
-        assert_eq!(f.rename(ROOT, "outputs", ROOT, "moved").unwrap_err(), libc::EXDEV);
+        assert_eq!(
+            f.rename(ROOT, "outputs", ROOT, "moved").unwrap_err(),
+            libc::EXDEV
+        );
     })
     .await;
     assert!(read(&fleet, &session, "/small.txt").await.is_none());
-    assert_eq!(read(&fleet, &session, "/renamed.txt").await.unwrap(), "hello");
+    assert_eq!(
+        read(&fleet, &session, "/renamed.txt").await.unwrap(),
+        "hello"
+    );
     assert!(read(&fleet, &session, "/notes/plan.md").await.is_none());
 
     // A second mount (another sandbox of the session) sees it all, the big

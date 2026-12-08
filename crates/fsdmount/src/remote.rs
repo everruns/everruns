@@ -205,7 +205,8 @@ impl Remote for Http {
     }
 
     fn mkdir(&self, path: &str) -> Result<(), RemoteError> {
-        self.send(self.client.post(self.url("mkdir", path))).map(|_| ())
+        self.send(self.client.post(self.url("mkdir", path)))
+            .map(|_| ())
     }
 
     fn rename(&self, from: &str, to: &str) -> Result<(), RemoteError> {

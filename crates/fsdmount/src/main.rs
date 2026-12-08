@@ -12,9 +12,9 @@
 
 use std::process::ExitCode;
 
+use fsdmount::Fs;
 use fsdmount::fuse::{Mount, Owner};
 use fsdmount::remote::{Http, Token};
-use fsdmount::Fs;
 
 #[derive(Debug)]
 struct Args {
@@ -106,9 +106,23 @@ mod tests {
 
     #[test]
     fn parses_flags_and_mountpoint() {
-        let parsed = args(&["--server", "https://f", "--uid", "1000", "--gid", "1001", "/m"]).unwrap();
+        let parsed = args(&[
+            "--server",
+            "https://f",
+            "--uid",
+            "1000",
+            "--gid",
+            "1001",
+            "/m",
+        ])
+        .unwrap();
         assert_eq!(
-            (parsed.server.as_str(), parsed.uid, parsed.gid, parsed.mountpoint.as_str()),
+            (
+                parsed.server.as_str(),
+                parsed.uid,
+                parsed.gid,
+                parsed.mountpoint.as_str()
+            ),
             ("https://f", 1000, 1001, "/m")
         );
     }
@@ -117,7 +131,11 @@ mod tests {
     fn refuses_missing_or_unknown() {
         assert!(args(&["/m"]).unwrap_err().contains("--server"));
         assert!(args(&["--server", "x"]).unwrap_err().contains("MOUNTPOINT"));
-        assert!(args(&["--server", "x", "--bogus", "/m"]).unwrap_err().contains("--bogus"));
+        assert!(
+            args(&["--server", "x", "--bogus", "/m"])
+                .unwrap_err()
+                .contains("--bogus")
+        );
         assert!(args(&["--server", "x", "--uid", "me", "/m"]).is_err());
     }
 }

@@ -123,7 +123,11 @@ impl<R: Remote> Fs<R> {
     fn tree(&self) -> Result<std::sync::MutexGuard<'_, State>, Errno> {
         {
             let state = self.lock();
-            if state.tree.as_ref().is_some_and(|t| t.at.elapsed() < TREE_TTL) {
+            if state
+                .tree
+                .as_ref()
+                .is_some_and(|t| t.at.elapsed() < TREE_TTL)
+            {
                 return Ok(state);
             }
         }
@@ -132,7 +136,9 @@ impl<R: Remote> Fs<R> {
         for entry in listed {
             let mut at = parent_of(&entry.path).to_owned();
             while at != "/" {
-                entries.entry(at.clone()).or_insert_with(|| TreeEntry::folder(&at));
+                entries
+                    .entry(at.clone())
+                    .or_insert_with(|| TreeEntry::folder(&at));
                 at = parent_of(&at).to_owned();
             }
             entries.insert(entry.path.clone(), entry);
@@ -415,7 +421,13 @@ impl<R: Remote> Fs<R> {
         Ok(())
     }
 
-    pub fn rename(&self, parent: u64, name: &str, to_parent: u64, to_name: &str) -> Result<(), Errno> {
+    pub fn rename(
+        &self,
+        parent: u64,
+        name: &str,
+        to_parent: u64,
+        to_name: &str,
+    ) -> Result<(), Errno> {
         valid_name(to_name)?;
         let from = join(&self.path(parent)?, name);
         let to = join(&self.path(to_parent)?, to_name);

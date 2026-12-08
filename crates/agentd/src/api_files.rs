@@ -703,7 +703,10 @@ async fn run(
                     (reserved(from) || reserved(to)).then(|| to.clone())
                 }
             }) {
-                return Ok(failed(StatusCode::FORBIDDEN, format!("reserved path: {path}")));
+                return Ok(failed(
+                    StatusCode::FORBIDDEN,
+                    format!("reserved path: {path}"),
+                ));
             }
             done(files.commit(session, changes).await?)
         }

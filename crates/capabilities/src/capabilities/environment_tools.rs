@@ -1018,24 +1018,39 @@ mod tests {
             resolve_workspace_path(&instance, "/repos/app").unwrap(),
             "/home/daytona/workspace/repos/app"
         );
-        assert_eq!(translate_command("cd /repos/app", &instance), "cd /repos/app");
+        assert_eq!(
+            translate_command("cd /repos/app", &instance),
+            "cd /repos/app"
+        );
 
         instance.metadata = serde_json::json!({
             crate::session_sandbox::MOUNT_KEY: { "mode": "mount", "mounted": true }
         });
-        assert_eq!(repos_root(&instance).as_deref(), Some("/home/daytona/repos"));
+        assert_eq!(
+            repos_root(&instance).as_deref(),
+            Some("/home/daytona/repos")
+        );
         assert_eq!(
             resolve_workspace_path(&instance, "/repos/app/src").unwrap(),
             "/home/daytona/repos/app/src"
         );
-        assert_eq!(resolve_workspace_path(&instance, "/repos").unwrap(), "/home/daytona/repos");
+        assert_eq!(
+            resolve_workspace_path(&instance, "/repos").unwrap(),
+            "/home/daytona/repos"
+        );
         assert!(resolve_workspace_path(&instance, "/repos/../workspace").is_err());
         assert_eq!(
-            translate_command("cd /repos/app && cat /workspace/notes.md /repos-old", &instance),
+            translate_command(
+                "cd /repos/app && cat /workspace/notes.md /repos-old",
+                &instance
+            ),
             "cd /home/daytona/repos/app && cat /home/daytona/workspace/notes.md /repos-old"
         );
         assert_eq!(
-            canonicalize_output("/home/daytona/repos/app\n/home/daytona/workspace/a", &instance),
+            canonicalize_output(
+                "/home/daytona/repos/app\n/home/daytona/workspace/a",
+                &instance
+            ),
             "/repos/app\n/workspace/a"
         );
         // A workspace at the top level puts repositories at the top too.

@@ -538,7 +538,12 @@ pub(super) async fn checkouts(
     let root = sandbox.code_root(context).await?;
     let response = if root.display == sandbox.workspace_root() {
         sandbox
-            .exec_raw(context, STATUS_SCRIPT, Some(&root.provider), Some(STATUS_TIMEOUT_MS))
+            .exec_raw(
+                context,
+                STATUS_SCRIPT,
+                Some(&root.provider),
+                Some(STATUS_TIMEOUT_MS),
+            )
             .await?
     } else {
         sandbox
@@ -571,7 +576,10 @@ pub(super) fn in_folder(folder: &str, script: &str) -> String {
         // The command already runs there.
         return script.to_string();
     }
-    format!("mkdir -p -- {folder} && cd -- {folder}\n{script}", folder = quote(folder))
+    format!(
+        "mkdir -p -- {folder} && cd -- {folder}\n{script}",
+        folder = quote(folder)
+    )
 }
 
 /// The model's name for the folder repositories are checked out in.

@@ -445,7 +445,11 @@ impl Tool for CheckoutGitHubPullRequestTool {
         // A sandbox whose `/workspace` is the session's mounted files keeps
         // checkouts on its own disk, under `/repos`: unless the agent named a
         // folder, the pull request goes there.
-        if arguments.get("path").and_then(Value::as_str).is_none_or(|p| p.trim().is_empty()) {
+        if arguments
+            .get("path")
+            .and_then(Value::as_str)
+            .is_none_or(|p| p.trim().is_empty())
+        {
             match sandbox.0.code_root(context).await {
                 Ok(root) if root.display != WORKSPACE => {
                     let name = request.repo.rsplit('/').next().unwrap_or(&request.repo);

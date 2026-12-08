@@ -332,7 +332,12 @@ impl Shared {
         limit: usize,
         idle_for: std::time::Duration,
     ) -> Vec<Command> {
-        type Job = (SessionId, Option<String>, u64, BTreeMap<String, crate::files::Entry>);
+        type Job = (
+            SessionId,
+            Option<String>,
+            u64,
+            BTreeMap<String, crate::files::Entry>,
+        );
         let jobs: Vec<Job> = {
             let touched = self.touched.lock();
             let state = self.state.read();

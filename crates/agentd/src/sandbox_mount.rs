@@ -85,7 +85,8 @@ pub(crate) struct MountRecord {
 
 impl MountRecord {
     pub fn of(state: &SessionSandboxState) -> Option<Self> {
-        let record: Self = serde_json::from_value(state.instance.metadata.get(MOUNT_KEY)?.clone()).ok()?;
+        let record: Self =
+            serde_json::from_value(state.instance.metadata.get(MOUNT_KEY)?.clone()).ok()?;
         (record.sandbox == state.instance.external_id).then_some(record)
     }
 
@@ -301,13 +302,19 @@ mod tests {
     fn only_fresh_sandboxes_of_mounting_providers_start_mounting() {
         let empty = state("sbx-1", json!({}));
         assert!(wanted(&empty, "daytona", true));
-        assert!(!wanted(&empty, "daytona", false), "a pushed sandbox stays pushed");
+        assert!(
+            !wanted(&empty, "daytona", false),
+            "a pushed sandbox stays pushed"
+        );
         assert!(!wanted(&empty, "e2b", true));
         let mounting = state(
             "sbx-1",
             json!({ MOUNT_KEY: { "sandbox": "sbx-1", "mode": "mount", "mounted": false } }),
         );
-        assert!(wanted(&mounting, "daytona", false), "a resumed mount mounts again");
+        assert!(
+            wanted(&mounting, "daytona", false),
+            "a resumed mount mounts again"
+        );
         let fell_back = state(
             "sbx-1",
             json!({ MOUNT_KEY: { "sandbox": "sbx-1", "mode": "push", "error": "no fuse" } }),
@@ -335,17 +342,18 @@ mod tests {
     #[test]
     fn the_mount_script_is_valid_sh() {
         let script = mount_script("https://fsd.example.com", "/w");
-        let inner = script
-            .strip_prefix("sh -c ")
-            .unwrap_or_default()
-            .to_owned();
+        let inner = script.strip_prefix("sh -c ").unwrap_or_default().to_owned();
         let out = std::process::Command::new("sh")
             .arg("-n")
             .arg("-c")
             .arg(format!("eval {inner}"))
             .output();
         if let Ok(out) = out {
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
     }
 }
