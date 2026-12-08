@@ -251,6 +251,10 @@ matching binary alongside sampled profiles. Each diagnostic run uses a fresh
 private profile directory and records observed node/executor PIDs, matching
 binary hash and nonempty new profile files in a manifest. A diagnostic with no
 matching profile or a changed binary fails; normal soak gates are unchanged.
+The diagnostic build also verifies retained debug symbols before starting the
+workload: a matching stripped binary proves artifact identity, but cannot support
+source-level allocation attribution. Shipped release stripping stays separate
+from this diagnostic requirement.
 Profiling has overhead, so compare
 fresh same-revision profiled samples and a normal qualification run. Old soak
 remainders and a capacity-only unit example do not qualify final heap/RSS benefit.

@@ -97,8 +97,16 @@ jobs:
           if [[ "$HEAP_PROFILE" == "true" ]]; then
             build_args+=(--features heap-profile)
             export CARGO_PROFILE_RELEASE_DEBUG=1
+            export CARGO_PROFILE_RELEASE_STRIP=none
           fi
           cargo build --release -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive "${build_args[@]}"
+          if [[ "$HEAP_PROFILE" == "true" ]]; then
+            profile_sections="$(readelf --section-headers --wide target/release/agentd-testnode)"
+            if [[ "$profile_sections" != *".symtab"* || "$profile_sections" != *".debug_info"* ]]; then
+              echo "Heap profiling requires retained symbols and debug information" >&2
+              exit 1
+            fi
+          fi
 
       - name: Run the soak
         run: |
