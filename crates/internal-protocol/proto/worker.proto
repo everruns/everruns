@@ -1810,6 +1810,8 @@ message SlackPostMessage {
     string tool_call_id = 2;
     string text = 3;
     repeated SlackFile files = 4;
+    // Slack ts of an earlier message of this conversation to answer in its thread.
+    optional string reply_to = 5;
 }
 
 message SlackFile {

@@ -109,17 +109,30 @@ talk", that explains them to the model. You do not add them yourself.
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `send_message` | `message` (required): the complete message, in Markdown (`text` is accepted as the same field). `files` (optional): up to 10 session file paths, 8 MiB combined | Sends the message, and any files, to the conversation the turn came from. Success means it was delivered. |
+| `send_message` | `message` (required): the complete message, in Markdown (`text` is accepted as the same field). `files` (optional): up to 10 session file paths, 8 MiB combined. `reply_to` (optional): the reference shown on an earlier message of the same conversation (for Slack, its `timestamp`) | Sends the message, and any files, to the conversation the turn came from. Success means it was delivered. |
 | `no_reply` | `reason` (optional): why no reply is needed | Ends the turn without saying anything. The reason stays in the transcript and is never shown to the person. |
 
-The Agent never chooses where a message goes. The destination is always the
-conversation of the input that started the turn.
+The Agent never chooses a new destination. A message goes to the conversation
+of the input that started the turn. With `reply_to`, it goes to the thread of an
+earlier message of that same conversation, so an Agent that finishes work turns
+later can report where the person asked. Everruns accepts only a reference that
+one of the session's own verified inputs carried, and refuses anything else.
+
+A turn that Everruns started itself, such as a wake-up after a thread finished,
+a scheduled run or a trigger, speaks to the session's conversation: the session
+thread for a thread-bound Slack session, the channel or DM otherwise. Before
+this, such a turn could not post to Slack at all.
+
+The "How you talk" section also asks the Agent to close the loop: acknowledge a
+request that takes a while, and report the outcome when the work is done, even
+when the turn that finishes it was not started by the person. A button press
+counts as a message from the person.
 
 ## Where messages go
 
 | Surface | Where a sent message goes |
 |---|---|
-| Slack | Posted into the thread that started the turn, as the channel's bot, at most once per call. See [Slack](/capabilities/slack/#how-the-agent-replies). |
+| Slack | Posted into the thread that started the turn (or the thread `reply_to` names), as the channel's bot, at most once per call. See [Slack](/capabilities/slack/#how-the-agent-replies). |
 | Web chat and the API | The session is the conversation. The message appears in the chat and in the event stream. |
 | A2A | Returned as the task's reply artifacts. |
 | AG-UI | Streamed to the client as text messages. |

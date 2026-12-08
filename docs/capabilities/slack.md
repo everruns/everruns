@@ -200,7 +200,10 @@ Agent's **Communication** setting and [Explicit communication](/features/explici
 
 With explicit communication, `send_message` posts into the thread that started
 the turn, as this channel's bot, at most once per call. The Agent cannot choose
-another channel or thread. Messages can be up to 12,000 characters of Markdown.
+another channel. To answer an earlier message from a later turn, it passes that
+message's `timestamp` (shown on each Slack message it reads) as `reply_to`, and
+the post goes to that message's thread. Only a timestamp one of the session's
+own Slack messages carried is accepted. Messages can be up to 12,000 characters of Markdown.
 To share files the Agent made, it lists their session paths in `send_message`'s
 `files` (up to 10 files, 8 MiB combined). Slack shows them in the same thread,
 right under the text. The bot needs the `files:write` scope.
@@ -210,7 +213,8 @@ timestamp: use it as `timestamp` with `slack_update_message` when the Slack
 actions capability is enabled. If delivery is uncertain, the error says so;
 the Agent should not resend blindly because the message may already be visible.
 
-A turn started by a session schedule (the Agent's `create_schedule`) has no
+A turn started by a session schedule (the Agent's `create_schedule`), a
+wake-up after a thread or task finished, or another automatic input has no
 Slack message of its own. Its `send_message` goes to the conversation of the
 session's latest Slack message: inline in a direct message, top-level in a
 `per_channel` channel, and in the thread for a `per_thread` session. A session

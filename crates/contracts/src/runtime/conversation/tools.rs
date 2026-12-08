@@ -43,7 +43,9 @@ To say something to the person, call `send_message`. Everything they see from yo
 - A step that only sends a message ends the turn. The person already has it. If you still have tools to run, call them before the message or in the same step.
 - A successful result means the message was delivered. Do not send the same content again.
 - If sending fails, read the error. An uncertain failure may already have been delivered, so do not blindly resend.
-- When a message needs no answer from you (an acknowledgement, people talking among themselves), call `no_reply` instead of sending something empty."#;
+- When a message needs no answer from you (an acknowledgement, people talking among themselves), call `no_reply` instead of sending something empty.
+- Close the loop. When a person asks you to do something, tell them you are on it. When it is done, even in a later turn that a result or a wake-up started, tell them the outcome. A button press arrives as a message from the person: treat it the same way.
+- To answer an earlier message from a later turn, pass the reference shown on that message (for Slack, its `timestamp`) as `reply_to`, so the answer lands in the same thread. Keep that reference with the open request in your notes or memory until you have reported the outcome."#;
 
 /// Delivers sent messages to an external conversation, such as a Slack thread.
 ///
@@ -53,18 +55,22 @@ To say something to the person, call `send_message`. Everything they see from yo
 #[async_trait]
 pub trait ConversationSender: Send + Sync {
     /// Deliver `text`, followed by `files`, to the conversation that
-    /// `input_message_id` came from.
+    /// `input_message_id` came from, or, with `reply_to`, to the thread of
+    /// that earlier message of the same conversation.
     ///
-    /// Identifiers come from the executor, never from model arguments. Return
-    /// only after the platform accepted the message, or `Ok(None)` when that
-    /// input has no external conversation (it was typed in the web app, for
-    /// example), in which case the session is the conversation.
+    /// Identifiers come from the executor, never from model arguments, except
+    /// `reply_to`, which the host accepts only when one of the session's own
+    /// trusted inputs carried it. Return only after the platform accepted the
+    /// message, or `Ok(None)` when that input has no external conversation
+    /// (it was typed in the web app, for example), in which case the session
+    /// is the conversation.
     async fn send(
         &self,
         text: &str,
         files: &[OutgoingFile],
         input_message_id: MessageId,
         tool_call_id: &str,
+        reply_to: Option<&str>,
     ) -> Result<Option<ConversationDelivery>, ToolExecutionResult>;
 }
 
@@ -162,6 +168,8 @@ struct SendArguments {
     text: String,
     #[serde(default)]
     files: Vec<String>,
+    #[serde(default)]
+    reply_to: Option<String>,
 }
 
 #[async_trait]
@@ -175,7 +183,7 @@ impl Tool for SendMessageTool {
     }
 
     fn description(&self) -> &str {
-        "Send a message to the person you are talking with. This is the only way they see anything from you; your assistant text is private notes. Use it for answers, questions and results. Write the complete message in Markdown. To share files you made (images, PDFs, reports), list their session paths in `files`; they are delivered with the message. The runtime picks the destination: the conversation this turn came from. Success means it was delivered. If this is the only tool in the step, the turn ends after delivery."
+        "Send a message to the person you are talking with. This is the only way they see anything from you; your assistant text is private notes. Use it for answers, questions and results. Write the complete message in Markdown. To share files you made (images, PDFs, reports), list their session paths in `files`; they are delivered with the message. The runtime picks the destination: the conversation this turn came from, or with `reply_to` the thread of an earlier message in this conversation. Success means it was delivered. If this is the only tool in the step, the turn ends after delivery."
     }
 
     /// `text` is the field's earlier name: read it as `message` so a call in
@@ -200,6 +208,10 @@ impl Tool for SendMessageTool {
                 "type":"array", "maxItems":MAX_MESSAGE_FILES, "uniqueItems":true,
                 "items": {"type":"string", "minLength":1},
                 "description":"Optional paths of existing session files to deliver with the message, such as \"/out/chart.png\". 8 MiB combined."
+            },
+            "reply_to": {
+                "type":"string", "minLength":1, "maxLength":64,
+                "description":"Optional reference of an earlier message in this conversation to answer in its thread, as shown on that message (for Slack, its `timestamp`). Use it to report the outcome of a request from a later turn."
             }
         }, "required":["message"], "additionalProperties":false})
     }
@@ -273,9 +285,18 @@ impl Tool for SendMessageTool {
             Ok(files) => files,
             Err(error) => return error,
         };
+        let reply_to = args
+            .reply_to
+            .as_deref()
+            .map(str::trim)
+            .filter(|reference| !reference.is_empty());
         let delivery = match external_target(context) {
             Some((sender, input_id, call_id)) => {
-                match sender.0.send(&args.text, &files, input_id, call_id).await {
+                match sender
+                    .0
+                    .send(&args.text, &files, input_id, call_id, reply_to)
+                    .await
+                {
                     Ok(delivery) => delivery,
                     Err(error) => return error,
                 }
