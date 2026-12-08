@@ -82,7 +82,8 @@ async fn financial_helpers_read_their_uncommitted_postings_and_roll_back_togethe
                 .usage_journal_by_source(ORG, source, &scoped)
                 .await?
                 .expect("the caller must see its uncommitted journal");
-            assert_eq!(cp.db.journal_cost(journal.id).await?, (Some(0.5), true));
+            // The flag records a host-charge report; this usage is provider-rated.
+            assert_eq!(cp.db.journal_cost(journal.id).await?, (Some(0.5), false));
             assert_eq!(allowances::cap_micros(&cp, ORG).await?, Some(500_000));
             anyhow::bail!("injected financial rollback");
         },
