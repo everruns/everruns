@@ -56,6 +56,9 @@ to local API development; it deliberately disables console authorization.
 
 `pnpm test` checks hostname/origin and encrypted credential boundaries.
 `pnpm e2e` checks both interfaces and mobile rendering using explicit fixtures.
+CI runs those checks against the production build, including offline cold
+launches. Locally, run `pnpm build` then `CHAT_TEST_PRODUCTION=1 pnpm e2e` for
+the same coverage; Next's development bootstrap requires a live server.
 Those rendering tests do not assert real identity-provider or Agent execution.
 The server's Work Chat domain tests cover publication, concurrent main creation,
 consumer isolation and bounded thread delegation.

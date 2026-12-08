@@ -5,7 +5,7 @@
 - [Applications](integrations/applications.md) defines per-host PWA installation,
   capability-detected native prompts, bounded offline chat text and durable drafts,
   explicit online sends, login-scoped clearing and mobile qualification across themes,
-  chat modes and view placements.
+  chat modes and view placements, with production-build offline cold launches in CI.
 
 - [Budgeting](security/budgeting.md) and
   [data plane testing](execution/data-plane-v2/testing.md) compare-and-set

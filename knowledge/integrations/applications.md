@@ -118,6 +118,8 @@ Workspace panels occupy the available mobile viewport. Published page/Chat links
 remain inside their Application resource. Coverage includes portrait, landscape,
 short keyboard-sized viewports, light/dark, all view placements and both Chromium
 and WebKit. These browser checks do not replace physical-device qualification.
+Offline cold-launch qualification uses the production build so the worker
+exercises the same immutable shell that users install.
 
 See [offline storage](../../apps/chat-ui/src/client/offline.ts),
 [offline browser checks](../../apps/chat-ui/e2e/application-offline.spec.ts), and
