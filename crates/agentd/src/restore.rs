@@ -90,6 +90,15 @@ pub async fn state_at(
     shard: ShardId,
     at_ms: Option<i64>,
 ) -> anyhow::Result<Restored> {
+    state_at_with_bootstrap(store, shard, at_ms, None).await
+}
+
+async fn state_at_with_bootstrap(
+    store: &Store,
+    shard: ShardId,
+    at_ms: Option<i64>,
+    bootstrap: Option<Entry>,
+) -> anyhow::Result<Restored> {
     let base = store
         .snapshot_copies(shard)
         .await?
@@ -104,37 +113,52 @@ pub async fn state_at(
         // No snapshot: the log of the shard's first life, from the start.
         None => (ShardState::default(), 0),
     };
-    let snapshot = state.last_applied.map_or(0, |id| id.index);
+    let ranges = store.shipped(shard, inc).await?;
+    let mut from_survivor = 0;
+    if state.last_applied.is_none()
+        && ranges.first().is_some_and(|(first, _)| *first > 0)
+        && let Some(entry) = bootstrap
+    {
+        // This exact stopped replica's bootstrap is provisional until extend
+        // proves its overlap with the archived tip. Never publish it to Store.
+        anyhow::ensure!(
+            entry.log_id.index == 0 && matches!(&entry.payload, EntryPayload::Membership(_)),
+            "survivor bootstrap is not an index0 membership"
+        );
+        replay(&mut state, entry, &mut Vec::new())?;
+        from_survivor = 1;
+    }
+    let snapshot = state.last_applied.map(|id| id.index);
     // `read`: the last entry read; entries without a time wait in
     // `pending` until the next one that has a time says whether they
     // happened before the point.
     let (mut read, mut replayed) = (snapshot, 0);
     let mut pending: Vec<Entry> = Vec::new();
     let mut changes = Vec::new();
-    'ranges: for (first, end) in store.shipped(shard, inc).await? {
-        if end <= read {
+    'ranges: for (first, end) in ranges {
+        if read.is_some_and(|read| end <= read) {
             continue;
         }
-        if first > read + 1 {
+        if first > read.map_or(1, |read| read + 1) {
             anyhow::bail!(
                 "shipped log of shard {shard} (incarnation {inc}) has a hole: {} to {}",
-                read + 1,
+                read.map_or(1, |read| read + 1),
                 first - 1
             );
         }
         let entries: Vec<Entry> =
             serde_json::from_slice(&store.get_log(shard, inc, first, end).await?)?;
         for entry in entries {
-            if entry.log_id.index <= read {
+            if read.is_some_and(|read| entry.log_id.index <= read) {
                 continue;
             }
-            read = entry.log_id.index;
+            read = Some(entry.log_id.index);
             let time = match &entry.payload {
                 EntryPayload::Normal(command) => command.time(),
                 _ => None,
             };
             let Some(at) = at_ms else {
-                replay(&mut state, entry, &mut changes);
+                replay(&mut state, entry, &mut changes)?;
                 replayed += 1;
                 continue;
             };
@@ -142,7 +166,7 @@ pub async fn state_at(
                 Some(time) if time > at => break 'ranges,
                 Some(_) => {
                     for entry in pending.drain(..).chain(std::iter::once(entry)) {
-                        replay(&mut state, entry, &mut changes);
+                        replay(&mut state, entry, &mut changes)?;
                         replayed += 1;
                     }
                 }
@@ -157,7 +181,7 @@ pub async fn state_at(
         state,
         from: base,
         replayed,
-        from_survivor: 0,
+        from_survivor,
     })
 }
 
@@ -171,7 +195,25 @@ pub async fn with_survivor(
     shard: ShardId,
     dir: &std::path::Path,
 ) -> anyhow::Result<Restored> {
-    let mut restored = state_at(store, shard, None).await?;
+    use openraft::RaftLogReader;
+    let bootstrap = if dir.join("wal").exists() {
+        let mut wal = crate::wal::Wal::open(dir.join("wal"))?;
+        wal.try_get_log_entries(0..=0)
+            .await
+            .map_err(|error| anyhow::anyhow!("read survivor bootstrap: {error}"))?
+            .into_iter()
+            .find(|entry| matches!(&entry.payload, EntryPayload::Membership(_)))
+    } else {
+        None
+    };
+    let mut restored = if bootstrap.is_none() {
+        match survivor_base::local_snapshot_base(store, shard, dir).await? {
+            Some(restored) => restored,
+            None => state_at_with_bootstrap(store, shard, None, None).await?,
+        }
+    } else {
+        state_at_with_bootstrap(store, shard, None, bootstrap).await?
+    };
     extend(&mut restored, dir).await?;
     Ok(restored)
 }
@@ -189,37 +231,17 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
         .map_err(|error| anyhow::anyhow!("read the survivor's log: {error}"))?;
     let mut last = restored.last;
     let shipped_id = restored.state.last_applied;
-    // The survivor's own id for the entry at `last`, where it still has one.
-    let held_at = |index: u64, wal: &mut crate::wal::Wal| {
-        let mut wal = wal.clone();
-        async move {
-            if log.last_purged_log_id.is_some_and(|p| p.index == index) {
-                return Ok(log.last_purged_log_id);
-            }
-            let entries = wal
-                .try_get_log_entries(index..=index)
-                .await
-                .map_err(|error| anyhow::anyhow!("read the survivor's log: {error}"))?;
-            anyhow::Ok(entries.first().map(|e| e.log_id))
-        }
-    };
-    let mut joined = last == 0;
+    let mut joined = shipped_id.is_none();
     if let Some((meta, data)) = crate::sm::read_snapshot_file(&dir.join("snapshots"))?
-        && meta.last_log_id.is_some_and(|id| id.index > last)
+        && meta
+            .last_log_id
+            .is_some_and(|id| shipped_id.is_none_or(|last| id.index > last.index))
     {
         // A newer local snapshot must descend from the object store's last
         // shipped entry. Once that entry has been purged locally, there is no
         // overlap to prove the join; do not replace the store's state.
-        if last > 0 {
-            match held_at(last, &mut wal).await? {
-                Some(id) if Some(id) == shipped_id => {}
-                Some(id) => anyhow::bail!(
-                    "the survivor's entry {last} is {id}, the shipped log's {shipped_id:?}: it is not this shard's log"
-                ),
-                None => anyhow::bail!(
-                    "the survivor no longer holds shipped entry {last}; snapshot ancestry cannot be verified"
-                ),
-            }
+        if let Some(expected) = shipped_id {
+            survivor_base::prove_snapshot_join(&mut wal, log.last_purged_log_id, expected).await?;
         }
         let mut state: ShardState = serde_json::from_slice(&data)?;
         state.resolve_definitions();
@@ -238,7 +260,7 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
         joined = true;
     }
     if !joined {
-        match held_at(last, &mut wal).await? {
+        match survivor_base::entry_id(&mut wal, log.last_purged_log_id, last).await? {
             Some(id) if Some(id) == restored.state.last_applied => {}
             Some(id) => anyhow::bail!(
                 "the survivor's entry {last} is {id}, the shipped log's {:?}: it is not this shard's log",
@@ -253,20 +275,28 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
             ),
         }
     }
-    let Some(end) = log.last_log_id.map(|id| id.index).filter(|end| *end > last) else {
+    let next = restored.state.last_applied.map_or(0, |id| id.index + 1);
+    let Some(end) = log
+        .last_log_id
+        .map(|id| id.index)
+        .filter(|end| *end >= next)
+    else {
         restored.last = last;
         return Ok(());
     };
     let entries = wal
-        .try_get_log_entries(last + 1..=end)
+        .try_get_log_entries(next..=end)
         .await
         .map_err(|error| anyhow::anyhow!("read the survivor's log: {error}"))?;
-    if entries.first().is_some_and(|e| e.log_id.index != last + 1) {
+    if entries
+        .first()
+        .is_some_and(|e| e.log_id.index != next && !(next == 0 && e.log_id.index == 1))
+    {
         anyhow::bail!("the survivor's log has a hole after entry {last}");
     }
     let mut changes = Vec::new();
     for entry in entries {
-        replay(&mut restored.state, entry, &mut changes);
+        replay(&mut restored.state, entry, &mut changes)?;
         restored.from_survivor += 1;
     }
     restored.last = restored.state.last_applied.map_or(0, |id| id.index);
@@ -282,7 +312,20 @@ async fn extend(restored: &mut Restored, dir: &std::path::Path) -> anyhow::Resul
 /// A point-in-time restore then never takes in a step from after the point
 /// (an import carrying a session's later history, say), at the cost of
 /// leaving out, at the very end, steps it cannot place.
-fn replay(state: &mut ShardState, entry: Entry, changes: &mut Vec<crate::state::Change>) {
+fn replay(
+    state: &mut ShardState,
+    entry: Entry,
+    changes: &mut Vec<crate::state::Change>,
+) -> anyhow::Result<()> {
+    if let EntryPayload::Normal(command) = &entry.payload {
+        anyhow::ensure!(
+            state.membership.nodes().next().is_some() || command.minimum_write_protocol() == 1,
+            "cannot replay a protocol ratchet or modern command without bootstrap membership; recover an archived snapshot or surviving replica"
+        );
+    }
+    // Match StateMachine::apply: feed positions and session revisions belong
+    // to the current entry, including the bootstrap membership at index0.
+    state.last_applied = Some(entry.log_id);
     match entry.payload {
         EntryPayload::Blank => {}
         EntryPayload::Normal(command) => {
@@ -292,8 +335,8 @@ fn replay(state: &mut ShardState, entry: Entry, changes: &mut Vec<crate::state::
             state.membership = StoredMembership::new(Some(entry.log_id), membership);
         }
     }
-    state.last_applied = Some(entry.log_id);
     changes.clear();
+    Ok(())
 }
 
 /// What [`rebuild`] wrote.
@@ -951,3 +994,10 @@ mod event_custody_renew_tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "restore_bootstrap_tests.rs"]
+mod bootstrap_tests;
+
+#[path = "restore_survivor_base.rs"]
+mod survivor_base;

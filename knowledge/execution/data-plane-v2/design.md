@@ -805,6 +805,21 @@ How:
   writes. If shipping falls more than 30 s behind, the shard stops
   admitting new turns until it catches up, so the window is a bound and
   not a hope.
+- **Bootstrap authority is part of the restore point.** Log-only recovery
+  preserves the initial membership at index zero; no applied entry and an
+  applied entry at zero are distinct. Replay uses the current entry's index,
+  matching a live replica's feed positions and session revisions. On upgrade,
+  a live replica can backfill its actual bootstrap WAL entry; a purged prefix
+  needs a covering archived snapshot. Recovery refuses protocol ratchets and
+  modern commands without membership authority rather than silently losing
+  their state. A stopped survivor may supply its actual bootstrap only after
+  its overlap with the archived tip is verified; membership is never inferred
+  from a ratchet request. A newer unarchived local snapshot may supply a
+  covering base only after that same exact archived-tip overlap is proven;
+  earlier ratchets are not replayed using its later membership. Source and regression:
+  [shipping](../../../crates/agentd/src/ship.rs),
+  [restore](../../../crates/agentd/src/restore.rs), and
+  [bootstrap recovery](../../../crates/agentd/src/restore_bootstrap_tests.rs).
 - **A surviving replica narrows the window.** Followers fsync before they
   acknowledge, so the zone left after a two-zone loss holds every
   committed write it received. `restore --survivor <data dir>` adds its
