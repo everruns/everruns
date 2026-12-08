@@ -332,12 +332,8 @@ impl Shared {
         limit: usize,
         idle_for: std::time::Duration,
     ) -> Vec<Command> {
-        let jobs: Vec<(
-            SessionId,
-            Option<String>,
-            u64,
-            BTreeMap<String, crate::files::Entry>,
-        )> = {
+        type Job = (SessionId, Option<String>, u64, BTreeMap<String, crate::files::Entry>);
+        let jobs: Vec<Job> = {
             let touched = self.touched.lock();
             let state = self.state.read();
             state
@@ -461,6 +457,7 @@ impl Shared {
     /// meets one. Retries the store until it answers: a replica that cannot
     /// apply a commit must not skip it. A list the store does not hold, or
     /// holds other bytes for, is a storage fault.
+    #[allow(clippy::result_large_err)] // openraft's own error type
     async fn load_for_apply(&self, sessions: &[SessionId]) -> Result<(), StorageError> {
         for &session in sessions {
             let mut delay = std::time::Duration::from_millis(100);

@@ -169,6 +169,18 @@ enum Mode {
         #[arg(long, env = "AGENTD_EDGE_API_PREFIX", default_value = "")]
         api_prefix: String,
     },
+    /// Run the file service (`fsd.rs`): the mount protocol sandboxes'
+    /// `fsdmount` folders use, contents straight to the object store. Its
+    /// own small deployment beside the edge; `agentd serve` runs it in
+    /// process.
+    Fsd {
+        #[arg(long, env = "AGENTD_TOPOLOGY")]
+        topology: PathBuf,
+        #[arg(long, env = "AGENTD_STORE")]
+        store: String,
+        #[arg(long, env = "AGENTD_FSD_LISTEN")]
+        listen: SocketAddr,
+    },
     /// Rebuild a shard from its restore points in the object store, as a
     /// new incarnation (`restore.rs`): after it lost quorum, or to take it
     /// back to a moment before a bad release. Stop its nodes first; the
@@ -671,6 +683,22 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, control_plane, "edge listening");
             axum::serve(listener, edge.router().into_make_service()).await?;
+            Ok(())
+        }
+        Mode::Fsd {
+            topology,
+            store,
+            listen,
+        } => {
+            let gateway = Gateway::new(TopologySource { path: topology });
+            let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
+            let fsd = crate::fsd::Fsd::new(gateway, store);
+            let app = fsd
+                .router()
+                .route("/health", axum::routing::get(|| async { "ok" }));
+            let listener = tokio::net::TcpListener::bind(listen).await?;
+            tracing::info!(%listen, "fsd listening");
+            axum::serve(listener, app.into_make_service()).await?;
             Ok(())
         }
         Mode::Restore {

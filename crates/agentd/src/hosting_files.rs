@@ -163,7 +163,7 @@ impl ShardFiles {
     }
 
     /// The org `session`'s blobs belong to (`Store::put_blob`).
-    async fn owner(&self, session: SessionId) -> Result<Option<String>> {
+    pub(crate) async fn owner(&self, session: SessionId) -> Result<Option<String>> {
         self.inner.read(session, |s| s.tenant.clone()).await
     }
 

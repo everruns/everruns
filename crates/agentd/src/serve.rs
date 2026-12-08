@@ -354,7 +354,9 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         .layer(axum::middleware::from_fn_with_state(
             auth,
             crate::install_auth::check,
-        ));
+        ))
+        // The file service checks its own per-sandbox tokens, not API keys.
+        .merge(crate::fsd::Fsd::new(gateway.clone(), store.clone()).router());
     tracing::info!(%addr, dev = cfg.dev, "agentd serving");
     let tls = cfg.tls.clone();
     tasks.push(tokio::spawn(async move {

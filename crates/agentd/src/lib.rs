@@ -45,6 +45,7 @@ mod event_previews;
 pub mod exec_api;
 pub mod executor;
 pub mod files;
+pub mod fsd;
 pub mod gateway;
 pub mod gateway_dp;
 pub mod gateway_fs;
