@@ -180,6 +180,8 @@ pub(super) async fn store_core(
         Record::Session {
             session_id,
             session_version,
+            history_branch,
+            projection_only,
             agent_id,
             title,
             status,
@@ -191,24 +193,33 @@ pub(super) async fn store_core(
         } => {
             let new = cp
                 .db
-                .dp_upsert_session_summary_if_new(DpSessionSummary {
-                    session_id,
-                    org_id,
-                    data_plane_id: &batch.data_plane,
-                    agent_id,
-                    session_version: i64::try_from(*session_version)?,
-                    title,
-                    status,
-                    turns: *turns as i64,
-                    cost_micros: *cost_micros,
-                    created_at: at(*created_unix_ms),
-                    last_activity_at: at(*last_activity_unix_ms),
-                })
+                .dp_upsert_session_summary_at_branch(
+                    DpSessionSummary {
+                        session_id,
+                        org_id,
+                        data_plane_id: &batch.data_plane,
+                        agent_id,
+                        session_version: i64::try_from(*session_version)?,
+                        title,
+                        status,
+                        turns: *turns as i64,
+                        cost_micros: *cost_micros,
+                        created_at: at(*created_unix_ms),
+                        last_activity_at: at(*last_activity_unix_ms),
+                    },
+                    *history_branch,
+                )
                 .await?;
-            if cp
-                .db
-                .dp_note_feed_summary(org_id, session_id, i64::try_from(*session_version)?)
-                .await?
+            if !projection_only
+                && cp
+                    .db
+                    .dp_note_feed_summary(
+                        org_id,
+                        session_id,
+                        *history_branch,
+                        i64::try_from(*session_version)?,
+                    )
+                    .await?
             {
                 let c = state.counters.entry(org_id, at(*last_activity_unix_ms));
                 match last_turn.as_str() {
@@ -229,14 +240,31 @@ pub(super) async fn store_core(
                     (_, "failed") => "failed",
                     _ => "completed",
                 };
-                cp.db
-                    .dp_apply_session_summary(
-                        org_id,
-                        id.uuid(),
-                        outcome,
-                        at(*last_activity_unix_ms),
-                    )
-                    .await?;
+                if history_branch.is_some() {
+                    // An empty restored history has no terminal outcome.
+                    let outcome = if last_turn.is_empty() && status != "failed" {
+                        ""
+                    } else {
+                        outcome
+                    };
+                    cp.db
+                        .dp_apply_branch_session_summary(
+                            org_id,
+                            id,
+                            outcome,
+                            at(*last_activity_unix_ms),
+                        )
+                        .await?;
+                } else {
+                    cp.db
+                        .dp_apply_session_summary(
+                            org_id,
+                            id.uuid(),
+                            outcome,
+                            at(*last_activity_unix_ms),
+                        )
+                        .await?;
+                }
             }
         }
         Record::SecretRefreshed {

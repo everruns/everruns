@@ -55,6 +55,8 @@ fn proof_and_activation_lost_replies_are_idempotent() {
     assert!(matches!(apply(&mut state, active.clone()), Response::Ok));
     let revision = state.sessions[&id].mutation_revision;
     let count = state.feed.records.len();
+    assert!(matches!(&state.feed.records.back().unwrap().record,
+        crate::dp::Record::Session{history_branch:Some(branch),projection_only:true,..} if *branch==state.sessions[&id].branch));
     assert!(matches!(apply(&mut state, active), Response::Duplicate));
     assert_eq!(state.sessions[&id].mutation_revision, revision);
     assert_eq!(state.feed.records.len(), count);
@@ -331,4 +333,74 @@ fn a_recovered_branch_can_move_back_without_comparing_an_old_branch_revision_flo
     assert_eq!(state.sessions[&id].mutation_revision, 1);
     assert_eq!(state.sessions[&id].branch, 77);
     assert!(blocked(&state.sessions[&id]));
+}
+
+#[test]
+fn protocol_four_bootstrap_fences_only_projection_and_preserves_turn_admission() {
+    let (mut state, id) = session();
+    state.active_protocol_version = 3;
+    state
+        .sessions
+        .get_mut(&id)
+        .unwrap()
+        .authority
+        .records
+        .remove(KEY);
+    let mut changes = Vec::new();
+    assert!(matches!(
+        state.apply(
+            Command::BumpProtocol {
+                version: 4,
+                members: Vec::new()
+            },
+            &mut changes
+        ),
+        Response::Ok
+    ));
+    assert!(blocked(&state.sessions[&id]));
+    assert_eq!(state.sessions[&id].placement, Placement::Live);
+    assert!(matches!(
+        state.apply(
+            Command::Claim {
+                session: id,
+                holder: "engine".into(),
+                node: 1,
+                ttl_ms: 1000,
+                now_ms: 1,
+                claim_id: None
+            },
+            &mut changes
+        ),
+        Response::Value { .. }
+    ));
+    assert!(
+        state
+            .schedule_inventory
+            .mutable_pending_page(None)
+            .contains(&id)
+    );
+    assert!(
+        state.feed.records.is_empty(),
+        "ratchet emits no baseline JSON or outcome"
+    );
+    let proof = step(&state, id, EventId::new(), false);
+    assert!(matches!(apply(&mut state, proof.clone()), Response::Ok));
+    assert!(matches!(
+        apply(
+            &mut state,
+            MutableRecoveryStep {
+                activate: true,
+                ..proof
+            }
+        ),
+        Response::Ok
+    ));
+    assert!(!blocked(&state.sessions[&id]));
+    assert!(matches!(
+        &state.feed.records.back().unwrap().record,
+        crate::dp::Record::Session {
+            projection_only: true,
+            ..
+        }
+    ));
 }

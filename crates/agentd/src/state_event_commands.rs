@@ -51,6 +51,7 @@ impl ShardState {
                 now_ms,
             } => {
                 let index = self.last_applied.map_or(0, |l| l.index);
+                let active4 = self.active_protocol_version() >= 4;
                 let Some(state) = self.sessions.get_mut(&session) else {
                     return self.missing(session);
                 };
@@ -60,7 +61,8 @@ impl ShardState {
                 let before = state.turns_completed();
                 let applied = state.write(fence, change, now_ms);
                 if state.turns_completed() > before {
-                    self.feed.turn_finished(index, &session.to_string(), state);
+                    self.feed
+                        .turn_finished(index, &session.to_string(), state, active4);
                     self.turns_finished.extend(state.last_turn_ms());
                 }
                 changes.push(Change::Session(session));

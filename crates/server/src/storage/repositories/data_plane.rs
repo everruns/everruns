@@ -700,6 +700,7 @@ impl Database {
                    cost_micros = excluded.cost_micros,
                    last_activity_at = excluded.last_activity_at, updated_at = now()
                WHERE dp_session_summaries.org_id = excluded.org_id
+                 AND dp_session_summaries.history_branch IS NULL
                  AND dp_session_summaries.session_version < excluded.session_version",
         )
         .bind(s.session_id)

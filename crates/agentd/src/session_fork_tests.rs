@@ -371,12 +371,16 @@ fn scoped_provider_bindings_rebind_secrets_without_changing_source_policy() {
 fn complete_child_keeps_blob_references_labels_values_and_no_parent_receipts() {
     let child = SessionId::new();
     let file = crate::files::Entry {
+        dir: false,
+        encoding: "base64".into(),
         content: crate::files::Content::Blob {
             sha256: "a".repeat(64),
         },
         size: crate::files::FILE_MAX,
         readonly: true,
-        ..Default::default()
+        version: 0,
+        created_ms: 0,
+        updated_ms: 0,
     };
     let mut meta = metadata();
     meta.configuration.instructions = Some(Some("session instruction".into()));

@@ -75,6 +75,31 @@ receipts survive it. Resource removals and lease releases retain tombstones so
 late earlier records cannot resurrect them. A newer reset can bypass an older
 mutable record in backoff, allowing bounded receipt capacity to recover.
 
+Session summary outcomes use `(org, session, full history branch, version)` as
+logical counter identity at protocol four. Legacy bodies use branch zero.
+Transport incarnation and source do not change this identity, so move/archive
+replay cannot count an outcome twice. Full branch bits distinguish restores in
+the same second even when their legacy numeric versions coincide.
+
+Latest session projection is separate from those receipts. Its branch must
+match the existing current-fleet authority in `dp_mutable_floors`, with a fresh
+live database proof identity on the core transaction's connection. Within that
+branch versions advance normally; a newly authorized branch can replace a
+numerically larger archived version and future activity time. An old unseen
+outcome may count once while leaving that projection alone; legacy bodies
+cannot replace a row with an authorized branch. Missing/invalid proof uses the
+existing preflight handshake before core locks; ordinary summaries need no HTTP.
+
+Ratchet/ownership/import bootstrap adds only a small pending marker, without
+materializing catalogs under the protocol guard. The bounded per-session
+reconciler validates and publishes baselines. Pending projection does not freeze
+normal turn admission or claims. Oversized catalogs can still shrink locally.
+Proof activation and session Revert emit projection-only summaries, preserving
+the actual restored last outcome (including the bounded offloaded terminal
+cache) without creating a monitoring outcome or reserving its counter receipt.
+Only active protocol four emits the new summary fields or mutable-only endpoint;
+active-three serialization and historical replay retain their old shape.
+
 Catalog and snapshot byte budgets bound memory independently of entry count.
 Mutations stage the touched entries and update exact encoded-size totals,
 rather than cloning or serializing the complete catalog inside every Raft

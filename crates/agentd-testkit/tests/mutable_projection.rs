@@ -65,7 +65,7 @@ async fn finalize(fleet: &Fleet, version: u32) {
         .await;
 }
 #[tokio::test(flavor = "multi_thread")]
-async fn old_cp_keeps_legacy_writes_then_sticky_opt_in_never_falls_back_after_restart() {
+async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_restart() {
     let cp = FakeCp::start().await.unwrap();
     let key = everruns_contracts::dataplane_seal::random_key();
     cp.set_mutable_key(key);
@@ -98,9 +98,56 @@ async fn old_cp_keeps_legacy_writes_then_sticky_opt_in_never_falls_back_after_re
     );
     cp.set_mutable_enabled(false);
     finalize(&fleet, 4).await;
+    // The ratchet adds only a projection fence: admission and actual epoch
+    // claims remain available while an older CP cannot authorize the baseline.
+    let admitted = fleet
+        .say(
+            &session,
+            "work remains admissible during projection recovery",
+        )
+        .await;
+    assert_eq!(admitted["status"], "accepted");
+    let leader = fleet.leader(0).await;
+    let claimed = fleet
+        .propose(
+            0,
+            serde_json::to_value(Command::Claim {
+                session: id,
+                holder: "bootstrap-liveness".into(),
+                node: leader,
+                ttl_ms: 1000,
+                now_ms: chrono::Utc::now().timestamp_millis(),
+                claim_id: Some(EventId::new()),
+            })
+            .unwrap(),
+        )
+        .await;
+    assert_eq!(claimed["result"], "value");
+    assert!(
+        claimed["value"]["fence"]
+            .as_u64()
+            .is_some_and(|fence| fence > 0),
+        "pending projection must not freeze claims: {claimed}"
+    );
+    let addr = fleet
+        .addrs(0)
+        .into_iter()
+        .find(|(node, _)| *node == leader)
+        .unwrap()
+        .1;
+    // Do one request, since Fleet::propose intentionally retries transport
+    // failures and this unavailable proof is the observed result under test.
+    let held = fleet
+        .http
+        .post(format!("http://{addr}/shard/propose"))
+        .json(&mutation(id, "must-wait-for-proof"))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(
-        fleet.propose(0, mutation(id, "old-cp-legacy")).await["result"],
-        "value"
+        held.status(),
+        reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        "mirrored mutation must wait for current-fleet proof"
     );
     fleet
         .until("legacy feed delivered", || async {
@@ -110,8 +157,8 @@ async fn old_cp_keeps_legacy_writes_then_sticky_opt_in_never_falls_back_after_re
     assert!(cp.mutable_records().is_empty());
     check_callback_auth(&fleet, id, &key).await;
     cp.set_mutable_enabled(true);
-    // Restart resets only process-local discovery cooldown. Legacy authority
-    // survives in Raft, and the next write performs the one-way opt-in.
+    // Restart resets process-local discovery cooldown. The durable pending
+    // marker survives, and current-fleet proof enables the mirrored mutation.
     let nodes: Vec<_> = fleet.addrs(0).into_iter().map(|(id, _)| id).collect();
     for node in &nodes {
         fleet.restart_with(0, *node, |_| {});
@@ -122,10 +169,14 @@ async fn old_cp_keeps_legacy_writes_then_sticky_opt_in_never_falls_back_after_re
         "value"
     );
     fleet
-        .until("modern baseline delivered", || async {
-            cp.mutable_records()
-                .iter()
-                .any(|r| r["type"] == "MutableReset")
+        .until("proven baseline and projection delivered", || async {
+            let records = cp.mutable_records();
+            records.iter().any(|r| r["type"] == "MutableReset")
+                && records.iter().any(|r| {
+                    r["type"] == "Session"
+                        && r["projection_only"] == true
+                        && r["history_branch"].is_u64()
+                })
         })
         .await;
     fleet

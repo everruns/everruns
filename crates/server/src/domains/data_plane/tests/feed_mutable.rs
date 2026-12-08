@@ -21,7 +21,7 @@ async fn tracked(cp: &ControlPlane) -> SessionId {
     authorize(cp, id, 0).await;
     id
 }
-async fn authorize(cp: &ControlPlane, id: SessionId, branch: u64) {
+pub(super) async fn authorize(cp: &ControlPlane, id: SessionId, branch: u64) {
     let request = everruns_contracts::typed_id::EventId::new().to_string();
     assert!(
         cp.db

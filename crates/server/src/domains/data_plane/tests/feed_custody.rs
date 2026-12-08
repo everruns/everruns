@@ -1,5 +1,7 @@
 //! Custody routing and legacy prefix receipts on real PostgreSQL.
 use super::*;
+use crate::domains::data_plane::event_tap as production_event_tap;
+use crate::storage::transaction;
 use base64::Engine as _;
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 use everruns_core::{Event, EventContext, TurnCompletedData};
@@ -206,7 +208,7 @@ async fn referenced_history_reads_use_the_original_plane_credentials_and_exact_f
         .execute(cp.db.pool())
         .await
         .unwrap();
-    let page = event_tap::read_record_page(&cp, &input, &input.records[0], 1)
+    let page = production_event_tap::read_record_page(&cp, &input, &input.records[0], 1)
         .await
         .unwrap();
     assert_eq!(page.events.len(), 1);
