@@ -193,14 +193,9 @@ dataPlane:
     nodeSelector: {}
     tolerations: []
     affinity: {}
+  # The edge also serves the file service sandboxes mount session files from
+  # (publicUrl + /v1/fsd), which holds up to 512 MiB of contents at once.
   edge:
-    replicas: 1
-    resources:
-      requests: { cpu: 50m, memory: 64Mi }
-      limits: { memory: 256Mi }
-  # The file service sandboxes mount session files from at /workspace. It is
-  # reached at publicUrl + /v1/fsd; without publicUrl, sandboxes get pushes.
-  fsd:
     replicas: 1
     resources:
       requests: { cpu: 50m, memory: 128Mi }
