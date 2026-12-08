@@ -324,6 +324,7 @@ async fn a_github_event_and_a_schedule_share_the_conversations_session() {
             channel_id: slack.channel.public_id,
             binding_key: "slack:user:U1".into(),
         }),
+        script: None,
     };
     let id = TriggerId::new();
     let row = slack

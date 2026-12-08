@@ -103,6 +103,7 @@ pub(super) async fn create_config(
         message: require_message(&req.message)?,
         filter: events::optional_filter(req.filter.clone())?,
         target,
+        script: req.script.clone(),
     };
     to_value(&config)
 }
@@ -151,6 +152,13 @@ pub(super) async fn update_config(
         }
         Some(None) => config.target = None,
         None => {}
+    }
+    config.script =
+        super::script_target::updated(ctx, agent, req.script.clone(), config.script).await?;
+    if config.target.is_some() && config.script.is_some() {
+        return Err(CommandError::bad_request(
+            "A trigger that runs in a channel conversation cannot run a saved script",
+        ));
     }
     to_value(&config)
 }
@@ -513,7 +521,7 @@ pub(super) async fn dispatch_to_trigger(
             session_mode: config.session_mode,
             filter: filter.as_ref(),
             session_source: crate::domains::sessions::record::SessionSource::Webhook,
-            script: None,
+            script: config.script.as_ref(),
             // A trigger bound to a channel conversation speaks there: the
             // conversation's session receives the event as its next message.
             channel: host.run_in(config.target.as_ref()),
@@ -692,6 +700,7 @@ mod tests {
             message: "m".into(),
             filter: None,
             target: None,
+            script: None,
         };
         assert!(subscribes(&config, "pull_request", Some("opened")));
         assert!(!subscribes(&config, "pull_request", Some("closed")));

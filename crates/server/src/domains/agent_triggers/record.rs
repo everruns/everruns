@@ -167,6 +167,11 @@ pub struct GitHubTriggerConfig {
     /// conversation receives the event as its next message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<ScheduleTriggerTarget>,
+    /// Saved script each event runs instead of asking the model. With
+    /// `wake_agent_on_output` it is a cheap sensor: the model is called only
+    /// when the script prints a finding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRun>,
 }
 
 fn default_github_binding() -> SessionBinding {

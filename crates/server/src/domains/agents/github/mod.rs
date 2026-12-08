@@ -201,7 +201,7 @@ pub(crate) async fn identity_app_needs(
 /// What one agent does on GitHub (see [`identity_app_needs`]). Also the
 /// ceiling of every token its sessions get: agents that share an identity
 /// share an App, but each session's token is cut down to its own agent's
-/// needs (hostile-input protection part 3).
+/// needs, so a prompt-injected session cannot use a sibling agent's rights.
 pub(crate) async fn agent_app_needs(
     db: &StorageBackend,
     org_id: i64,

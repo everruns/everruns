@@ -2,8 +2,10 @@
 //! Shell D9, `knowledge/execution/shell-code-mode.md`).
 //!
 //! Decisions:
-//! - Only schedule and webhook triggers take a script, as the design names;
-//!   GitHub and MCP event triggers keep sending their message.
+//! - Schedule, webhook and GitHub triggers take a script. GitHub ones run
+//!   cheap sensors over untrusted events (a CI log scan that wakes the agent
+//!   only when it prints a finding, `wake_agent_on_output`). MCP event
+//!   triggers keep sending their message.
 //! - The trigger still renders its message: it is the user message the run
 //!   is recorded under, so the session shows why the script ran.
 //! - The script must exist when the trigger is saved. A script archived later
@@ -135,6 +137,7 @@ mod tests {
                 "list": ["{{payload.pull_request.draft}}"]
             })),
             wake_agent_on_failure: false,
+            wake_agent_on_output: false,
         };
         let input = rendered(&run, &context).input.unwrap();
         assert_eq!(
