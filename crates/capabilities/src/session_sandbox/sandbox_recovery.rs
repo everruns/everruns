@@ -132,6 +132,11 @@ fn carry_mount(
         return;
     }
     mount["mounted"] = serde_json::json!(false);
+    // A resumed instance names the provider's root again; the files are
+    // mounted at the record's.
+    if let Some(root) = mount.get("root").and_then(|r| r.as_str()) {
+        instance.workspace_path = Some(root.to_owned());
+    }
     if !instance.metadata.is_object() {
         instance.metadata = serde_json::json!({});
     }
@@ -337,18 +342,29 @@ mod tests {
 
     #[test]
     fn a_resume_in_place_keeps_the_mount_record_unmounted() {
-        let record = json!({ "sandbox": "sb_1", "mode": "mount", "mounted": true, "exp_ms": 5 });
+        let record = json!({
+            "sandbox": "sb_1", "mode": "mount", "mounted": true, "exp_ms": 5,
+            "root": "/home/daytona/workspace"
+        });
         let mut same = test_instance("sb_1");
         same.metadata = json!({ "remote_state": "started" });
+        same.workspace_path = Some("/home/daytona".into());
         carry_mount(&mut same, "sb_1", Some(record.clone()));
+        assert_eq!(
+            same.workspace_path.as_deref(),
+            Some("/home/daytona/workspace"),
+            "the resumed sandbox's workspace is the mounted folder"
+        );
         assert_eq!(same.metadata["remote_state"], "started");
         assert_eq!(same.metadata[MOUNT_KEY]["mode"], "mount");
         assert_eq!(same.metadata[MOUNT_KEY]["mounted"], false);
 
         let mut replaced = test_instance("sb_2");
         replaced.metadata = json!({});
+        let provider_root = replaced.workspace_path.clone();
         carry_mount(&mut replaced, "sb_1", Some(record));
         assert!(replaced.metadata.get(MOUNT_KEY).is_none());
+        assert_eq!(replaced.workspace_path, provider_root);
 
         let mut none = test_instance("sb_1");
         none.metadata = json!({});

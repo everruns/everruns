@@ -81,6 +81,25 @@ pub(crate) struct MountRecord {
     pub exp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Where the files are mounted, which is then the sandbox's workspace
+    /// root (`workspace_path`): a folder of its own under the provider's
+    /// root, which on Daytona is the home folder, never empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+}
+
+/// The folder a fresh sandbox mounts the session's files at: `workspace`
+/// under the provider's workspace root (`/home/daytona/workspace`), so the
+/// mount hides nothing the image put there; repositories go next to it
+/// (`environment_tools::repos_root`). A root already named `workspace` is
+/// used as it is.
+pub(crate) fn mount_root(provider_root: &str) -> String {
+    let root = provider_root.trim_end_matches('/');
+    if root.rsplit('/').next() == Some("workspace") {
+        root.to_owned()
+    } else {
+        format!("{root}/workspace")
+    }
 }
 
 impl MountRecord {
@@ -206,8 +225,16 @@ impl Call<'_> {
         if !wanted(state, &self.config.provider, fresh) {
             return Ok(Outcome::Push);
         }
+        let record = MountRecord::of(state);
+        let root = record
+            .as_ref()
+            .and_then(|r| r.root.clone())
+            .unwrap_or_else(|| mount_root(root));
+        // The mounted folder is the workspace root for every tool; a
+        // sandbox that falls back to pushes keeps the provider's.
+        let provider_root = state.instance.workspace_path.replace(root.clone());
         let now = crate::node::now_ms();
-        if let Some(mut record) = MountRecord::of(state).filter(|r| r.mounted) {
+        if let Some(mut record) = record.filter(|r| r.mounted) {
             if record.exp_ms - now > REFRESH_BEFORE.as_millis() as i64 {
                 return Ok(Outcome::Mounted("mounted"));
             }
@@ -218,7 +245,7 @@ impl Call<'_> {
         let remount = MountRecord::of(state).is_some_and(|r| r.mode == "mount");
         let mounted = async {
             let exp_ms = self.write_token(state, link).await?;
-            self.exec(state, mount_script(&link.url, root)).await?;
+            self.exec(state, mount_script(&link.url, &root)).await?;
             Ok::<_, ToolExecutionResult>(exp_ms)
         }
         .await;
@@ -231,6 +258,7 @@ impl Call<'_> {
                     mounted: true,
                     exp_ms,
                     error: None,
+                    root: Some(root),
                 }
                 .save(self, state)
                 .await?;
@@ -259,12 +287,14 @@ impl Call<'_> {
                     reason = %reason,
                     "could not mount the session's files; pushing to this sandbox instead"
                 );
+                state.instance.workspace_path = provider_root;
                 MountRecord {
                     sandbox,
                     mode: "push".into(),
                     mounted: false,
                     exp_ms: 0,
                     error: Some(reason.chars().take(500).collect()),
+                    root: None,
                 }
                 .save(self, state)
                 .await?;
@@ -277,7 +307,13 @@ impl Call<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use everruns_capabilities::session_sandbox::SessionSandboxInstance;
+    use everruns_capabilities::session_sandbox::{
+        SessionSandboxConfig, SessionSandboxContext, SessionSandboxExecRequest,
+        SessionSandboxExecResponse, SessionSandboxInstance, SessionSandboxProvider,
+        SessionSandboxReadFileResponse, SessionSandboxStatusResponse,
+        SessionSandboxWriteFileResponse,
+    };
+    use everruns_core::tool_context::ToolContext;
 
     fn state(external_id: &str, metadata: serde_json::Value) -> SessionSandboxState {
         SessionSandboxState {
@@ -296,6 +332,217 @@ mod tests {
             created_at: String::new(),
             updated_at: String::new(),
         }
+    }
+
+    /// Plays a Daytona sandbox for [`Call::mount`]: records commands and
+    /// written files, and fails the mount script when told to.
+    #[derive(Default)]
+    struct FakeSandbox {
+        commands: parking_lot::Mutex<Vec<String>>,
+        files: parking_lot::Mutex<Vec<String>>,
+        fail_mount: Option<&'static str>,
+    }
+
+    #[async_trait::async_trait]
+    impl SessionSandboxProvider for FakeSandbox {
+        fn id(&self) -> &str {
+            "daytona"
+        }
+        async fn create(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+        ) -> Result<SessionSandboxInstance, ToolExecutionResult> {
+            unreachable!()
+        }
+        async fn resume(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+            i: &SessionSandboxInstance,
+        ) -> Result<SessionSandboxInstance, ToolExecutionResult> {
+            Ok(i.clone())
+        }
+        async fn pause(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+            i: &SessionSandboxInstance,
+        ) -> Result<SessionSandboxInstance, ToolExecutionResult> {
+            Ok(i.clone())
+        }
+        async fn delete(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+            _: &SessionSandboxInstance,
+        ) -> Result<(), ToolExecutionResult> {
+            Ok(())
+        }
+        async fn exec(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+            _: &SessionSandboxInstance,
+            request: &SessionSandboxExecRequest,
+        ) -> Result<SessionSandboxExecResponse, ToolExecutionResult> {
+            self.commands.lock().push(request.command.clone());
+            // Daytona returns one combined stream, in stdout.
+            let failed = self
+                .fail_mount
+                .filter(|_| request.command.contains("fsdmount --server"));
+            Ok(SessionSandboxExecResponse {
+                exit_code: if failed.is_some() { 4 } else { 0 },
+                stdout: failed.unwrap_or_default().to_string(),
+                stderr: String::new(),
+                success: failed.is_none(),
+                truncated: false,
+                total_lines: 0,
+                raw_output: None,
+                hint: None,
+            })
+        }
+        async fn read_file(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+            _: &SessionSandboxInstance,
+            _: &str,
+        ) -> Result<SessionSandboxReadFileResponse, ToolExecutionResult> {
+            unreachable!()
+        }
+        async fn write_file(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+            _: &SessionSandboxInstance,
+            path: &str,
+            content: &[u8],
+        ) -> Result<SessionSandboxWriteFileResponse, ToolExecutionResult> {
+            self.files.lock().push(path.to_owned());
+            Ok(SessionSandboxWriteFileResponse {
+                path: path.to_owned(),
+                bytes_written: content.len(),
+            })
+        }
+        async fn status(
+            &self,
+            _: &dyn SessionSandboxContext,
+            _: &SessionSandboxConfig,
+            _: &SessionSandboxState,
+        ) -> Result<SessionSandboxStatusResponse, ToolExecutionResult> {
+            unreachable!()
+        }
+    }
+
+    fn context() -> ToolContext {
+        ToolContext::with_storage_store(
+            everruns_contracts::typed_id::SessionId::new(),
+            std::sync::Arc::new(everruns_core::host::InMemorySessionStorageStore::new()),
+        )
+    }
+
+    fn daytona() -> SessionSandboxConfig {
+        SessionSandboxConfig {
+            provider: "daytona".into(),
+            ..Default::default()
+        }
+    }
+
+    fn link() -> FsdLink {
+        FsdLink {
+            url: "https://fsd.example.com".into(),
+            key: b"k".to_vec(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fresh_sandbox_mounts_in_its_own_folder_under_the_home() {
+        let sandbox = FakeSandbox::default();
+        let (context, config) = (context(), daytona());
+        let call = Call {
+            context: &context,
+            provider: &sandbox,
+            config: &config,
+        };
+        let mut s = state("sbx-1", json!({}));
+        s.instance.workspace_path = Some("/home/daytona".into());
+        let outcome = call.mount(&mut s, &link(), "/home/daytona", true).await;
+        assert!(
+            matches!(outcome, Ok(Outcome::Mounted("mount"))),
+            "{:?}",
+            outcome.err()
+        );
+        // The home holds the image's dotfiles: mounting there would hide
+        // them (and the script refuses a folder that is not empty).
+        assert_eq!(
+            s.instance.workspace_path.as_deref(),
+            Some("/home/daytona/workspace")
+        );
+        let record = MountRecord::of(&s).unwrap();
+        assert_eq!(record.root.as_deref(), Some("/home/daytona/workspace"));
+        assert!(record.mounted);
+        let script = sandbox
+            .commands
+            .lock()
+            .iter()
+            .find(|c| c.contains("fsdmount --server"))
+            .cloned()
+            .unwrap();
+        assert!(
+            script.contains("D='\\''/home/daytona/workspace'\\''"),
+            "{script}"
+        );
+
+        // A resumed sandbox names the home again; the record wins.
+        s.instance.workspace_path = Some("/home/daytona".into());
+        let mut record = MountRecord::of(&s).unwrap();
+        record.mounted = false;
+        s.instance.metadata[MOUNT_KEY] = serde_json::to_value(&record).unwrap();
+        let outcome = call.mount(&mut s, &link(), "/home/daytona", false).await;
+        assert!(matches!(outcome, Ok(Outcome::Mounted("mount"))));
+        assert_eq!(
+            s.instance.workspace_path.as_deref(),
+            Some("/home/daytona/workspace")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_first_mount_keeps_the_providers_root_and_says_why() {
+        let sandbox = FakeSandbox {
+            fail_mount: Some("the workspace folder is not empty"),
+            ..Default::default()
+        };
+        let (context, config) = (context(), daytona());
+        let call = Call {
+            context: &context,
+            provider: &sandbox,
+            config: &config,
+        };
+        let mut s = state("sbx-1", json!({}));
+        s.instance.workspace_path = Some("/home/daytona".into());
+        let outcome = call.mount(&mut s, &link(), "/home/daytona", true).await;
+        assert!(matches!(outcome, Ok(Outcome::Push)), "{:?}", outcome.err());
+        assert_eq!(s.instance.workspace_path.as_deref(), Some("/home/daytona"));
+        let record = MountRecord::of(&s).unwrap();
+        assert_eq!(record.mode, "push");
+        assert!(
+            record
+                .error
+                .as_deref()
+                .unwrap()
+                .ends_with("exit 4: the workspace folder is not empty"),
+            "{:?}",
+            record.error
+        );
+    }
+
+    #[test]
+    fn the_mount_folder_is_its_own_under_the_providers_root() {
+        assert_eq!(mount_root("/home/daytona"), "/home/daytona/workspace");
+        assert_eq!(mount_root("/home/daytona/"), "/home/daytona/workspace");
+        assert_eq!(mount_root("/workspace"), "/workspace");
+        assert_eq!(mount_root("/srv/workspace"), "/srv/workspace");
     }
 
     #[test]
