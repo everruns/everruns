@@ -26814,6 +26814,8 @@ export interface components {
        * @example dp-eks-1
        */
       data_plane: string;
+      /** @description Local display label; the shard field remains the stable scoped route key. */
+      label?: string | null;
       /**
        * @description Leader node at the newest report.
        * @example shard-07-node-2
