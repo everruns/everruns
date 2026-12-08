@@ -3,6 +3,7 @@ use everruns_contracts::runtime::session_file::InitialFile;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::{ContentPart, message::FileContentPart};
 
+use crate::domains::data_plane::{attachments as staging, moves::FileSeeder};
 use crate::storage::CreateFileRow;
 
 fn seeds(seen: &Stub) -> Vec<Value> {
@@ -38,7 +39,7 @@ async fn small_uploads_share_a_seed_and_foreign_uploads_are_rejected() {
             .unwrap();
         parts.push(ContentPart::File(FileContentPart::new(row.id)));
     }
-    super::super::attachments::stage(
+    staging::stage(
         &cp.db,
         plane.as_ref(),
         &org_public(ORG),
@@ -65,16 +66,9 @@ async fn small_uploads_share_a_seed_and_foreign_uploads_are_rejected() {
     );
 
     seen.lock().commands.clear();
-    let error = super::super::attachments::stage(
-        &cp.db,
-        plane.as_ref(),
-        &org_public(ORG),
-        1,
-        session,
-        &parts,
-    )
-    .await
-    .unwrap_err();
+    let error = staging::stage(&cp.db, plane.as_ref(), &org_public(ORG), 1, session, &parts)
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("not found"), "{error}");
     assert!(
         seeds(&seen).is_empty(),
@@ -93,7 +87,7 @@ async fn file_seeds_bound_bytes_and_empty_files_and_propagate_refusals() {
         encoding: "text".into(),
         is_readonly: true,
     };
-    let mut seeder = moves::FileSeeder::for_session(plane.as_ref(), &org, SessionId::new());
+    let mut seeder = FileSeeder::for_session(plane.as_ref(), &org, SessionId::new());
     for index in 0..3 {
         seeder.push(file(index, 1 << 19)).await.unwrap();
     }
@@ -119,13 +113,13 @@ async fn file_seeds_bound_bytes_and_empty_files_and_propagate_refusals() {
         assert!(bytes <= 1 << 20 || files.len() == 1);
     }
     seen.lock().commands.clear();
-    moves::FileSeeder::for_session(plane.as_ref(), &org, SessionId::new())
+    FileSeeder::for_session(plane.as_ref(), &org, SessionId::new())
         .finish()
         .await
         .unwrap();
     assert!(seeds(&seen).is_empty());
     seen.lock().file_seed_refused = true;
-    let mut seeder = moves::FileSeeder::for_session(plane.as_ref(), &org, SessionId::new());
+    let mut seeder = FileSeeder::for_session(plane.as_ref(), &org, SessionId::new());
     seeder.push(file(0, 1)).await.unwrap();
     let error = seeder.finish().await.unwrap_err();
     assert!(

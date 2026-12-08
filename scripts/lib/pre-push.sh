@@ -58,9 +58,26 @@ fi
 
 # 2. Clippy
 echo "2/33 Rust linting"
+CLIPPY_ARGS=(--workspace)
+if [ "$RUST_CHANGED" = "1" ] && [ "$PRE_PUSH_FULL" != "1" ] && [ "$CARGO_GRAPH_CHANGED" != "1" ]; then
+  if CLIPPY_PACKAGES="$(printf '%s\n' "$PRE_PUSH_CHANGED_FILES" | python3 "$PROJECT_ROOT/scripts/lib/pre-push-rust.py")"; then
+    CLIPPY_ARGS=()
+    while IFS= read -r package; do
+      [ -n "$package" ] && CLIPPY_ARGS+=(-p "$package")
+    done <<< "$CLIPPY_PACKAGES"
+    # A failed or empty selection must never skip the lint gate.
+    if [ "${#CLIPPY_ARGS[@]}" -eq 0 ]; then
+      CLIPPY_ARGS=(--workspace)
+    else
+      echo "   Clippy scope: $((${#CLIPPY_ARGS[@]} / 2)) affected packages"
+    fi
+  else
+    echo "   Package selection unavailable; linting the full workspace"
+  fi
+fi
 if [ "$RUST_CHANGED" != "1" ]; then
   skip "no Rust changes"
-elif CLIPPY_OUTPUT="$(cargo clippy --all-targets --all-features -- -D warnings 2>&1)"; then
+elif CLIPPY_OUTPUT="$(cargo clippy "${CLIPPY_ARGS[@]}" --all-targets --all-features -- -D warnings 2>&1)"; then
   pass "clippy"
 else
   [ -n "$CLIPPY_OUTPUT" ] && printf '%s\n' "$CLIPPY_OUTPUT" | sed 's/^/   /'

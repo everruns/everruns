@@ -31,6 +31,10 @@
   staging through the move/fork file seeder, bounded by encoded bytes and
   file count while retaining org-scoped reads and shard refusal handling.
 
+- [CI build time](project/ci-build-time.md) scopes local Clippy to changed
+  packages and their reverse Cargo dependencies, keeps both rename owners,
+  and retains full-workspace fallbacks and the full CI lint gate.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) pages org export
   session ids and events, streams tar/zstd through temporary files, and
   uploads the archive in multipart chunks instead of retaining it in RAM.
