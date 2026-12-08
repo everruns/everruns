@@ -67,6 +67,7 @@ pub mod session_plane;
 pub mod session_records;
 pub mod sessions;
 pub mod spend_holds;
+pub(crate) mod storage_batches;
 pub mod subagents;
 pub mod task_webhooks;
 pub mod tokens;
@@ -254,6 +255,24 @@ pub trait DataPlane: Send + Sync {
         command: &'static SessionCommand,
         body: &Value,
     ) -> anyhow::Result<Value>;
+    /// Import bounded sets; older peers retain their single-operation path.
+    async fn session_storage_batch(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        operations: &[Value],
+    ) -> anyhow::Result<()> {
+        for op in operations {
+            self.session_command(
+                org,
+                session,
+                &everruns_contracts::session_commands::STORAGE,
+                op,
+            )
+            .await?;
+        }
+        Ok(())
+    }
     /// `GET /dp/v1/orgs/{org}/sessions/{id}/{read}?{query}`: a declared
     /// session read of one of the org's sessions (`trace`, `events`, ...;
     /// step 11.6).
@@ -395,6 +414,23 @@ impl HttpDataPlane {
         }
     }
 
+    async fn capabilities(&self) -> anyhow::Result<dp::LinkCapabilities> {
+        let url = format!("{}{}/capabilities", self.row.url, dp::PREFIX);
+        let response = self.request(reqwest::Method::GET, url).send().await?;
+        Ok(
+            if matches!(
+                response.status(),
+                reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+            ) {
+                // The previous release has no discovery endpoint. It still
+                // speaks baseline /dp/v1; do not send new source kinds to it.
+                dp::LinkCapabilities::default()
+            } else {
+                response.error_for_status()?.json().await?
+            },
+        )
+    }
+
     async fn require_features(
         &self,
         required: &std::collections::BTreeSet<&str>,
@@ -402,18 +438,7 @@ impl HttpDataPlane {
         if required.is_empty() {
             return Ok(());
         }
-        let url = format!("{}{}/capabilities", self.row.url, dp::PREFIX);
-        let response = self.request(reqwest::Method::GET, url).send().await?;
-        let capabilities: dp::LinkCapabilities = if matches!(
-            response.status(),
-            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
-        ) {
-            // The previous release has no discovery endpoint. It still
-            // speaks baseline /dp/v1; do not send new source kinds to it.
-            dp::LinkCapabilities::default()
-        } else {
-            response.error_for_status()?.json().await?
-        };
+        let capabilities = self.capabilities().await?;
         for feature in required {
             anyhow::ensure!(
                 capabilities.supports(feature),
@@ -429,6 +454,36 @@ impl HttpDataPlane {
 impl DataPlane for HttpDataPlane {
     fn id(&self) -> Option<&str> {
         Some(&self.row.data_plane_id)
+    }
+
+    async fn session_storage_batch(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        operations: &[Value],
+    ) -> anyhow::Result<()> {
+        use everruns_contracts::session_commands::{STORAGE, STORAGE_BATCH};
+
+        if self
+            .capabilities()
+            .await?
+            .supports(dp::SESSION_STORAGE_BATCH)
+        {
+            self.session_command(
+                org,
+                session,
+                &STORAGE_BATCH,
+                &serde_json::json!({
+                    "operations": operations,
+                }),
+            )
+            .await?;
+        } else {
+            for op in operations {
+                self.session_command(org, session, &STORAGE, op).await?;
+            }
+        }
+        Ok(())
     }
 
     async fn push_config(

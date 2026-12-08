@@ -39,6 +39,145 @@ pub struct Listed {
     pub stamps: BTreeMap<String, Stamp>,
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod import_tests {
+    use super::*;
+    use crate::domains::data_plane::{HttpDataPlane, Link};
+    use crate::storage::{DataPlaneRow, EncryptionService, StorageBackend};
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use everruns_contracts::dataplane::LinkCapabilities;
+    use everruns_contracts::dataplane_seal as seal;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    #[tokio::test]
+    async fn fork_import_batches_values_and_reseals_secrets_for_the_child_and_propagates_refusal() {
+        let requests = Arc::new(parking_lot::Mutex::new(Vec::<Value>::new()));
+        let refused = Arc::new(AtomicBool::new(false));
+        let seen = requests.clone();
+        let reject = refused.clone();
+        let app = Router::new()
+            .route(
+                "/dp/v1/capabilities",
+                get(|| async { Json(LinkCapabilities::data_plane()) }),
+            )
+            .route(
+                "/dp/v1/orgs/{org}/sessions/{session}/storage-batch",
+                post(move |Json(body): Json<Value>| {
+                    let seen = seen.clone();
+                    let reject = reject.clone();
+                    async move {
+                        seen.lock().push(body);
+                        (
+                            if reject.load(Ordering::SeqCst) {
+                                axum::http::StatusCode::CONFLICT
+                            } else {
+                                axum::http::StatusCode::OK
+                            },
+                            Json(json!(true)),
+                        )
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let db = Arc::new(StorageBackend::test_database());
+        let encryption = Arc::new(
+            EncryptionService::new("kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", &[])
+                .unwrap(),
+        );
+        let key = seal::random_key();
+        db.dp_upsert_data_plane("imports", &url, &url)
+            .await
+            .unwrap();
+        db.dp_insert_org(2, "imports", "key-id", &encryption.encrypt(&key).unwrap())
+            .await
+            .unwrap();
+        let cp = ControlPlane::new(db, Some(encryption), Link::default());
+        let child = SessionId::new();
+        let target = PlaneStorage {
+            plane: SessionPlane {
+                plane: Box::new(HttpDataPlane::new(
+                    DataPlaneRow {
+                        data_plane_id: "imports".into(),
+                        url: url.clone(),
+                        admin_url: url,
+                    },
+                    &cp.link,
+                    cp.http.clone(),
+                )),
+                org: org_public(2),
+                session: child,
+            },
+            cp,
+            org_id: 2,
+        };
+        let values = (0..10)
+            .map(|i| (format!("key-{i}"), format!("value-{i}")))
+            .collect();
+        let secrets = (0..10)
+            .map(|i| (format!("secret-{i}"), format!("private-token-{i}")))
+            .collect();
+        target.import(values, secrets).await.unwrap();
+        {
+            let requests = requests.lock();
+            assert_eq!(requests.len(), 1);
+            let ops = requests[0]["operations"].as_array().unwrap();
+            assert_eq!(ops.len(), 20);
+            let wrong_session = SessionId::new();
+            for i in 0..10 {
+                let name = format!("secret-{i}");
+                let op = ops.iter().find(|op| op["name"] == name).unwrap();
+                let sealed = op["sealed"].as_str().unwrap();
+                assert_eq!(
+                    seal::open_session_secret(
+                        &key,
+                        "key-id",
+                        &org_public(2),
+                        &child.to_string(),
+                        &name,
+                        sealed
+                    )
+                    .unwrap(),
+                    format!("private-token-{i}")
+                );
+                assert!(
+                    seal::open_session_secret(
+                        &key,
+                        "key-id",
+                        &org_public(2),
+                        &wrong_session.to_string(),
+                        &name,
+                        sealed
+                    )
+                    .is_err()
+                );
+                assert!(
+                    !requests[0]
+                        .to_string()
+                        .contains(&format!("private-token-{i}"))
+                );
+            }
+        }
+        refused.store(true, Ordering::SeqCst);
+        assert!(
+            target
+                .import(
+                    BTreeMap::from([("key".into(), "v".into())]),
+                    BTreeMap::new()
+                )
+                .await
+                .is_err()
+        );
+        server.abort();
+    }
+}
+
 /// When a value or secret was first set and last changed (RFC 3339).
 #[derive(Debug, Default, Clone, Deserialize)]
 pub struct Stamp {
@@ -192,6 +331,38 @@ impl PlaneStorage {
         self.change(json!({ "kind": "set_secret", "name": name, "sealed": sealed }))
             .await
             .map(|_| ())
+    }
+
+    /// Copy fork storage in bounded requests, sealing secrets for the child.
+    pub(crate) async fn import(
+        &self,
+        values: BTreeMap<String, String>,
+        secrets: BTreeMap<String, String>,
+    ) -> Result<(), CommandError> {
+        let mut seeder =
+            crate::domains::data_plane::storage_batches::StorageSeeder::new(&self.plane);
+        for (key, value) in values {
+            seeder
+                .value(key, value)
+                .await
+                .map_err(CommandError::internal)?;
+        }
+        if !secrets.is_empty() {
+            let (key, key_id) = self.data_key().await?;
+            let org = org_public(self.org_id);
+            let session = self.plane.session.to_string();
+            for (name, value) in secrets {
+                let sealed = everruns_contracts::dataplane_seal::seal_session_secret(
+                    &key, &key_id, &org, &session, &name, &value,
+                )
+                .map_err(|e| CommandError::internal(anyhow::anyhow!(e.to_string())))?;
+                seeder
+                    .secret(name, sealed)
+                    .await
+                    .map_err(CommandError::internal)?;
+            }
+        }
+        seeder.finish().await.map_err(CommandError::internal)
     }
 
     pub async fn delete_secret(&self, name: &str) -> Result<bool, CommandError> {

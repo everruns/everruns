@@ -2082,7 +2082,15 @@ secrets, the approval mode switch, which is a reserved key) for both planes
 with one code path, policy and validation: it reads them with the `storage`
 read and changes them with the `storage` session command
 (`crates/agentd/src/session_storage.rs`,
-`crates/server/src/domains/session_storage/plane.rs`). Standalone
+`crates/server/src/domains/session_storage/plane.rs`). Moves and forks
+import values and destination-sealed secrets in byte- and count-bounded
+batches through the [storage seeder](../../../crates/server/src/domains/data_plane/storage_batches.rs).
+The authenticated gateway checks the entire batch before proposing existing
+storage operations in one Raft chain; no new replicated variant is needed
+for a mixed-version shard. Older gateways retain the single-operation path
+through capability discovery. A valid singleton whose JSON escaping exceeds
+the batch budget also uses that path. Forks still exclude sandbox state,
+and moves still leave URL-bound secrets behind. Standalone
 `/v1/sessions/{id}/storage/values/{key}` reads one key through a
 linearizable shard read, and sends string writes and deletes through the
 same storage command. The gateway never copies the whole value map for a

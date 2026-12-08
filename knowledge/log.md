@@ -35,6 +35,11 @@
   staging through the move/fork file seeder, bounded by encoded bytes and
   file count while retaining org-scoped reads and shard refusal handling.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) batch move and
+  fork storage imports, retain destination-bound secret sealing and older
+  gateway compatibility, and use existing Raft commands under byte/count limits.
+
 - [CI build time](project/ci-build-time.md) scopes local Clippy to changed
   packages and their reverse Cargo dependencies, keeps both rename owners,
   and retains full-workspace fallbacks and the full CI lint gate.

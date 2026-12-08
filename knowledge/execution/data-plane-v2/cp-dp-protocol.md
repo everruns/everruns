@@ -68,6 +68,16 @@ For config push and session creation, a non-success response includes the
 data plane's bounded error body in the control plane error so operators can
 distinguish a rejected command from a transport failure.
 
+Move and fork storage imports negotiate batch support before using the
+registered `storage-batch` session command. Missing discovery or an absent
+feature retains single-key writes; authentication and transport failures
+are errors. Batches bound encoded bytes and operation count and accept
+only retry-safe sets. The gateway verifies org/session ownership and all
+key, value and sealed-secret bindings before expanding the batch into
+existing Raft commands, so old shard voters can still apply it. See the
+[command registry](../../../crates/contracts/src/session_commands.rs) and
+[gateway validation](../../../crates/agentd/src/gateway_storage_batch.rs).
+
 Served by the control plane, called by the data plane:
 
 | Method and path | Body → reply | Notes |

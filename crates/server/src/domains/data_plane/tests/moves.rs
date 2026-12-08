@@ -127,6 +127,43 @@ fn commands(seen: &Stub, session: &str, command: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn a_move_batches_values_and_session_bound_secrets() {
+    let (cp, seen, _) = control_plane().await;
+    seen.lock().capabilities = Some(dp::LinkCapabilities::data_plane());
+    let session = v1_session(&cp).await;
+    let Moved::Done(report) = moves::move_session(&cp, ORG, session.id, Duration::from_secs(5))
+        .await
+        .unwrap()
+    else {
+        panic!("moved");
+    };
+    assert_eq!((report.values, report.secrets), (1, 1));
+    let public = session.id.to_string();
+    assert!(commands(&seen, &public, "storage").is_empty());
+    let batches = commands(&seen, &public, "storage-batch");
+    assert_eq!(batches.len(), 1);
+    let ops = batches[0]["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 2);
+    assert!(
+        ops.iter()
+            .any(|op| op["key"] == "plan" && op["value"] == "step 2")
+    );
+    let secret = ops.iter().find(|op| op["kind"] == "set_secret").unwrap();
+    let org = cp.db.dp_org(ORG).await.unwrap().unwrap();
+    let plain = seal::open_session_secret(
+        &cp.data_key(&org).unwrap(),
+        &org.data_key_id,
+        &org_public(ORG),
+        &public,
+        "API_TOKEN",
+        secret["sealed"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(plain, "s3cret");
+    assert!(!report.left_behind.is_empty(), "bound secrets stay behind");
+}
+
+#[tokio::test]
 async fn a_running_v1_session_moves_onto_its_data_plane_with_its_conversation_storage_and_files() {
     let (cp, seen, _) = control_plane().await;
     let session = v1_session(&cp).await;

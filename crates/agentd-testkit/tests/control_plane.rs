@@ -19,6 +19,122 @@ use support::{Fleet, types};
 
 const ORG: &str = "org-a";
 
+#[tokio::test(flavor = "multi_thread")]
+async fn storage_imports_are_batched_retry_safe_and_bound_to_the_target_session() {
+    use everruns_contracts::dataplane_seal as seal;
+    use reqwest::{Method, StatusCode};
+    use support::org::{DATA_KEY, DATA_KEY_ID, command, org_fleet, session};
+
+    let (fleet, cp) = org_fleet(&[]).await;
+    let parent = session(&fleet, &cp).await;
+    let child = session(&fleet, &cp).await;
+    let sealed = seal::seal_session_secret(
+        &DATA_KEY,
+        DATA_KEY_ID,
+        ORG,
+        &child,
+        "TOKEN",
+        "private-token",
+    )
+    .unwrap();
+    let body = json!({ "operations": [
+        { "kind": "set_value", "key": "plan", "value": "copied" },
+        { "kind": "set_secret", "name": "TOKEN", "sealed": sealed },
+    ] });
+    for _ in 0..2 {
+        let (status, reply) =
+            command(&fleet, &cp, ORG, &child, "storage-batch", body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        assert_eq!(reply, true);
+    }
+    let (status, _) = command(
+        &fleet,
+        &cp,
+        "another-org",
+        &child,
+        "storage-batch",
+        body.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let parent_sealed = seal::seal_session_secret(
+        &DATA_KEY,
+        DATA_KEY_ID,
+        ORG,
+        &parent,
+        "TOKEN",
+        "wrong-session",
+    )
+    .unwrap();
+    let invalid = json!({ "operations": [
+        { "kind": "set_value", "key": "must-not-apply", "value": "v" },
+        { "kind": "set_secret", "name": "TOKEN", "sealed": parent_sealed },
+    ] });
+    let (status, _) = command(&fleet, &cp, ORG, &child, "storage-batch", invalid).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (status, listed) = cp
+            .call(
+                &fleet.base(),
+                Method::GET,
+                &format!("/dp/v1/orgs/{ORG}/sessions/{child}/storage"),
+                &json!({}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert!(listed["values"]["must-not-apply"].is_null());
+        assert!(!listed.to_string().contains("private-token"));
+        if listed["values"]["plan"] == "copied" && listed["secrets"] == json!(["TOKEN"]) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "storage did not apply: {listed}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (_, stored) = cp
+        .call(
+            &fleet.base(),
+            Method::GET,
+            &format!("/dp/v1/orgs/{ORG}/sessions/{child}/secrets"),
+            &json!({}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        seal::open_session_secret(
+            &DATA_KEY,
+            DATA_KEY_ID,
+            ORG,
+            &child,
+            "TOKEN",
+            stored["secrets"]["TOKEN"].as_str().unwrap()
+        )
+        .unwrap(),
+        "private-token"
+    );
+    for operations in [
+        json!([]),
+        json!([{ "kind": "delete_value", "key": "plan" }]),
+        json!(vec![
+            json!({ "kind": "set_value", "key": "k", "value": "v" });
+            129
+        ]),
+    ] {
+        let (status, _) = command(
+            &fleet,
+            &cp,
+            ORG,
+            &child,
+            "storage-batch",
+            json!({ "operations": operations }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}
+
 /// Revision `revision` of agent `id`: the test host's `worker`.
 fn agent(id: &str, revision: u64) -> Value {
     let mut package = everruns_agentd_testkit::definition("worker").unwrap();
