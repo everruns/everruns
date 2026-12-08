@@ -1,7 +1,7 @@
 ---
 type: Specification
 title: "Security Testing"
-description: "Security testing process (threat-model tests, fail-rs, DeepSec, supply chain)."
+description: "Security testing process (threat-model tests, fail-rs, supply chain)."
 tags:
   - everruns
   - security
@@ -46,37 +46,7 @@ live in [`knowledge/evaluation/fail-rs-testing.md`](../evaluation/fail-rs-testin
 restate them. When adding a security-relevant failure path, add the fail point
 and test there and reference the threat ID it guards.
 
-### 3. AI-assisted code scanning (DeepSec)
-
-`.deepsec/` holds a [deepsec](https://www.npmjs.com/package/deepsec) workspace
-configured for the `everruns` project (priority paths: `apps/ui/`,
-`crates/server/`, `crates/core/`, `crates/worker/`, `crates/core/src/host/`, `crates/durable/`,
-`integrations/`). It pairs a free regex `scan` with an AI `process` stage that
-investigates candidates against the project context in
-`.deepsec/data/everruns/INFO.md`. The checked-in config uses Codex and a local
-Codex login. Setup inventories entry points, verifies matcher coverage, and
-adds scoped matchers before AI processing.
-
-```bash
-cd .deepsec
-pnpm install
-pnpm deepsec setup      --project-id everruns --status --output json
-pnpm deepsec setup      --project-id everruns --agent codex --model-auth local --yes
-pnpm deepsec scan       --project-id everruns
-pnpm deepsec process    --project-id everruns --concurrency 5
-pnpm deepsec revalidate --project-id everruns --concurrency 5   # cuts false positives
-pnpm deepsec report     --project-id everruns
-```
-
-`.deepsec/` is local dev-only scanning tooling, not a shipped dependency, so it
-is exempt from the runtime seven-day dependency-maturity floor; bump it
-(`pnpm update deepsec@latest`) in its own commit. Generated scan output is
-gitignored; the curated `INFO.md`, config, and generated matchers are checked in
-so context is shared. File real true positives as Linear/GitHub
-issues with a `TM-` reference where one applies. See `.deepsec/README.md` for
-setup and `.deepsec/AGENTS.md` for agent usage.
-
-### 4. Supply chain and platform scanning
+### 3. Supply chain and platform scanning
 
 - **CodeQL**: default setup currently scans Actions, C/C++ and Python. Rust/UI
   coverage must not be inferred from a green overall check. See
@@ -132,5 +102,4 @@ setup and `.deepsec/AGENTS.md` for agent usage.
 - `SECURITY.md`, Vulnerability disclosure policy
 - `crates/durable/tests/failure_injection_test.rs`, Fail-point tests
 - `deny.toml`, License and advisory policy
-- `.deepsec/`, DeepSec scanning workspace
 - `.github/workflows/licenses.yml`, Dependency license CI

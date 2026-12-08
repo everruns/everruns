@@ -2243,7 +2243,7 @@ separate live gates. Unknown-send recovery has no operator UI yet.
 
 ## References
 
-- `knowledge/security/security-testing.md`, Security testing process (threat-model tests, fail-rs failure injection, DeepSec scanning, supply-chain checks)
+- `knowledge/security/security-testing.md`, Security testing process (threat-model tests, fail-rs failure injection, supply-chain checks)
 - `SECURITY.md`, Vulnerability disclosure policy
 - `knowledge/security/authentication.md`, Authentication modes, JWT, personal access tokens, OAuth
 - `knowledge/security/encryption.md`, Envelope encryption design

@@ -75,22 +75,6 @@ reviewed. Check the GitHub [security overview](https://github.com/everruns/everr
 [Dependabot alerts](https://github.com/everruns/everruns/security/dependabot), and
 [secret scanning](https://github.com/everruns/everruns/security/secret-scanning?query=is%3Aopen+results%3Ageneric).
 
-DeepSec runs when the pass covers security posture, release readiness, auth/tenant/public-ingress
-review, or repo-wide hygiene. Setup and usage live in [`.deepsec/AGENTS.md`](../../../../.deepsec/AGENTS.md);
-from `.deepsec/` after `pnpm install`:
-
-```bash
-pnpm deepsec scan --project-id everruns
-pnpm deepsec process --project-id everruns --agent codex --limit <n>   # budget the AI pass
-pnpm deepsec revalidate --project-id everruns --agent codex --min-severity HIGH
-```
-
-Keep the durable workspace files tracked (`.gitignore`, `AGENTS.md`, `README.md`,
-`deepsec.config.ts`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
-`data/*/{INFO.md,SETUP.md}`) and leave generated state (`node_modules/`, `.env*.local`,
-`data/*/{files,runs,reports,project.json,tech.json}`) uncommitted unless asked. Note run IDs, scope,
-finding count, and cost. File Linear issues for findings not fixed in this pass.
-
 ## Test and runtime confidence
 
 Important paths carry the right proof, not ceremony: targeted tests for regressions, smoke tests or
