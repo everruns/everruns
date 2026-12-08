@@ -18,6 +18,12 @@ page is the state of it.
 
 ## WAL disk index
 
+Replication selects its byte-limited prefix from encoded index lengths before
+decoding. Tests retain complete apply/recovery reads, make progress on an older
+oversized first record, and show that corruption in an unsent suffix is checked
+only when that suffix is requested. This avoids repeatedly decoding entries the
+network will discard during catch-up or disconnected-peer retries.
+
 The WAL suite covers buffered-tail replication reads, descriptor lifetime after
 segment unlink, corruption discovered after startup, and slow read work on a
 one-thread Raft runtime. Group-commit buffer flushes and commit-index hint
@@ -31,6 +37,19 @@ entries. Existing seeded crash/rewrite tests, the OpenRaft storage suite and
 previous-release fixtures remain the recovery checks. A memory improvement is
 qualified by real RSS/heap soak evidence, using resident index/buffer accounting
 rather than encoded disk backlog; the threshold is unchanged.
+
+## Raft encoding cost
+
+Network tests compare the prepared body with OpenRaft's existing JSON shape,
+including heartbeats and escaped payloads, and exercise authenticated HTTP
+partial-success replies. A counted payload reproduces the old sizing-plus-HTTP
+two traversals and proves the prepared path traverses it once. Encoded-byte
+boundaries and a first oversized entry preserve progress and budget semantics;
+serialization failures are surfaced before dispatch. These are encode-count
+proofs, not throughput claims. The existing shard soak also retains the driver's
+measured throughput and turn/admission latency quantiles in its log summary so
+performance changes can be assessed on the same real workload without relying
+on artifact downloads. No latency or memory threshold is weakened.
 
 ## Rules
 

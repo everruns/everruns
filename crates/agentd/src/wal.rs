@@ -750,14 +750,14 @@ impl Inner {
     }
 }
 
-impl RaftLogReader<TypeConfig> for Wal {
-    async fn try_get_log_entries<RB: RangeBounds<u64> + Clone + Debug + OptionalSend>(
-        &mut self,
-        range: RB,
+impl Wal {
+    /// Select a prefix from the encoded index before decoding. Replication's
+    /// network budget must not repeatedly decode the suffix it cannot send.
+    async fn read_indexed(
+        &self,
+        bounds: (std::ops::Bound<u64>, std::ops::Bound<u64>),
+        budget: Option<u64>,
     ) -> Result<Vec<Entry>, StorageError> {
-        // RangeBounds does not require 'static; copy its two bounds before
-        // moving work off the async Raft workers.
-        let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
         self.blocking(move |wal| {
             let mut inner = wal.inner.lock();
             inner.ensure_healthy()?;
@@ -765,11 +765,18 @@ impl RaftLogReader<TypeConfig> for Wal {
                 inner.fence(&error);
                 return Err(error);
             }
-            let locations: Vec<_> = inner
-                .entries
-                .range(bounds)
-                .map(|(_, entry)| entry.clone())
-                .collect();
+            let mut locations = Vec::new();
+            let mut bytes = 0u64;
+            for (_, entry) in inner.entries.range(bounds) {
+                let next = bytes.saturating_add(entry.record_len());
+                // A first oversized entry must make progress, matching the
+                // network's existing admission rule for an older log.
+                if !locations.is_empty() && budget.is_some_and(|limit| next > limit) {
+                    break;
+                }
+                bytes = next;
+                locations.push(entry.clone());
+            }
             drop(inner);
             let result = locations
                 .iter()
@@ -784,6 +791,30 @@ impl RaftLogReader<TypeConfig> for Wal {
         })
         .await
         .map_err(io_err)
+    }
+}
+
+impl RaftLogReader<TypeConfig> for Wal {
+    async fn try_get_log_entries<RB: RangeBounds<u64> + Clone + Debug + OptionalSend>(
+        &mut self,
+        range: RB,
+    ) -> Result<Vec<Entry>, StorageError> {
+        // Full reads serve apply/recovery and must preserve the entire range.
+        let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
+        self.read_indexed(bounds, None).await
+    }
+
+    async fn limited_get_log_entries(
+        &mut self,
+        start: u64,
+        end: u64,
+    ) -> Result<Vec<Entry>, StorageError> {
+        use std::ops::Bound::{Excluded, Included};
+        self.read_indexed(
+            (Included(start), Excluded(end)),
+            Some(crate::network::APPEND_BUDGET_BYTES as u64),
+        )
+        .await
     }
 }
 

@@ -2,6 +2,11 @@
 
 ## 2026-12-08
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) bounds replication
+  reads from encoded WAL locations before decoding, preserves full apply reads,
+  and removes the extra network sizing serialization. Soak summaries retain
+  the driver's measured throughput and latency quantiles.
+
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [testing](execution/data-plane-v2/testing.md) keep buffered group flushes,
   commit-index hints and WAL diagnostic/snapshot-spacing mutex waits off

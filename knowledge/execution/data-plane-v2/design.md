@@ -2672,6 +2672,15 @@ read allocations left unaccounted; disk bytes are never subtracted from RSS.
 The existing soak threshold stays unchanged until fresh measurements justify
 another ratchet. No persisted record, metadata or command format changes.
 
+**Raft payload encoding.** Replication prepares the final AppendEntries JSON
+body while selecting its existing byte-bounded prefix, rather than encoding
+entries once for sizing and again for HTTP. Payloads are traversed once per
+network send; the same JSON request remains readable by older voters. This
+removes one redundant pass, not the separate proposal-splitting and durable WAL
+encodes. There is no resident encoded-command cache. The first oversized entry
+still travels alone so replay of older logs can make progress. See the
+[network implementation](../../../crates/agentd/src/network.rs).
+
 **Inline workspace accounting (2026-12-05).** The shard's memory ledger now
 counts inline file content separately from event history and the Raft log.
 The count follows file commits and is rebuilt when a snapshot is loaded;

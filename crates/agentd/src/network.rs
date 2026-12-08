@@ -17,10 +17,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::catchup::CatchUp;
-use crate::types::{NodeId, Raft, TypeConfig};
+use crate::types::{LogId, NodeId, Raft, TypeConfig, Vote};
 
 /// Most bytes of log entries one append carries.
-const APPEND_BUDGET_BYTES: usize = 256 * 1024;
+pub(crate) const APPEND_BUDGET_BYTES: usize = 256 * 1024;
 
 /// Header carrying a snapshot chunk's metadata; the body is its raw bytes.
 pub const SNAPSHOT_HEADER: &str = "x-raft-snapshot";
@@ -104,6 +104,45 @@ impl RaftNetworkFactory<TypeConfig> for Network {
     }
 }
 
+/// Serialize the admitted prefix directly into its final HTTP body. Sizing a
+/// second JSON copy used to walk every payload again before reqwest encoded it.
+/// The budget excludes envelope bytes, as before; a single oversized first
+/// entry must still make progress when replaying an older log.
+fn append_body<E: Serialize>(
+    vote: &Vote,
+    prev_log_id: &Option<LogId>,
+    entries: &[E],
+    leader_commit: &Option<LogId>,
+    budget: usize,
+) -> serde_json::Result<(Vec<u8>, usize)> {
+    let mut body = Vec::new();
+    body.extend_from_slice(b"{\"vote\":");
+    serde_json::to_writer(&mut body, vote)?;
+    body.extend_from_slice(b",\"prev_log_id\":");
+    serde_json::to_writer(&mut body, prev_log_id)?;
+    body.extend_from_slice(b",\"leader_commit\":");
+    serde_json::to_writer(&mut body, leader_commit)?;
+    body.extend_from_slice(b",\"entries\":[");
+    let mut payload_bytes = 0;
+    let mut sent = 0;
+    for (index, entry) in entries.iter().enumerate() {
+        let start = body.len();
+        if index > 0 {
+            body.push(b',');
+        }
+        serde_json::to_writer(&mut body, entry)?;
+        let size = body.len() - start - usize::from(index > 0);
+        if index > 0 && payload_bytes + size > budget {
+            body.truncate(start);
+            break;
+        }
+        payload_bytes += size;
+        sent += 1;
+    }
+    body.extend_from_slice(b"]}");
+    Ok((body, sent))
+}
+
 impl Peer {
     // openraft's RPCError is the transport's error type, not ours to shrink.
     #[allow(clippy::result_large_err)]
@@ -118,12 +157,29 @@ impl Peer {
         Resp: DeserializeOwned,
         E: std::error::Error + DeserializeOwned,
     {
+        let body = serde_json::to_vec(body)
+            .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
+        self.call_encoded(path, body, ttl).await
+    }
+
+    #[allow(clippy::result_large_err)]
+    async fn call_encoded<Resp, E>(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        ttl: Duration,
+    ) -> Result<Resp, RPCError<NodeId, BasicNode, RaftError<NodeId, E>>>
+    where
+        Resp: DeserializeOwned,
+        E: std::error::Error + DeserializeOwned,
+    {
         let url = format!("http://{}/raft/{path}", self.addr);
         let response = self
             .http
             .post(url)
             .header(crate::protocol::HEADER, crate::protocol::supported_range())
-            .json(body)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
             .timeout(ttl)
             .send()
             .await
@@ -155,23 +211,26 @@ impl RaftNetwork<TypeConfig> for Peer {
         // and fsync in one interval (a follower catching up, a loaded host)
         // would never land. Send a prefix that fits a byte budget and report
         // it as a partial success; the next append carries on from there.
-        let mut rpc = rpc;
-        let mut sent = rpc.entries.len();
-        let mut bytes = 0;
-        for (i, entry) in rpc.entries.iter().enumerate() {
-            bytes += serde_json::to_vec(entry).map(|b| b.len()).unwrap_or(0);
-            if i > 0 && bytes > APPEND_BUDGET_BYTES {
-                sent = i;
-                break;
-            }
-        }
-        let partial = sent < rpc.entries.len();
-        if partial {
-            rpc.entries.truncate(sent);
-        }
-        let last = rpc.entries.last().map(|entry| entry.log_id);
+        // Destructure exhaustively: a future OpenRaft request field must be
+        // represented in the wire encoder rather than silently omitted.
+        let AppendEntriesRequest {
+            vote,
+            prev_log_id,
+            entries,
+            leader_commit,
+        } = rpc;
+        let (body, sent) = append_body(
+            &vote,
+            &prev_log_id,
+            &entries,
+            &leader_commit,
+            APPEND_BUDGET_BYTES,
+        )
+        .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
+        let partial = sent < entries.len();
+        let last = sent.checked_sub(1).map(|index| entries[index].log_id);
         let response: AppendEntriesResponse<NodeId> =
-            self.call("append", &rpc, option.hard_ttl()).await?;
+            self.call_encoded("append", body, option.hard_ttl()).await?;
         Ok(match response {
             AppendEntriesResponse::Success if partial => {
                 AppendEntriesResponse::PartialSuccess(last)
@@ -421,6 +480,153 @@ mod tests {
     }
 
     impl std::error::Error for TestError {}
+
+    fn entry(index: u64, data: String) -> crate::types::Entry {
+        crate::types::Entry {
+            log_id: LogId::new(openraft::CommittedLeaderId::new(7, 2), index),
+            payload: openraft::EntryPayload::Normal(crate::state::Command::Part {
+                id: uuid::Uuid::nil(),
+                seq: 0,
+                total: 1,
+                at_ms: 1,
+                data,
+            }),
+        }
+    }
+
+    #[test]
+    fn prepared_append_matches_the_existing_json_wire_format() {
+        let previous = Some(LogId::new(openraft::CommittedLeaderId::new(7, 2), 10));
+        for entries in [Vec::new(), vec![entry(11, "\"\\\n\t你好".repeat(8))]] {
+            let request = AppendEntriesRequest::<TypeConfig> {
+                vote: Vote::new(7, 2),
+                prev_log_id: previous,
+                entries,
+                leader_commit: previous,
+            };
+            let (body, sent) = append_body(
+                &request.vote,
+                &request.prev_log_id,
+                &request.entries,
+                &request.leader_commit,
+                APPEND_BUDGET_BYTES,
+            )
+            .unwrap();
+            assert_eq!(sent, request.entries.len());
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                serde_json::to_value(&request).unwrap()
+            );
+            let decoded: AppendEntriesRequest<TypeConfig> = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                serde_json::to_value(decoded).unwrap(),
+                serde_json::to_value(request).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn append_encoding_traverses_payloads_once_instead_of_twice() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Counted<'a>(&'a AtomicUsize);
+        impl Serialize for Counted<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                serializer.serialize_str("large payload \"é\"\n")
+            }
+        }
+        let count = AtomicUsize::new(0);
+        let entries = [Counted(&count)];
+        // Previous network path: a sizing copy, then reqwest's HTTP body.
+        let _ = serde_json::to_vec(&entries[0]).unwrap();
+        let _ = reqwest::Client::new()
+            .post("http://127.0.0.1/raft/append")
+            .json(&entries)
+            .build()
+            .unwrap();
+        assert_eq!(count.swap(0, Ordering::SeqCst), 2);
+        let (_, sent) = append_body(&Vote::new(7, 2), &None, &entries, &None, 1024).unwrap();
+        assert_eq!(sent, 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn append_budget_uses_encoded_bytes_and_preserves_oversized_progress() {
+        let entries = ["\"\\é".repeat(10), "second".into(), "third".into()];
+        let first_size = serde_json::to_vec(&entries[0]).unwrap().len();
+        let second_size = serde_json::to_vec(&entries[1]).unwrap().len();
+        for (budget, expected) in [
+            (0, 1),
+            (first_size + second_size - 1, 1),
+            (first_size + second_size, 2),
+        ] {
+            let (body, sent) =
+                append_body(&Vote::new(7, 2), &None, &entries, &None, budget).unwrap();
+            assert_eq!(sent, expected);
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                json["entries"],
+                serde_json::to_value(&entries[..expected]).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn append_serialization_errors_are_not_treated_as_zero_bytes() {
+        struct Invalid;
+        impl Serialize for Invalid {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("injected serialization failure"))
+            }
+        }
+        let error = append_body(&Vote::new(7, 2), &None, &[Invalid], &None, 1024).unwrap_err();
+        assert!(error.to_string().contains("injected serialization failure"));
+    }
+
+    #[tokio::test]
+    async fn prepared_append_preserves_partial_success_and_authentication() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new().route(
+            "/raft/append",
+            axum::routing::post(|headers: axum::http::HeaderMap, axum::Json(request): axum::Json<AppendEntriesRequest<TypeConfig>>| async move {
+                assert_eq!(headers[reqwest::header::CONTENT_TYPE], "application/json");
+                assert_eq!(headers[reqwest::header::AUTHORIZATION], "Bearer fleet-secret");
+                assert_eq!(headers[crate::protocol::HEADER], crate::protocol::supported_range());
+                assert_eq!(request.entries.len(), 1);
+                assert_eq!(request.entries[0].log_id.index, 11);
+                assert_eq!(request.prev_log_id.unwrap().index, 10);
+                assert_eq!(request.leader_commit.unwrap().index, 10);
+                axum::Json(Ok::<_, RaftError<NodeId>>(AppendEntriesResponse::<NodeId>::Success))
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut peer = Peer {
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::new(),
+                Some(Arc::from("fleet-secret")),
+            ),
+            target: 1,
+            addr: addr.to_string(),
+        };
+        let previous = Some(LogId::new(openraft::CommittedLeaderId::new(7, 2), 10));
+        let first = entry(11, "a".repeat(APPEND_BUDGET_BYTES / 2 + 1024));
+        let last = first.log_id;
+        let response = peer
+            .append_entries(
+                AppendEntriesRequest {
+                    vote: Vote::new(7, 2),
+                    prev_log_id: previous,
+                    entries: vec![first, entry(12, "b".repeat(APPEND_BUDGET_BYTES / 2 + 1024))],
+                    leader_commit: previous,
+                },
+                RPCOption::new(Duration::from_secs(5)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response, AppendEntriesResponse::PartialSuccess(Some(last)));
+        server.abort();
+    }
 
     #[tokio::test]
     async fn raft_http_failure_is_a_network_error_with_its_status() {

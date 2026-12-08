@@ -838,3 +838,91 @@ async fn eio_and_enospc_after_a_prefix_fence_the_index_and_preserve_acknowledged
         );
     }
 }
+
+fn payload_entry(index: u64, bytes: usize) -> Entry {
+    let mut entry = entry(1, index);
+    entry.payload = openraft::EntryPayload::Normal(crate::state::Command::Part {
+        id: uuid::Uuid::new_v4(),
+        seq: 0,
+        total: 1,
+        at_ms: 1,
+        data: "x".repeat(bytes),
+    });
+    entry
+}
+
+#[tokio::test]
+async fn replication_decodes_only_the_encoded_prefix_it_can_send() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(
+        &wal,
+        (1..=5)
+            .map(|index| payload_entry(index, 90 * 1024))
+            .collect(),
+    )
+    .await;
+    let mut reader = wal.clone();
+    // Apply and recovery still receive the complete requested range.
+    assert_eq!(reader.try_get_log_entries(1..6).await.unwrap().len(), 5);
+    let first = reader.limited_get_log_entries(1, 6).await.unwrap();
+    assert_eq!(
+        first.iter().map(|e| e.log_id.index).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    let second = reader.limited_get_log_entries(3, 6).await.unwrap();
+    assert_eq!(
+        second.iter().map(|e| e.log_id.index).collect::<Vec<_>>(),
+        vec![3, 4]
+    );
+    assert_eq!(
+        reader.limited_get_log_entries(5, 6).await.unwrap()[0]
+            .log_id
+            .index,
+        5
+    );
+    assert!(
+        reader
+            .limited_get_log_entries(3, 3)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Corrupt a suffix the first network page cannot send. Reading that
+    // prefix must not decode/discard the suffix and fail on its checksum.
+    let location = wal.inner.lock().entries[&3].clone();
+    let path = segments(dir.path()).remove(0);
+    let mut disk = OpenOptions::new().write(true).open(path).unwrap();
+    disk.seek(SeekFrom::Start(location.offset + 8)).unwrap();
+    disk.write_all(b"!").unwrap();
+    disk.sync_all().unwrap();
+    assert_eq!(reader.limited_get_log_entries(1, 6).await.unwrap().len(), 2);
+    assert!(reader.limited_get_log_entries(3, 6).await.is_err());
+    assert!(reader.get_log_state().await.is_err());
+}
+
+#[tokio::test]
+async fn replication_makes_progress_with_one_older_oversized_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(
+        &wal,
+        vec![
+            payload_entry(1, crate::network::APPEND_BUDGET_BYTES + 1),
+            payload_entry(2, 1),
+        ],
+    )
+    .await;
+    let mut reader = wal.clone();
+    let first = reader.limited_get_log_entries(1, 3).await.unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].log_id.index, 1);
+    assert_eq!(
+        reader.limited_get_log_entries(2, 3).await.unwrap()[0]
+            .log_id
+            .index,
+        2
+    );
+    assert_eq!(reader.try_get_log_entries(1..3).await.unwrap().len(), 2);
+}

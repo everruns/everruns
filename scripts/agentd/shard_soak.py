@@ -313,6 +313,12 @@ def main():
         "turns_missing": missing,
         "stalled": report.get("stalled"),
         "errors": report.get("errors"),
+        # Retain the driver's measured workload throughput/latency in the
+        # human-readable CI summary, not only its discarded stdout.
+        "load_wall_secs": report.get("wall_secs"),
+        "turns_per_sec": report.get("turns_per_sec"),
+        "turn": report.get("turn"),
+        "admit": report.get("admit"),
         "chaos": chaos,
         "oom_kills": oom,
         "restarts": restarts,
