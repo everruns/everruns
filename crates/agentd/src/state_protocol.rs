@@ -25,6 +25,9 @@ impl Command {
     pub fn minimum_write_protocol(&self) -> u32 {
         match self {
             Self::BumpProtocol { .. } => 2,
+            // Unloading a workspace list: a replica of an older build would
+            // read the header without its entries as an empty workspace.
+            Self::FilesStored { .. } => 3,
             Self::Batch { commands } | Self::Chain { commands } => commands
                 .iter()
                 .map(Self::minimum_write_protocol)

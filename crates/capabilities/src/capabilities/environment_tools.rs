@@ -28,10 +28,80 @@ pub(super) fn workspace_root(instance: &SessionSandboxInstance) -> &str {
     instance.workspace_path.as_deref().unwrap_or("/workspace")
 }
 
+/// The model's name for where repositories live when `/workspace` is the
+/// session's mounted files.
+pub const REPOS_ALIAS: &str = "/repos";
+
+/// Where `/repos` lives on the provider, when the sandbox mounts the
+/// session's files at `/workspace` (session files redesign, 2026-12-07).
+///
+/// Decision: a mounted `/workspace` is the session's durable files, served
+/// over the network; checkouts, builds and dependency trees do not belong
+/// there. They go to a `repos` folder next to the workspace on the
+/// sandbox's own disk (`/home/daytona/repos` on Daytona), which the model
+/// knows as `/repos`, translated the way `/workspace` is. A sandbox that is
+/// pushed to has no such folder: its repositories stay under `/workspace`.
+pub fn repos_root(instance: &SessionSandboxInstance) -> Option<String> {
+    if instance.metadata[crate::session_sandbox::MOUNT_KEY]["mode"] != "mount" {
+        return None;
+    }
+    let root = workspace_root(instance).trim_end_matches('/');
+    let parent = match root.rfind('/') {
+        Some(0) | None => "",
+        Some(at) => &root[..at],
+    };
+    Some(format!("{parent}/repos"))
+}
+
+/// The model's path aliases and where each lives on the provider.
+fn aliases(instance: &SessionSandboxInstance) -> Vec<(&'static str, String)> {
+    let mut out = vec![("/workspace", workspace_root(instance).to_string())];
+    if let Some(repos) = repos_root(instance) {
+        out.push((REPOS_ALIAS, repos));
+    }
+    out
+}
+
+/// [`translate_workspace_command`] for every alias `instance` has.
+pub(super) fn translate_command(command: &str, instance: &SessionSandboxInstance) -> String {
+    aliases(instance)
+        .iter()
+        .fold(command.to_string(), |command, (alias, root)| {
+            translate_alias(&command, alias, root)
+        })
+}
+
+/// [`canonicalize_workspace_output`] for every alias `instance` has.
+pub(super) fn canonicalize_output(output: &str, instance: &SessionSandboxInstance) -> String {
+    aliases(instance)
+        .iter()
+        .fold(output.to_string(), |output, (alias, root)| {
+            if root == alias {
+                output
+            } else {
+                output.replace(root.trim_end_matches('/'), alias)
+            }
+        })
+}
+
 pub(super) fn resolve_workspace_path(
     instance: &SessionSandboxInstance,
     input: &str,
 ) -> Result<String, String> {
+    if let Some(repos) = repos_root(instance)
+        && let Some(relative) = input
+            .strip_prefix("/repos/")
+            .or_else(|| (input == REPOS_ALIAS).then_some(""))
+    {
+        if relative.split('/').any(|part| part == "..") {
+            return Err("Path must stay inside /repos".to_string());
+        }
+        return Ok(if relative.is_empty() {
+            repos
+        } else {
+            format!("{repos}/{relative}")
+        });
+    }
     let relative = input
         .strip_prefix("/workspace/")
         .or_else(|| (input == "/workspace").then_some(""))
@@ -69,16 +139,21 @@ fn is_workspace_end_boundary(value: Option<char>) -> bool {
 /// the same `/workspace` namespace as the file tools. Keep the translation at
 /// this boundary so neither prompts nor provider implementations need to know
 /// one another's paths.
+#[cfg(test)]
 pub(super) fn translate_workspace_command(command: &str, provider_root: &str) -> String {
-    if provider_root == "/workspace" {
+    translate_alias(command, "/workspace", provider_root)
+}
+
+fn translate_alias(command: &str, alias: &str, provider_root: &str) -> String {
+    if provider_root == alias {
         return command.to_string();
     }
 
     let mut translated = String::with_capacity(command.len());
     let mut cursor = 0;
-    while let Some(offset) = command[cursor..].find("/workspace") {
+    while let Some(offset) = command[cursor..].find(alias) {
         let start = cursor + offset;
-        let end = start + "/workspace".len();
+        let end = start + alias.len();
         let before = command[..start].chars().next_back();
         let after = command[end..].chars().next();
         if is_workspace_start_boundary(before) && is_workspace_end_boundary(after) {
@@ -94,6 +169,7 @@ pub(super) fn translate_workspace_command(command: &str, provider_root: &str) ->
     translated
 }
 
+#[cfg(test)]
 pub(super) fn canonicalize_workspace_output(output: &str, provider_root: &str) -> String {
     if provider_root == "/workspace" {
         output.to_string()
@@ -137,14 +213,14 @@ pub(super) async fn exec(
 ) -> Result<SessionSandboxExecResponse, ToolExecutionResult> {
     let provider = provider_for_config(config)?;
     let mut state = ensure_session_sandbox_running(context, config).await?;
-    let provider_root = workspace_root(&state.instance).to_string();
+    let instance = state.instance.clone();
     let mut response = provider
         .exec(
             context,
             config,
             &state.instance,
             &SessionSandboxExecRequest {
-                command: translate_workspace_command(&command, &provider_root),
+                command: translate_command(&command, &instance),
                 cwd: Some(match cwd {
                     Some(path) => resolve_workspace_path(&state.instance, &path)
                         .map_err(ToolExecutionResult::tool_error)?,
@@ -155,11 +231,11 @@ pub(super) async fn exec(
             },
         )
         .await?;
-    response.stdout = canonicalize_workspace_output(&response.stdout, &provider_root);
-    response.stderr = canonicalize_workspace_output(&response.stderr, &provider_root);
+    response.stdout = canonicalize_output(&response.stdout, &instance);
+    response.stderr = canonicalize_output(&response.stderr, &instance);
     response.raw_output = response
         .raw_output
-        .map(|raw| canonicalize_workspace_output(&raw, &provider_root));
+        .map(|raw| canonicalize_output(&raw, &instance));
     if checkpoint {
         checkpoint_session_sandbox(context, provider.as_ref(), config, &mut state).await?;
         // Only a command the agent reads in full (`bash`) carries the notice
@@ -928,6 +1004,59 @@ mod tests {
             translate_workspace_command(command, "/home/daytona/workspace"),
             "pwd; cat /home/daytona/workspace/a; cat '/home/daytona/workspace/b'; P=/home/daytona/workspace/c; echo /workspace-old https://example.test/workspace"
         );
+    }
+
+    #[test]
+    fn a_mounted_workspace_puts_repositories_at_slash_repos() {
+        let mut instance = SessionSandboxInstance {
+            workspace_path: Some("/home/daytona/workspace".to_string()),
+            ..Default::default()
+        };
+        // Pushed to: no `/repos`, which stays a folder of the workspace.
+        assert_eq!(repos_root(&instance), None);
+        assert_eq!(
+            resolve_workspace_path(&instance, "/repos/app").unwrap(),
+            "/home/daytona/workspace/repos/app"
+        );
+        assert_eq!(
+            translate_command("cd /repos/app", &instance),
+            "cd /repos/app"
+        );
+
+        instance.metadata = serde_json::json!({
+            crate::session_sandbox::MOUNT_KEY: { "mode": "mount", "mounted": true }
+        });
+        assert_eq!(
+            repos_root(&instance).as_deref(),
+            Some("/home/daytona/repos")
+        );
+        assert_eq!(
+            resolve_workspace_path(&instance, "/repos/app/src").unwrap(),
+            "/home/daytona/repos/app/src"
+        );
+        assert_eq!(
+            resolve_workspace_path(&instance, "/repos").unwrap(),
+            "/home/daytona/repos"
+        );
+        assert!(resolve_workspace_path(&instance, "/repos/../workspace").is_err());
+        assert_eq!(
+            translate_command(
+                "cd /repos/app && cat /workspace/notes.md /repos-old",
+                &instance
+            ),
+            "cd /home/daytona/repos/app && cat /home/daytona/workspace/notes.md /repos-old"
+        );
+        assert_eq!(
+            canonicalize_output(
+                "/home/daytona/repos/app\n/home/daytona/workspace/a",
+                &instance
+            ),
+            "/repos/app\n/workspace/a"
+        );
+        // A workspace at the top level puts repositories at the top too.
+        instance.workspace_path = Some("/workspace".to_string());
+        assert_eq!(repos_root(&instance).as_deref(), Some("/repos"));
+        assert_eq!(translate_command("ls /repos", &instance), "ls /repos");
     }
 
     #[test]

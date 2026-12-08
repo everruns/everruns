@@ -168,6 +168,23 @@ enum Mode {
         /// proxy); empty when it is served at the root.
         #[arg(long, env = "AGENTD_EDGE_API_PREFIX", default_value = "")]
         api_prefix: String,
+        /// The object store: with one, the edge also serves the file
+        /// service (`fsd.rs`) at `/v1/fsd`, so installs need no extra
+        /// deployment for sandbox mounts.
+        #[arg(long, env = "AGENTD_STORE")]
+        store: Option<String>,
+    },
+    /// Run the file service (`fsd.rs`): the mount protocol sandboxes'
+    /// `fsdmount` folders use, contents straight to the object store, on
+    /// its own. `agentd serve`, `agentd edge` with a store and install
+    /// gateways run it in process.
+    Fsd {
+        #[arg(long, env = "AGENTD_TOPOLOGY")]
+        topology: PathBuf,
+        #[arg(long, env = "AGENTD_STORE")]
+        store: String,
+        #[arg(long, env = "AGENTD_FSD_LISTEN")]
+        listen: SocketAddr,
     },
     /// Rebuild a shard from its restore points in the object store, as a
     /// new incarnation (`restore.rs`): after it lost quorum, or to take it
@@ -656,6 +673,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             jwks_url,
             data_plane,
             api_prefix,
+            store,
         } => {
             require_data_plane(data_plane.as_deref())?;
             let jwks = jwks_url.unwrap_or_else(|| {
@@ -667,10 +685,36 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             });
             let tokens = Arc::new(crate::org_token::OrgTokens::new(Some(jwks), data_plane));
             let gateway = Gateway::new(TopologySource { path: topology });
-            let edge = crate::edge::Edge::with_prefix(gateway, &control_plane, tokens, &api_prefix);
+            let edge = crate::edge::Edge::with_prefix(
+                gateway.clone(),
+                &control_plane,
+                tokens,
+                &api_prefix,
+            );
+            let mut app = edge.router();
+            if let Some(store) = store {
+                let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
+                app = crate::fsd::Fsd::new(gateway, store).router().merge(app);
+            }
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, control_plane, "edge listening");
-            axum::serve(listener, edge.router().into_make_service()).await?;
+            axum::serve(listener, app.into_make_service()).await?;
+            Ok(())
+        }
+        Mode::Fsd {
+            topology,
+            store,
+            listen,
+        } => {
+            let gateway = Gateway::new(TopologySource { path: topology });
+            let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
+            let fsd = crate::fsd::Fsd::new(gateway, store);
+            let app = fsd
+                .router()
+                .route("/health", axum::routing::get(|| async { "ok" }));
+            let listener = tokio::net::TcpListener::bind(listen).await?;
+            tracing::info!(%listen, "fsd listening");
+            axum::serve(listener, app.into_make_service()).await?;
             Ok(())
         }
         Mode::Restore {
@@ -875,7 +919,7 @@ fn install_gateway(
         auth.clone(),
     );
     gateway.set_install(install.clone());
-    if let Some(store) = store {
+    if let Some(store) = store.clone() {
         tokio::spawn(crate::install_stream::trim_loop(gateway.clone(), store));
     }
     // As `serve` does: the install's own group, and the environment's
@@ -887,7 +931,7 @@ fn install_gateway(
         options.env_secrets(false),
     ));
     let token = crate::node_control::link_token().map(Arc::from);
-    Ok(crate::gateway::router(gateway.clone())
+    let app = crate::gateway::router(gateway.clone())
         // Open, like `serve`'s: probes and `agentd k8s up` read it.
         .route("/health", axum::routing::get(|| async { "ok" }))
         .layer(axum::middleware::from_fn_with_state(
@@ -896,7 +940,13 @@ fn install_gateway(
         ))
         .merge(crate::install_stream::control_plane(gateway.clone()).layer(
             axum::middleware::from_fn_with_state(token, crate::node_control::require_link_token),
-        )))
+        ));
+    // As `serve` does: the file service, which checks its own per-sandbox
+    // tokens, so sandboxes mount from the install's public address.
+    Ok(match store {
+        Some(store) => app.merge(crate::fsd::Fsd::new(gateway.clone(), store).router()),
+        None => app,
+    })
 }
 
 /// What the `restore` command restores from.

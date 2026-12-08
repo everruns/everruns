@@ -24,7 +24,7 @@ use crate::wal::Wal;
 
 mod health;
 mod membership;
-mod protocol;
+pub mod protocol;
 mod scheduler;
 mod slots;
 use scheduler::LoadCounts;
@@ -376,6 +376,7 @@ impl Node {
         tokio::spawn(self.clone().control_loop());
         tokio::spawn(self.clone().tenants_loop());
         tokio::spawn(self.clone().restore_points_loop());
+        tokio::spawn(self.clone().protocol_loop());
     }
 
     /// On the directory shard's leader: move work from the busiest shard to
@@ -851,7 +852,15 @@ impl Node {
                 tracing::info!(target: "everruns_agentd::prof", ?v, "proposals");
             }
         }
-        let mut command = crate::payload::offload(&self.shared.store, command).await?;
+        let owners = |session: SessionId| {
+            self.shared
+                .state
+                .read()
+                .sessions
+                .get(&session)
+                .and_then(|s| s.tenant.clone())
+        };
+        let mut command = crate::payload::offload(&self.shared.store, &owners, command).await?;
         let deadline = started + Duration::from_secs(15);
         let mut backoff = Duration::from_millis(10);
         loop {

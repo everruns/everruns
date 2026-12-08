@@ -148,6 +148,15 @@ pub enum FsOp {
     /// copy of the files; refused when
     /// the files add up to more than [`SNAPSHOT_MAX`].
     Snapshot,
+    /// The workspace's list for the file service (`fsd.rs`): every entry
+    /// without inline contents, which blob holds each larger one, and the
+    /// org those blobs belong to.
+    Tree,
+    /// Changes whose larger contents the caller already stored under the
+    /// session's org (`fsd.rs`), committed as one.
+    Commit {
+        changes: Vec<crate::files::Change>,
+    },
 }
 
 /// The most a snapshot carries, decoded.
@@ -163,6 +172,7 @@ impl FsOp {
                 | FsOp::Grep { .. }
                 | FsOp::Search { .. }
                 | FsOp::Snapshot
+                | FsOp::Tree
         )
     }
 }
@@ -301,7 +311,7 @@ async fn put(
     change: impl FnOnce(crate::files::Content) -> Change,
     content: &str,
 ) -> everruns_contracts::error::Result<Value> {
-    let staged = files.stage(content).await?;
+    let staged = files.stage(session, content).await?;
     files.commit(session, vec![change(staged)]).await
 }
 
@@ -367,7 +377,7 @@ async fn run(
                 out.push(json!({
                     "path": path,
                     "encoding": entry.encoding,
-                    "content": files.content(entry).await?.unwrap_or_default(),
+                    "content": files.content(session, entry).await?.unwrap_or_default(),
                     "readonly": entry.readonly,
                 }));
             }
@@ -383,7 +393,7 @@ async fn run(
                 Some(entry) => done(json!({
                     "name": FileInfo::name_from_path(&path),
                     "encoding": entry.encoding,
-                    "content": files.content(&entry).await?.unwrap_or_default(),
+                    "content": files.content(session, &entry).await?.unwrap_or_default(),
                 })),
             }
         }
@@ -472,7 +482,7 @@ async fn run(
             if let Some(expected) = &expected_content {
                 let encoding = expected_encoding.as_deref().unwrap_or("text");
                 if entry.encoding != encoding
-                    || files.content(&entry).await?.as_deref() != Some(expected.as_str())
+                    || files.content(session, &entry).await?.as_deref() != Some(expected.as_str())
                 {
                     return Ok(failed(
                         StatusCode::CONFLICT,
@@ -642,7 +652,7 @@ async fn run(
                 changes.push(Change::Put {
                     path,
                     encoding: file.encoding,
-                    content: files.stage(&file.content).await?,
+                    content: files.stage(session, &file.content).await?,
                     size,
                     readonly: file.is_readonly,
                     if_absent: true,
@@ -654,6 +664,51 @@ async fn run(
                 files.commit(session, changes).await?;
             }
             done(json!({ "seeded": count }))
+        }
+        FsOp::Tree => {
+            let (version, entries) = files.snapshot(session).await?;
+            let tenant = files.owner(session).await?;
+            let list: Vec<Value> = entries
+                .into_iter()
+                .map(|(path, e)| {
+                    let blob = match &e.content {
+                        crate::files::Content::Blob { sha256 } => Some(sha256.clone()),
+                        _ => None,
+                    };
+                    json!({
+                        "path": path,
+                        "dir": e.dir,
+                        "readonly": e.readonly,
+                        "encoding": e.encoding,
+                        "size": e.size,
+                        "version": e.version,
+                        "updated_ms": e.updated_ms,
+                        "blob": blob,
+                    })
+                })
+                .collect();
+            done(json!({ "version": version, "tenant": tenant, "entries": list }))
+        }
+        FsOp::Commit { changes } => {
+            if changes.is_empty() {
+                return Ok(failed(StatusCode::BAD_REQUEST, "no changes"));
+            }
+            if let Some(path) = changes.iter().find_map(|c| match c {
+                Change::Put { path, .. }
+                | Change::Create { path, .. }
+                | Change::Delete { path, .. }
+                | Change::Mkdir { path }
+                | Change::Mark { path, .. } => reserved(path).then(|| path.clone()),
+                Change::Move { from, to } | Change::Copy { from, to } => {
+                    (reserved(from) || reserved(to)).then(|| to.clone())
+                }
+            }) {
+                return Ok(failed(
+                    StatusCode::FORBIDDEN,
+                    format!("reserved path: {path}"),
+                ));
+            }
+            done(files.commit(session, changes).await?)
         }
         FsOp::Search {
             pattern,

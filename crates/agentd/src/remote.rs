@@ -229,6 +229,9 @@ pub fn merge(state: &mut ShardState, session: SessionId, delta: SessionDelta) ->
                 return false;
             }
             new.files = old.files;
+        } else if new.files.unloaded() && old.files.mark() == new.files.mark() {
+            // The shard unloaded a list this mirror still holds: keep it.
+            new.files = old.files;
         }
         // The mirror may have dropped more than the shard (a resting mirror,
         // `Remote::rest`): what it dropped is stored, so its own point

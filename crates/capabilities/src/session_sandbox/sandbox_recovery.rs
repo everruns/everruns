@@ -111,6 +111,33 @@ pub async fn take_replacement_notice(
     Some(REPLACEMENT_NOTICE)
 }
 
+/// Where a host that mounts the session's files into the sandbox records
+/// the mount in the sandbox's state metadata (`{"mounted": bool, ...}`).
+/// A resume clears `mounted`: a stopped sandbox loses its mounts, so the
+/// host mounts again before the next call.
+pub const MOUNT_KEY: &str = "everruns_mount";
+
+/// The same sandbox, resumed in place, keeps its mount record with
+/// `mounted` cleared (providers answer a resume with fresh metadata); a
+/// replacement starts without one.
+fn carry_mount(
+    instance: &mut super::SessionSandboxInstance,
+    previous_instance_id: &str,
+    mount: Option<serde_json::Value>,
+) {
+    let Some(mut mount) = mount.filter(serde_json::Value::is_object) else {
+        return;
+    };
+    if instance.external_id != previous_instance_id {
+        return;
+    }
+    mount["mounted"] = serde_json::json!(false);
+    if !instance.metadata.is_object() {
+        instance.metadata = serde_json::json!({});
+    }
+    instance.metadata[MOUNT_KEY] = mount;
+}
+
 pub(super) async fn resume_if_needed(
     context: &ToolContext,
     provider: &dyn SessionSandboxProvider,
@@ -135,7 +162,9 @@ pub(super) async fn resume_if_needed(
     if lost {
         emit_lifecycle_event(context, state, &previous_instance_id, false).await;
     }
+    let mount = state.instance.metadata.get(MOUNT_KEY).cloned();
     state.instance = provider.resume(context, config, &state.instance).await?;
+    carry_mount(&mut state.instance, &previous_instance_id, mount);
     // A provider may answer a resume with a different physical sandbox: the
     // old one was deleted while paused, which a stored `Paused` status cannot
     // know. Unless the provider restored the workspace into it, the new one is
@@ -304,5 +333,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(test_provider_state("sb_new_paused").exec_commands.len(), 1);
+    }
+
+    #[test]
+    fn a_resume_in_place_keeps_the_mount_record_unmounted() {
+        let record = json!({ "sandbox": "sb_1", "mode": "mount", "mounted": true, "exp_ms": 5 });
+        let mut same = test_instance("sb_1");
+        same.metadata = json!({ "remote_state": "started" });
+        carry_mount(&mut same, "sb_1", Some(record.clone()));
+        assert_eq!(same.metadata["remote_state"], "started");
+        assert_eq!(same.metadata[MOUNT_KEY]["mode"], "mount");
+        assert_eq!(same.metadata[MOUNT_KEY]["mounted"], false);
+
+        let mut replaced = test_instance("sb_2");
+        replaced.metadata = json!({});
+        carry_mount(&mut replaced, "sb_1", Some(record));
+        assert!(replaced.metadata.get(MOUNT_KEY).is_none());
+
+        let mut none = test_instance("sb_1");
+        none.metadata = json!({});
+        carry_mount(&mut none, "sb_1", None);
+        assert!(none.metadata.get(MOUNT_KEY).is_none());
     }
 }

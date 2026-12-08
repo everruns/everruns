@@ -27,7 +27,10 @@ fn future_protocol_snapshot_fails_before_a_node_opens() {
     .err()
     .unwrap();
     assert!(
-        error.to_string().contains("protocol version 3 is outside"),
+        error.to_string().contains(&format!(
+            "protocol version {} is outside",
+            crate::protocol::MAX_PROTOCOL_VERSION + 1
+        )),
         "{error}"
     );
     let parts = archived_parts(&meta, body.into()).unwrap();

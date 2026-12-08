@@ -38,6 +38,7 @@ members = [
     # Data plane v2 shards (unpublished): the storage engine and its testkit.
     "crates/agentd",
     "crates/agentd-testkit",
+    "crates/fsdmount",
     "examples/agentd-assistant",
     "examples/support-agent",
     "examples/custom-data-agent",

@@ -132,6 +132,28 @@ fn root(session: SessionId) -> SessionFile {
     }
 }
 
+impl Inner {
+    /// [`read`](Self::read) for a reader of the workspace's entries: an
+    /// unloaded list is loaded back first (`files.rs`).
+    pub(crate) async fn read_files<T>(
+        &self,
+        session: SessionId,
+        f: impl FnOnce(&SessionState) -> T,
+    ) -> Result<T> {
+        let shared = self.caught_up(session).await?;
+        loop {
+            shared.load_files(session).await.map_err(store_err)?;
+            let state = shared.state.read();
+            match state.sessions.get(&session) {
+                // Unloaded again between the load and the lock: load again.
+                Some(s) if s.files.unloaded() => continue,
+                Some(s) => return Ok(f(s)),
+                None => return Err(missing(&state, session)),
+            }
+        }
+    }
+}
+
 impl ShardFiles {
     fn store(&self) -> Result<crate::store::Store> {
         match &self.inner.source {
@@ -142,12 +164,14 @@ impl ShardFiles {
 
     pub(crate) async fn entry(&self, session: SessionId, path: &str) -> Result<Option<Entry>> {
         self.inner
-            .read(session, |s| s.files.entries.get(path).cloned())
+            .read_files(session, |s| s.files.entries.get(path).cloned())
             .await
     }
 
     pub(crate) async fn entries(&self, session: SessionId) -> Result<BTreeMap<String, Entry>> {
-        self.inner.read(session, |s| s.files.entries.clone()).await
+        self.inner
+            .read_files(session, |s| s.files.entries.clone())
+            .await
     }
 
     /// The workspace's version and entries, read together.
@@ -156,16 +180,30 @@ impl ShardFiles {
         session: SessionId,
     ) -> Result<(u64, BTreeMap<String, Entry>)> {
         self.inner
-            .read(session, |s| (s.files.version, s.files.entries.clone()))
+            .read_files(session, |s| (s.files.version, s.files.entries.clone()))
             .await
     }
 
-    pub(crate) async fn content(&self, entry: &Entry) -> Result<Option<String>> {
+    /// The org `session`'s blobs belong to (`Store::put_blob`).
+    pub(crate) async fn owner(&self, session: SessionId) -> Result<Option<String>> {
+        self.inner.read(session, |s| s.tenant.clone()).await
+    }
+
+    pub(crate) async fn content(
+        &self,
+        session: SessionId,
+        entry: &Entry,
+    ) -> Result<Option<String>> {
         match &entry.content {
             Content::None => Ok(None),
             Content::Inline { data } => Ok(Some(data.clone())),
             Content::Blob { sha256 } => {
-                let bytes = self.store()?.get_blob(sha256).await.map_err(store_err)?;
+                let owner = self.owner(session).await?;
+                let bytes = self
+                    .store()?
+                    .get_blob(owner.as_deref(), sha256)
+                    .await
+                    .map_err(store_err)?;
                 String::from_utf8(bytes.to_vec())
                     .map(Some)
                     .map_err(|_| AgentLoopError::store("a workspace blob is not the text it was"))
@@ -184,7 +222,7 @@ impl ShardFiles {
             session_id: session.uuid(),
             path: path.to_string(),
             name: name_of(path),
-            content: self.content(e).await?,
+            content: self.content(session, e).await?,
             encoding: e.encoding.clone(),
             is_directory: e.dir,
             is_readonly: e.readonly,
@@ -195,15 +233,16 @@ impl ShardFiles {
     }
 
     /// The content as a commit carries it: inline, or stored first.
-    pub(crate) async fn stage(&self, content: &str) -> Result<Content> {
+    pub(crate) async fn stage(&self, session: SessionId, content: &str) -> Result<Content> {
         if content.len() <= INLINE_MAX {
             return Ok(Content::Inline {
                 data: content.to_string(),
             });
         }
+        let owner = self.owner(session).await?;
         let sha256 = self
             .store()?
-            .put_blob(content.as_bytes().to_vec())
+            .put_blob(owner.as_deref(), content.as_bytes().to_vec())
             .await
             .map_err(store_err)?;
         Ok(Content::Blob { sha256 })
@@ -292,7 +331,7 @@ impl ShardFiles {
         if_absent: bool,
         expected: Option<u64>,
     ) -> Result<Value> {
-        let staged = self.stage(content).await?;
+        let staged = self.stage(session, content).await?;
         self.commit(
             session,
             vec![Change::Put {
@@ -345,7 +384,7 @@ impl ShardFiles {
                     "Grep scan exceeds maximum total size of {GREP_TOTAL_MAX} bytes"
                 )));
             }
-            if let Some(content) = self.content(&entry).await? {
+            if let Some(content) = self.content(session, &entry).await? {
                 files.push((path, content));
             }
         }
@@ -423,7 +462,7 @@ impl SessionFileSystem for ShardFiles {
         };
         if entry.dir
             || entry.encoding != expected_encoding
-            || self.content(&entry).await?.as_deref() != Some(expected_content)
+            || self.content(session, &entry).await?.as_deref() != Some(expected_content)
         {
             return Ok(None);
         }

@@ -22,9 +22,17 @@
 //! - The console's file calls (`/v1/workspaces/{id}/fs`) reach a node as
 //!   one change each (`api_files.rs`); create, move and copy refuse an
 //!   existing target here, in apply, so two writers cannot both win.
-//! - Not here yet (fs.md steps 5 and 8): compaction of the map into tree
-//!   nodes in S3, and forks. The per-session quota bounds what the map can
-//!   hold until then.
+//! - The list leaves memory when its session goes idle (session files
+//!   redesign, 2026-12-07): the leader stores it in the object store as one
+//!   object and records it with `FilesStored`; a replica then drops the
+//!   entries and keeps the header (version, bytes, the stored list). The
+//!   next read or commit loads it back first (`Shared::load_files`), so
+//!   shard memory grows with sessions in use, not with files owned. As
+//!   with events, unloading is a replica's own choice and never changes
+//!   what a commit does: every replica applies a commit to the same list.
+//! - Limits: [`QUOTA`] bytes per session, [`FILE_MAX`] per file and
+//!   [`ENTRIES_MAX`] entries (files and folders).
+//! - Not here yet (fs.md step 8): forks and tree nodes in S3.
 //!
 //! [`Command::Files`]: crate::state::Command::Files
 
@@ -36,7 +44,11 @@ use serde_json::{Value, json};
 /// Contents up to this size ride inline in the commit.
 pub const INLINE_MAX: usize = 16 * 1024;
 /// Bytes one session's workspace may hold (inline and blobs).
-pub const QUOTA: u64 = 256 * 1024 * 1024;
+pub const QUOTA: u64 = 1024 * 1024 * 1024;
+/// Bytes one file may hold.
+pub const FILE_MAX: u64 = 256 * 1024 * 1024;
+/// Entries (files and folders) one session's workspace may hold.
+pub const ENTRIES_MAX: usize = 10_000;
 /// Commits whose replies are kept for retries.
 const KEPT_OPS: usize = 256;
 
@@ -56,14 +68,57 @@ pub struct Files {
     /// Recent commits' replies by operation id, oldest first.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     pub ops: VecDeque<(String, Value)>,
+    /// The list as last stored in the object store. While it names the
+    /// current version a replica may drop `entries` ([`Files::unloaded`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored: Option<ListRef>,
+}
+
+/// A workspace's list in the object store (`Store::put_file_list`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListRef {
+    /// The workspace version the list is.
+    pub version: u64,
+    /// Object key, relative to the store's prefix.
+    pub key: String,
+    /// SHA-256 (hex) of the object's bytes.
+    pub sha256: String,
+    /// Entries in the list.
+    pub count: usize,
 }
 
 impl PartialEq for Files {
+    /// Replicas may hold a list loaded or not: equal when they agree on
+    /// everything else, and on the entries where both hold them.
     fn eq(&self, other: &Self) -> bool {
         self.version == other.version
-            && self.entries == other.entries
             && self.bytes == other.bytes
             && self.ops == other.ops
+            && self.stored == other.stored
+            && (self.unloaded() || other.unloaded() || self.entries == other.entries)
+    }
+}
+
+/// A workspace as a session view shows it (`api::SessionView`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FilesView {
+    /// The workspace's version, and entries this replica holds in memory.
+    #[serde(default)]
+    pub files_version: u64,
+    #[serde(default)]
+    pub files_resident: usize,
+    /// The list is in the object store only, on this replica.
+    #[serde(default)]
+    pub files_unloaded: bool,
+}
+
+impl FilesView {
+    pub fn of(files: &Files) -> Self {
+        Self {
+            files_version: files.version,
+            files_resident: files.entries.len(),
+            files_unloaded: files.unloaded(),
+        }
     }
 }
 
@@ -86,6 +141,57 @@ impl Files {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty() && self.ops.is_empty() && self.version == 0
+    }
+
+    /// The entries are in the object store only: load them
+    /// ([`load`](Self::load)) before reading or changing them.
+    pub fn unloaded(&self) -> bool {
+        self.entries.is_empty()
+            && self
+                .stored
+                .as_ref()
+                .is_some_and(|list| list.version == self.version && list.count > 0)
+    }
+
+    /// The list should be stored before it can be unloaded.
+    pub fn wants_storing(&self) -> bool {
+        !self.entries.is_empty()
+            && self
+                .stored
+                .as_ref()
+                .is_none_or(|list| list.version != self.version)
+    }
+
+    /// Record that `list` holds the workspace, if it is still the version
+    /// it was stored at. `false`: a commit came after, nothing changes.
+    pub fn record_stored(&mut self, list: ListRef) -> bool {
+        if list.version != self.version || self.unloaded() {
+            return false;
+        }
+        self.stored = Some(list);
+        true
+    }
+
+    /// Drop the entries the object store holds; the number dropped.
+    pub fn unload(&mut self) -> usize {
+        if self.wants_storing() || self.unloaded() {
+            return 0;
+        }
+        let dropped = self.entries.len();
+        self.entries = BTreeMap::new();
+        self.inline_bytes = Some(0);
+        dropped
+    }
+
+    /// Put back the entries of `list`, read from the object store. `false`
+    /// when the workspace is not unloaded at that list any more.
+    pub fn load(&mut self, list: &ListRef, entries: BTreeMap<String, Entry>) -> bool {
+        if !self.unloaded() || self.stored.as_ref() != Some(list) || entries.len() != list.count {
+            return false;
+        }
+        self.entries = entries;
+        self.recount_inline_bytes();
+        true
     }
 
     /// String bytes retained by inline workspace entries (not blob sizes).
@@ -219,6 +325,8 @@ pub enum Refusal {
     /// The path a move, copy or mark reads does not exist.
     Missing(String),
     Quota,
+    /// Over a per-file or per-workspace limit other than the byte quota.
+    Limit(String),
     Invalid(String),
 }
 
@@ -231,6 +339,7 @@ impl Refusal {
             Refusal::Exists(path) => json!({ "refused": "exists", "path": path }),
             Refusal::Missing(path) => json!({ "refused": "missing", "path": path }),
             Refusal::Quota => json!({ "refused": "quota" }),
+            Refusal::Limit(reason) => json!({ "refused": "limit", "reason": reason }),
             Refusal::Invalid(reason) => json!({ "refused": "invalid", "reason": reason }),
         }
     }
@@ -313,6 +422,13 @@ impl Files {
         if let Some(reply) = self.replay(&op) {
             return reply;
         }
+        // The shard loads an unloaded list before it applies a commit
+        // (`Shared::load_for_apply`); this only guards against applying one
+        // to an empty map.
+        assert!(
+            !self.unloaded(),
+            "a workspace commit reached a replica that has not loaded the list"
+        );
         if self.inline_bytes.is_none() {
             self.recount_inline_bytes();
         }
@@ -328,6 +444,11 @@ impl Files {
                     break;
                 }
             }
+        }
+        if failed.is_none() && self.entries.len() > ENTRIES_MAX {
+            failed = Some(Refusal::Limit(format!(
+                "a workspace holds at most {ENTRIES_MAX} files and folders"
+            )));
         }
         let reply = match failed {
             Some(refusal) => {
@@ -424,6 +545,11 @@ impl Files {
                 expected,
             } => {
                 valid(&path)?;
+                if size > FILE_MAX {
+                    return Err(Refusal::Limit(format!(
+                        "a file holds at most {FILE_MAX} bytes: {path}"
+                    )));
+                }
                 if let Content::Inline { data } = &content
                     && data.len() > INLINE_MAX
                 {
@@ -742,22 +868,125 @@ mod tests {
         assert!(files.entries.contains_key("/h/index.md"));
     }
 
-    #[test]
-    fn the_quota_holds() {
-        let mut files = Files::default();
-        let big = Change::Put {
-            path: "/big".into(),
+    fn blob(path: &str, size: u64) -> Change {
+        Change::Put {
+            path: path.into(),
             encoding: "base64".into(),
             content: Content::Blob {
                 sha256: "00".into(),
             },
-            size: QUOTA + 1,
+            size,
             readonly: false,
             if_absent: false,
             expected: None,
-        };
-        assert_eq!(files.commit("q".into(), vec![big], 1)["refused"], "quota");
+        }
+    }
+
+    #[test]
+    fn the_quota_holds() {
+        let mut files = Files::default();
+        for n in 0..(QUOTA / FILE_MAX) {
+            let reply = files.commit(format!("q{n}"), vec![blob(&format!("/{n}"), FILE_MAX)], 1);
+            assert!(reply["refused"].is_null(), "{reply}");
+        }
+        assert_eq!(files.bytes, QUOTA);
+        let over = files.commit("over".into(), vec![blob("/one-more", 1)], 1);
+        assert_eq!(over["refused"], "quota");
+        assert_eq!(files.bytes, QUOTA);
+    }
+
+    #[test]
+    fn a_file_over_the_per_file_limit_is_refused() {
+        let mut files = Files::default();
+        let reply = files.commit("big".into(), vec![blob("/big", FILE_MAX + 1)], 1);
+        assert_eq!(reply["refused"], "limit");
+        assert!(reply["reason"].as_str().unwrap().contains("/big"));
+        assert!(files.entries.is_empty());
         assert_eq!(files.bytes, 0);
+    }
+
+    #[test]
+    fn the_entry_limit_holds_counting_folders() {
+        let mut files = Files::default();
+        // One folder plus ENTRIES_MAX - 1 files fills it exactly.
+        let fill: Vec<_> = (1..ENTRIES_MAX)
+            .map(|n| put(&format!("/d/{n}"), "x"))
+            .collect();
+        let reply = files.commit("fill".into(), fill, 1);
+        assert!(reply["refused"].is_null(), "{reply}");
+        assert_eq!(files.entries.len(), ENTRIES_MAX);
+        let before = files.clone();
+        let reply = files.commit("over".into(), vec![put("/one-more", "x")], 2);
+        assert_eq!(reply["refused"], "limit");
+        assert_eq!(
+            files.entries.len(),
+            ENTRIES_MAX,
+            "a refused commit leaves nothing"
+        );
+        assert_eq!(files.version, before.version);
+        assert_eq!(files.bytes, before.bytes);
+        // Replacing a file adds no entry.
+        let reply = files.commit("edit".into(), vec![put("/d/1", "y")], 3);
+        assert!(reply["refused"].is_null(), "{reply}");
+    }
+
+    #[test]
+    fn a_stored_list_unloads_and_loads_back_only_at_its_version() {
+        let mut files = Files::default();
+        files.commit(
+            "a".into(),
+            vec![put("/a.md", "alpha"), put("/x/b.md", "beta")],
+            1,
+        );
+        assert!(files.wants_storing());
+        assert_eq!(files.unload(), 0, "never before the list is stored");
+        let list = ListRef {
+            version: files.version,
+            key: "fs/lists/s/1".into(),
+            sha256: "ab".into(),
+            count: files.entries.len(),
+        };
+        assert!(files.record_stored(list.clone()));
+        let held = files.clone();
+        assert!(!files.wants_storing());
+        assert_eq!(files.unload(), 3);
+        assert!(files.unloaded());
+        assert_eq!(files.inline_bytes(), 0);
+        assert_eq!(files.bytes, held.bytes, "the header stays");
+        assert_eq!(files.mark(), held.mark());
+        assert_eq!(files, held, "a replica with the list loaded agrees");
+
+        assert!(
+            !files.load(&list, BTreeMap::new()),
+            "a short list is refused"
+        );
+        assert!(files.load(&list, held.entries.clone()));
+        assert_eq!(files.entries, held.entries);
+        assert_eq!(files.inline_bytes(), held.inline_bytes());
+
+        // A commit after storing makes the stored list stale.
+        files.commit("b".into(), vec![put("/c.md", "gamma")], 2);
+        assert!(files.wants_storing());
+        assert_eq!(files.unload(), 0);
+        assert!(
+            !files.record_stored(list),
+            "a list of an older version is ignored"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "has not loaded the list")]
+    fn a_commit_to_an_unloaded_list_never_applies_to_an_empty_map() {
+        let mut files = Files::default();
+        files.commit("a".into(), vec![put("/a.md", "alpha")], 1);
+        files.record_stored(ListRef {
+            version: files.version,
+            key: "k".into(),
+            sha256: "s".into(),
+            count: 2,
+        });
+        files.unload();
+        files.commit("b".into(), vec![put("/b.md", "beta")], 2);
     }
 
     #[test]

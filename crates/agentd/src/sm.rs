@@ -13,7 +13,7 @@
 //! pages histories in on demand, and each snapshot is also copied to the
 //! object store.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Seek};
 use std::path::PathBuf;
@@ -28,7 +28,7 @@ use openraft::{
 use parking_lot::RwLock;
 use tokio::sync::{broadcast, watch};
 
-use crate::state::{Change, Response, SessionState, ShardId, ShardState};
+use crate::state::{Change, Command, Response, SessionState, ShardId, ShardState};
 use crate::store::{SegRef, Store};
 use crate::types::{Entry, LogId, NodeId, StorageError, TypeConfig};
 use everruns_contracts::typed_id::SessionId;
@@ -88,9 +88,22 @@ pub type ChangeHook = Box<dyn Fn(&Change) + Send + Sync>;
 /// Keep a memory pressure pass from monopolizing the Raft state lock.
 const SHED_LOCK_BATCH: usize = 128;
 
+/// Workspace entries this process dropped from memory, and loaded back.
+pub static FILES_UNLOADED: AtomicU64 = AtomicU64::new(0);
+pub static FILES_LOADED: AtomicU64 = AtomicU64::new(0);
+
 fn unload_session(s: &mut SessionState) -> usize {
+    if !s.idle() {
+        return 0;
+    }
+    // A stored workspace list goes with the events (`files.rs`). Counted
+    // apart: the callers weigh events.
+    let files = s.files.unload();
+    if files > 0 {
+        FILES_UNLOADED.fetch_add(files as u64, Ordering::Relaxed);
+    }
     let last = s.last_sequence().unwrap_or(0);
-    if !s.idle() || s.events.is_empty() || s.flushed() < last {
+    if s.events.is_empty() || s.flushed() < last {
         return 0;
     }
     let freed = s.events.len();
@@ -172,8 +185,8 @@ impl Shared {
     /// (`payload.rs`), for readers that hand events out. A session that
     /// never held one is not scanned.
     pub async fn resolved(&self, session: SessionId, events: &mut [Event]) -> anyhow::Result<()> {
-        if self.holds_blobs(session) {
-            crate::payload::resolve(&self.store, events).await?;
+        if let Some(owner) = self.blob_owner(session) {
+            crate::payload::resolve(&self.store, owner.as_deref(), events).await?;
         }
         Ok(())
     }
@@ -184,18 +197,21 @@ impl Shared {
         session: SessionId,
         events: &mut [Arc<Event>],
     ) -> anyhow::Result<()> {
-        if self.holds_blobs(session) {
-            crate::payload::resolve_shared(&self.store, events).await?;
+        if let Some(owner) = self.blob_owner(session) {
+            crate::payload::resolve_shared(&self.store, owner.as_deref(), events).await?;
         }
         Ok(())
     }
 
-    pub(crate) fn holds_blobs(&self, session: SessionId) -> bool {
+    /// `Some(owner)` when `session` holds payloads by reference: the org its
+    /// blobs belong to (`Store::put_blob`).
+    pub(crate) fn blob_owner(&self, session: SessionId) -> Option<Option<String>> {
         self.state
             .read()
             .sessions
             .get(&session)
-            .is_some_and(|s| s.blobs)
+            .filter(|s| s.blobs)
+            .map(|s| s.tenant.clone())
     }
 
     /// What an executor needs of the session's log, among sequences
@@ -264,6 +280,11 @@ impl Shared {
         after: i32,
         stub: bool,
     ) -> Option<anyhow::Result<SessionState>> {
+        // An image carries the whole list: the shard it moves to may not
+        // read a stored one (an older build, or another store).
+        if let Err(error) = self.load_files(session).await {
+            return Some(Err(error));
+        }
         let mut image = {
             let state = self.state.read();
             let s = state.sessions.get(&session)?;
@@ -552,7 +573,7 @@ impl Shared {
         let mut idle: Vec<(Option<Instant>, SessionId)> = state
             .sessions
             .iter()
-            .filter(|(_, s)| s.idle() && !s.events.is_empty())
+            .filter(|(_, s)| s.idle() && (!s.events.is_empty() || !s.files.entries.is_empty()))
             .map(|(id, _)| (touched.get(id).copied(), *id))
             .collect();
         idle.sort_by_key(|(at, _)| *at);
@@ -568,7 +589,7 @@ impl Shared {
             .iter()
             .filter(|&(id, s)| {
                 s.idle()
-                    && !s.events.is_empty()
+                    && (!s.events.is_empty() || !s.files.entries.is_empty())
                     && touched.get(id).is_none_or(|at| at.elapsed() > age)
             })
             .map(|(id, _)| *id)
@@ -1107,10 +1128,12 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         let mut changes = Vec::new();
         let mut indexed_changes = Vec::new();
         let mut last = None;
+        let entries: Vec<Entry> = entries.into_iter().collect();
+        let targets = self.shared.workspace_targets(&entries);
         let t = std::time::Instant::now();
         {
             let lock = std::time::Instant::now();
-            let mut state = self.shared.state.write();
+            let mut state = self.shared.lock_for_apply(&targets).await?;
             crate::prof::add("apply_lock", lock, 1);
             for entry in entries {
                 let index = entry.log_id.index;
@@ -1260,6 +1283,9 @@ pub(crate) fn log_wants_snapshot(
 #[cfg(test)]
 #[path = "sm_snapshot_tests.rs"]
 mod sm_snapshot_tests;
+
+#[path = "sm_files.rs"]
+mod files;
 
 #[cfg(test)]
 mod tests {

@@ -317,16 +317,78 @@ impl Store {
             .map_or((0, 0), |c| (c.hits.load(Relaxed), c.misses.load(Relaxed)))
     }
 
-    fn blob_key(&self, sha256: &str) -> Path {
-        self.key(&format!("blobs/{sha256}"))
+    /// Where blob `sha256` of `owner` lives: `orgs/<owner>/blobs/<sha256>`,
+    /// or `blobs/<sha256>` for a session with no tenant.
+    ///
+    /// Decision (session files redesign, 2026-12-07): blobs are kept per org,
+    /// so one org's content is never named, deduplicated or served through
+    /// another's, and an org's objects can be listed, exported or moved by
+    /// prefix. Blobs written before this stay at `blobs/` and are read from
+    /// there when the org's copy is missing ([`get_blob`](Self::get_blob));
+    /// nothing is copied or deleted (data rule).
+    fn blob_key(&self, owner: Option<&str>, sha256: &str) -> anyhow::Result<Path> {
+        Ok(self.key(&format!("{}blobs/{sha256}", org_root(owner)?)))
     }
 
-    /// Store `bytes` by their SHA-256 (hex), which names them. Idempotent.
-    pub async fn put_blob(&self, bytes: Vec<u8>) -> anyhow::Result<String> {
+    /// Store `bytes` for `owner` (the session's tenant) by their SHA-256
+    /// (hex), which names them. Idempotent.
+    pub async fn put_blob(&self, owner: Option<&str>, bytes: Vec<u8>) -> anyhow::Result<String> {
         use sha2::Digest;
         let sha256 = hex::encode(sha2::Sha256::digest(&bytes));
-        self.put(self.blob_key(&sha256), bytes).await?;
+        self.put(self.blob_key(owner, &sha256)?, bytes).await?;
         Ok(sha256)
+    }
+
+    /// Store the list of `session`'s workspace at `version` for `owner`
+    /// (`files.rs`, "The list leaves memory"): one object, named by the
+    /// session, the version and the SHA-256 of its bytes, never replaced or
+    /// deleted (data rule; a restore point may name it).
+    pub async fn put_file_list(
+        &self,
+        owner: Option<&str>,
+        session: SessionId,
+        version: u64,
+        entries: &std::collections::BTreeMap<String, crate::files::Entry>,
+    ) -> anyhow::Result<crate::files::ListRef> {
+        use sha2::Digest;
+        let bytes = serde_json::to_vec(entries)?;
+        let sha256 = hex::encode(sha2::Sha256::digest(&bytes));
+        let key = format!(
+            "{}fs/lists/{session}/{version:020}-{sha256}.json",
+            org_root(owner)?
+        );
+        self.put(self.key(&key), bytes).await?;
+        Ok(crate::files::ListRef {
+            version,
+            key,
+            sha256,
+            count: entries.len(),
+        })
+    }
+
+    /// The entries `list` holds, checked against its digest and count.
+    pub async fn get_file_list(
+        &self,
+        list: &crate::files::ListRef,
+    ) -> anyhow::Result<std::collections::BTreeMap<String, crate::files::Entry>> {
+        use sha2::Digest;
+        let bytes = self.get(self.key(&list.key)).await?;
+        let fault = |why: String| {
+            anyhow::Error::new(ListFault(format!("workspace list {}: {why}", list.key)))
+        };
+        if hex::encode(sha2::Sha256::digest(&bytes)) != list.sha256 {
+            return Err(fault("failed SHA-256 verification".into()));
+        }
+        let entries: std::collections::BTreeMap<String, crate::files::Entry> =
+            serde_json::from_slice(&bytes).map_err(|e| fault(e.to_string()))?;
+        if entries.len() != list.count {
+            return Err(fault(format!(
+                "holds {} entries, not {}",
+                entries.len(),
+                list.count
+            )));
+        }
+        Ok(entries)
     }
 
     /// Store one part of `session`'s model-call prompts under its digest
@@ -477,13 +539,23 @@ impl Store {
         Ok(out)
     }
 
-    /// The blob named `sha256`.
-    pub async fn get_blob(&self, sha256: &str) -> anyhow::Result<bytes::Bytes> {
+    /// `owner`'s blob named `sha256`; for an org, a blob written before
+    /// blobs were kept per org is read from where it was written.
+    pub async fn get_blob(
+        &self,
+        owner: Option<&str>,
+        sha256: &str,
+    ) -> anyhow::Result<bytes::Bytes> {
         use sha2::Digest;
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             anyhow::bail!("not a blob name: {sha256}");
         }
-        let bytes = self.get_immutable(self.blob_key(sha256)).await?;
+        let bytes = match self.get_immutable(self.blob_key(owner, sha256)?).await {
+            Err(error) if owner.is_some() && is_not_found(&error) => {
+                self.get_immutable(self.blob_key(None, sha256)?).await?
+            }
+            other => other?,
+        };
         anyhow::ensure!(
             hex::encode(sha2::Sha256::digest(&bytes)) == sha256,
             "blob {sha256} failed SHA-256 verification"
@@ -769,6 +841,36 @@ fn out_last(out: &[Event]) -> i32 {
     out.last().and_then(|e| e.sequence).unwrap_or(i32::MIN)
 }
 
+/// A stored workspace list that is not the one its reference names: no
+/// retry will read another.
+#[derive(Debug)]
+pub struct ListFault(pub String);
+
+impl std::fmt::Display for ListFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ListFault {}
+
+/// The prefix an org's objects live under, `orgs/<org>/`, or nothing for a
+/// session with no tenant (`Store::put_blob`).
+fn org_root(owner: Option<&str>) -> anyhow::Result<String> {
+    let Some(org) = owner else {
+        return Ok(String::new());
+    };
+    anyhow::ensure!(
+        !org.is_empty()
+            && org.len() <= 128
+            && org
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        "not an org id: {org:?}"
+    );
+    Ok(format!("orgs/{org}/"))
+}
+
 pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
     matches!(
         error.downcast_ref::<object_store::Error>(),
@@ -827,7 +929,7 @@ fn cover(mut stored: Vec<SegRef>, chain: &[SegRef], from: i32, to: i32) -> Vec<S
 
 /// What an object write was for, by where it goes: the request counts
 /// `agentd_store_puts_total` reports, for knowing what a run costs.
-pub const PUT_KINDS: [&str; 8] = [
+pub const PUT_KINDS: [&str; 9] = [
     "log",
     "snapshot",
     "segment",
@@ -835,6 +937,7 @@ pub const PUT_KINDS: [&str; 8] = [
     "blob",
     "retired",
     "incarnation",
+    "file_list",
     "other",
 ];
 
@@ -858,10 +961,14 @@ fn put_kind(key: &Path) -> usize {
             "sessions" | "packs" => "segment",
             "feed" => "feed",
             "blobs" => "blob",
+            "fs" => "file_list",
             "retired" => "retired",
             _ => continue,
         };
-        return PUT_KINDS.iter().position(|k| *k == kind).unwrap_or(7);
+        return PUT_KINDS
+            .iter()
+            .position(|k| *k == kind)
+            .unwrap_or(PUT_KINDS.len() - 1);
     }
     PUT_KINDS.len() - 1
 }
@@ -985,20 +1092,102 @@ mod tests {
             cache: None,
         };
         let bytes = b"retry-safe blob";
-        let name = store.put_blob(bytes.to_vec()).await.unwrap();
-        assert_eq!(store.get_blob(&name).await.unwrap().as_ref(), bytes);
+        let name = store.put_blob(None, bytes.to_vec()).await.unwrap();
+        assert_eq!(store.get_blob(None, &name).await.unwrap().as_ref(), bytes);
     }
 
     #[tokio::test]
     async fn a_blob_with_bytes_other_than_its_name_is_rejected() {
         let store = Store::open("memory://").unwrap();
-        let name = store.put_blob(b"original".to_vec()).await.unwrap();
+        let name = store.put_blob(None, b"original".to_vec()).await.unwrap();
         store
             .inner
-            .put(&store.blob_key(&name), PutPayload::from("corrupt"))
+            .put(
+                &store.blob_key(None, &name).unwrap(),
+                PutPayload::from("corrupt"),
+            )
             .await
             .unwrap();
-        assert!(store.get_blob(&name).await.is_err());
+        assert!(store.get_blob(None, &name).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn blobs_are_kept_per_org_and_old_shared_ones_still_read() {
+        let store = Store::open("memory://").unwrap();
+        let name = store
+            .put_blob(Some("org_a"), b"a's notes".to_vec())
+            .await
+            .unwrap();
+        let listed = |prefix: &'static str| {
+            let store = store.clone();
+            async move {
+                use futures::TryStreamExt;
+                let path = Path::from(prefix);
+                store
+                    .inner
+                    .list(Some(&path))
+                    .map_ok(|m| m.location.to_string())
+                    .try_collect::<Vec<_>>()
+                    .await
+                    .unwrap()
+            }
+        };
+        assert_eq!(
+            listed("orgs/org_a/blobs").await,
+            vec![format!("orgs/org_a/blobs/{name}")]
+        );
+        assert!(
+            listed("blobs").await.is_empty(),
+            "nothing lands in the shared prefix"
+        );
+        assert_eq!(
+            store.get_blob(Some("org_a"), &name).await.unwrap().as_ref(),
+            b"a's notes"
+        );
+        assert!(
+            store.get_blob(Some("org_b"), &name).await.is_err(),
+            "another org cannot read it by name"
+        );
+
+        // Written before blobs were kept per org: still readable by its org.
+        let old = store.put_blob(None, b"older".to_vec()).await.unwrap();
+        assert_eq!(
+            store.get_blob(Some("org_a"), &old).await.unwrap().as_ref(),
+            b"older"
+        );
+
+        // A list goes under the org too, and reads back whole.
+        let mut entries = std::collections::BTreeMap::new();
+        entries.insert(
+            "/a.md".to_string(),
+            serde_json::from_value::<crate::files::Entry>(serde_json::json!({
+                "content": {"kind": "inline", "data": "alpha"}, "size": 5
+            }))
+            .unwrap(),
+        );
+        let session = SessionId::new();
+        let list = store
+            .put_file_list(Some("org_a"), session, 7, &entries)
+            .await
+            .unwrap();
+        assert!(
+            list.key
+                .starts_with(&format!("orgs/org_a/fs/lists/{session}/"))
+        );
+        assert_eq!((list.version, list.count), (7, 1));
+        assert_eq!(store.get_file_list(&list).await.unwrap(), entries);
+        let forged = crate::files::ListRef {
+            count: 2,
+            ..list.clone()
+        };
+        assert!(store.get_file_list(&forged).await.is_err());
+
+        for bad in ["", "../x", "a/b", "org a"] {
+            assert!(
+                store.put_blob(Some(bad), b"x".to_vec()).await.is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]
@@ -1032,6 +1221,8 @@ mod tests {
         assert_eq!(kind("shards/3/packrefs/i0-n9-t1-x.json"), "snapshot");
         assert_eq!(kind("feed/0/1/a.json"), "feed");
         assert_eq!(kind("blobs/abc"), "blob");
+        assert_eq!(kind("live/orgs/org_a/blobs/abc"), "blob");
+        assert_eq!(kind("orgs/org_a/fs/lists/s1/1-ab.json"), "file_list");
         assert_eq!(kind("retired/0000000001/s1/1-9.json"), "retired");
         assert_eq!(kind("exports/org.json"), "other");
     }

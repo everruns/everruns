@@ -231,6 +231,11 @@ spec:
           env:
             {{- include "everruns.shardEnv" . | nindent 12 }}
             {{- include "everruns.egressProxyEnv" . | nindent 12 }}
+            {{- with .Values.publicUrl }}
+            {{- /* Sandboxes run at the provider: they reach the file service
+                   the edge serves at the public address (/v1/fsd). */}}
+            - { name: AGENTD_FSD_SANDBOX_URL, value: {{ . | quote }} }
+            {{- end }}
           readinessProbe:
             httpGet: { path: /health, port: http }
             periodSeconds: 5
@@ -273,7 +278,8 @@ spec:
     - { name: http, port: 7100 }
 ---
 # Session calls from the proxy: a v2 organization's go to the shard, every
-# other call on to the server unchanged.
+# other call on to the server unchanged. It also serves the file service
+# sandboxes mount session files from (/v1/fsd), contents in the store.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -320,6 +326,12 @@ spec:
           volumeMounts:
             - { name: topology, mountPath: /etc/agentd, readOnly: true }
             - { name: tmp, mountPath: /tmp }
+            {{- if $sharedStore }}
+            - { name: store, mountPath: /store }
+            {{- end }}
       volumes:
         - { name: topology, configMap: { name: {{ $topology }} } }
         - { name: tmp, emptyDir: {} }
+        {{- if $sharedStore }}
+        - { name: store, persistentVolumeClaim: { claimName: {{ $store }} } }
+        {{- end }}

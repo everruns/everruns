@@ -238,6 +238,10 @@ services:
       UTILITY_LLM_MODEL: ${UTILITY_LLM_MODEL:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Where sandboxes mount session files at /workspace from: Caddy
+      # routes /v1/fsd/* to the edge's file service. Sandboxes run at the
+      # provider, so this must be public; unset, they get one-way pushes.
+      AGENTD_FSD_SANDBOX_URL: ${PUBLIC_APP_URL:-}
     configs:
       - source: agentd_topology
         target: /etc/agentd/topology.json
@@ -269,6 +273,9 @@ services:
     configs:
       - source: agentd_topology
         target: /etc/agentd/topology.json
+    # It also serves the file service (/v1/fsd), contents in the store.
+    volumes:
+      - agentd_store:/store
     depends_on:
       - agentd
     restart: unless-stopped
@@ -395,6 +402,7 @@ configs:
     content: |
       # Reverse proxy routes:
       #   /api/v1/platform/sessions* /api/v1/platform/commands* workspace files -> edge, else API
+      #   /v1/fsd/*  -> edge's file service (sandbox file mounts)
       #   /api/*     -> API
       #   /oauth/*   -> API
       #   /mcp       -> API
@@ -409,6 +417,13 @@ configs:
       # Server handles 5-min connection cycling with disconnecting events;
       # SDK reconnects transparently (no retry budget cost).
       :9300 {
+        # Sandboxes' mounted /workspace folders: the file service (fsd) the edge
+        # serves, the only route a sandbox at the provider uses.
+        handle /v1/fsd/* {
+          reverse_proxy edge:7100 {
+            flush_interval -1
+          }
+        }
         # Session calls go to the data plane's edge router first: it serves a
         # v2 org's sessions from the shard and passes everything else to the
         # API unchanged. While the edge is down they go straight to the API.

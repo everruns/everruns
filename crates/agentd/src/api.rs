@@ -915,6 +915,8 @@ pub struct SessionView {
     /// Tool calls finishing after their turn parked (`detach.rs`).
     #[serde(default)]
     pub detached: usize,
+    #[serde(default, flatten)]
+    pub files: crate::files::FilesView,
 }
 
 impl SessionView {
@@ -929,6 +931,7 @@ impl SessionView {
             placement: s.placement,
             tenant: s.tenant.clone(),
             detached: s.authority.detached.len(),
+            files: crate::files::FilesView::of(&s.files),
         }
     }
 }
