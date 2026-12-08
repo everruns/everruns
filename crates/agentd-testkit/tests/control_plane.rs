@@ -93,15 +93,23 @@ async fn storage_imports_are_batched_retry_safe_and_bound_to_the_target_session(
         assert!(Instant::now() < deadline, "storage did not apply: {listed}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let (_, stored) = cp
-        .call(
-            &fleet.base(),
-            Method::GET,
-            &format!("/dp/v1/orgs/{ORG}/sessions/{child}/secrets"),
-            &json!({}),
-        )
-        .await
-        .unwrap();
+    let stored = loop {
+        let (status, stored) = cp
+            .call(
+                &fleet.base(),
+                Method::GET,
+                &format!("/dp/v1/orgs/{ORG}/sessions/{child}/secrets"),
+                &json!({}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK, "{stored}");
+        if stored["secrets"]["TOKEN"].is_string() {
+            break stored;
+        }
+        assert!(Instant::now() < deadline, "secret replica did not apply");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
     assert_eq!(
         seal::open_session_secret(
             &DATA_KEY,
@@ -133,6 +141,18 @@ async fn storage_imports_are_batched_retry_safe_and_bound_to_the_target_session(
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
+    let (status, _) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &child,
+        "storage-batch",
+        json!({ "operations": vec![
+            json!({ "kind": "set_value", "key": "k", "value": "v".repeat(256 * 1024) }); 4
+        ] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
 /// Revision `revision` of agent `id`: the test host's `worker`.
