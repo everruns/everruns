@@ -5,7 +5,8 @@
 //! Decisions:
 //! - One signing key at a time, generated on first use and stored under the
 //!   server's secrets key. A retired key stays in the JWKS for a day, longer
-//!   than any token it signed lives.
+//!   than any token it signed lives. An emergency-revoked key is omitted
+//!   immediately and is never selected for signing again.
 //! - A token lives ten minutes. A caller (the console, the CLI, an API key
 //!   at the edge) exchanges its own credential for one at
 //!   `POST /v1/platform/auth/token` and refreshes it before it ends, so a revoked
@@ -54,6 +55,7 @@ fn generate(encryption: &EncryptionService) -> anyhow::Result<DpSigningKeyRow> {
         kid,
         private_key_encrypted: encryption.encrypt(pkcs8.as_ref())?,
         retired_at: None,
+        revoked_at: None,
     })
 }
 
@@ -64,7 +66,7 @@ async fn current(cp: &ControlPlane) -> anyhow::Result<DpSigningKeyRow> {
         .dp_signing_keys()
         .await?
         .into_iter()
-        .find(|k| k.retired_at.is_none())
+        .find(|k| k.retired_at.is_none() && k.revoked_at.is_none())
     {
         return Ok(row);
     }
@@ -75,7 +77,7 @@ async fn current(cp: &ControlPlane) -> anyhow::Result<DpSigningKeyRow> {
         .dp_signing_keys()
         .await?
         .into_iter()
-        .find(|k| k.retired_at.is_none())
+        .find(|k| k.retired_at.is_none() && k.revoked_at.is_none())
         .ok_or_else(|| anyhow::anyhow!("no org token signing key"))
 }
 
@@ -92,7 +94,7 @@ pub async fn jwks(cp: &ControlPlane) -> anyhow::Result<Value> {
         .dp_signing_keys()
         .await?
         .into_iter()
-        .filter(|k| k.retired_at.is_none_or(|at| now - at < RETIRED_KEPT))
+        .filter(|k| k.revoked_at.is_none() && k.retired_at.is_none_or(|at| now - at < RETIRED_KEPT))
         .map(|k| k.public_jwk)
         .collect();
     Ok(json!({ "keys": keys }))

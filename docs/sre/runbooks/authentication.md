@@ -9,6 +9,26 @@ sidebar:
 
 This runbook covers configuring and managing authentication for Everruns.
 
+## Emergency revocation of a data-plane org signing key
+
+Use this procedure when a control-plane key that signs data-plane org tokens
+is compromised. Upgrade every control-plane replica, edge, and gateway to
+a version that supports revocation before using the command. Use an operator
+connection to the control plane database.
+
+```bash
+everruns-dataplane revoke-org-signing-key "$COMPROMISED_KID"
+```
+
+Confirm that the key ID disappears from the control plane's
+`/.well-known/jwks.json` and that newly issued tokens work. The next request
+for signing keys or for a new token creates a replacement if necessary.
+New verifications can keep accepting the old key until the gateway's
+five-minute key cache expires. A gateway that cannot refresh then stops
+admitting authenticated requests until its JWKS becomes available. Keep
+intermediary caches disabled on the JWKS path. An already admitted stream
+can continue until it reconnects.
+
 ## Authentication Modes
 
 ### 1. No Authentication (Development)

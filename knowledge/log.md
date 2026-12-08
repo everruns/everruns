@@ -353,6 +353,8 @@
 
 - [Compaction](runtime-resources/compaction.md#active-worker-continuity): rebuild active worker identity from the session task registry during recovery; preserve fixed context and the latest correction at zero ordinary carryover. Scripted recovery evidence does not establish model judgment.
 - [Compaction](runtime-resources/compaction.md): same-model local summaries preserve typed data-handling policy through the configured driver, with offline wire evidence and explicit model/provider isolation.
+- Bound org signing-key cache lifetime and add emergency revocation. See
+  [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md#org-tokens).
 
 ## 2026-12-01
 
