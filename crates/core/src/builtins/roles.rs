@@ -27,6 +27,9 @@ use crate::builtins::tool_approval::{
     ApprovalDecision, ApprovalMode, DEFAULT_APPROVAL_TIMEOUT_SECONDS, approval_deferral,
 };
 use crate::builtins::tool_hooks::{PolicyGate, PreToolUseDecision, PreToolUseHook};
+use crate::builtins::tool_narration::{
+    ToolNarrationContext, ToolNarrationPhase, arg_str, labeled_phrase, truncate,
+};
 use crate::builtins::tool_types::{ToolCall, ToolDefinition};
 use crate::guardrail_checks::wildcard_match;
 use crate::tool_context::ToolContext;
@@ -423,6 +426,50 @@ impl Tool for RolesTool {
             }),
             _ => json!({"type": "object", "properties": {}, "additionalProperties": false}),
         }
+    }
+
+    fn narrate(
+        &self,
+        tool_call: &ToolCall,
+        phase: ToolNarrationPhase,
+        _locale: Option<&str>,
+        _ctx: ToolNarrationContext<'_>,
+    ) -> Option<String> {
+        let detail = || {
+            let role = arg_str(&tool_call.arguments, &["role"]).map(|v| truncate(v, 48));
+            let user = arg_str(&tool_call.arguments, &["user"]).map(|v| truncate(v, 48));
+            match (role, user) {
+                (Some(role), Some(user)) => Some(format!("{role} for {user}")),
+                (role, user) => role.or(user),
+            }
+        };
+        let (doing, done, failed, detail) = match self.name {
+            CURRENT => (
+                "Checking roles",
+                "Checked roles",
+                "Could not check roles",
+                None,
+            ),
+            LIST => (
+                "Listing roles",
+                "Listed roles",
+                "Could not list roles",
+                None,
+            ),
+            ASSIGN => (
+                "Assigning role",
+                "Assigned role",
+                "Could not assign role",
+                detail(),
+            ),
+            _ => (
+                "Removing role",
+                "Removed role",
+                "Could not remove role",
+                detail(),
+            ),
+        };
+        Some(labeled_phrase(doing, done, failed, detail, phase))
     }
 
     fn requires_context(&self) -> bool {

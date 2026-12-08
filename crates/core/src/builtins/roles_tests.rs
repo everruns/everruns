@@ -41,12 +41,26 @@ impl UserConnectionResolver for Plane {
                 can_steer: true,
                 can_assign: Vec::new(),
             }),
+            RolesRequest::Approver { user_id } => RolesResponse::Authority(TurnAuthority {
+                role_set: Some(query.role_set.clone()),
+                actor: Some(user_id.clone()),
+                roles: if user_id == HOLDER {
+                    vec!["Maintainer".to_string()]
+                } else {
+                    Vec::new()
+                },
+                can_steer: true,
+                can_assign: Vec::new(),
+            }),
             _ => RolesResponse::Refused {
                 reason: "no".into(),
             },
         }))
     }
 }
+
+/// The console user who holds Maintainer in every test plane.
+const HOLDER: &str = "00000000-0000-4000-8000-000000000001";
 
 fn plane(roles: Option<Vec<&'static str>>) -> Arc<Plane> {
     Arc::new(Plane {
@@ -122,9 +136,9 @@ async fn a_holder_of_the_role_runs_the_restricted_tool() {
 
 #[tokio::test]
 async fn someone_without_the_role_is_held_for_a_holder() {
-    let plane = plane(Some(vec!["Contributor"]));
+    let asking = plane(Some(vec!["Contributor"]));
     let store = Arc::new(InMemorySessionStorageStore::new());
-    let ctx = context(plane, &store);
+    let ctx = context(asking, &store);
     let request = match gate(config("hold"), "merge_pull_request", &ctx).await {
         PreToolUseDecision::Defer { result, .. } => {
             ToolApprovalRequired::from_tool_result(&result).expect("approval payload")
@@ -137,18 +151,48 @@ async fn someone_without_the_role_is_held_for_a_holder() {
     );
     assert!(request.review_note.unwrap().contains("Ann"));
 
-    // An approval for exactly this call lets it run once.
-    let approval =
-        StoredToolApproval::one_off("merge_pull_request", &request.fingerprint, true, Utc::now());
-    store
-        .set_value(
-            ctx.session_id,
-            &one_off_decision_storage_key(&request.fingerprint),
-            &serde_json::to_string(&approval).unwrap(),
-        )
-        .await
-        .unwrap();
-    let decision = gate(config("hold"), "merge_pull_request", &ctx).await;
+    let approve = |by: Option<&str>| {
+        let mut approval = StoredToolApproval::one_off(
+            "merge_pull_request",
+            &request.fingerprint,
+            true,
+            Utc::now(),
+        );
+        approval.authorizer_user_id = by.map(|id| id.parse().unwrap());
+        serde_json::to_string(&approval).unwrap()
+    };
+    let key = one_off_decision_storage_key(&request.fingerprint);
+    // Each answer goes to a fresh session: a consumed one-off is remembered.
+    let answered = |by: Option<&'static str>| {
+        let approval = approve(by);
+        let key = key.clone();
+        async move {
+            let store = Arc::new(InMemorySessionStorageStore::new());
+            let ctx = context(plane(Some(vec!["Contributor"])), &store);
+            store
+                .set_value(ctx.session_id, &key, &approval)
+                .await
+                .unwrap();
+            gate(config("hold"), "merge_pull_request", &ctx).await
+        }
+    };
+
+    // An approval that does not say who gave it does not count.
+    let decision = answered(None).await;
+    assert!(
+        matches!(decision, PreToolUseDecision::Block { .. }),
+        "{decision:?}"
+    );
+
+    // Nor does one from someone without the role.
+    let decision = answered(Some("00000000-0000-4000-8000-000000000002")).await;
+    assert!(
+        matches!(decision, PreToolUseDecision::Block { .. }),
+        "{decision:?}"
+    );
+
+    // A holder's approval for exactly this call lets it run.
+    let decision = answered(Some(HOLDER)).await;
     assert!(
         matches!(decision, PreToolUseDecision::Continue(_)),
         "{decision:?}"
