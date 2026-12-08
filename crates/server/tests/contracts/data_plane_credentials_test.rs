@@ -438,6 +438,30 @@ async fn a_legacy_link_is_usable_for_one_plane_and_fails_closed_when_ambiguous()
         .dp_upsert_data_plane("other", "http://localhost:2", "http://localhost:2")
         .await
         .unwrap();
+    // A registered plane without organizations leaves the link unambiguous,
+    // and it gets no authority from it.
+    assert!(credentials::link_for(&cp, "legacy").await.is_ok());
+    assert!(credentials::link_for(&cp, "other").await.is_err());
+    assert_eq!(
+        credentials::token_plane(&cp, &token)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("legacy")
+    );
+    // Organizations on two planes make it ambiguous: fail closed.
+    cp.db
+        .dp_insert_org(
+            3,
+            "other",
+            "org-key-3",
+            &cp.encryption()
+                .unwrap()
+                .encrypt(&seal::random_key())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert!(credentials::link_for(&cp, "legacy").await.is_err());
     assert!(
         credentials::token_plane(&cp, &token)
@@ -823,4 +847,92 @@ async fn cached_allowance_ids_cannot_return_another_planes_grant_or_commit_settl
         assert_eq!(status, StatusCode::OK, "{replay}");
         assert_eq!(&replay, original);
     }
+}
+
+/// The hosted plane was renamed (dp-live -> us-east-1) before link
+/// credentials existed; the rename keeps the former row. Upgrading must not
+/// read that row as a second plane: the environment link, session tokens and
+/// the existing feed position all stay with the renamed plane.
+#[tokio::test]
+async fn a_plane_renamed_before_credentials_keeps_the_environment_link() {
+    let db = Arc::new(StorageBackend::test_database());
+    let key = seal::random_key();
+    let token = format!("env-{}", uuid::Uuid::new_v4());
+    let cp = ControlPlane::new(
+        db,
+        Some(Arc::new(
+            EncryptionService::new("kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", &[])
+                .unwrap(),
+        )),
+        Link {
+            dp_key: Some(key),
+            token: Some(token.clone()),
+        },
+    );
+    cp.db
+        .dp_upsert_data_plane("dp-live", "http://localhost:1", "http://localhost:1")
+        .await
+        .unwrap();
+    cp.db
+        .dp_insert_org(
+            2,
+            "dp-live",
+            "org-key",
+            &cp.encryption()
+                .unwrap()
+                .encrypt(&seal::random_key())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    cp.db
+        .dp_set_feed_position("shard-0", 1, (41, 0))
+        .await
+        .unwrap();
+    // The rename as it ran before this release: no credentials to carry.
+    cp.db
+        .dp_rename_data_plane("dp-live", "us-east-1")
+        .await
+        .unwrap();
+    assert!(
+        cp.db.dp_data_plane("dp-live").await.unwrap().is_some(),
+        "the former row is kept"
+    );
+
+    assert_eq!(
+        credentials::token_plane(&cp, &token)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("us-east-1")
+    );
+    assert_eq!(
+        credentials::link_for(&cp, "us-east-1")
+            .await
+            .unwrap()
+            .dp_key,
+        Some(key)
+    );
+    assert!(credentials::link_for(&cp, "dp-live").await.is_err());
+    let signed = signer(&key)
+        .sign(
+            &SessionTokenRequest {
+                session_id: uuid::Uuid::new_v4(),
+                capability_id: "injected:probe".into(),
+                audience: SESSION_TOKEN_AUDIENCE.into(),
+            },
+            Some(org_public(2)),
+        )
+        .unwrap();
+    assert!(
+        credentials::verify_session(&cp, &signed, SESSION_TOKEN_AUDIENCE, "injected:probe")
+            .await
+            .is_ok()
+    );
+    let cursor = cp.db.dp_feed_cursor("shard-0", "us-east-1").await.unwrap();
+    assert_eq!(cursor, "shard-0", "keep the stored feed position");
+    assert_eq!(
+        cp.db.dp_feed_position(&cursor, 1).await.unwrap(),
+        Some((41, 0))
+    );
 }
