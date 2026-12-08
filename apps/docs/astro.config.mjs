@@ -693,6 +693,7 @@ export default defineConfig({
                       collapsed: true,
                       items: [
                         { label: "Guardrails", slug: "capabilities/guardrails" },
+                        { label: "Roles", slug: "capabilities/roles" },
                         { label: "Tool Approval", slug: "capabilities/tool-approval" },
                         { label: "Dry Run", slug: "capabilities/dry-run" },
                         { label: "Prompt Canary Guardrail", slug: "capabilities/prompt-canary-guardrail" },

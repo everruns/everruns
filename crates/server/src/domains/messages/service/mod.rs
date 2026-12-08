@@ -282,6 +282,18 @@ impl MessageService {
             "Creating user message"
         );
 
+        // Roles: a person may give an agent work only when a role lets them
+        // (`roles::steer`). Checked before either plane takes the message.
+        // Channel speakers are checked by the channel host, which knows them.
+        if let (Some(user), Some(agent)) = (ctx.user_id, ctx.agent_id)
+            && ctx.event_metadata.is_none()
+            && ctx.runtime_subject_principal_id.is_none()
+            && crate::domains::roles::steer::uses_roles(&self.db, agent).await?
+        {
+            let speaker = self.db.default_virtual_user(ctx.org_id, user).await?.id;
+            crate::domains::roles::steer::check(&self.db, ctx.org_id, agent, Some(speaker)).await?;
+        }
+
         // Data plane v2: a session the org's data plane runs takes its
         // messages there; the platform's workers must never start a second
         // copy of it (`on_data_plane`).

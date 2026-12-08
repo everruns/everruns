@@ -128,6 +128,10 @@ async fn open_turn(node: &Node, id: SessionId) -> Result<TurnId, ShardReply> {
 struct Approvals {
     command: uuid::Uuid,
     decisions: Vec<ToolApprovalAnswer>,
+    /// The answering person from the caller's verified org token, set by the
+    /// gateway (never by the public body).
+    #[serde(default)]
+    authorizer: Option<uuid::Uuid>,
 }
 
 /// Answer the approvals the session's turn is parked on, atomically.
@@ -141,7 +145,7 @@ async fn approvals(
         let handle = resume(&node, id).await?;
         let turn = open_turn(&node, id).await?;
         let response = handle
-            .submit_approvals(body.command, turn, body.decisions)
+            .submit_approvals_as(body.command, turn, body.decisions, body.authorizer)
             .await
             .map_err(reply_of)?;
         Ok::<_, ShardReply>(ShardReply::Ok {

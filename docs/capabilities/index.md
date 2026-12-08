@@ -204,6 +204,7 @@ Streaming-output guardrails and runtime safety nets.
 | [Tool Call Repair](/capabilities/tool-call-repair/) | `tool_call_repair` | 0 |
 | [Output Truncation](/capabilities/output-truncation/) | `output_truncation` | 0 |
 | [Guardrails](/capabilities/guardrails/) | `guardrails` | 0 |
+| [Roles](/capabilities/roles/) | `roles` | 4 |
 | [Tool Approval](/capabilities/tool-approval/) | `tool_approval` | 0 |
 | [Dry Run](/capabilities/dry-run/) | `dry_run` | 0 |
 | Progress Guard | `progress_guard` | 0 |

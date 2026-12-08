@@ -93,6 +93,7 @@ fn omitted_approval_has_no_persisted_permission_and_speaks_the_shared_outcome() 
                 tool_call_id: view.pending[0].id.clone(),
                 decision: ToolApprovalDecision::Allow,
             }],
+            authorizer: None,
         },
         view,
     )

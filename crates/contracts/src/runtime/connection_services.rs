@@ -402,6 +402,20 @@ pub trait UserConnectionResolver: Send + Sync {
         Ok(None)
     }
 
+    /// Ask the control plane about roles, as the person the bound input
+    /// acts for (`knowledge/runtime-resources/roles.md`).
+    ///
+    /// THREAT[TM-AUTHZ]: fail-closed by default. `Ok(None)` means roles
+    /// cannot be known here, and the `roles` gate then treats the turn as
+    /// holding no role, so a restricted call is held, never run.
+    async fn roles(
+        &self,
+        _session_id: SessionId,
+        _request: crate::roles::RolesQuery,
+    ) -> Result<Option<crate::roles::RolesResponse>> {
+        Ok(None)
+    }
+
     /// Decrypt one organization search account's key for this session.
     ///
     /// THREAT[TM-TOOL-041]: fail-closed by default. An implementation answers

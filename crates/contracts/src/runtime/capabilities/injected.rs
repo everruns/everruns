@@ -82,14 +82,19 @@ pub const CREDENTIAL_SERVICE: &str = "credential_service";
 /// `decision_model` or `system_decision_model`. What a v1 worker's provider
 /// credential store asks over its link.
 pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
+/// A roles question or change as the turn's person
+/// (`everruns_contracts::roles::RolesRequest`): the turn's authority, the
+/// agent's role set, an assign or a remove.
+pub const ROLES: &str = "roles";
 /// The credential lookups [`CREDENTIALS`] serves.
-pub const CREDENTIAL_CALLS: [&str; 6] = [
+pub const CREDENTIAL_CALLS: [&str; 7] = [
     CONNECTION_TOKEN,
     MCP_CONNECTION_TOKEN,
     GITHUB_TOKEN,
     SERVICE_API_KEY,
     CREDENTIAL_SERVICE,
     PROVIDER_CREDENTIALS,
+    ROLES,
 ];
 pub const CONTROLLER_SERVERS: [&str; 4] =
     [MEMORY_FILES, PLATFORM_COMMANDS, PERSON_MCP, CREDENTIALS];

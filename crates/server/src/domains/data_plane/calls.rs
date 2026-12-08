@@ -65,6 +65,7 @@ pub const PLUGINS_CALL: &str = "plugins_call";
 pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
 pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
 pub const SESSION_CREATION: &str = "session_creation";
+pub const ROLES: &str = everruns_contracts::runtime::capabilities::injected::ROLES;
 
 const fn call(name: &'static str, command: &'static str, person: bool) -> Call {
     Call {
@@ -109,6 +110,9 @@ pub const CALLS: &[Call] = &[
     // Acts as the turn's person: their invocation is the one the check
     // reads, as a v1 worker's `AuthorizeSessionCreation` rpc reads it.
     call(SESSION_CREATION, "authorize_session_creation", true),
+    // Acts as the turn's person: their recorded invocation is whose roles
+    // count (`roles::worker`).
+    call(ROLES, "worker_roles", true),
 ];
 
 /// The call named `name`.

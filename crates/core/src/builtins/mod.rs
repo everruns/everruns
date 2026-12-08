@@ -68,6 +68,7 @@ pub mod progress_guard;
 pub mod prompt_caching;
 pub mod prompt_canary_guardrail;
 pub mod report_done;
+pub mod roles;
 pub mod self_budget;
 pub mod skills;
 pub mod skills_scoped;
@@ -198,6 +199,7 @@ pub use prompt_canary_guardrail::{
     REASON_CODE_SYSTEM_PROMPT_LEAK,
 };
 pub use report_done::ReportDoneTool;
+pub use roles::RolesCapability;
 pub use self_budget::{SELF_BUDGET_CAPABILITY_ID, SelfBudgetCapability};
 pub use skills::{SKILLS_CAPABILITY_ID, Skills, SkillsCapability};
 pub use skills_scoped::{
@@ -364,6 +366,7 @@ fn capabilities_with_ask_user(ask_user: AskUserCapability) -> Vec<Arc<dyn Capabi
         Arc::new(ToolCallRepairCapability),
         Arc::new(PromptCanaryGuardrailCapability),
         Arc::new(GuardrailsCapability),
+        Arc::new(RolesCapability),
         Arc::new(SoftApprovalCapability::new()),
         Arc::new(DryRunCapability),
     ]
@@ -373,7 +376,7 @@ fn capabilities_with_ask_user(ask_user: AskUserCapability) -> Vec<Arc<dyn Capabi
 mod bundle_tests {
     use super::*;
 
-    const RUNTIME_IDS: [&str; 37] = [
+    const RUNTIME_IDS: [&str; 38] = [
         "human_intent",
         "ask_user",
         "infinity_context",
@@ -409,6 +412,7 @@ mod bundle_tests {
         "tool_call_repair",
         "prompt_canary_guardrail",
         "guardrails",
+        "roles",
         "soft_approval",
         "dry_run",
     ];

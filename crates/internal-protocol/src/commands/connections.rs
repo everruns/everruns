@@ -254,6 +254,25 @@ impl<T: InternalCommandTransport + 'static> UserConnectionResolver
         .map(Some)
     }
 
+    async fn roles(
+        &self,
+        session_id: SessionId,
+        request: everruns_contracts::roles::RolesQuery,
+    ) -> Result<Option<everruns_contracts::roles::RolesResponse>> {
+        call(
+            &*self.transport,
+            "Roles",
+            "worker_roles",
+            json!({
+                "session_id": session_id.to_string(),
+                "input_message_id": self.input_message_id,
+                "request": request,
+            }),
+        )
+        .await
+        .map(Some)
+    }
+
     async fn get_web_search_account_key(
         &self,
         session_id: SessionId,

@@ -2,6 +2,10 @@
 
 ## 2026-12-08
 
+- [Roles](runtime-resources/roles.md) adds org role sets on actors and agents:
+  steer gate, per-agent restricted tools held for role holders, role-checked
+  one-off approvals and recursive assignment.
+
 - [Applications](integrations/applications.md) defines per-host PWA installation,
   capability-detected native prompts, bounded offline chat text and durable drafts,
   explicit online sends, login-scoped clearing and mobile qualification across themes,
