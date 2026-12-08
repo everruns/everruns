@@ -113,3 +113,14 @@ path = "src/main.rs"
 [dev-dependencies]
 everruns = { workspace = true, features = ["hosting-conformance"] }
 tokio = { workspace = true, features = ["test-util"] }
+# Exhaustive model checking of the shard protocols on the real state machine
+# (tests/protocol_model.rs). Test-only.
+stateright = { version = "0.31", default-features = false }
+
+# Decision: the exhaustive model check needs an optimized build (a debug walk
+# is about eight times slower), so `cargo test` leaves it out and it runs in
+# its own workflow through scripts/agentd/check-protocol-model.sh.
+[[test]]
+name = "protocol_model"
+path = "tests/protocol_model.rs"
+test = false

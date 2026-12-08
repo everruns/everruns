@@ -67,6 +67,7 @@ page is the state of it.
 | Snapshot memory | `crates/agentd/tests/snapshot_memory.rs` | Every PR | A snapshot build that holds more than about one copy of the unstored events on top of the live state, the shape that ran every replica of a shard out of memory at once on the 75k run (2026-11-22) | Memory of the rest of the node; the 75k run before a release covers that |
 | Memory and writes per session | `scripts/agentd/memory_bench.py` against `scripts/agentd/memory_bench_baseline.json` | Every change to storage, snapshots or what a session holds, on the author's machine | A shard node holding more per session, a snapshot build adding more over the node, or more object store writes per turn, by over 10% on a 2 000-session feature mix | Many shards, real network and disks: the 75k run before a release |
 | Protocol models | `tests/models/data-plane-v2/` (TLA+, TLC) | Every change to a model | Interleavings of moves, epochs, grants, the feed, durability that no run is likely to hit | Drift between the model and the code |
+| State machine model check | `crates/agentd/tests/protocol_model.rs` (Stateright), `scripts/agentd/check-protocol-model.sh` | Changes to the state machine, its move rules or the check (`Protocol models` workflow, optimized build); weekly | Every interleaving within small bounds of moves, epochs and spend on the real `ShardState`, with three bug patches that must keep failing ([models.md](models.md)) | Raft, scheduling, disks and the store; anything beyond the bounds |
 | Fleet tests | `crates/agentd-testkit/tests/` | Every PR touching `crates/agentd*` (`ci.yml`) | Real shards, executors and edge in one process, each node in its own runtime so it can be killed; fake control plane; simulated model | Network partitions, slow or failing disks, process-level crashes with unsynced pages |
 
 | Published install smoke | `scripts/lib/smoke-turn.sh`, `scripts/smoke-agentd-standalone.sh` | Compose, Helm, and release smoke workflows | A completed turn on published images with an org placed on v2; zero control-plane execution events or actor leases. The control plane's `sessions` table retains v2 session records and is not a v1 execution signal. Standalone uses the local LlmSim driver, avoiding private-network model URLs blocked by the provider SSRF guard. | PR-built binaries; production model and network behavior |
@@ -113,12 +114,12 @@ Record the decision and its reason in the PR.
 | A committed write survives a crash | `wal_tests.rs` (seeded crash points); `executors.rs` `a_turn_survives_its_shards_leader_dying` |
 | Ship-first writes survive two lost zones | `Durability` model; `durability.rs` (store provably behind); `recovery.rs` two-zone tests, including a survivor that lagged |
 | Losses without any disk stay inside the window | Recovery drill (resends what the rebuild lost, counts it); `ship.rs` tests; ship-lag gauge in load runs |
-| One writer per session | `Epochs` and `Moves` models; `qualification.rs` `a_stale_executor_is_fenced_out`, `old_messages_of_earlier_moves_change_nothing` |
+| One writer per session | `Epochs` and `Moves` models; `protocol_model.rs`; `qualification.rs` `a_stale_executor_is_fenced_out`, `old_messages_of_earlier_moves_change_nothing` |
 | A started call never runs twice | `qualification.rs` `a_shard_restart_after_an_external_effect_runs_it_once`; `recovery.rs`; drill (ledger count) |
 | Turns outlive executors and leaders | `executors.rs` (killed executor, leader death, Raft on its own threads) |
 | No uncommitted event seen; streams have no gap | `stream.rs` (stale publisher, restarted stream node, move between replay and live) |
 | Feed exactly once | `Feed` model; `control_plane.rs` `a_delayed_feed_arrives_once_across_a_leader_change` |
-| Spend within balance | `Grants` model; `control_plane.rs` (lost acknowledgements, control plane down, expired grants); `allowance.rs` |
+| Spend within balance | `Grants` model; `protocol_model.rs`; `control_plane.rs` (lost acknowledgements, control plane down, expired grants); `allowance.rs` |
 | Config order and revisions | `control_plane.rs` (rollback, mid-turn change) |
 | Overload sheds instead of failing | `executors.rs` memory and stopped-commit tests; load runs (0 OOM kills gate) |
 | A node reads what an earlier release wrote | `state_format_tests.rs` (exact JSON of every shard command and the registry part of a snapshot) |
@@ -144,8 +145,10 @@ Known, in the order we would close them:
    lost reply; the in-process durability fleet injects all three into shard
    log shipping before a rebuild. Packing, snapshot archiving, and restore
    still need fine-grained fault drills against an S3-compatible store.
-5. **Model to code.** Nothing checks that the code's transitions are the
-   models' transitions (trace checking).
+5. **Model to code.** `protocol_model.rs` checks the `Moves`, `Epochs`
+   and `Grants` invariants on the real state machine, but nothing checks
+   that the code's transitions are the models' transitions (trace
+   checking), and `Feed` and `Durability` have no code counterpart.
 6. **The survivor path at scale.** `restore --survivor` is covered by fleet
    tests and the weekly 200-session SeaweedFS drill; a full-size survivor
    recovery run remains to be qualified.

@@ -14,8 +14,8 @@ tags:
 Part of [design.md](design.md), plan step 0. The models live in
 [`tests/models/data-plane-v2/`](../../../tests/models/data-plane-v2/) and
 [`scripts/check-tla-models.sh`](../../../scripts/check-tla-models.sh) runs
-them with TLC (pinned release, checksum verified); the `Protocol models
-(TLA+)` workflow runs it on every change to them.
+them with TLC (pinned release, checksum verified); the `Protocol models`
+workflow runs it on every change to them.
 
 Each model is small on purpose: three shards, a handful of generations,
 grants or entries. Messages are never removed from the network set, so every
@@ -53,6 +53,50 @@ expired to the driver landing after the copy. The model starts a move at
 "leaving"; the code has to get there safely, which is now the simulation's
 job. A model change worth making when `Moves` is next touched: freeze and
 thaw as separate, delayable messages, and an epoch that the move revokes.
+
+## The same invariants on the code
+
+The models check the design; nothing tied them to the code until
+[`crates/agentd/tests/protocol_model.rs`](../../../crates/agentd/tests/protocol_model.rs)
+(2026-12-08). It runs the real `ShardState::apply` under
+[Stateright](https://docs.rs/stateright), a model checker in Rust, and walks
+every interleaving within small bounds: two shards and a directory, one
+session, one or two executors, and a budget per fault (duplicated and late
+messages, lost replies, executor and driver deaths, a proposer clock half a
+lease behind). The move drivers run the node's own rules
+(`everruns_agentd::moves`). In every state it checks the `Moves`, `Epochs`
+and `Grants` invariants plus one the models leave to the code: every write
+an executor saw acknowledged is still held by some copy of the session or a
+copy in flight.
+
+It is the exhaustive counterpart of the protocol simulation, which samples
+one random interleaving per seed. Four focused checks (moves alone, a move
+under a writer, epochs and grants in one shard, a move holding spend) walk
+about 600,000 distinct states in about 30 seconds on four cores in an
+optimized build. A debug build is about eight times slower, so the target is
+left out of `cargo test`;
+[`scripts/agentd/check-protocol-model.sh`](../../../scripts/agentd/check-protocol-model.sh)
+runs it in the `Protocol models` workflow on changes to the state machine
+and weekly.
+
+Like a model's bug configuration, each patch in
+[`protocol_model_bugs/`](../../../crates/agentd/tests/protocol_model_bugs/)
+undoes one rule and must keep failing. They are the three move bugs the
+simulation found; the checks find each again within seconds, with a path of
+14 to 18 steps:
+
+| Patch | Rule it undoes | Reported |
+| --- | --- | --- |
+| `late-freeze-retargets` | A running move is never retargeted (`Freeze`) | one owner: live in both shards |
+| `late-thaw` | A thaw without a generation must name the freeze's target (`Thaw`) | one owner: live in both shards |
+| `revoke-on-driver-clock` | The move ends the epoch through the log before copying (`Revoke`) | lost acknowledged write |
+
+What it does not cover: Raft below the state machine (`raft_simulation.rs`),
+task scheduling, disks and the object store (`Durability` stays TLA+ only),
+the feed to the control plane (`Feed`), and anything beyond its bounds. As
+with TLC, a pass means no counterexample within the bounds, not a proof for
+every size. States are compared by their canonical JSON, so the check is
+only as fine as what `ShardState` serializes.
 
 ## Next models
 

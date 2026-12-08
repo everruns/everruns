@@ -1,0 +1,19 @@
+diff --git a/crates/agentd/src/state.rs b/crates/agentd/src/state.rs
+index 3a6a89c..d86017c 100644
+--- a/crates/agentd/src/state.rs
++++ b/crates/agentd/src/state.rs
+@@ -1214,12 +1214,8 @@ impl ShardState {
+                 // target runs the session (two owners; found by the
+                 // protocol simulation). It finishes, or is abandoned
+                 // through the directory.
+-                if state.placement == Placement::Frozen {
+-                    return if state.moving_to == to {
+-                        Response::Duplicate
+-                    } else {
+-                        Response::Frozen
+-                    };
++                if state.placement == Placement::Frozen && state.moving_to == to {
++                    return Response::Duplicate;
+                 }
+                 state.placement = Placement::Frozen;
+                 state.moving_to = to;
