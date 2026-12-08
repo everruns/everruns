@@ -34,6 +34,7 @@ stateless `gateway` / `edge`, `push`, `run`, `chat`, `inspect`, `restore`, and
 | Configure auth, TLS, groups, spend limits, scoped secrets, S3, and 3-node HA on Kubernetes | [Production & HA](/agentd/production/) |
 | Look up every standalone HTTP endpoint, query parameter, and response shape | [HTTP API](/agentd/api/) |
 | Understand durability guarantees, failure costs, Prometheus alerts, and point-in-time restore | [Guarantees & Operations](/agentd/operations/) |
+| Walk through working Python and Rust examples (controller, client-side tools, custom binary) | [Examples](/agentd/examples/) |
 
 ## How agentd fits in Everruns
 
@@ -70,14 +71,12 @@ executors for more concurrent turns.
 
 ## Runnable examples
 
-Three working examples in the repository use `agentd` directly with no control
-plane. Each runs nightly against a real model
-([check script](https://github.com/everruns/everruns/blob/main/scripts/check-agentd-examples.sh)):
+Three working examples use `agentd` directly with no control plane (see [Examples](/agentd/examples/)):
 
 | Example | What it shows |
 | --- | --- |
-| [agentd-standalone](https://github.com/everruns/everruns/tree/main/examples/agentd-standalone) | A controller app in stdlib Python: model keys, agents from files, customers as groups with spend limits, labels, and the stream for each customer's cost. |
-| [agentd-client-tools](https://github.com/everruns/everruns/tree/main/examples/agentd-client-tools) | Tools your app runs: the agent calls `client_side` tools, the turn waits, and the app answers through `POST /v1/sessions/{session}/tool-results`. |
-| [agentd-assistant](https://github.com/everruns/everruns/tree/main/examples/agentd-assistant) | `agentd` embedded in your own Rust binary via `StandardHost`, with a model provider and a tool that live inside your binary. |
+| [Multi-tenant controller](/agentd/examples/controller/) | A controller app in stdlib Python: model keys, agents from files, customers as groups with spend limits, labels, and the stream for each customer's cost. |
+| [Client-side tools](/agentd/examples/client-tools/) | Tools your app runs: the agent calls `client_side` tools, the turn waits, and the app answers through `POST /v1/sessions/{session}/tool-results`. |
+| [Custom Rust binary](/agentd/examples/custom-binary/) | `agentd` embedded in your own Rust binary via `StandardHost`, with a model provider and a tool that live inside your binary. |
 
 Next: [Quickstart](/agentd/quickstart/).

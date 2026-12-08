@@ -450,6 +450,15 @@ export default defineConfig({
                     { label: "Guarantees & Operations", slug: "agentd/operations" },
                   ],
                 },
+                {
+                  label: "Examples",
+                  items: [
+                    { label: "Overview", slug: "agentd/examples" },
+                    { label: "Multi-tenant Controller", slug: "agentd/examples/controller" },
+                    { label: "Client-side Tools", slug: "agentd/examples/client-tools" },
+                    { label: "Custom Rust Binary", slug: "agentd/examples/custom-binary" },
+                  ],
+                },
               ],
             },
             {

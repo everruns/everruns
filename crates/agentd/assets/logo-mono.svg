@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1024"
+     height="1024"
+     viewBox="0 0 512 512"
+     fill="none"
+     role="img"
+     aria-labelledby="agentd-mono-title agentd-mono-desc">
+  <!--
+    agentd monochrome dark mark (#0A0A0A) for single-color light surfaces,
+    matching the repository root logo-mono.svg convention.
+  -->
+  <title id="agentd-mono-title">agentd</title>
+  <desc id="agentd-mono-desc">Monochrome outline of the agentd shard mark in black.</desc>
+  <rect x="28" y="28" width="456" height="456" rx="100" stroke="#0A0A0A" stroke-width="28"/>
+  <rect x="108" y="124" width="296" height="56" rx="16" fill="#0A0A0A"/>
+  <rect x="108" y="228" width="204" height="56" rx="16" fill="#0A0A0A"/>
+  <rect x="336" y="228" width="68" height="56" rx="16" fill="#0A0A0A"/>
+  <rect x="108" y="332" width="296" height="56" rx="16" fill="#0A0A0A"/>
+</svg>

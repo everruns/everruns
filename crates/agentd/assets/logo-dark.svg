@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1024"
+     height="1024"
+     viewBox="0 0 512 512"
+     fill="none"
+     role="img"
+     aria-labelledby="agentd-dark-title agentd-dark-desc">
+  <!--
+    agentd dark-surface mark: identical shard geometry with a subtle slate
+    keyline so the navy tile stays distinct on dark backgrounds.
+  -->
+  <title id="agentd-dark-title">agentd</title>
+  <desc id="agentd-dark-desc">A dark-mode rounded navy tile with a slate border and three stacked horizontal shard bars.</desc>
+  <defs>
+    <linearGradient id="agentd-dark-gold" x1="108" y1="124" x2="404" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E5BC5A"/>
+      <stop offset="1" stop-color="#D4A43A"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="106" fill="#0A1636" stroke="#2D3E68" stroke-width="16"/>
+  <rect x="108" y="124" width="296" height="56" rx="16" fill="url(#agentd-dark-gold)"/>
+  <rect x="108" y="228" width="204" height="56" rx="16" fill="#FFFFFF"/>
+  <rect x="336" y="228" width="68" height="56" rx="16" fill="#D4A43A"/>
+  <rect x="108" y="332" width="296" height="56" rx="16" fill="#8D9AB5"/>
+</svg>

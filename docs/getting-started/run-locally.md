@@ -94,8 +94,8 @@ restart. Moving away from `none` revokes the tokens made without sign-in, and
 Agents run on data plane v2. Data plane v1 (the workers) is deprecated and
 `up` no longer offers it; an instance an older CLI set to v1 starts the shard
 on its next `up`, and its organizations that already have sessions keep
-running on the workers until you
-[move them](/agentd/operations/#move-organizations-from-v1).
+running on the workers until you move them with `dataplane move-orgs` from the
+[admin container](/sre/admin-container/).
 
 ## What it keeps
 

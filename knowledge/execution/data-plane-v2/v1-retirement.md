@@ -29,7 +29,7 @@ All of these hold before the date is set:
   moved every organization with sessions, archived ones included, and the moves table shows none
   frozen or failed.
 - **Self-hosted installs had a release to move.** At least one release ships `dataplane move-orgs`
-  and its upgrade notes ([Data plane (agentd)](../../../docs/agentd/operations.md#move-organizations-from-v1))
+  ([admin container](../../../docs/sre/admin-container.md))
   before the release that removes v1, and the changelog for that earlier release says v1 is going.
 - **Recovery is proven on v2.** The disaster-recovery drill (shard rebuild and restore point
   restore) passes on the release that removes v1 ([operations.md](operations.md)).

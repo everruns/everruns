@@ -150,7 +150,8 @@ no longer offers it: `dataPlane.version` and `dataPlane.keepRunning` are gone,
 and a release whose values still say `dataPlane.version=v1` is refused until
 you remove it (`everruns k8s up` does that for you). Upgrading such an install
 starts the shard; organizations that already have sessions on the workers keep
-running there until you [move them](/agentd/operations/#move-organizations-from-v1).
+running there until you move them with `dataplane move-orgs` from the
+[admin container](/sre/admin-container/).
 What the data plane promises per failure, and how to restore it:
 [Data plane (agentd)](/agentd/operations/).
 
