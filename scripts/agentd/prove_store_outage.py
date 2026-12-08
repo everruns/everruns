@@ -36,6 +36,7 @@ DRIVE = os.environ.get("AGENTD_DRIVE_BIN", os.path.join(
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("--sessions", type=int, default=1000)
+p.add_argument("--protocol-version", type=int, help="proof protocol (default: common supported maximum); 1 is the legacy control")
 p.add_argument("--outage", type=int, default=600, help="seconds the store is gone (goal: 10 minutes)")
 p.add_argument("--max-catch-up-s", type=float, default=120.0)
 p.add_argument("--max-rebuild-s", type=float, default=600.0)
@@ -109,6 +110,7 @@ os.environ.update({"AGENTD_LEDGER": ledger, "AGENTD_WORK_MS": "50"})
 os.environ.setdefault("AGENTD_MEMORY_BUDGET_MB", "512")
 fleet.up(1, 3, 7100, 2)
 fleet.wait_ready()
+protocol = fleet.finalize_protocol(a.protocol_version)
 seeded = fleet.seed(a.seed_per_shard)
 t0 = time.time()
 gws = [f"http://{fleet.addr(0, n)}" for n in (1, 2, 3)]
@@ -235,6 +237,9 @@ chk = subprocess.run([DRIVE, "check", "--gateways", ",".join(gws), "--sessions-f
 after = json.loads(chk.stdout) if chk.stdout.strip() else {"ok": False, "err": chk.stderr[-2000:]}
 
 res = {
+    "protocol_version": protocol["protocol_version"],
+    "protocol_before_load": protocol["replicas"],
+    "protocol_after_restore": fleet.protocol_reports(protocol["protocol_version"]),
     "store_scheme": store_scheme,
     "sessions_per_shard": seeded,
     "sessions": len(ids), "outage_s": a.outage,

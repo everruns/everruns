@@ -49,6 +49,9 @@ use crate::install_auth::Auth;
 use crate::node::{ExecutorMode, NodeConfig};
 use crate::node_control::{ControlPlane, DpKey};
 
+#[path = "serve_runtime.rs"]
+mod lifetime;
+
 pub struct ServeConfig {
     pub data: PathBuf,
     pub listen: SocketAddr,
@@ -83,6 +86,7 @@ pub struct Served {
     pub install: Arc<Install>,
     executor: Arc<crate::executor::Executor>,
     tasks: Vec<tokio::task::JoinHandle<anyhow::Result<()>>>,
+    runtime: Option<lifetime::Owner>,
 }
 
 impl Served {
@@ -104,10 +108,19 @@ impl Served {
         for task in &mut self.tasks {
             let _ = task.await;
         }
+        // Retain ownership across this await: cancellation still runs Drop,
+        // which joins the same closer before the data directory can reopen.
+        if let Some(runtime) = &self.runtime {
+            runtime.shutdown().await;
+        }
+        self.runtime.take();
     }
 
     pub fn stop(&self) {
         self.executor.drain();
+        if let Some(runtime) = &self.runtime {
+            runtime.stop();
+        }
         for task in &self.tasks {
             task.abort();
         }
@@ -203,6 +216,13 @@ async fn public_metrics(
 
 /// Start an install; it runs until [`Served`] is dropped or stopped.
 pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Served> {
+    let (runtime, handle) = lifetime::Owner::start(&cfg.data).await?;
+    let mut served = handle.spawn(start_on_runtime(cfg, host)).await??;
+    served.runtime = Some(runtime);
+    Ok(served)
+}
+
+async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Served> {
     if cfg.dev {
         anyhow::ensure!(
             cfg.listen.ip().is_loopback(),
@@ -375,6 +395,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         install,
         executor,
         tasks,
+        runtime: None,
     })
 }
 

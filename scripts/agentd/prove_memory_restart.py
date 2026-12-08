@@ -41,6 +41,7 @@ NODES = (1, 2, 3)
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("--sessions", type=int, default=1000)
+p.add_argument("--protocol-version", type=int, help="proof protocol (default: common supported maximum); 1 is the legacy control")
 p.add_argument("--turns", type=int, default=6)
 p.add_argument("--think", type=float, default=5.0)
 p.add_argument("--limit-mb", type=int, default=4096, help="each node's memory limit")
@@ -189,6 +190,7 @@ def run():
     try:
         fleet.up(1, len(NODES), a.base_port, 2)
         fleet.wait_ready()
+        protocol = fleet.finalize_protocol(a.protocol_version)
         seeded = fleet.seed(a.seed_per_shard)
         gws = [f"http://{fleet.addr(0, n)}" for n in NODES]
         sf = os.path.join(fleet.STATE, "sessions.txt")
@@ -329,6 +331,9 @@ def run():
         handed_over = bool(handed) and any(
             row["leader"] not in (None, handed[0]["node"]) for row in timeline if row["t"] >= handed[0]["t"])
         res = {
+            "protocol_version": protocol["protocol_version"],
+            "protocol_before_load": protocol["replicas"],
+            "protocol_after_restarts": fleet.protocol_reports(protocol["protocol_version"]),
             "sessions_per_shard": seeded,
             "sessions": a.sessions, "limit_mb": a.limit_mb,
             "first_leader": first_leader, "last_leader": last_leader, "driven": driven,

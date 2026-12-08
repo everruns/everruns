@@ -1464,3 +1464,6 @@ mod transport_recovery;
 
 #[path = "install/capabilities.rs"]
 mod capabilities;
+
+#[path = "install/lifecycle.rs"]
+mod lifecycle;

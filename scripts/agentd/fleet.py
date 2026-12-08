@@ -228,6 +228,81 @@ def wait_ready(timeout=30):
             time.sleep(0.2)
 
 
+
+def protocol_reports(expected=None, timeout=45, shard=None):
+    """Observe every owned replica, optionally waiting for its durable floor."""
+    replicas = [(int(c), int(n)) for c in shards() if shard is None or int(c) == shard
+                for n in nodes_of(c)]
+    if not replicas:
+        raise RuntimeError("protocol proof has no owned replicas")
+    deadline, last = time.monotonic() + timeout, None
+    while time.monotonic() < deadline:
+        try:
+            reports = []
+            for c, n in replicas:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("protocol observation deadline expired")
+                with urllib.request.urlopen(f"http://{addr(c, n)}/shard/inspect", timeout=min(3, left)) as response:
+                    view = json.load(response)
+                if (view["shard"], view["node"]) != (c, n):
+                    raise RuntimeError("protocol response identifies a different replica")
+                low, high, active = (view[key] for key in ("min_protocol_version",
+                    "max_protocol_version", "active_protocol_version"))
+                if any(type(value) is not int for value in (low, high, active)) or not 1 <= low <= active <= high:
+                    raise RuntimeError(f"replica {c}/{n} advertised an invalid protocol range: {view}")
+                reports.append({key: view[key] for key in ("shard", "node", "min_protocol_version",
+                    "max_protocol_version", "active_protocol_version")})
+            if expected is None or all(view["active_protocol_version"] == expected for view in reports):
+                return reports
+            last = reports
+        except (OSError, ValueError, KeyError) as error:
+            last = error
+        time.sleep(0.1)
+    raise RuntimeError(f"owned replicas did not attest protocol {expected}: {last}")
+
+
+def finalize_protocol(version=None, timeout=45):
+    """Ratchet an owned proof fleet before load; never silently prove legacy1."""
+    deadline = time.monotonic() + timeout
+    reports = protocol_reports(timeout=timeout)
+    target = min(view["max_protocol_version"] for view in reports) if version is None else version
+    if type(target) is not int or target < 1 or any(
+            not view["min_protocol_version"] <= target <= view["max_protocol_version"]
+            or view["active_protocol_version"] > target for view in reports):
+        raise RuntimeError(f"owned replicas cannot finalize protocol {target}: {reports}")
+    for shard in sorted({view["shard"] for view in reports}):
+        last = None
+        while time.monotonic() < deadline:
+            observed = protocol_reports(timeout=max(0, deadline - time.monotonic()), shard=shard)
+            active = max(view["active_protocol_version"] for view in observed)
+            if active > target:
+                raise RuntimeError(f"shard {shard} advanced beyond requested protocol {target}: {observed}")
+            if all(view["active_protocol_version"] == target for view in observed):
+                break
+            if active < target:
+                try:
+                    node = leader(shard)
+                    if node is None:
+                        raise OSError("no shard leader answered")
+                    request = urllib.request.Request(
+                        f"http://{addr(shard, node)}/v1/shards/{shard}/protocol/finalize",
+                        data=json.dumps({"version": active + 1}).encode(), method="POST",
+                        headers={"content-type": "application/json"})
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError("protocol finalization deadline expired")
+                    with urllib.request.urlopen(request, timeout=min(3, left)) as response:
+                        json.load(response)
+                except (OSError, ValueError) as error:
+                    last = error
+            time.sleep(0.1)
+        else:
+            raise RuntimeError(f"shard {shard} refused protocol {target}: {last}")
+    return {"protocol_version": target,
+            "replicas": protocol_reports(target, timeout=max(0, deadline - time.monotonic()))}
+
+
 def up(shards, nodes, base, executors=0):
     # A node still running from an earlier fleet would hold its port, and
     # the new pidfile would hide it from `down`.

@@ -22,6 +22,14 @@ environment keeps imports and `fleet.py` cleanup/restart subprocesses on that
 same root; without the variable, `.shard` remains the default. Proofs may reset
 the selected directory, so it must belong exclusively to that run.
 
+WAL-fault, object-store-outage and memory-restart process proofs finalize the
+owned replicas to their common advertised maximum before seeding or load. An
+explicit protocol selection supplies a legacy control. Reports retain actual
+per-replica observations before the fault and after recovery; recovery verifies
+the existing floor without ratcheting again, so a lost floor cannot be repaired
+by the proof. Unsupported voters, unavailable observations and refused ratchets
+fail qualification. See [fleet.py](../../../scripts/agentd/fleet.py).
+
 ## Standalone TLS and process recovery
 
 The existing install target includes real CLI subprocess qualifications for the

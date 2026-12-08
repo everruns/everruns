@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Policy/control regressions for the executable compatibility/fault proofs."""
 import importlib.util
+import io
+import json
+import urllib.error
 from pathlib import Path
 import shutil
 import tempfile
@@ -19,6 +22,7 @@ def load(name):
 
 baseline = load("mixed_protocol_baseline")
 mixed = load("prove_mixed_protocol")
+fleet = load("fleet")
 
 
 class ProofControls(unittest.TestCase):
@@ -53,6 +57,95 @@ class ProofControls(unittest.TestCase):
              patch.object(mixed.fleet, "start"):
             with self.assertRaisesRegex(AssertionError, "12 real elections"):
                 mixed.old_leads_again(1, [2, 3], "new-binary")
+
+
+class ProofProtocolControls(unittest.TestCase):
+    @staticmethod
+    def reports(active, maximum=4):
+        return [{"shard": 0, "node": node, "min_protocol_version": 1,
+                 "max_protocol_version": maximum, "active_protocol_version": active}
+                for node in (1, 2, 3)]
+
+    def test_default_ratchets_every_next_version_and_reports_actual_replicas(self):
+        for target in (4, 5):
+            with self.subTest(target=target):
+                initial = self.reports(1, target)
+                observations = [initial, initial] + [self.reports(v, target) for v in range(2, target + 1)]
+                observations.append(self.reports(target, target))
+                with patch.object(fleet, "protocol_reports", side_effect=observations), \
+                     patch.object(fleet, "leader", return_value=1), \
+                     patch.object(fleet, "addr", return_value="127.0.0.1:7101"), \
+                     patch.object(fleet.time, "sleep"), \
+                     patch.object(fleet.urllib.request, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(b"{}")) as opened:
+                    result = fleet.finalize_protocol()
+                self.assertEqual(result, {"protocol_version": target, "replicas": self.reports(target, target)})
+                self.assertEqual([json.loads(call.args[0].data)["version"] for call in opened.call_args_list],
+                                 list(range(2, target + 1)))
+
+    def test_explicit_legacy_control_does_not_ratchet(self):
+        initial = self.reports(1)
+        with patch.object(fleet, "protocol_reports", return_value=initial), \
+             patch.object(fleet.urllib.request, "urlopen") as opened:
+            self.assertEqual(fleet.finalize_protocol(1)["protocol_version"], 1)
+        opened.assert_not_called()
+
+    def test_unsupported_voter_and_downgrade_fail_before_any_post(self):
+        unsupported = self.reports(1)
+        unsupported[-1]["max_protocol_version"] = 3
+        for reports, target in [(unsupported, 4), (self.reports(4), 3)]:
+            with self.subTest(target=target), \
+                 patch.object(fleet, "protocol_reports", return_value=reports), \
+                 patch.object(fleet.urllib.request, "urlopen") as opened:
+                with self.assertRaisesRegex(RuntimeError, "cannot finalize"):
+                    fleet.finalize_protocol(target)
+                opened.assert_not_called()
+
+    def test_refused_ratchet_never_falls_back_to_active_one(self):
+        clock = [0]
+        with patch.object(fleet, "protocol_reports", return_value=self.reports(1)), \
+             patch.object(fleet, "leader", return_value=1), \
+             patch.object(fleet, "addr", return_value="127.0.0.1:7101"), \
+             patch.object(fleet.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(fleet.time, "sleep", side_effect=lambda _: clock.__setitem__(0, 46)), \
+             patch.object(fleet.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("owned", 409, "refused", {}, None)):
+            with self.assertRaisesRegex(RuntimeError, "refused protocol 4"):
+                fleet.finalize_protocol()
+
+    def test_recovery_observation_waits_for_all_replicas_without_finalizing(self):
+        views = self.reports(3) + self.reports(4)
+        with patch.object(fleet, "shards", return_value=["0"]), \
+             patch.object(fleet, "nodes_of", return_value={"1": "", "2": "", "3": ""}), \
+             patch.object(fleet, "addr", side_effect=lambda shard, node: f"127.0.0.1:{7100 + node}"), \
+             patch.object(fleet.time, "sleep"), \
+             patch.object(fleet.urllib.request, "urlopen", side_effect=[io.BytesIO(json.dumps(view).encode()) for view in views]) as opened:
+            self.assertEqual(fleet.protocol_reports(4), self.reports(4))
+        self.assertEqual(opened.call_count, 6)
+        self.assertTrue(all(call.args[0].endswith("/shard/inspect") for call in opened.call_args_list))
+
+    def test_invalid_advertisement_cannot_authorize_a_ratchet(self):
+        for field, value in [("min_protocol_version", 0), ("max_protocol_version", "4"), ("node", 99)]:
+            view = self.reports(1)[0]
+            view[field] = value
+            with self.subTest(field=field), \
+                 patch.object(fleet, "shards", return_value=["0"]), \
+                 patch.object(fleet, "nodes_of", return_value={"1": ""}), \
+                 patch.object(fleet, "addr", return_value="127.0.0.1:7101"), \
+                 patch.object(fleet.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(view).encode())):
+                with self.assertRaises(RuntimeError):
+                    fleet.protocol_reports()
+
+    def test_lost_recovery_floor_is_not_repaired(self):
+        clock = [0]
+        with patch.object(fleet, "shards", return_value=["0"]), \
+             patch.object(fleet, "nodes_of", return_value={"1": "", "2": "", "3": ""}), \
+             patch.object(fleet, "addr", side_effect=lambda shard, node: f"127.0.0.1:{7100 + node}"), \
+             patch.object(fleet.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(fleet.time, "sleep", side_effect=lambda _: clock.__setitem__(0, 46)), \
+             patch.object(fleet.urllib.request, "urlopen", side_effect=[io.BytesIO(json.dumps(view).encode()) for view in self.reports(3)]) as opened:
+            with self.assertRaisesRegex(RuntimeError, "did not attest protocol 4"):
+                fleet.protocol_reports(4)
+        self.assertEqual(opened.call_count, 3)
+        self.assertTrue(all(call.args[0].endswith("/shard/inspect") for call in opened.call_args_list))
 
 
 if __name__ == "__main__":
