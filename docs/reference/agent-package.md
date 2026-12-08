@@ -111,6 +111,7 @@ table, rather than to the agent.
 | `skills` | Array of strings | Folder auto-discovers `.agents/skills/`; explicit values select directories containing direct skill subfolders. |
 | `mcpServers` | Table of named servers | Empty; catalog references or inline MCP declarations. |
 | `channels` | Table of named channels | Empty; transport descriptions without credentials or destination IDs. |
+| `scripts` | Table of named saved scripts | Empty; each has `description`, `body` and an optional object `input_schema`. See [Saved scripts](/how-to/define-agents-as-files/#saved-scripts). |
 | `network_access` | Table | Optional `allowed`/`blocked` lists; host enforces the policy. |
 | `max_iterations` | Integer | Runtime default; explicit values must be 1–1000. |
 | `parallel_tool_calls` | Boolean | Runtime default; explicitly allow or disable concurrent independent calls. |
@@ -397,6 +398,7 @@ transfer executable closures. Built-in tools are selected through capabilities.
 | Each portrait image | 5 MiB, within the package total |
 | Total decoded runtime file content | 5 MiB |
 | Channel descriptions | 32 |
+| Saved scripts / each script body | 32 / 64 KiB |
 | Native folder nesting / visited entries | 32 levels / 1,024 entries |
 
 Validation rejects unknown fields, unsupported versions, unsafe source paths,

@@ -20,6 +20,8 @@ pub struct AgentScriptRow {
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
+    /// Declared by the Agent's package: GitHub source sync owns it.
+    pub package_owned: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -300,3 +300,65 @@ async fn github_template_adoption_keeps_provenance_without_binding_sync() {
     .unwrap_err();
     assert_eq!(error.status(), axum::http::StatusCode::FORBIDDEN);
 }
+
+async fn scripts(ctx: &Ctx, id: &str) -> Vec<Value> {
+    run(ctx, "list_agent_scripts", json!({"agent_id":id}))
+        .await
+        .unwrap()
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn pull_source_owns_its_scripts_and_leaves_the_agents_own_alone() {
+    const SCRIPT: &str =
+        "[scripts.scan]\ndescription='Scan a log.'\nbody='grep -i inject || true'\n";
+    let (ctx, remote, id) = setup().await;
+    // A script the agent saved for itself before the source connected.
+    run(
+        &ctx,
+        "create_agent_script",
+        json!({"agent_id":id,"name":"mine","description":"Mine.","body":"echo mine"}),
+    )
+    .await
+    .unwrap();
+    package_toml(&remote, 'a', "Good", SCRIPT).await;
+    connect_mode(&ctx, &id, SourceMode::Pull).await;
+    let list = scripts(&ctx, &id).await;
+    let scan = list.iter().find(|s| s["name"] == "scan").expect("scan");
+    assert_eq!(scan["body"], "grep -i inject || true");
+    let mine = list.iter().find(|s| s["name"] == "mine").expect("mine");
+    // The repository's script is read-only; the agent's own stays editable.
+    let error = run(
+        &ctx,
+        "update_agent_script",
+        json!({"agent_id":id,"script_id":scan["id"],"body":"echo pwned"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+    run(
+        &ctx,
+        "update_agent_script",
+        json!({"agent_id":id,"script_id":mine["id"],"body":"echo still mine"}),
+    )
+    .await
+    .unwrap();
+    // The pull source's package carries only the script it owns.
+    let local = write::local_package(&ctx, &id).await.unwrap();
+    assert_eq!(
+        local.manifest.scripts.keys().collect::<Vec<_>>(),
+        vec!["scan"]
+    );
+    // The repository drops it: Everruns archives it and keeps the agent's own.
+    remote.reset().await;
+    package_toml(&remote, 'c', "Good", "").await;
+    tick(&ctx, &id).await;
+    let names: Vec<_> = scripts(&ctx, &id)
+        .await
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names, vec!["mine"]);
+}
