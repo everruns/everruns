@@ -94,7 +94,7 @@ Only the root pointer and the delta need consistency, and both live in the shard
 - **Tokens** name one session and one sandbox for 12 hours, signed with a key derived from the data plane link token. The token is a file in the sandbox that the client reads again on every request, and the executor replaces it before it expires.
 - **fsdmount** (`crates/fsdmount`) is the sandbox's FUSE client, a static musl binary that fsd hands out at `/v1/fsd/fsdmount/{arch}`. It reads and writes whole files, stores a file on flush or close, caches the listing for one second, and turns service errors into errnos. While fsd is unreachable a call fails at once with EIO (it never hangs), and the mount recovers on its own when fsd is back.
 - **Which sandboxes mount** (`crates/agentd/src/sandbox_mount.rs`):
-  - Only when the deployment sets `AGENTD_FSD_PUBLIC_URL`, and only fresh sandboxes of providers checked to mount (Daytona).
+  - Only when the deployment sets `AGENTD_FSD_SANDBOX_URL`, and only fresh sandboxes of providers checked to mount (Daytona).
   - The choice is recorded in the sandbox state (`everruns_mount`). A resume in place keeps the record with `mounted` cleared, and the next call mounts again.
   - If the first mount fails, that sandbox is pushed to for its whole life. If a later remount fails, the call fails, instead of the agent silently getting a folder that is no longer durable.
 - **Repositories** move to `/repos` on the sandbox's own disk when `/workspace` is mounted. The model sees `/repos` and the platform translates it the same way it translates `/workspace`. The repository tools, pull request checkout and code navigation use `SandboxWorkspace::code_root`.

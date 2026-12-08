@@ -113,7 +113,7 @@ impl Default for OrgSandboxes {
 
 impl OrgSandboxes {
     /// Mount sessions' files from `link` instead of pushing them (tests;
-    /// otherwise `AGENTD_FSD_PUBLIC_URL`). First call wins.
+    /// otherwise `AGENTD_FSD_SANDBOX_URL`). First call wins.
     pub fn mount_from(&self, link: Option<crate::sandbox_mount::FsdLink>) {
         let _ = self.fsd.set(link);
     }

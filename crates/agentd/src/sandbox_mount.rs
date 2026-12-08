@@ -5,7 +5,7 @@
 //! the agent writes there is a session file at once.
 //!
 //! Decisions:
-//! - Opt in per deployment: `AGENTD_FSD_PUBLIC_URL` names where sandboxes
+//! - Opt in per deployment: `AGENTD_FSD_SANDBOX_URL` names where sandboxes
 //!   reach fsd. Unset, every sandbox is pushed to as before.
 //! - Chosen once per sandbox, when it is created: only a fresh sandbox
 //!   mounts, since a mount hides whatever the folder held. A sandbox that
@@ -38,7 +38,7 @@ use serde_json::json;
 use crate::sandbox::Call;
 
 /// Where sandboxes reach the file service.
-pub const FSD_PUBLIC_URL_ENV: &str = "AGENTD_FSD_PUBLIC_URL";
+pub const FSD_SANDBOX_URL_ENV: &str = "AGENTD_FSD_SANDBOX_URL";
 /// Providers whose sandboxes mount (FUSE and sudo checked on a live
 /// sandbox, 2026-12-07).
 pub const MOUNTING: &[&str] = &["daytona"];
@@ -56,9 +56,9 @@ pub struct FsdLink {
 }
 
 impl FsdLink {
-    /// From `AGENTD_FSD_PUBLIC_URL`, signing with the data plane's key.
+    /// From `AGENTD_FSD_SANDBOX_URL`, signing with the data plane's key.
     pub fn from_env() -> Option<Self> {
-        let url = std::env::var(FSD_PUBLIC_URL_ENV).ok()?;
+        let url = std::env::var(FSD_SANDBOX_URL_ENV).ok()?;
         let url = url.trim().trim_end_matches('/').to_owned();
         (!url.is_empty()).then(|| Self {
             url,

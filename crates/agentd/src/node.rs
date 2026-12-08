@@ -24,7 +24,7 @@ use crate::wal::Wal;
 
 mod health;
 mod membership;
-mod protocol;
+pub mod protocol;
 mod scheduler;
 mod slots;
 use scheduler::LoadCounts;
@@ -376,6 +376,7 @@ impl Node {
         tokio::spawn(self.clone().control_loop());
         tokio::spawn(self.clone().tenants_loop());
         tokio::spawn(self.clone().restore_points_loop());
+        tokio::spawn(self.clone().protocol_loop());
     }
 
     /// On the directory shard's leader: move work from the busiest shard to
