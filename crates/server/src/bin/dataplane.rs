@@ -17,6 +17,7 @@ everruns-dataplane - operate data planes (v2)
 
 USAGE:
     everruns-dataplane register <data_plane_id> <gateway_url> [<admin_url>]
+    everruns-dataplane link-credentials <data_plane_id>       (JSON on stdin)
     everruns-dataplane enable <org_public_id> <data_plane_id>
     everruns-dataplane suspend <org_public_id> [<reason>]
     everruns-dataplane resume <org_public_id>
@@ -128,6 +129,18 @@ async fn main() -> Result<()> {
     let encryption = EncryptionService::from_env().ok().map(Arc::new);
     let cp = ControlPlane::new(db.clone(), encryption, Link::from_env()?);
     match command {
+        "link-credentials" => {
+            let id = args.get(1).context("a data plane id is required")?;
+            let mut input = Vec::new();
+            std::io::stdin()
+                .take(16 * 1024 + 1)
+                .read_to_end(&mut input)?;
+            anyhow::ensure!(input.len() <= 16 * 1024, "credential input exceeds 16 KiB");
+            let input: data_plane::credentials::CredentialInput = serde_json::from_slice(&input)
+                .map_err(|_| anyhow::anyhow!("expected JSON with dp_key and token on stdin"))?;
+            data_plane::credentials::configure(&cp, id, input).await?;
+            println!("link credentials configured for {id}");
+        }
         "register" => {
             let id = args.get(1).context("a data plane id is required")?;
             let url = args.get(2).context("the gateway URL is required")?;
@@ -237,6 +250,7 @@ async fn main() -> Result<()> {
         "rename" => {
             let from = args.get(1).context("the data plane id is required")?;
             let to = args.get(2).context("the new data plane id is required")?;
+            data_plane::credentials::prepare_rename(&cp, from, to).await?;
             let (orgs, summaries) = db.dp_rename_data_plane(from, to).await?;
             println!("{from} is now {to}: {orgs} orgs, {summaries} session summaries moved");
         }

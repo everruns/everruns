@@ -99,8 +99,31 @@ pub async fn ingest(
     listeners: &[Arc<dyn EventListener>],
     batch: FeedBatch,
 ) -> anyhow::Result<FeedAck> {
+    let cursor = batch.source.clone();
+    ingest_inner(cp, budgets, listeners, batch, cursor).await
+}
+
+/// Authenticated transport scopes source cursors independently of fleet-local
+/// shard labels. Acks keep the original label the fleet uses in its archive.
+pub async fn ingest_authenticated(
+    cp: &ControlPlane,
+    budgets: &BudgetService,
+    listeners: &[Arc<dyn EventListener>],
+    batch: FeedBatch,
+    cursor: String,
+) -> anyhow::Result<FeedAck> {
+    ingest_inner(cp, budgets, listeners, batch, cursor).await
+}
+
+async fn ingest_inner(
+    cp: &ControlPlane,
+    budgets: &BudgetService,
+    listeners: &[Arc<dyn EventListener>],
+    mut batch: FeedBatch,
+    cursor: String,
+) -> anyhow::Result<FeedAck> {
     let incarnation = batch.incarnation as i64;
-    if let Some(newest) = cp.db.dp_feed_newest_incarnation(&batch.source).await?
+    if let Some(newest) = cp.db.dp_feed_newest_incarnation(&cursor).await?
         && newest > incarnation
     {
         tracing::warn!(
@@ -112,7 +135,7 @@ pub async fn ingest(
     }
     let mut through = cp
         .db
-        .dp_feed_position(&batch.source, incarnation)
+        .dp_feed_position(&cursor, incarnation)
         .await?
         .map_or((0, 0), |(i, o)| (i as u64, o as u32));
     let start = through;
@@ -133,8 +156,17 @@ pub async fn ingest(
     }
     let known_orgs = cp
         .db
-        .dp_live_org_ids(&org_ids.into_iter().collect::<Vec<_>>())
+        .dp_live_org_ids_for_plane(&org_ids.into_iter().collect::<Vec<_>>(), &batch.data_plane)
         .await?;
+    // Keep cursor ordinals intact, but suppress foreign records before storage,
+    // listener delivery and warehouse export. A valid sibling still progresses.
+    for record in &mut batch.records {
+        if !matches!(&record.record, Record::Health { .. })
+            && org_internal(&record.org_id).is_none_or(|id| !known_orgs.contains(&id))
+        {
+            record.org_id.clear();
+        }
+    }
     // Reuse pointer reads for the warehouse after listener delivery. The
     // cache lives only for this feed batch, holds export-enabled orgs, and
     // stops retaining ranges after its byte limit.
@@ -156,7 +188,7 @@ pub async fn ingest(
             break;
         }
         if let Err(error) = store(cp, budgets, listeners, &batch, record, &mut state).await
-            && !park(cp, &batch, record, &error).await
+            && !park(cp, &batch, &cursor, record, &error).await
         {
             break;
         }
@@ -172,11 +204,7 @@ pub async fn ingest(
     super::warehouse::export(cp, &batch, start, through, &mut state.warehouse).await?;
     if through > start {
         cp.db
-            .dp_set_feed_position(
-                &batch.source,
-                incarnation,
-                (through.0 as i64, through.1 as i64),
-            )
+            .dp_set_feed_position(&cursor, incarnation, (through.0 as i64, through.1 as i64))
             .await?;
     }
     if let Some(last) = batch.records.last() {
@@ -213,12 +241,13 @@ const PARK_AFTER: std::time::Duration =
 async fn park(
     cp: &ControlPlane,
     batch: &FeedBatch,
+    cursor: &str,
     record: &FeedRecord,
     error: &anyhow::Error,
 ) -> bool {
     let message = format!("{error:#}");
     let failure = crate::storage::DpFeedFailure {
-        source: &batch.source,
+        source: cursor,
         incarnation: batch.incarnation as i64,
         index: record.index as i64,
         ordinal: record.ordinal as i64,
@@ -507,7 +536,10 @@ async fn store_health(
         .iter()
         .filter_map(|org| org_internal(&org.org_id))
         .collect();
-    let known_orgs = cp.db.dp_live_org_ids(&ids).await?;
+    let known_orgs = cp
+        .db
+        .dp_live_org_ids_for_plane(&ids, &batch.data_plane)
+        .await?;
     let mut known = Vec::with_capacity(orgs.len());
     for o in orgs {
         if let Some(id) = org_internal(&o.org_id)

@@ -16,6 +16,48 @@ cannot catch, and what is still missing. The target design (deterministic
 simulation, CI tiers, budgets) is in [design.md](design.md), "Testing"; this
 page is the state of it.
 
+## WAL disk index
+
+Replication selects its byte-limited prefix from encoded index lengths before
+decoding. Tests retain complete apply/recovery reads, make progress on an older
+oversized first record, and show that corruption in an unsent suffix is checked
+only when that suffix is requested. This avoids repeatedly decoding entries the
+network will discard during catch-up or disconnected-peer retries.
+
+Two blocking read slots bound concurrent decoding independently of mutation
+ordering. Deterministic stalled-descriptor tests require appends and votes to
+finish while a read is paused; cancelled async waiters retain their slots until
+blocking work finishes. In-flight reads keep one selected view across actual
+purge/unlink and truncate/replacement, and a CRC failure in a concurrent reader
+fences a healthy read that was already selected before that failure.
+
+The WAL suite covers buffered-tail replication reads, descriptor lifetime after
+segment unlink, corruption discovered after startup, and slow read work on a
+one-thread Raft runtime. Group-commit buffer flushes and commit-index hint
+updates, diagnostic sampling, and snapshot-spacing backlog reads also wait
+behind an injected disk mutex while a one-thread runtime continues ticking;
+the hint and subsequent append survive reopening. A failed group sync refuses
+every callback in the batch and fences subsequent reads and writes. EIO and ENOSPC are injected after a valid write prefix
+and a torn record: the failed batch receives no acknowledgement, speculative
+reads and future writes are fenced, and restart preserves earlier acknowledged
+entries. Existing seeded crash/rewrite tests, the OpenRaft storage suite and
+previous-release fixtures remain the recovery checks. A memory improvement is
+qualified by real RSS/heap soak evidence, using resident index/buffer accounting
+rather than encoded disk backlog; the threshold is unchanged.
+
+## Raft encoding cost
+
+Network tests compare the prepared body with OpenRaft's existing JSON shape,
+including heartbeats and escaped payloads, and exercise authenticated HTTP
+partial-success replies. A counted payload reproduces the old sizing-plus-HTTP
+two traversals and proves the prepared path traverses it once. Encoded-byte
+boundaries and a first oversized entry preserve progress and budget semantics;
+serialization failures are surfaced before dispatch. These are encode-count
+proofs, not throughput claims. The existing shard soak also retains the driver's
+measured throughput and turn/admission latency quantiles in its log summary so
+performance changes can be assessed on the same real workload without relying
+on artifact downloads. No latency or memory threshold is weakened.
+
 ## Rules
 
 - **A successful wait need not advance another replica's read.** Fleet

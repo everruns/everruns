@@ -20,11 +20,9 @@
 //   else the auth base URL plus `/v1`), never from request headers. Data planes often
 //   reach the control plane on an internal address, so the URL it hands
 //   them can be that one.
-// - The data plane this control plane links to (`EVERRUNS_DP_KEY`) is
-//   trusted without configuration: its executors sign with a key derived
-//   from that key (`dataplane_seal::session_token_pkcs8`), so the control
-//   plane derives the same public key instead of fetching or being given
-//   a JWKS. `INJECTED_CAPABILITIES_JWKS` adds other data planes (agentd).
+// - Production trust is bound to each organization's registered plane, using
+//   its derived signing JWKS. Unverified claims only route to that expected
+//   key; environment keys cannot authorize another plane's organizations.
 // - Every failure to authenticate is the same 401, so the endpoint does not
 //   tell a caller which part of its token was wrong.
 // - Side by side with today's paths: serving a capability here does not take
@@ -64,6 +62,8 @@ pub const BASE_URL_ENV: &str = "INJECTED_CAPABILITIES_BASE_URL";
 pub struct InjectedCapabilities {
     base_url: String,
     verifier: Option<SessionTokenVerifier>,
+    data_plane_trust: Option<crate::domains::data_plane::ControlPlane>,
+    registered_data_planes: bool,
     services: BTreeMap<String, Arc<dyn InjectedCapabilityService>>,
     /// The handler hosted services run their tools' calls with
     /// (`data_plane::calls`).
@@ -76,6 +76,8 @@ impl InjectedCapabilities {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             verifier: verifier.filter(|v| !v.is_empty()),
+            data_plane_trust: None,
+            registered_data_planes: false,
             services: BTreeMap::new(),
             calls: hosted::Calls::default(),
         }
@@ -113,8 +115,23 @@ impl InjectedCapabilities {
             .collect()
     }
 
+    pub async fn with_data_plane_trust(
+        mut self,
+        cp: crate::domains::data_plane::ControlPlane,
+    ) -> Self {
+        self.registered_data_planes = match cp.db.dp_has_link_credentials().await {
+            Ok(registered) => registered,
+            Err(error) => {
+                tracing::error!(%error, "could not load data-plane trust");
+                false
+            }
+        };
+        self.data_plane_trust = Some(cp);
+        self
+    }
+
     pub fn is_enabled(&self) -> bool {
-        self.verifier.is_some()
+        self.verifier.is_some() || self.registered_data_planes
     }
 
     /// Trusted data plane keys from the environment. `None` when unset.
@@ -183,11 +200,14 @@ fn trusted_from_env() -> Option<SessionTokenVerifier> {
     trusted
 }
 
-/// The capabilities this deployment serves, trusting the linked data plane
-/// and the data plane keys in the environment. Serves nothing (404) when
-/// there are none; a broken configuration is logged and left out, so it
-/// never stops startup.
-pub fn from_env(db: Arc<crate::storage::StorageBackend>, base_url: &str) -> InjectedCapabilities {
+/// The capabilities this deployment serves with placement-bound data-plane
+/// trust. Static environment verification cannot bypass organization ownership.
+/// No trust configuration serves nothing (404); invalid configuration is logged
+/// and never opens unauthenticated access.
+pub async fn from_env(
+    db: Arc<crate::storage::StorageBackend>,
+    base_url: &str,
+) -> InjectedCapabilities {
     let configured = std::env::var(BASE_URL_ENV)
         .ok()
         .filter(|url| !url.trim().is_empty());
@@ -204,7 +224,11 @@ pub fn from_env(db: Arc<crate::storage::StorageBackend>, base_url: &str) -> Inje
             db.clone(),
         )),
     );
-    let capabilities = InjectedCapabilities::new(base_url, verifier);
+    let capabilities = InjectedCapabilities::new(base_url, verifier)
+        .with_data_plane_trust(crate::domains::data_plane::ControlPlane::from_env(
+            db.clone(),
+        ))
+        .await;
     let calls = capabilities.calls();
     capabilities
         .register(Arc::new(knowledge))
@@ -391,7 +415,7 @@ async fn serve(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let (Some(verifier), Some(service)) = (&state.verifier, state.services.get(&name)) else {
+    let Some(service) = state.services.get(&name).filter(|_| state.is_enabled()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(token) = bearer(&headers) else {
@@ -401,11 +425,15 @@ async fn serve(
     // Decision: a token names the control plane (`SESSION_TOKEN_AUDIENCE`)
     // and nothing else. Every data plane mints that audience; the earlier
     // URL-audience fallback let a token for one address open another.
-    let verified = verifier.verify(
-        token,
-        everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE,
-        &capability,
-    );
+    let audience = everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE;
+    let verified = if let Some(cp) = &state.data_plane_trust {
+        crate::domains::data_plane::credentials::verify_session(cp, token, audience, &capability)
+            .await
+    } else if let Some(verifier) = &state.verifier {
+        verifier.verify(token, audience, &capability)
+    } else {
+        return unauthorized();
+    };
     let claims = match verified {
         Ok(claims) => claims,
         Err(error) => {

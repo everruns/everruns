@@ -868,7 +868,8 @@ impl ServerAppBuilder {
             public_chat_enabled: feature_flags.public_chat,
             mcp_event_triggers: mcp_event_triggers.clone(),
             egress: host_composition.egress_service(),
-        });
+        })
+        .await;
         let session_files_state = api::session_files::AppState::new(
             db.clone(),
             event_service.clone(),

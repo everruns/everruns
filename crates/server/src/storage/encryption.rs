@@ -409,6 +409,16 @@ pub struct EncryptedColumn {
 /// - Tests to ensure all encrypted columns are properly registered
 pub const ENCRYPTED_COLUMNS: &[EncryptedColumn] = &[
     EncryptedColumn {
+        table: "dp_link_credentials",
+        column: "wrapping_key_encrypted",
+        id_column: "id",
+    },
+    EncryptedColumn {
+        table: "dp_link_credentials",
+        column: "token_encrypted",
+        id_column: "id",
+    },
+    EncryptedColumn {
         table: "email_inboxes",
         column: "signing_secret_encrypted",
         id_column: "id",

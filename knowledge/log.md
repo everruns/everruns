@@ -2,12 +2,43 @@
 
 ## 2026-12-08
 
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
+  allowance retries to the authenticated organization and rejects cross-org
+  identity collisions without committing grants or settlements.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) bounds concurrent
+  WAL decoding separately from mutation ordering. Cancellation keeps blocking
+  read slots owned, pinned views survive concurrent purge/rewrite, and final
+  health checks preserve corruption fencing; deterministic tests cover each.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) bounds replication
+  reads from encoded WAL locations before decoding, preserves full apply reads,
+  and removes the extra network sizing serialization. Soak summaries retain
+  the driver's measured throughput and latency quantiles.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) keep buffered group flushes,
+  commit-index hints and WAL diagnostic/snapshot-spacing mutex waits off
+  heartbeat workers, while retaining concurrent append batching and error
+  fencing for every group callback.
+
 - [Data plane v2 file system](execution/data-plane-v2/fs.md) records the
   as-built mount mode (fsd, fsdmount, which sandboxes mount, `/repos`), the
   live Daytona check, idle workspace lists leaving shard memory behind
   protocol 3, and per-org blob keys.
 
 ## 2026-12-07
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) retain a disk index instead of
+  parsed WAL payloads, keep disk backlog separate from resident accounting,
+  and test read corruption, pinned purge reads and partial EIO/ENOSPC writes.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
+  [injected capabilities](execution/injected-capabilities.md) and the
+  [threat model](security/threat-model.md) bind encrypted link credentials and
+  JWT verification to each registered plane's organizations, preserve live rename
+  aliases, and isolate feed cursors, usage identities and summary updates.
 
 - [CI build time](project/ci-build-time.md) caches the actual Cargo target
   used by both binaries in the agentd mixed-version proof, preserving compiled

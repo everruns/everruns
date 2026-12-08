@@ -47,8 +47,31 @@ fn internal(error: impl std::fmt::Display) -> (StatusCode, String) {
 /// `/dp/v1` call instead of serving it to anyone. These routes sit under the
 /// public API, so an unconfigured server would otherwise take feed batches,
 /// allowance requests and lookups from the internet.
-fn require_link(cp: &ControlPlane, headers: &HeaderMap) -> Result<(), (StatusCode, String)> {
-    check_link(cp.link.token.as_deref(), headers)
+fn bearer(headers: &HeaderMap) -> &str {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or_default()
+}
+
+async fn require_link(
+    cp: &ControlPlane,
+    headers: &HeaderMap,
+) -> Result<String, (StatusCode, String)> {
+    if cp.link.token.is_none() && !cp.db.dp_has_link_credentials().await.map_err(internal)? {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "this control plane has no data plane link".into(),
+        ));
+    }
+    dp_domain::credentials::token_plane(cp, bearer(headers))
+        .await
+        .map_err(internal)?
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            "the data plane token is missing or wrong".into(),
+        ))
 }
 
 fn check_link(token: Option<&str>, headers: &HeaderMap) -> Result<(), (StatusCode, String)> {
@@ -85,19 +108,52 @@ async fn capabilities(
 ) -> Reply<LinkCapabilities> {
     let cp = control_plane(&state)?;
     // THREAT[TM-API-034]: discovery sits on the public API listener too.
-    require_link(&cp, &headers)?;
+    if check_link(cp.link.token.as_deref(), &headers).is_err()
+        && !dp_domain::credentials::known_token(&cp, bearer(&headers))
+            .await
+            .map_err(internal)?
+    {
+        if cp.link.token.is_none() && !cp.db.dp_has_link_credentials().await.map_err(internal)? {
+            return Err((
+                StatusCode::NOT_FOUND,
+                "this control plane has no data plane link".into(),
+            ));
+        }
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "the data plane token is missing or wrong".into(),
+        ));
+    }
     Ok(Json(LinkCapabilities::control_plane()))
 }
 
 async fn feed(
     State(state): State<ApiState>,
     headers: HeaderMap,
-    Json(batch): Json<FeedBatch>,
+    Json(mut batch): Json<FeedBatch>,
 ) -> Reply<FeedAck> {
     let cp = control_plane(&state)?;
-    require_link(&cp, &headers)?;
+    let plane = require_link(&cp, &headers).await?;
+    if !dp_domain::credentials::same_plane(&cp, &plane, &batch.data_plane)
+        .await
+        .map_err(internal)?
+    {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "the data plane token is missing or wrong".into(),
+        ));
+    }
+    if batch.source.is_empty() || batch.source.len() > 1024 {
+        return Err((StatusCode::BAD_REQUEST, "invalid feed source".into()));
+    }
+    let cursor = cp
+        .db
+        .dp_feed_cursor(&batch.source, &plane)
+        .await
+        .map_err(internal)?;
+    batch.data_plane = plane;
     let budgets = crate::domains::budgets::BudgetService::new(state.db.clone());
-    dp_domain::feed::ingest(&cp, &budgets, state.event_listeners(), batch)
+    dp_domain::feed::ingest_authenticated(&cp, &budgets, state.event_listeners(), batch, cursor)
         .await
         .map(Json)
         .map_err(internal)
@@ -110,9 +166,17 @@ async fn allowances(
     Json(request): Json<AllowanceRequest>,
 ) -> Reply<AllowanceGrant> {
     let cp = control_plane(&state)?;
-    require_link(&cp, &headers)?;
+    let plane = require_link(&cp, &headers).await?;
     let org_id = org_internal(&org).ok_or((StatusCode::NOT_FOUND, format!("no org {org}")))?;
-    if cp.db.dp_org(org_id).await.map_err(internal)?.is_none() {
+    let placement = cp.db.dp_org(org_id).await.map_err(internal)?;
+    let owned = if let Some(placement) = placement {
+        dp_domain::credentials::same_plane(&cp, &plane, &placement.data_plane_id)
+            .await
+            .map_err(internal)?
+    } else {
+        false
+    };
+    if !owned {
         return Err((
             StatusCode::NOT_FOUND,
             format!("org {org} is not on a data plane"),

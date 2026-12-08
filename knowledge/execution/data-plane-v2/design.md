@@ -2658,6 +2658,42 @@ versioned checksum while copying into an unlinked file; legacy metadata-only
 headers remain readable. This avoids retaining the whole transfer body in the
 Raft runtime and keeps disk work off its heartbeat workers.
 
+**Disk-indexed WAL (2026-12-07).** Unpurged entries retain only their log id,
+segment descriptor, offset, length and checksum. Recovery validates and decodes
+one record at a time; replication reads flush the writer buffer and decode on
+blocking workers. Index reads pin segment descriptors through purge/unlink,
+and rewrites copy checked encoded records before retargeting the index after
+its existing durable rename commit. Checksums and log identities are rechecked
+on reads; an I/O or integrity failure fences later reads and writes.
+
+Reads serialize only buffer flushing and index selection with mutations, then
+release the mutation gate before reading/decoding pinned records. At most two
+blocking reads run concurrently; the blocking task owns its slot through
+completion even when its async waiter is cancelled. A read returns its coherent
+selected view across purge or replacement, with a final health check that
+rejects even a valid view if another operation fenced the WAL meanwhile.
+
+Group-commit flushing and commit-index hints run wholly on blocking workers,
+including their mutex waits. The flusher releases the writer lock before its
+fsync so appends continue to accumulate for the next group. Inspection and
+snapshot-spacing samples also wait off the heartbeat runtime; metrics read one
+coherent WAL sample instead of acquiring the disk mutex repeatedly.
+
+Encoded disk backlog still drives snapshot spacing. The resident ledger counts
+index payloads and the writer buffer, with node/descriptor overhead and transient
+read allocations left unaccounted; disk bytes are never subtracted from RSS.
+The existing soak threshold stays unchanged until fresh measurements justify
+another ratchet. No persisted record, metadata or command format changes.
+
+**Raft payload encoding.** Replication prepares the final AppendEntries JSON
+body while selecting its existing byte-bounded prefix, rather than encoding
+entries once for sizing and again for HTTP. Payloads are traversed once per
+network send; the same JSON request remains readable by older voters. This
+removes one redundant pass, not the separate proposal-splitting and durable WAL
+encodes. There is no resident encoded-command cache. The first oversized entry
+still travels alone so replay of older logs can make progress. See the
+[network implementation](../../../crates/agentd/src/network.rs).
+
 **Inline workspace accounting (2026-12-05).** The shard's memory ledger now
 counts inline file content separately from event history and the Raft log.
 The count follows file commits and is rebuilt when a snapshot is loaded;

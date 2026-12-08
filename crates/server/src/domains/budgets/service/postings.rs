@@ -404,6 +404,16 @@ impl BudgetService {
     /// there.
     /// Returns whether the usage was new.
     pub async fn meter_data_plane_usage(&self, usage: DataPlaneUsage<'_>) -> anyhow::Result<bool> {
+        // THREAT[TM-TENANT-028]: independent planes cannot reserve each other's
+        // attempt ids. Preserve deduplication of old unscoped rows for this org.
+        if self
+            .db
+            .usage_journal_by_source(usage.org_id, DATA_PLANE_USAGE_SOURCE, usage.attempt_id)
+            .await?
+            .is_some()
+        {
+            return Ok(false);
+        }
         let total_tokens = (usage.input_tokens + usage.output_tokens + usage.cached_tokens) as i64;
         let amount_usd = usage.cost_micros as f64 / 1_000_000.0;
         let journal = match self
@@ -412,7 +422,7 @@ impl BudgetService {
                 org_id: usage.org_id,
                 kind: "llm_generation".to_string(),
                 source_type: Some(DATA_PLANE_USAGE_SOURCE.to_string()),
-                source_id: Some(usage.attempt_id.to_string()),
+                source_id: Some(format!("{}:{}", usage.org_id, usage.attempt_id)),
                 event_id: None,
                 session_id: None,
                 turn_id: None,

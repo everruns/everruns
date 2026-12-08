@@ -665,17 +665,10 @@ impl Node {
                 // the shard's async runtime after a snapshot or unload.
                 let _ = tokio::task::spawn_blocking(release_free_pages).await;
             }
-            // Decision: the Raft log keeps every entry in memory until a
-            // snapshot lets it purge them, and entries carry the events. So
-            // the log counts against the memory budget too (threshold and
-            // spacing: `sm::log_wants_snapshot`).
-            //
-            // Only the entries after the last snapshot count. The purge
-            // keeps `keep_log` entries behind it for lagging followers, and
-            // with large entries those alone passed the threshold: the node
-            // then snapshotted the whole shard every few seconds while idle
-            // (13 times in 3 minutes at 37 000 sessions), which is what
-            // filled memory and disk in the 75 000-session run.
+            // Encoded WAL backlog drives snapshot/purge spacing even though
+            // only its disk index is resident. Preserve the existing work
+            // budget and exclude the follower catch-up window behind the last
+            // snapshot, so retained old entries cannot trigger idle rebuilds.
             let took = Duration::from_millis(
                 self.shared
                     .snapshot_ms
@@ -687,8 +680,15 @@ impl Node {
                 .borrow()
                 .snapshot
                 .map_or(0, |id| id.index);
+            let backlog = match self.wal.held_after(snapshot).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(%error, "WAL backlog sampling failed; requesting a conservative snapshot");
+                    u64::MAX
+                }
+            };
             if crate::sm::log_wants_snapshot(
-                self.wal.held_after(snapshot),
+                backlog,
                 self.cfg.memory_budget,
                 self.cfg.node_id,
                 last_snapshot.elapsed(),

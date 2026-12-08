@@ -101,7 +101,7 @@ jobs:
             echo "### Shard memory soak"
             echo
             echo '```json'
-            jq '{scale, secs, sessions_started, turns, turns_missing, errors, oom_kills, restarts, crashes, peak_rss_share_of_limit, peak_log_mb, peak_remainder_mb, peak_remainder_share_of_limit}' "$result"
+            jq '{scale, secs, sessions_started, turns, turns_missing, errors, load_wall_secs, turns_per_sec, turn, admit, oom_kills, restarts, crashes, peak_rss_share_of_limit, peak_log_mb, peak_remainder_mb, peak_remainder_share_of_limit}' "$result"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

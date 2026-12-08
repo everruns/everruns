@@ -86,9 +86,11 @@ async fn a_record_that_keeps_failing_is_parked_and_the_feed_moves_on() {
     assert!(parked, "the failure is kept, marked parked");
     let journaled: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM usage_journal WHERE org_id = $1 AND source_type = 'data_plane'
-          AND source_id IN ('park-a1', 'park-a3')",
+          AND source_id IN ($2, $3)",
     )
     .bind(ORG)
+    .bind(format!("{ORG}:park-a1"))
+    .bind(format!("{ORG}:park-a3"))
     .fetch_one(cp.db.pool())
     .await
     .unwrap();

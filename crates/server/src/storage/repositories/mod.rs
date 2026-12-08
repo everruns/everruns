@@ -69,6 +69,8 @@ mod agent_trigger_mcp_subscriptions;
 mod command_idempotency;
 mod declarative_capabilities;
 pub use declarative_capabilities::rows::*;
+mod data_plane_credentials;
+pub use data_plane_credentials::DpLinkCredentialsRow;
 mod data_plane;
 pub use data_plane::*;
 mod data_plane_moves;

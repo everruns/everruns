@@ -79,8 +79,14 @@ a member of `grp`, with their current role, and refuses without one.
 
 A data plane of an Everruns deployment signs with a key derived from its link
 key (`dataplane_seal::session_token_pkcs8`), so every executor signs with the
-same key and the control plane trusts its linked data plane without a JWKS or a
-key to distribute. `INJECTED_CAPABILITIES_JWKS` adds other data planes.
+same key. In the Everruns deployment, each registered plane's public JWKS is
+bound to its placement identity. The unverified `grp` is only a bounded routing
+hint: the server loads that organization's owning plane and verifies the token
+against that plane's key before dispatch. Another plane's key fails even if its
+issuer or `kid` claims match. The environment link works only for an unambiguous
+single-plane bootstrap; environment JWKS never bypasses organization ownership.
+Generic embedded servers may explicitly construct a static verifier. See
+[link credentials](data-plane-v2/cp-dp-protocol.md) for configuration and live rename.
 
 ### Everruns MCP extensions
 
