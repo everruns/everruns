@@ -50,10 +50,15 @@ organizations; changing them requires coordinating both ends. Injected service
 registration is loaded at startup, so restart the control plane after configuring
 its first credentials if it previously served no injected capabilities.
 
-The environment link is a bootstrap for exactly one registered plane and only
-while no explicit credentials exist. Materialize that sole plane's credentials
-before registering another plane; an ambiguous legacy fleet must receive fresh,
-distinct credentials. The shared environment key cannot silently become another
+The environment link is a bootstrap for exactly one plane and only while no
+explicit credentials exist. That plane is the only one holding live
+organization placements, or the only registered plane while none holds any. A
+renamed plane's kept former row, or a registered plane without organizations,
+does not make it ambiguous: such a plane cannot gain organizations through the
+environment link, because enabling one needs that plane's own link first.
+Materialize the sole plane's credentials before placing organizations on
+another plane; an ambiguous legacy fleet must receive fresh, distinct
+credentials. The shared environment key cannot silently become another
 plane's authority. Feature discovery may use the bootstrap token independently,
 but it grants no organization access. The documented live rename first materializes
 legacy credentials, then moves the existing authority and records explicit old-name

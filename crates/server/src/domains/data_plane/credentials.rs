@@ -170,6 +170,9 @@ pub async fn same_plane(cp: &ControlPlane, authenticated: &str, reported: &str) 
 
 /// The old environment link is only a single-plane bootstrap. Once any
 /// explicit credentials exist it cannot silently attach to another row.
+/// "Single" counts the planes holding live placements, so a renamed plane's
+/// kept former row (or a registered plane with no organizations) does not
+/// make the hosted plane ambiguous.
 async fn legacy_plane(cp: &ControlPlane) -> Result<Option<String>> {
     if cp.db.dp_has_link_credentials().await? {
         return Ok(None);

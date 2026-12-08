@@ -4,6 +4,27 @@ use super::Database;
 use anyhow::Result;
 use serde_json::Value;
 
+/// The planes the environment link may bootstrap: those holding a live
+/// placement, or every registered plane while none does.
+///
+/// Decision (prod 2026-12-08): a live rename keeps the former `data_planes`
+/// row (records are never purged), so counting every row made the renamed
+/// hosted plane look ambiguous and would have refused its environment link,
+/// session tokens and feed cursor on upgrade. A plane without placements
+/// cannot take any through the environment link (`enable_org` resolves
+/// `link_for` first), so leaving it out grants it nothing.
+// A macro so each query stays one `&'static str` (sqlx refuses built SQL).
+macro_rules! bootstrap_planes {
+    () => {
+        "SELECT data_plane_id FROM (
+        SELECT DISTINCT data_plane_id FROM dp_orgs WHERE returned_at IS NULL
+        UNION
+        SELECT data_plane_id FROM data_planes
+         WHERE NOT EXISTS (SELECT 1 FROM dp_orgs WHERE returned_at IS NULL)
+    ) bootstrap ORDER BY data_plane_id LIMIT 2"
+    };
+}
+
 /// The caller holds the data-plane row locks and has created the target row.
 pub(super) async fn rename_link_credentials(
     tx: &mut sqlx::PgConnection,
@@ -69,13 +90,14 @@ impl Database {
             .bind(plane)
             .fetch_one(&mut *tx)
             .await?;
-        let cursor = sqlx::query_scalar("INSERT INTO dp_link_feed_owners (source, data_plane_id, cursor_source)
+        let cursor = sqlx::query_scalar(concat!("INSERT INTO dp_link_feed_owners (source, data_plane_id, cursor_source)
             SELECT $1, COALESCE((SELECT data_plane_id FROM dp_link_credential_aliases WHERE alias_data_plane_id = $2), $2),
-                CASE WHEN (SELECT count(*) FROM data_planes) = 1
+                CASE WHEN ARRAY(", bootstrap_planes!(), ") =
+                        ARRAY[COALESCE((SELECT data_plane_id FROM dp_link_credential_aliases WHERE alias_data_plane_id = $2), $2)]
                     AND EXISTS (SELECT 1 FROM dp_feed_sources WHERE source = $1)
                     THEN $1 ELSE 'dp-feed-' || gen_random_uuid()::text END
             ON CONFLICT (data_plane_id, source) DO UPDATE SET source = EXCLUDED.source
-            RETURNING cursor_source")
+            RETURNING cursor_source"))
             .bind(source).bind(plane).fetch_one(&mut *tx).await?;
         tx.commit().await?;
         Ok(cursor)
@@ -160,11 +182,11 @@ impl Database {
         )
     }
 
+    /// At most two of `bootstrap_planes!`: one means the environment link
+    /// is unambiguous.
     pub async fn dp_link_plane_ids(&self) -> Result<Vec<String>> {
-        Ok(sqlx::query_scalar(
-            "SELECT data_plane_id FROM data_planes ORDER BY data_plane_id LIMIT 2",
-        )
-        .fetch_all(&self.pool)
-        .await?)
+        Ok(sqlx::query_scalar(bootstrap_planes!())
+            .fetch_all(&self.pool)
+            .await?)
     }
 }
