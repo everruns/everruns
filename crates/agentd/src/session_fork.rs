@@ -713,6 +713,15 @@ async fn fork(
             "fork needs a new session id",
         ));
     }
+    // Check the ratchet before private source calls: generic shard transport
+    // retries non-success responses, so a private protocol conflict would
+    // otherwise become a misleading availability timeout. Every possible
+    // directory/authority receiver must decode the new fork commands first.
+    gateway.refresh_registry().await;
+    let shards: Vec<_> = gateway.topology()?.shards.keys().copied().collect();
+    for shard in shards {
+        crate::session_lifecycle::require_protocol(&gateway, shard).await?;
+    }
     let request = json!({"install":install.id,"parent":parent,"child":child,"up_to_message_id":body.up_to_message_id});
     if let Some((_, receipt)) = read_receipt(&gateway, child).await? {
         verify_receipt(&receipt, &request)?;

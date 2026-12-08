@@ -566,11 +566,20 @@ async fn real_run_and_inspect_clis_use_the_authenticated_standalone_api() {
     .unwrap();
     assert!(inspect.status.success(), "actual inspect CLI failed");
     let reports: Value = serde_json::from_slice(&inspect.stdout).unwrap();
-    let reports = reports
-        .as_array()
-        .expect("shard inspection is a JSON array");
-    assert!(!reports.is_empty());
-    assert_eq!(reports[0]["shard"], 0);
+    // The inspector's established JSON contract is keyed by shard, with
+    // node/report pairs. Require a real report: a gateway that omits its
+    // private fleet credential otherwise returns a successful all-null map.
+    let reports: std::collections::BTreeMap<
+        u32,
+        Vec<(u64, Option<everruns_agentd::inspect::ShardReport>)>,
+    > = serde_json::from_value(reports).unwrap();
+    let nodes = reports.get(&0).expect("the standalone shard is listed");
+    assert_eq!(nodes.len(), 1);
+    let (node, report) = &nodes[0];
+    assert_eq!(*node, 1);
+    let report = report.as_ref().expect("the authenticated shard answered");
+    assert_eq!(report.shard, 0);
+    assert_eq!(report.node, 1);
     for credential in [None, Some("incorrect-cli-credential")] {
         let refused =
             tokio::time::timeout(Duration::from_secs(30), command(&args, credential).output())
