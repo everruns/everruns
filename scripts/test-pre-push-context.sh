@@ -41,6 +41,11 @@ assert_false "skill content does not refresh the Cargo graph" pre_push_cargo_gra
 PRE_PUSH_CHANGED_FILES=$'crates/core/src/lib.rs'
 assert_true "core source selects the core API guard" pre_push_core_api_changed
 
+PRE_PUSH_CHANGED_FILES=$'scripts/lib/pre-push-rust.py'
+assert_true "lint selector changes exercise Rust checks" pre_push_rust_changed
+PRE_PUSH_CHANGED_FILES=$'scripts/test-pre-push-rust.sh'
+assert_false "selector test-only edits do not lint unrelated Rust" pre_push_rust_changed
+
 PRE_PUSH_CHANGED_FILES=$'crates/integrations/Cargo.toml'
 assert_true "nested manifests select Rust checks" pre_push_rust_changed
 assert_true "nested manifests refresh the Cargo graph" pre_push_cargo_graph_changed
@@ -106,6 +111,22 @@ trap 'rm -rf "$temp_repo"' EXIT
   changed_files="$(pre_push_collect_changed_files)"
   if [ "$changed_files" != $'apps/ui/new.ts\ncrates/example/src/lib.rs' ]; then
     echo "FAIL: changed-file collection missed deleted or untracked files: $changed_files" >&2
+    exit 1
+  fi
+  git -C "$temp_repo" restore -- crates/example/src/lib.rs
+  mkdir -p "$temp_repo/crates/other/src"
+  git -C "$temp_repo" mv crates/example/src/lib.rs crates/other/src/lib.rs
+  changed_files="$(pre_push_collect_changed_files)"
+  if ! grep -Fxq 'crates/example/src/lib.rs' <<< "$changed_files" ||
+     ! grep -Fxq 'crates/other/src/lib.rs' <<< "$changed_files"; then
+    echo "FAIL: cross-package rename must select both owners: $changed_files" >&2
+    exit 1
+  fi
+  git -C "$temp_repo" commit -qm "test: move source between packages"
+  changed_files="$(pre_push_collect_changed_files)"
+  if ! grep -Fxq 'crates/example/src/lib.rs' <<< "$changed_files" ||
+     ! grep -Fxq 'crates/other/src/lib.rs' <<< "$changed_files"; then
+    echo "FAIL: committed rename must select both owners: $changed_files" >&2
     exit 1
   fi
 )

@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::domains::budgets::BudgetService;
 
+mod attachments;
 mod capabilities;
 
 const ORG: i64 = 2;
@@ -48,6 +49,8 @@ struct Seen {
     files: std::collections::HashMap<String, Vec<Value>>,
     /// Refuse a `snapshot` as too large, as a shard does past its limit.
     snapshot_refused: bool,
+    /// Refuse file seeding to prove callers stop before admitting a message.
+    file_seed_refused: bool,
     /// A session's SQL databases on its shard: (name, SQLite file).
     databases: std::collections::HashMap<String, Vec<(String, Vec<u8>)>>,
     /// Session checks asked: the create bodies.
@@ -181,6 +184,9 @@ async fn stub() -> (String, Stub) {
             .push((session.clone(), command.clone(), body.clone()));
         let files = seen.files.get(&session).cloned().unwrap_or_default();
         Json(match (command.as_str(), body["op"].as_str()) {
+            ("fs", Some("seed")) if seen.file_seed_refused => {
+                json!({ "result": "failed", "message": "workspace quota exceeded" })
+            }
             ("seed", _) => json!({ "seeded": first_seed }),
             ("definition", _) => json!({ "next_turn": true }),
             ("fs", Some("snapshot")) if seen.snapshot_refused => {

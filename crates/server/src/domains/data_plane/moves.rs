@@ -50,7 +50,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::session_plane::{SessionPlane, conversation_message};
-use super::{ControlPlane, org_public};
+use super::{ControlPlane, DataPlane, org_public};
 use crate::storage::SessionRow;
 
 /// The most a seeded conversation carries, serialized.
@@ -59,6 +59,8 @@ pub const SEED_BYTES: usize = 1 << 20;
 pub const SEED_MESSAGES: usize = 4_000;
 /// Files sent in one call, base64 encoded, before a call is sent.
 const FILES_BATCH_BYTES: usize = 1 << 20;
+/// Empty files and long paths must not accumulate without a count bound.
+const FILES_BATCH_COUNT: usize = 128;
 /// The largest file a shard holds (`crates/agentd/src/api_files.rs`).
 const FILE_MAX: i64 = 32 * 1024 * 1024;
 
@@ -558,24 +560,36 @@ async fn databases(
 }
 
 /// Files written into a session on its shard, in `seed` calls of about a
-/// megabyte each (a larger file goes alone). A move and a fork share it.
+/// megabyte each (a larger file goes alone), at most 128 files per call.
+/// Moves, forks and attachment staging share the same bound.
 pub(crate) struct FileSeeder<'a> {
-    plane: &'a SessionPlane,
+    plane: &'a dyn DataPlane,
+    org: &'a str,
+    session: SessionId,
     batch: Vec<InitialFile>,
     bytes: usize,
 }
 
 impl<'a> FileSeeder<'a> {
     pub(crate) fn new(plane: &'a SessionPlane) -> Self {
+        Self::for_session(plane.plane.as_ref(), &plane.org, plane.session)
+    }
+
+    pub(crate) fn for_session(plane: &'a dyn DataPlane, org: &'a str, session: SessionId) -> Self {
         Self {
             plane,
+            org,
+            session,
             batch: Vec::new(),
             bytes: 0,
         }
     }
 
     pub(crate) async fn push(&mut self, file: InitialFile) -> anyhow::Result<()> {
-        if !self.batch.is_empty() && self.bytes + file.content.len() > FILES_BATCH_BYTES {
+        if !self.batch.is_empty()
+            && (self.bytes + file.content.len() > FILES_BATCH_BYTES
+                || self.batch.len() >= FILES_BATCH_COUNT)
+        {
             self.send().await?;
         }
         self.bytes += file.content.len();
@@ -595,7 +609,9 @@ impl<'a> FileSeeder<'a> {
         self.bytes = 0;
         let reply: Value = self
             .plane
-            .command(
+            .session_command(
+                self.org,
+                self.session,
                 &session_commands::FS,
                 &json!({ "op": "seed", "files": files }),
             )

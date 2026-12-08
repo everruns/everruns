@@ -19,6 +19,18 @@ question does not have to be re-investigated, and separates the levers that work
 the ones that look plausible and do not. The shape generalises to the other Rust jobs,
 which share the same cache and linker characteristics.
 
+## Local pre-push linting
+
+Local Clippy checks changed packages and their reverse Cargo dependencies,
+including optional and dev dependencies, with all targets and features retained.
+This avoids linting the server's large library and test targets for an agentd-only
+change. Cross-package renames select both owners. Manifest, toolchain, build
+configuration and lint-workflow changes, unknown Rust owners, failed selection,
+and explicit full runs retain workspace-wide linting. CI's full lint gate stays
+unchanged. Selection and fallback regression tests live in
+[`scripts/test-pre-push-rust.sh`](../../scripts/test-pre-push-rust.sh) and the
+[`pre-push context test`](../../scripts/test-pre-push-context.sh).
+
 ## Validation policy
 
 Pull requests run formatting, linting, repository guards, affected workspace tests,
