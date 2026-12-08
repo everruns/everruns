@@ -145,12 +145,22 @@ async fn a_turn_whose_executors_keep_dying_finishes_alone_on_the_quarantine_exec
     fleet.say(&session, "go").await;
     let first = fleet.held(&session).await;
     assert_eq!(first, EXECUTOR_IDS + 1, "ordinary turns skip quarantine");
-    fleet.executor(2);
+    // Both ordinary executors start before the handover, so the second
+    // holder dies as soon as it is seen: a resumed lease that reports
+    // progress (two stored phase boundaries) rightly resets the count.
+    let ordinary = [fleet.executor(2), fleet.executor(3)];
     fleet.kill_executor(1);
     let second = fleet.holder_other_than(&session, first).await;
-    assert_eq!(second, EXECUTOR_IDS + 2);
-    let spare = fleet.executor(3);
-    fleet.kill_executor(2);
+    fleet.kill_executor(second - EXECUTOR_IDS);
+    assert!(
+        [EXECUTOR_IDS + 2, EXECUTOR_IDS + 3].contains(&second),
+        "{second}"
+    );
+    let spare = if second == EXECUTOR_IDS + 2 {
+        &ordinary[1]
+    } else {
+        &ordinary[0]
+    };
     let third = fleet.holder_other_than(&session, second).await;
     assert_eq!(third, EXECUTOR_IDS + 9, "the last try runs alone");
     fleet.turns(&session, 1).await;
@@ -158,7 +168,7 @@ async fn a_turn_whose_executors_keep_dying_finishes_alone_on_the_quarantine_exec
     let kinds = types(&events);
     assert!(kinds.contains(&"turn.completed"), "{kinds:?}");
     assert!(pulled(&quarantine) >= 1);
-    assert_eq!(pulled(&spare), 0, "no ordinary executor took it");
+    assert_eq!(pulled(spare), 0, "no ordinary executor took it");
 }
 
 #[tokio::test(flavor = "multi_thread")]
