@@ -2,8 +2,9 @@
 //!
 //! Mounts a session's files at MOUNTPOINT and serves them until unmounted.
 //! The token comes from `FSDMOUNT_TOKEN`, or from the file named by
-//! `FSDMOUNT_TOKEN_FILE` (the provider writes one 0600 file at start and on
-//! every resume), never from the command line, where `ps` would show it.
+//! `FSDMOUNT_TOKEN_FILE`, read again on every request (the executor writes
+//! a fresh token there before the old one expires), never from the command
+//! line, where `ps` would show it.
 //!
 //! Decision: run as root (`sudo fsdmount ...`) with `allow_other`, and report
 //! every node as owned by `--uid`/`--gid` (the sandbox user), so the agent's
@@ -12,7 +13,7 @@
 use std::process::ExitCode;
 
 use fsdmount::fuse::{Mount, Owner};
-use fsdmount::remote::Http;
+use fsdmount::remote::{Http, Token};
 use fsdmount::Fs;
 
 #[derive(Debug)]
@@ -46,20 +47,19 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     })
 }
 
-fn token() -> Result<String, String> {
+fn token() -> Result<Token, String> {
     if let Ok(token) = std::env::var("FSDMOUNT_TOKEN") {
-        return Ok(token.trim().to_string());
+        return Ok(Token::Static(token.trim().to_string()));
     }
     let file = std::env::var("FSDMOUNT_TOKEN_FILE")
         .map_err(|_| "set FSDMOUNT_TOKEN or FSDMOUNT_TOKEN_FILE")?;
-    std::fs::read_to_string(&file)
-        .map(|token| token.trim().to_string())
-        .map_err(|error| format!("read {file}: {error}"))
+    std::fs::metadata(&file).map_err(|error| format!("read {file}: {error}"))?;
+    Ok(Token::File(file.into()))
 }
 
 fn run() -> Result<(), String> {
     let args = parse(std::env::args().skip(1))?;
-    let remote = Http::new(&args.server, &token()?).map_err(|error| error.message)?;
+    let remote = Http::with_token(&args.server, token()?).map_err(|error| error.message)?;
     let fs = Fs::new(remote);
     // Fail before mounting when the service or the token is wrong, so the
     // provider sees a clear error instead of a folder that answers EIO.

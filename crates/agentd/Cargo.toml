@@ -36,6 +36,7 @@ everruns-integrations = { workspace = true, features = ["daytona", "e2b", "boxd"
 openraft = { version = "=0.9.26", features = ["serde", "storage-v2"] }
 tokio.workspace = true
 tokio-stream = { workspace = true, features = ["sync"] }
+tokio-util = { workspace = true, features = ["io"] }
 futures.workspace = true
 axum.workspace = true
 reqwest.workspace = true

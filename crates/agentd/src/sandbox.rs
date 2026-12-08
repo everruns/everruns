@@ -88,6 +88,9 @@ pub struct OrgSandboxes {
     transfer: tokio::sync::Semaphore,
     /// Sandboxes found orphaned before a create, and removed.
     pub orphans: crate::prom::Counters,
+    /// Where sandboxes mount the session's files from (`sandbox_mount.rs`);
+    /// unset, they are pushed to. Read from the environment on first use.
+    fsd: OnceLock<Option<crate::sandbox_mount::FsdLink>>,
 }
 
 impl Default for OrgSandboxes {
@@ -102,12 +105,25 @@ impl Default for OrgSandboxes {
             sync: Default::default(),
             files: Default::default(),
             orphans: Default::default(),
+            fsd: OnceLock::new(),
             transfer: tokio::sync::Semaphore::new((PUSH_BYTES_IN_FLIGHT / PERMIT_BYTES) as usize),
         }
     }
 }
 
 impl OrgSandboxes {
+    /// Mount sessions' files from `link` instead of pushing them (tests;
+    /// otherwise `AGENTD_FSD_PUBLIC_URL`). First call wins.
+    pub fn mount_from(&self, link: Option<crate::sandbox_mount::FsdLink>) {
+        let _ = self.fsd.set(link);
+    }
+
+    fn fsd(&self) -> Option<&crate::sandbox_mount::FsdLink> {
+        self.fsd
+            .get_or_init(crate::sandbox_mount::FsdLink::from_env)
+            .as_ref()
+    }
+
     /// Open provider keys through `material` from now on.
     pub fn bind(&self, material: Weak<dyn OrgMaterial>) {
         let _ = self.material.set(material);
@@ -368,14 +384,14 @@ struct ShardSandboxSync {
 }
 
 /// A sandbox call, for one push.
-struct Call<'a> {
-    context: &'a ToolContext,
-    provider: &'a dyn SessionSandboxProvider,
-    config: &'a SessionSandboxConfig,
+pub(crate) struct Call<'a> {
+    pub(crate) context: &'a ToolContext,
+    pub(crate) provider: &'a dyn SessionSandboxProvider,
+    pub(crate) config: &'a SessionSandboxConfig,
 }
 
 impl Call<'_> {
-    async fn exec(
+    pub(crate) async fn exec(
         &self,
         state: &SessionSandboxState,
         command: String,
@@ -579,6 +595,14 @@ impl ShardSandboxSync {
         fresh: bool,
     ) -> std::result::Result<&'static str, ToolExecutionResult> {
         let session = call.context.session_id;
+        if let Some(link) = self.sandboxes.fsd() {
+            let root = root(state);
+            if let crate::sandbox_mount::Outcome::Mounted(kind) =
+                call.mount(state, link, &root, fresh).await?
+            {
+                return Ok(kind);
+            }
+        }
         let (version, entries) = self.files.snapshot(session).await.map_err(tool_error)?;
         let mark = self.sandboxes.warm(session, state);
         let record = Record::of(state);

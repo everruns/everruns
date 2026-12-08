@@ -86,6 +86,7 @@ impl Fsd {
             )
             .route("/v1/fsd/mkdir/{*path}", post(mkdir))
             .route("/v1/fsd/rename", post(rename))
+            .route("/v1/fsd/fsdmount/{arch}", get(binary))
             .layer(DefaultBodyLimit::max(FILE_MAX as usize + 1))
             .with_state(self.clone())
     }
@@ -189,6 +190,26 @@ fn path_of(raw: &str) -> Result<String, ApiError> {
         return Err((StatusCode::BAD_REQUEST, format!("not a file path: {raw}")));
     }
     Ok(path)
+}
+
+/// Where fsd finds the `fsdmount` binaries it hands to sandboxes, one file
+/// per architecture (`fsdmount-x86_64`, `fsdmount-aarch64`).
+pub const FSDMOUNT_DIR_ENV: &str = "AGENTD_FSDMOUNT_DIR";
+const FSDMOUNT_DIR_DEFAULT: &str = "/app/fsdmount";
+
+/// `GET /v1/fsd/fsdmount/{arch}`: the mount client for a sandbox to install.
+/// Public, like any release download: the binary holds no secret.
+async fn binary(Path(arch): Path<String>) -> Result<Response, ApiError> {
+    if !matches!(arch.as_str(), "x86_64" | "aarch64") {
+        return Err((StatusCode::NOT_FOUND, format!("no fsdmount for {arch}")));
+    }
+    let dir = std::env::var(FSDMOUNT_DIR_ENV).unwrap_or_else(|_| FSDMOUNT_DIR_DEFAULT.into());
+    let path = std::path::Path::new(&dir).join(format!("fsdmount-{arch}"));
+    let file = tokio::fs::File::open(&path)
+        .await
+        .map_err(|_| (StatusCode::NOT_FOUND, format!("no fsdmount for {arch}")))?;
+    let body = axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file));
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], body).into_response())
 }
 
 /// `GET /v1/fsd/tree`: every entry, without contents.

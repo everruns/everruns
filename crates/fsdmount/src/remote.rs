@@ -72,16 +72,41 @@ pub trait Remote: Send + Sync + 'static {
     fn rename(&self, from: &str, to: &str) -> Result<(), RemoteError>;
 }
 
+/// Where the bearer token comes from.
+#[derive(Debug, Clone)]
+pub enum Token {
+    Static(String),
+    /// Read again on every request: the executor writes a fresh token into
+    /// the file before the old one expires, and the mount keeps working.
+    File(std::path::PathBuf),
+}
+
+impl Token {
+    fn get(&self) -> String {
+        match self {
+            Token::Static(token) => token.clone(),
+            Token::File(path) => std::fs::read_to_string(path)
+                .map(|t| t.trim().to_owned())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 /// The file service over HTTP(S).
 pub struct Http {
     base: String,
-    token: String,
+    token: Token,
     client: reqwest::blocking::Client,
 }
 
 impl Http {
     /// `base` is the service's origin (`https://fsd.example.com`).
     pub fn new(base: &str, token: &str) -> Result<Self, RemoteError> {
+        Self::with_token(base, Token::Static(token.to_owned()))
+    }
+
+    /// [`Http::new`] with the token from `token`.
+    pub fn with_token(base: &str, token: Token) -> Result<Self, RemoteError> {
         let client = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             // Long enough for a 256 MiB file on a slow link, short enough
@@ -94,7 +119,7 @@ impl Http {
             })?;
         Ok(Self {
             base: base.trim_end_matches('/').to_owned(),
-            token: token.to_owned(),
+            token,
             client,
         })
     }
@@ -113,7 +138,7 @@ impl Http {
         request: reqwest::blocking::RequestBuilder,
     ) -> Result<reqwest::blocking::Response, RemoteError> {
         let response = request
-            .bearer_auth(&self.token)
+            .bearer_auth(self.token.get())
             .send()
             .map_err(|e| RemoteError {
                 status: None,

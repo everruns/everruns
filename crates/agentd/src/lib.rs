@@ -94,6 +94,7 @@ pub mod restore;
 pub mod restore_points;
 mod run_chat;
 pub mod sandbox;
+pub mod sandbox_mount;
 mod saved_scripts;
 pub mod secret_sources;
 pub mod secrets;
