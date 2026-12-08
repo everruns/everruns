@@ -81,7 +81,9 @@ available with the same tiers and pricing, and so does the original
 ## Through OpenRouter and open weights
 
 The same Muse models are also reachable through [OpenRouter](/providers/openrouter/)
-as `meta/muse-ember-1.1`, `meta/muse-ember`, `meta/muse-wonder`, `meta/muse-spark-1.3` and so on.
+as `meta/muse-ember`, `meta/muse-wonder`, `meta/muse-spark-1.3` and so on.
+OpenRouter currently lists Ember 1.1 as `meta/muse-ember-1.1:free`; sync models
+to import its availability, capabilities, and zero pricing from the provider.
 The unversioned `meta/muse-ember` alias still describes 1.0 and its pricing.
 Meta's open-weight models, Muse Spark Open (`meta/muse-spark-open`)
 and Muse Glimmer 30B (`meta/muse-glimmer-30b`), are not on Meta Model API; reach
