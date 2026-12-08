@@ -5,6 +5,16 @@ import { useApplicationNavigation } from "./application-navigation";
 import { usePresentation } from "../presentation/provider";
 
 import { apiPath } from "./api-path";
+import {
+  api,
+  withoutModelChoice,
+  type Config,
+  type Session,
+  type Event,
+  type FileInfo,
+  type FileContent,
+  type Work,
+} from "./chat-api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageContent } from "./message-content";
 import { FilePreview, downloadFile } from "./file-preview";
@@ -19,8 +29,7 @@ import {
   type ReactionsByMessage,
 } from "./reactions";
 import { SharedChat } from "./shared-chat";
-import { QuestionForm, SecretQuestionForm, type Question } from "./question-form";
-import { SignInCard, connectAccount, type SignInNeeded } from "./sign-in-card";
+import { ChatRequests } from "./chat-requests";
 import { Account } from "./account";
 import { Customizations } from "./customizations";
 import { PublishedLanding, PublishedView, useWorkChatView } from "./published-view";
@@ -30,7 +39,6 @@ import { useOnline } from "../client/connection";
 import { useDrawer } from "../client/drawer";
 import {
   activateOffline,
-  admitOfflineChat,
   clearOffline,
   forgetOfflineChat,
   offlineGeneration,
@@ -48,114 +56,6 @@ import {
   type PendingMessage,
 } from "../client/recovery";
 
-// A recovered send may still name a model. Work Chat uses the Agent's model.
-function withoutModelChoice(body: unknown): unknown {
-  if (!body || typeof body !== "object") return body;
-  const record = body as { controls?: Record<string, unknown> };
-  if (!record.controls || !("model_id" in record.controls)) return body;
-  const { model_id: _model, ...controls } = record.controls;
-  return { ...record, controls };
-}
-
-type Config = {
-  name: string;
-  description?: string;
-  logo?: string;
-  interface_mode: "single_with_threads" | "multi_chat";
-  features: { threads: boolean; files: boolean };
-  view_placement?: "none" | "panel" | "page";
-};
-type Session = {
-  id: string;
-  title?: string;
-  parent_session_id?: string;
-  status: string;
-  archived?: boolean;
-  pinned?: boolean;
-  pending_approvals?: Array<{
-    tool_call_id: string;
-    answerable: boolean;
-    tool_name?: string;
-    arguments?: unknown;
-  }>;
-  pending_questions?: Array<{ tool_call_id: string; questions: Question[] }>;
-  /** Sign-ins the latest turn stopped on (`subject: user` is this person's own). */
-  sign_in_needed?: SignInNeeded[];
-};
-type Event = {
-  id?: string;
-  sequence?: number;
-  type: string;
-  data: Record<string, unknown>;
-};
-type FileInfo = {
-  name: string;
-  path: string;
-  is_directory: boolean;
-  is_readonly?: boolean;
-};
-type FileContent = FileInfo & {
-  content?: string;
-  encoding?: string;
-  revision?: string;
-};
-type Work = {
-  id: string;
-  title?: string;
-  kind: string;
-  state: string;
-  summary?: string;
-  links?: { child_session_id?: string };
-};
-async function api<T>(
-  path: string,
-  method = "GET",
-  body?: unknown,
-  idempotencyKey?: string,
-): Promise<T> {
-  const sessionRead = method === "GET" && /^sessions\/[^/]+$/.test(path);
-  const requestedAt = Date.now();
-  const epoch = offlineGeneration();
-  const response = await fetch(apiPath(`${path}`), {
-    method,
-    headers:
-      body === undefined
-        ? {}
-        : {
-            "Content-Type": "application/json",
-            "Idempotency-Key": idempotencyKey ?? crypto.randomUUID(),
-          },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
-  if ([401, 403].includes(response.status)) rejectOffline(epoch);
-  if (sessionRead && response.ok) {
-    try {
-      admitOfflineChat(path.split("/")[1], requestedAt, epoch);
-    } catch {
-      /* Live admission still succeeds without local storage. */
-    }
-  }
-  if (response.status === 404 && /^sessions\/[^/]+$/.test(path)) {
-    try {
-      forgetOfflineChat(path.split("/")[1], epoch);
-    } catch {
-      /* Online errors still surface. */
-    }
-  }
-  if (response.status === 401) throw new Error("Sign in to continue");
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    const detail =
-      typeof data?.detail === "string"
-        ? data.detail
-        : typeof data?.error === "string"
-          ? data.error
-          : "The request could not be completed";
-    throw new Error(detail);
-  }
-  return response.json();
-}
 export function Chat({ config, embedded = false }: { config: Config; embedded?: boolean }) {
   const { t } = usePresentation();
   const [entry, setEntry] = useState<{ share: string | null; chat: boolean }>();
@@ -1235,100 +1135,13 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               ))}
             </div>
           )}
-          {session?.pending_approvals?.map((approval) => (
-            <section className="request" key={approval.tool_call_id}>
-              <strong>
-                {approval.answerable
-                  ? t("Approve {name}?", { name: approval.tool_name ?? "" })
-                  : t("Waiting for operator approval")}
-              </strong>
-              {approval.answerable && (
-                <>
-                  <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
-                  <button
-                    disabled={!online}
-                    onClick={() =>
-                      api(`sessions/${selected}/tool-approvals`, "POST", {
-                        decisions: [
-                          {
-                            tool_call_id: approval.tool_call_id,
-                            decision: "allow",
-                          },
-                        ],
-                      }).catch(fail)
-                    }
-                  >
-                    {t("Allow once")}
-                  </button>
-                  <button
-                    disabled={!online}
-                    onClick={() =>
-                      api(`sessions/${selected}/tool-approvals`, "POST", {
-                        decisions: [
-                          {
-                            tool_call_id: approval.tool_call_id,
-                            decision: "reject",
-                          },
-                        ],
-                      }).catch(fail)
-                    }
-                  >
-                    {t("Reject")}
-                  </button>
-                </>
-              )}
-            </section>
-          ))}
-          <fieldset className="connection-actions" disabled={!online}>
-            {session?.pending_questions?.map((request) =>
-              request.questions.length === 1 && request.questions[0].kind === "secret" ? (
-                <SecretQuestionForm
-                  key={request.tool_call_id}
-                  question={request.questions[0]}
-                  onSave={(value) =>
-                    api(`sessions/${selected}/secret-answer`, "POST", {
-                      tool_call_id: request.tool_call_id,
-                      question_id: request.questions[0].id,
-                      value,
-                    })
-                      .then(() => {})
-                      .catch(fail)
-                  }
-                  onDecline={() =>
-                    api(`sessions/${selected}/question-answers`, "POST", {
-                      tool_call_id: request.tool_call_id,
-                      status: "declined",
-                      answers: [],
-                    })
-                      .then(() => {})
-                      .catch(fail)
-                  }
-                />
-              ) : (
-                <QuestionForm
-                  key={request.tool_call_id}
-                  questions={request.questions}
-                  onSubmit={(answers) =>
-                    api(`sessions/${selected}/question-answers`, "POST", {
-                      tool_call_id: request.tool_call_id,
-                      status: "answered",
-                      answers,
-                    })
-                      .then(() => {})
-                      .catch(fail)
-                  }
-                />
-              ),
-            )}
-            {session?.sign_in_needed?.map((need) => (
-              <SignInCard
-                key={`sign-in:${need.server}`}
-                need={need}
-                onConnect={() => connectAccount(need.provider).catch(fail)}
-                onRetry={(text) => send(text, { fromWidget: true })}
-              />
-            ))}
-          </fieldset>
+          <ChatRequests
+            session={session}
+            selected={selected}
+            online={online}
+            fail={fail}
+            send={(text) => send(text, { fromWidget: true })}
+          />
           <div ref={end} />
         </section>
         <div className="composer-area">
