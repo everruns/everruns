@@ -219,6 +219,13 @@ durable 9.1m to 2-3m.
   ([run](https://github.com/everruns/everruns/actions/runs/43303479124/job/131480765761)).
   That run exposed an obsolete Browserless opt-in fixture, removed separately;
   additional headroom does not waive a failing test.
+  The foundation leg also has a sixty-minute ceiling: a cold run reached its
+  forty-minute limit during documentation tests after 170 completed test
+  summaries reported no failures
+  ([job](https://github.com/everruns/everruns/actions/runs/47959687336/job/147118841484)).
+  Its cancellation left the PR without a verdict despite its other checks
+  passing. The commands, selected tests, cache keys, and build parallelism stay
+  the same; the larger bound permits completion without excusing test failures.
   The S3 blob backend job (a `save-if: false` consumer of `integration-v2`) found
   neither its Rust nor its sqlx-cli cache, and thirty minutes cancelled it seconds
   after both suites passed
