@@ -2,6 +2,7 @@
 
 ## 2026-12-08
 
+- [Live stream buffer lifetime](execution/data-plane-v2/design.md) releases unused delta-channel backing when its last subscription exits; generation-safe cleanup preserves reconnects without relying on future traffic.
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [testing](execution/data-plane-v2/testing.md) separate nominal collection
   capacity/slack from sampled event attribution, preserve those diagnostics in

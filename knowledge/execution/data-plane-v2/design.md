@@ -2705,6 +2705,17 @@ jemalloc profile with its matching symbol binary. Fresh same-revision evidence
 must quantify the allocation benefit; this change does not meet or ratchet the
 15% target by accounting changes.
 
+**Live stream buffer lifetime (2026-12-08).** A completed stream now drops
+its unused live-delta channel from the hub immediately, without waiting for
+future traffic to trigger cleanup. The subscription owns this cleanup: it drops
+its receiver first, then removes only the same unused channel generation, so a
+concurrent new subscriber is preserved. Tokio already releases unread payloads
+on the last receiver's drop; this fixes the hub retaining the channel's backing
+array and map entry afterward. It changes neither the stream's lag allowance nor
+replay/deduplication rules, and adds no periodic map scan. Profile and normal-soak
+evidence must establish its byte contribution to the overall memory target. See
+[`LiveSubscription`](../../../crates/agentd/src/stream.rs).
+
 **Raft payload encoding.** Replication prepares the final AppendEntries JSON
 body while selecting its existing byte-bounded prefix, rather than encoding
 entries once for sizing and again for HTTP. Payloads are traversed once per
