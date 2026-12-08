@@ -32,6 +32,9 @@ const INTERNAL_KV_PREFIXES: &[&str] = &[
     // Last listed tools of each MCP server, kept for turns whose listing
     // fails. A forged record would publish tools the server never offered.
     crate::MCP_LAST_TOOLS_KV_PREFIX,
+    // Guardrail watch flags: a model that could clear them would lift its
+    // own hold (TM-AGENT).
+    everruns_contracts::tool_approval_types::GUARDRAIL_WATCH_KV_PREFIX,
     // Persisted channel ThreadContext (EVE-977). Reserved for the same reason
     // as the ARD prefixes: its participant list and "user is viewing" hint
     // reach the model as context, so a session/tool actor forging them would

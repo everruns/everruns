@@ -2685,6 +2685,37 @@ read allocations left unaccounted; disk bytes are never subtracted from RSS.
 The existing soak threshold stays unchanged until fresh measurements justify
 another ratchet. No persisted record, metadata or command format changes.
 
+**Collection capacity diagnostics (2026-12-08).** Resident events remain a
+count multiplied by a sampled JSON-size EMA, not a sum of each live payload's
+allocation. Its movement cannot identify the exact owner of a transient heap
+peak. `state_memory` in shard stats and structural Prometheus gauges separately
+report nominal Event vector backing/slack, other vector/deque categories,
+inline session-value footprints and metadata collection counts. They inspect
+lengths/capacities, without copying events or traversing JSON payloads. These
+figures overlap the event estimate and omit allocator rounding, map nodes and
+nested/shared payloads; they are not subtracted from the memory remainder.
+
+Draining stored history previously left Event vectors at their full high-water
+capacity. Empty buffers now release their backing. A large, very sparse buffer
+can shrink with headroom once its live tail is small enough for a bounded move;
+ordinary slack and large retained tails do not resize. This is a local allocation
+change: the same stored prefix is discarded and the same unstored/current-turn
+events remain. The soak retains structural samples and supports an opt-in sampled
+jemalloc profile with its matching symbol binary. Fresh same-revision evidence
+must quantify the allocation benefit; this change does not meet or ratchet the
+15% target by accounting changes.
+
+**Live stream buffer lifetime (2026-12-08).** A completed stream now drops
+its unused live-delta channel from the hub immediately, without waiting for
+future traffic to trigger cleanup. The subscription owns this cleanup: it drops
+its receiver first, then removes only the same unused channel generation, so a
+concurrent new subscriber is preserved. Tokio already releases unread payloads
+on the last receiver's drop; this fixes the hub retaining the channel's backing
+array and map entry afterward. It changes neither the stream's lag allowance nor
+replay/deduplication rules, and adds no periodic map scan. Profile and normal-soak
+evidence must establish its byte contribution to the overall memory target. See
+[`LiveSubscription`](../../../crates/agentd/src/stream.rs).
+
 **Raft payload encoding.** Replication prepares the final AppendEntries JSON
 body while selecting its existing byte-bounded prefix, rather than encoding
 entries once for sizing and again for HTTP. Payloads are traversed once per

@@ -114,13 +114,47 @@ Config is a `GuardrailsConfig` stored under the `guardrails` capability in the a
 
 The `id` is optional but recommended, it is surfaced in reason codes and logs.
 
+## Watch and hold points
+
+Inline checks make every tool call wait and fail open. For an agent that reads
+text strangers write (pull request comments, CI logs, chat messages) and acts
+on its own, add a `watch` block instead:
+
+```json
+{
+  "watch": {
+    "untrusted_tools": ["mcp__github__*", "web_fetch"],
+    "hold_tools": ["*merge*", "*comment*", "send_message"],
+    "on_hit": "hold"
+  }
+}
+```
+
+- **Untrusted results are cleaned and labelled.** Before the model reads a
+  result of an `untrusted_tools` tool, HTML comments, zero-width and bidi
+  characters and terminal escapes are removed (attackers hide instructions
+  where human reviewers never look), and the result is marked as outside
+  data, not a request.
+- **They are checked beside the turn.** The utility model asks whether the
+  text tries to direct an AI agent. The turn does not wait for the answer.
+- **Only hold tools wait.** Before a `hold_tools` tool runs, the session's
+  pending checks are collected (at most 20 seconds) and the call's arguments
+  are scanned for token and private-key shapes. Reading, building and pushing
+  never wait.
+- **On a hit**, `hold` (the default) asks a person through the same approval
+  as [Tool approval](/capabilities/tool-approval/), with the reasons attached;
+  `block` refuses the call; `log` records it. Advisory mode logs.
+- **Hold points fail closed.** A check that could not run, or no utility model,
+  counts as a hit. The flag stays on the session, across workers, until a
+  person approves a held call.
+
 ## Data egress and failure behavior
 
 - **Deterministic checks** (`regex`, `blocklist`, `tool_pattern`) run entirely in-process; no data leaves the platform.
 - **`llm_judge` and `moderation`** send a bounded content excerpt to a system model: with `engine: "utility_llm"`, your org's *own* configured utility LLM, the same provider the agent already uses; with `engine: "jev"`, the deployment's decision model, or your organization's default decision model when **System decisions** is set to it. Either way it is an operator-configured destination, not a per-agent one.
 - **`mcp`** sends a bounded content excerpt to an external, operator-configured MCP guardrail endpoint. Tenant scoping is enforced by the host's per-session scoped-MCP resolver, so a config can only reach servers scoped to its own session/org.
 
-Every async check is bounded (10 s timeout; at most 4 utility-LLM calls per tool call or finalized message, and one batched request for all `jev` checks on a stage) and **fails open**: a timeout, error, or unparseable verdict defaults to `allow`. A guardrail outage, or a hostile MCP endpoint, can only ever *allow*, never make execution more permissive than the no-guardrail baseline in a way that blocks a healthy turn. Model-backed checks flow through utility-LLM accounting, not the session model budget.
+Every async check is bounded (10 s timeout; at most 4 utility-LLM calls per tool call or finalized message, and one batched request for all `jev` checks on a stage) and **fails open**, except at watch hold points: a timeout, error, or unparseable verdict defaults to `allow`. A guardrail outage, or a hostile MCP endpoint, can only ever *allow*, never make execution more permissive than the no-guardrail baseline in a way that blocks a healthy turn. Model-backed checks flow through utility-LLM accounting, not the session model budget.
 
 ## Tuning: dry-run and advisory
 

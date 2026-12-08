@@ -810,15 +810,20 @@ pub(crate) fn write_ledger(
         wal.held_bytes as f64,
     );
 
-    let (feed, inline_files) = {
+    let (feed, inline_files, state_memory) = {
         let state = node.shared.state.read();
         let inline_files = state
             .sessions
             .values()
             .map(|session| session.files.inline_bytes())
             .fold(0, u64::saturating_add);
-        (state.feed.held_bytes(), inline_files)
+        (
+            state.feed.held_bytes(),
+            inline_files,
+            crate::state_memory::StateMemory::of(&state),
+        )
     };
+    state_memory.write_metrics(w);
     let heap = crate::heap::heap();
     let allocated = heap.allocated_mb << 20;
     let unaccounted = allocated.saturating_sub(

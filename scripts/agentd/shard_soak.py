@@ -35,6 +35,9 @@ Each sample also carries the allocator's figures (`heap`) and what the node
 does not account for: its resident set less resident events and the Raft
 log (`unaccounted_mb`). `--heap-profile DIR` (a build with `--features
 heap-profile`) has jemalloc dump heap profiles into DIR, for `jeprof`.
+Samples retain process IDs and structural State diagnostics so profiles can be
+matched to the correct node/restart. Structural overlays do not reduce the gate;
+profiled runs are marked because sampling/symbol builds have overhead.
 """
 import argparse, json, os, signal, subprocess, sys, threading, time, urllib.request
 
@@ -188,14 +191,22 @@ def main():
     samples = open(os.path.join(a.out, "samples.jsonl"), "w")
     print(json.dumps({"scale": a.scale, **cfg}), flush=True)
 
+    profile_run = None
     if a.heap_profile:
-        os.makedirs(a.heap_profile, exist_ok=True)
-        # A sample every 1 MiB allocated; a dump every 4 GiB allocated, and
-        # one at exit.
-        os.environ["_RJEM_MALLOC_CONF"] = (
-            "prof:true,prof_active:true,lg_prof_sample:20,lg_prof_interval:32,prof_final:true,"
-            f"prof_prefix:{os.path.abspath(a.heap_profile)}/jeprof")
+        from heap_profile_artifacts import ProfileRun
+        # Profiles use a fresh private subdirectory. 256 MiB allocation dumps
+        # can occur before a kill; prof_final alone is not reliable on SIGTERM.
+        profile_run = ProfileRun(a.heap_profile, os.environ["AGENTD_NODE_BIN"])
     start_fleet(cfg)
+    if profile_run:
+        for n in NODES:
+            profile_run.observe(node_pid(n), f"node:{n}")
+        for n in range(1, EXECUTORS + 1):
+            try:
+                with open(fleet.executor_pidfile(n)) as pidfile:
+                    profile_run.observe(int(pidfile.read()), f"executor:{n}")
+            except (FileNotFoundError, ValueError):
+                pass
     started = time.time()
     drive = subprocess.Popen(
         [DRIVE, "load", "--gateways", ",".join(f"http://{fleet.addr(0, n)}" for n in NODES),
@@ -217,6 +228,7 @@ def main():
     peak_log = {n: 0 for n in NODES}
     peak_unaccounted = {n: 0 for n in NODES}
     peak_remainder = {n: 0 for n in NODES}
+    peak_event_buffer_slack = {n: 0 for n in NODES}
     peak_sources = {n: {} for n in NODES}  # source -> peak MB, from /metrics
     peak_level = {n: 0 for n in NODES}
     actions = {n: {} for n in NODES}       # last seen per process; summed over restarts
@@ -246,6 +258,8 @@ def main():
             scrape = samples_taken % max(1, round(5 / a.every)) == 0
             for n in NODES:
                 pid = node_pid(n)
+                if profile_run:
+                    profile_run.observe(pid, f"node:{n}")
                 code = exit_code(pid) if pid and n not in down_until else None
                 if code is not None:
                     # As Kubernetes does: the container starts again.
@@ -261,10 +275,13 @@ def main():
                 # Live heap beyond the counted sources: what the remainder
                 # check gates on (rss also holds fragmentation and code).
                 live = ((st.get("heap") or {}).get("allocated_mb")) if st else None
-                row["nodes"][n] = {"rss_mb": round(rss), "log_mb": st.get("wal_held_mb"),
+                row["nodes"][n] = {"pid": pid, "rss_mb": round(rss), "log_mb": st.get("wal_held_mb"),
                                    "resident_mb": st.get("resident_mb"),
                                    "unaccounted_mb": round(rss - counted) if st else None,
                                    "heap": st.get("heap"),
+                                   # Structural overlays are diagnostics only;
+                                   # never subtract them from the remainder.
+                                   "state_memory": st.get("state_memory"),
                                    "sessions": st.get("sessions"),
                                    "active_turns": st.get("active_turns"),
                                    "queued_inputs": st.get("queued_inputs")}
@@ -282,6 +299,9 @@ def main():
                         seen[n][action] = count
                 peak[n] = max(peak[n], rss)
                 peak_log[n] = max(peak_log[n], st.get("wal_held_mb") or 0)
+                structural = st.get("state_memory") or {}
+                peak_event_buffer_slack[n] = max(peak_event_buffer_slack[n],
+                    (structural.get("events") or {}).get("slack_bytes") or 0)
                 if st:
                     peak_unaccounted[n] = max(peak_unaccounted[n], rss - counted)
                 if live is not None:
@@ -293,6 +313,13 @@ def main():
                     oom.append({"t": t, "node": n, "rss_mb": round(rss)})
                     print(f"t={t}: node {n} out of memory at {round(rss)} MB "
                           f"(limit {cfg['limit_mb']})", flush=True)
+            if profile_run:
+                for n in range(1, EXECUTORS + 1):
+                    try:
+                        with open(fleet.executor_pidfile(n)) as pidfile:
+                            profile_run.observe(int(pidfile.read()), f"executor:{n}")
+                    except (FileNotFoundError, ValueError):
+                        pass
             samples.write(json.dumps(row) + "\n")
             samples.flush()
             time.sleep(a.every)
@@ -326,6 +353,8 @@ def main():
         "peak_rss_mb": {n: round(v) for n, v in peak.items()},
         "peak_rss_share_of_limit": round(max(peak.values()) / cfg["limit_mb"], 3),
         "peak_log_mb": peak_log,
+        "peak_event_buffer_slack_bytes": peak_event_buffer_slack,
+        "heap_profile_enabled": bool(a.heap_profile),
         "peak_unaccounted_mb": {n: round(v) for n, v in peak_unaccounted.items()},
         # Live heap (jemalloc allocated) beyond resident events and the log.
         "peak_remainder_mb": {n: round(v) for n, v in peak_remainder.items()},
@@ -339,6 +368,8 @@ def main():
     with open(os.path.join(a.out, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2)
     print(json.dumps(summary, indent=2))
+    if profile_run:
+        print("Heap profile manifest: " + str(profile_run.finish()), flush=True)
     over = a.max_unaccounted is not None and \
         summary["peak_remainder_share_of_limit"] > a.max_unaccounted
     if over:

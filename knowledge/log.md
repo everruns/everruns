@@ -7,6 +7,14 @@
   explicit online sends, login-scoped clearing and mobile qualification across themes,
   chat modes and view placements, with production-build offline cold launches in CI.
 
+- [Live stream buffer lifetime](execution/data-plane-v2/design.md) releases unused delta-channel backing when its last subscription exits; generation-safe cleanup preserves reconnects without relying on future traffic.
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) separate nominal collection
+  capacity/slack from sampled event attribution, preserve those diagnostics in
+  soak samples, and reclaim oversized drained Event vector backing with bounded
+  moves/headroom. The original remainder target and gate formula stay unchanged;
+  sampled jemalloc profiling is an explicit diagnostic run.
+
 - [Budgeting](security/budgeting.md) and
   [data plane testing](execution/data-plane-v2/testing.md) compare-and-set
   period resets against their observed policy snapshot, preserving new-window
@@ -141,6 +149,8 @@
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
   session value take replies by request id across lost responses and lease
   expiry, without consuming a later write.
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) tightens the
+  shard soak's unaccounted-memory gate to 45% after two green load runs.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) discovers due
   provider leases from shard leaders rather than executor mirrors, retaining

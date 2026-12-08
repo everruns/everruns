@@ -26,6 +26,7 @@ impl SessionState {
         }
         let dropped = ((cut - self.offloaded) as usize).min(self.events.len());
         self.events.drain(..dropped);
+        crate::event_buffer::reclaim(&mut self.events);
         self.offloaded = cut;
         dropped
     }
