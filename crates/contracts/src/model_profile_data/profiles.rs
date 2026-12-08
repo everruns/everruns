@@ -568,7 +568,13 @@ static REGISTRY: &[ModelDescriptor] = &[
         ModelVendor::Microsoft,
         MICROSOFT_MAI,
     ),
-    // OpenRouter lists Ember and Wonder without the version suffix.
+    md(
+        &["muse-ember-1.1", "meta/muse-ember-1.1"],
+        ModelVendor::Meta,
+        META_MUSE,
+    ),
+    // OpenRouter's unversioned Ember alias still lists 1.0 and its rate card.
+    // Wonder is also listed without the version suffix.
     md(
         &["muse-ember-1.0", "meta/muse-ember-1.0", "meta/muse-ember"],
         ModelVendor::Meta,

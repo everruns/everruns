@@ -410,7 +410,7 @@ File: `crates/core/src/builtins/self_budget.rs`.
 | Budget scope | Per-subject with hierarchy | Flexible: session, agent, user, or org level |
 | Pause mechanism | Session status + turn loop yield | Reuses existing session lifecycle; non-destructive |
 | Multiple budgets per subject | Allowed, most restrictive wins | User may want both cost and token limits |
-| Period handling | JSONB with type discriminator + `period_started_at` snapshot | `Duration { seconds }`, `Rolling { window }` (e.g. `5h`, `30d`), and `Calendar { unit }` (`hour | day | week | month | year`) cover sliding and calendar resets without bespoke columns. The service rolls the budget on every check by comparing `period_started_at` against the current clock. |
+| Period handling | JSONB with type discriminator + `period_started_at` snapshot | `Duration { seconds }`, `Rolling { window }` (e.g. `5h`, `30d`), and `Calendar { unit }` (`hour | day | week | month | year`) cover sliding and calendar resets without bespoke columns. The service rolls the budget on every check by comparing `period_started_at` against the current clock. Reset compares the observed policy and window atomically before changing them; its repository implementation owns the exact comparison. A stale checker reloads once without retrying the reset, preserving new-window debits and concurrent operator edits; reload/reset failure pauses that check. |
 | Headless enforcement | Hard stop at balance ≤ 0 | No human to interact with pause; hard stop is safer |
 | Cost lookup | `ModelProfile` from `everruns-model-profiles` | Already has per-model pricing from models.dev |
 

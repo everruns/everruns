@@ -7,6 +7,17 @@
   explicit online sends, login-scoped clearing and mobile qualification across themes,
   chat modes and view placements.
 
+- [Budgeting](security/budgeting.md) and
+  [data plane testing](execution/data-plane-v2/testing.md) compare-and-set
+  period resets against their observed policy snapshot, preserving new-window
+  debits and operator edits when a stale checker retries.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
+  [testing](execution/data-plane-v2/testing.md) and the
+  [threat model](security/threat-model.md) serialize allowance cap reads with
+  financial exposure under locked organization ownership and preserve
+  exhausted/paused caps through existing period rollover.
+
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
   allowance retries to the authenticated organization and rejects cross-org
   identity collisions without committing grants or settlements.
@@ -31,6 +42,9 @@
   as-built mount mode (fsd, fsdmount, which sandboxes mount, `/repos`), the
   live Daytona check, idle workspace lists leaving shard memory behind
   protocol 3, and per-org blob keys.
+
+- [Providers](foundations/providers.md) keeps Ember 1.1 as the Meta small-model
+  recommendation while preserving explicit Ember 1.0 and gateway alias pricing.
 
 ## 2026-12-07
 

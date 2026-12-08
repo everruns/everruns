@@ -829,7 +829,7 @@ impl BudgetService {
         if !period_elapsed_in(&period, started, now, tz) {
             return budget;
         }
-        match self.db.reset_budget_period(budget.id, now).await {
+        match self.db.reset_budget_period(&budget, now).await {
             Ok(Some(new_row)) => {
                 debug!(
                     budget_id = %new_row.id,
@@ -837,14 +837,28 @@ impl BudgetService {
                 );
                 new_row
             }
-            Ok(None) => budget,
+            Ok(None) => {
+                // Do not retry a changed snapshot: a concurrent operator edit
+                // or a debit in the newly reset window is authoritative.
+                match self.db.get_budget(budget.org_id, budget.id).await {
+                    Ok(Some(current)) => current,
+                    result => {
+                        warn!(budget_id = %budget.id, ?result, "Changed budget period could not be reloaded; pausing check");
+                        let mut paused = budget;
+                        paused.status = "paused".into();
+                        paused
+                    }
+                }
+            }
             Err(error) => {
                 warn!(
                     budget_id = %budget.id,
                     error = %error,
-                    "Failed to reset budget period; using stale row"
+                    "Failed to reset budget period; pausing check"
                 );
-                budget
+                let mut paused = budget;
+                paused.status = "paused".into();
+                paused
             }
         }
     }

@@ -171,11 +171,14 @@ impl SlackActionInvoker for SlackActions {
                 )
                 .await
             }
+            // This binding is one Slack conversation, so every post, a
+            // `reply_to` one included, already lands in that conversation.
             SlackAction::PostMessage {
                 input_message_id,
                 tool_call_id,
                 text,
                 files,
+                reply_to: _,
             } => {
                 self.authorize(&self.channel)?;
                 let id = uuid::Uuid::new_v5(
@@ -267,6 +270,7 @@ mod tests {
                 tool_call_id: "call-1".into(),
                 text: "Hello <!here>".into(),
                 files: vec![],
+                reply_to: None,
             })
             .await;
         assert_eq!(

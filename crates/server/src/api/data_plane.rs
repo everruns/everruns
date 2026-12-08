@@ -168,24 +168,14 @@ async fn allowances(
     let cp = control_plane(&state)?;
     let plane = require_link(&cp, &headers).await?;
     let org_id = org_internal(&org).ok_or((StatusCode::NOT_FOUND, format!("no org {org}")))?;
-    let placement = cp.db.dp_org(org_id).await.map_err(internal)?;
-    let owned = if let Some(placement) = placement {
-        dp_domain::credentials::same_plane(&cp, &plane, &placement.data_plane_id)
-            .await
-            .map_err(internal)?
-    } else {
-        false
-    };
-    if !owned {
-        return Err((
+    dp_domain::allowances::answer_authenticated(&cp, org_id, &request, &plane)
+        .await
+        .map_err(internal)?
+        .map(Json)
+        .ok_or((
             StatusCode::NOT_FOUND,
             format!("org {org} is not on a data plane"),
-        ));
-    }
-    dp_domain::allowances::answer(&cp, org_id, &request)
-        .await
-        .map(Json)
-        .map_err(internal)
+        ))
 }
 
 async fn jwks(State(state): State<ApiState>) -> Reply<Value> {
