@@ -25,6 +25,7 @@
   capability-detected native prompts, bounded offline chat text and durable drafts,
   explicit online sends, login-scoped clearing and mobile qualification across themes,
   chat modes and view placements, with production-build offline cold launches in CI.
+- Standalone discovery has one authenticated route owner; archive-backed multipart Health closes oversized feed delivery without a hosted inbox database.
 
 - [Collection calibration](execution/data-plane-v2/design.md) now uses one stable applied-event sampling path across roles, with monotonic serialized EMA publication and unchanged sampling rate/weight/factor; bounded contention still permits dropped observations.
 - [Live stream buffer lifetime](execution/data-plane-v2/design.md) releases unused delta-channel backing when its last subscription exits; generation-safe cleanup preserves reconnects without relying on future traffic.

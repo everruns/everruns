@@ -488,3 +488,19 @@ An organization can open its first chat before it has a model to name in the
 agent declaration. When a message arrives, the shard reads the selected model
 from that organization's published agent and stores it on the session before
 admission. A send before model setup returns a configuration error locally.
+
+A standalone install co-locates the gateway and its feed consumer. Authenticated
+feature discovery has one route owner and includes only the consumer operations
+that install implements. Multipart Health is advertised only with the shared
+install archive. At most four whole requests are admitted before body
+materialization; excess intake is refused, and parsing/validation uses the
+shared read CPU lane with cancellation-safe permit ownership. Bounded parts
+acknowledge transport progress, and finalization
+verifies the exact immutable archive header, count and population digest before
+advancing the primary position. No hosted inbox database is needed; the archive
+is this consumer's durable state. A gateway started without an install store
+does not advertise multipart support and retains oversized Health at source
+until a shared archive is configured. Its node persists the feed archive before
+committing source Ack,
+so a consumer response alone cannot discard unarchived history. Public install
+credentials and the private link token keep their separate authorization layers.

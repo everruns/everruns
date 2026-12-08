@@ -89,8 +89,16 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .with_state(gateway)
 }
 
-async fn capabilities() -> Json<crate::dp::LinkCapabilities> {
-    Json(crate::dp::LinkCapabilities::data_plane())
+async fn capabilities(State(gateway): State<Arc<Gateway>>) -> Json<crate::dp::LinkCapabilities> {
+    let mut capabilities = crate::dp::LinkCapabilities::data_plane();
+    if gateway.install().is_some() {
+        // A standalone gateway also consumes its nodes' feed. Keep one route
+        // owner and advertise only the install consumer's implemented methods.
+        capabilities
+            .features
+            .extend(crate::install_stream::control_capabilities(&gateway).features);
+    }
+    Json(capabilities)
 }
 
 /// The directory shard's reads, and `/dp/v1` org admin, on a node.

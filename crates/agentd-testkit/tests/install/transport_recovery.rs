@@ -7,7 +7,7 @@ use std::time::Instant;
 const OWNER_KEY: &str = "0123456789abcdef0123456789";
 const OTHER_KEY: &str = "9876543210abcdef9876543210";
 
-struct Process(Child);
+struct Process(Child, PathBuf);
 impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -15,6 +15,18 @@ impl Drop for Process {
     }
 }
 impl Process {
+    fn log_tail(&self) -> String {
+        use std::io::{Read, Seek, SeekFrom};
+        let read = || -> std::io::Result<String> {
+            let mut file = std::fs::File::open(&self.1)?;
+            let bytes = file.metadata()?.len().min(16 << 10);
+            file.seek(SeekFrom::End(-(bytes as i64)))?;
+            let mut tail = Vec::new();
+            file.take(bytes).read_to_end(&mut tail)?;
+            Ok(String::from_utf8_lossy(&tail).into_owned())
+        };
+        read().unwrap_or_else(|error| format!("could not read owned CLI log: {error}"))
+    }
     fn sigkill(&mut self) {
         self.0.kill().unwrap(); // std Child::kill is SIGKILL on these Unix nodes.
         let status = self.0.wait().unwrap();
@@ -38,7 +50,8 @@ fn launch(
 ) -> Process {
     let keys = root.join("api-keys");
     std::fs::write(&keys, format!("owner:{OWNER_KEY}\nother:{OTHER_KEY}\n")).unwrap();
-    let log = std::fs::File::create(root.join(format!("{name}.log"))).unwrap();
+    let log_path = root.join(format!("{name}.log"));
+    let log = std::fs::File::create(&log_path).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_agentd-testnode"));
     command.env_clear();
     for name in [
@@ -81,7 +94,7 @@ fn launch(
     if let Some(jwks) = jwks {
         command.env("AGENTD_JWKS_URL", jwks);
     }
-    Process(command.spawn().unwrap())
+    Process(command.spawn().unwrap(), log_path)
 }
 
 async fn health(process: &mut Process, http: &reqwest::Client, base: &str) {
@@ -89,7 +102,8 @@ async fn health(process: &mut Process, http: &reqwest::Client, base: &str) {
     loop {
         assert!(
             process.0.try_wait().unwrap().is_none(),
-            "CLI server exited; inspect its private fixture log"
+            "CLI server exited; owned fixture log tail:\n{}",
+            process.log_tail()
         );
         if http
             .get(format!("{base}/health"))
@@ -102,7 +116,8 @@ async fn health(process: &mut Process, http: &reqwest::Client, base: &str) {
         }
         assert!(
             Instant::now() < deadline,
-            "CLI server did not become healthy"
+            "CLI server did not become healthy; owned fixture log tail:\n{}",
+            process.log_tail()
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
