@@ -9,6 +9,12 @@
 
 ## 2026-12-07
 
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
+  [injected capabilities](execution/injected-capabilities.md) and the
+  [threat model](security/threat-model.md) bind encrypted link credentials and
+  JWT verification to each registered plane's organizations, preserve live rename
+  aliases, and isolate feed cursors, usage identities and summary updates.
+
 - [CI build time](project/ci-build-time.md) caches the actual Cargo target
   used by both binaries in the agentd mixed-version proof, preserving compiled
   dependencies instead of caching an unused repository target directory.

@@ -53,6 +53,7 @@ pub mod allowances;
 pub mod attachments;
 pub mod calls;
 pub mod catalog;
+pub mod credentials;
 pub mod default_plane;
 pub mod event_tap;
 pub mod feed;
@@ -709,7 +710,8 @@ pub async fn for_org(cp: &ControlPlane, org_id: i64) -> anyhow::Result<Box<dyn D
         .dp_data_plane(&org.data_plane_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("data plane {} is not registered", org.data_plane_id))?;
-    Ok(Box::new(HttpDataPlane::new(row, &cp.link, cp.http.clone())))
+    let link = credentials::link_for(cp, &org.data_plane_id).await?;
+    Ok(Box::new(HttpDataPlane::new(row, &link, cp.http.clone())))
 }
 
 /// Put `org_id` on `data_plane_id` (v2): mint its data key, seed its config
@@ -725,7 +727,10 @@ pub async fn enable_org(
         "data plane {data_plane_id} is not registered"
     );
     anyhow::ensure!(
-        cp.link.dp_key.is_some(),
+        credentials::link_for(cp, data_plane_id)
+            .await?
+            .dp_key
+            .is_some(),
         "EVERRUNS_DP_KEY is not set: the org's data key could not be wrapped"
     );
     let key = seal::random_key();

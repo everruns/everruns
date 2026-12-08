@@ -21,7 +21,7 @@ Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [d
 | **Feed** | data → control | Usage, session summaries, refreshed tokens, org events, health | Batched, at least once, deduplicated by cursor |
 | **Keys** | data ← control | Public keys that verify org tokens | The data plane pulls JWKS and caches it |
 
-**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per link: `EVERRUNS_DP_TOKEN` on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
+**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per registered plane: encrypted operator-configured credentials on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
 
 A node started with `AGENTD_CONTROL_PLANE` refuses to start without
 `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL`, and at least one nonempty
@@ -39,6 +39,37 @@ The control plane builds its link context once in API state, including the
 parsed link settings and pooled HTTP client. Its `/dp/v1` requests and injected
 calls share that context; an invalid link configuration remains unavailable
 until the server restarts with corrected settings.
+
+Each registered plane has its own wrapping key and link token. Operators set them
+with `everruns-dataplane link-credentials <id>`, passing a JSON object with
+`dp_key` (base64) and `token` on stdin, never command arguments. The control plane
+stores private material under its encryption service and keeps token hashes and
+public signing JWKS for authentication. Keys and tokens cannot be reused across
+independent planes. Configure the matching key/token on that plane before enabling
+organizations; changing them requires coordinating both ends. Injected service
+registration is loaded at startup, so restart the control plane after configuring
+its first credentials if it previously served no injected capabilities.
+
+The environment link is a bootstrap for exactly one registered plane and only
+while no explicit credentials exist. Materialize that sole plane's credentials
+before registering another plane; an ambiguous legacy fleet must receive fresh,
+distinct credentials. The shared environment key cannot silently become another
+plane's authority. Feature discovery may use the bootstrap token independently,
+but it grants no organization access. The documented live rename first materializes
+legacy credentials, then moves the existing authority and records explicit old-name
+aliases; it never combines independent authorities.
+
+Incoming link tokens resolve to the registered plane before feed or allowance
+handling. A feed's plane label must match that identity or its rename alias, and
+cursor namespaces are allocated atomically per authenticated plane, so independent
+fleets may use the same local shard name without advancing each other’s cursor.
+Single-plane legacy positions and live-rename cursor identity are preserved. Usage, summaries, listener events,
+warehouse exports and health populations accept only organizations placed on that
+plane. Foreign records advance their cursor without affecting another organization,
+so valid siblings continue. Usage attempt identities are organization-scoped;
+legacy unscoped attempts remain deduplicated only within their original org.
+Summary updates retain the existing row's organization. These checks do not make
+postprocessing asynchronous.
 
 **Session traffic is not part of this protocol.** Messages, SSE and webhooks go from the edge router straight to the data plane. If the control plane is down, running sessions continue; edits and new orgs wait until it is back.
 

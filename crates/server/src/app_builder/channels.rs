@@ -56,7 +56,7 @@ impl ChannelDeps {
 }
 
 impl ChannelStates {
-    pub(super) fn build(deps: ChannelDeps) -> Self {
+    pub(super) async fn build(deps: ChannelDeps) -> Self {
         let webhooks = api::channel_webhooks::ChannelWebhookState::new(
             deps.db.clone(),
             deps.encryption.clone(),
@@ -90,10 +90,8 @@ impl ChannelStates {
             deps.rate_limiter("poppy"),
             a2a_replay_store,
         );
-        let injected = Arc::new(crate::injected::from_env(
-            deps.db.clone(),
-            &deps.auth.config.base_url,
-        ));
+        let injected =
+            Arc::new(crate::injected::from_env(deps.db.clone(), &deps.auth.config.base_url).await);
         // Data planes get the served ones in place of hosted capabilities.
         crate::injected::serve_to_data_planes(&injected);
         // api_endpoint execution keys.

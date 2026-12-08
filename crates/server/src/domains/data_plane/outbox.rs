@@ -121,8 +121,8 @@ async fn enable(
     org: &DpOrgRow,
     public: &str,
 ) -> anyhow::Result<()> {
-    let dp_key = cp
-        .link
+    let dp_key = super::credentials::link_for(cp, &org.data_plane_id)
+        .await?
         .dp_key
         .ok_or_else(|| anyhow::anyhow!("EVERRUNS_DP_KEY is not set"))?;
     let data_key = cp.data_key(org)?;

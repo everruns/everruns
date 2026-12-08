@@ -235,6 +235,9 @@ impl Database {
     pub async fn dp_rename_data_plane(&self, from: &str, to: &str) -> Result<(u64, u64)> {
         anyhow::ensure!(from != to, "the data plane is already named {to}");
         let mut tx = self.pool.begin().await?;
+        // Serialize renames and credential updates; deterministic order avoids deadlocks.
+        sqlx::query("SELECT data_plane_id FROM data_planes WHERE data_plane_id = ANY($1) ORDER BY data_plane_id FOR UPDATE")
+            .bind(vec![from, to]).fetch_all(&mut *tx).await?;
         let row: Option<DataPlaneRow> = sqlx::query_as(
             "SELECT data_plane_id, url, admin_url FROM data_planes WHERE data_plane_id = $1",
         )
@@ -251,6 +254,7 @@ impl Database {
         .bind(&row.admin_url)
         .execute(&mut *tx)
         .await?;
+        super::data_plane_credentials::rename_link_credentials(&mut tx, from, to).await?;
         let orgs = sqlx::query(
             "UPDATE dp_orgs SET data_plane_id = $2, updated_at = now() WHERE data_plane_id = $1",
         )
@@ -674,7 +678,8 @@ impl Database {
                    status = excluded.status, turns = excluded.turns,
                    cost_micros = excluded.cost_micros,
                    last_activity_at = excluded.last_activity_at, updated_at = now()
-               WHERE dp_session_summaries.session_version < excluded.session_version",
+               WHERE dp_session_summaries.org_id = excluded.org_id
+                 AND dp_session_summaries.session_version < excluded.session_version",
         )
         .bind(s.session_id)
         .bind(s.org_id)
