@@ -1,5 +1,12 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-08
+
+- [Data plane v2 file system](execution/data-plane-v2/fs.md) records the
+  as-built mount mode (fsd, fsdmount, which sandboxes mount, `/repos`), the
+  live Daytona check, idle workspace lists leaving shard memory behind
+  protocol 3, and per-org blob keys.
+
 ## 2026-12-07
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) and

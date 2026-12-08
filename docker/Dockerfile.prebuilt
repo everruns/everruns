@@ -63,7 +63,13 @@ CMD ["/app/everruns-worker"]
 # Empty state directories for the shard image. Distroless has no shell to
 # mkdir with, so they are made here and copied in owned by nonroot (65532).
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS shard-dirs
-RUN mkdir -p /out/data /out/store
+ARG TARGETARCH
+RUN mkdir -p /out/data /out/store /out/fsdmount
+# fsd hands the sandbox mount client out by `uname -m` name
+# (crates/agentd/src/fsd.rs, `AGENTD_FSDMOUNT_DIR`).
+COPY bin/${TARGETARCH}/fsdmount /tmp/fsdmount
+RUN case "$TARGETARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) exit 1 ;; esac \
+ && install -m 0755 /tmp/fsdmount "/out/fsdmount/fsdmount-$a"
 
 # ============================================================================
 # Data plane v2 runtime (distroless): one binary, roles chosen by the first
@@ -85,6 +91,7 @@ COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd
 # Kubernetes sets fsGroup instead (charts/agentd, charts/everruns).
 COPY --from=shard-dirs --chown=65532:65532 /out/data /data
 COPY --from=shard-dirs --chown=65532:65532 /out/store /store
+COPY --from=shard-dirs /out/fsdmount /app/fsdmount
 
 EXPOSE 7000
 EXPOSE 7001
