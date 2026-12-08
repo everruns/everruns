@@ -45,6 +45,8 @@ use crate::store::Store;
 type ApiError = (StatusCode, String);
 #[path = "install_stream_health.rs"]
 mod health;
+#[path = "install_stream_health_custody.rs"]
+mod health_custody;
 use crate::store::feed_replay::FeedItem;
 pub use health::PopulationReference;
 
@@ -55,11 +57,42 @@ const POLL: Duration = Duration::from_millis(500);
 /// The most a long poll waits.
 const MAX_WAIT: Duration = Duration::from_secs(30);
 
+/// Only advertise operations backed by this install's configured consumer.
+pub(crate) fn control_capabilities(gateway: &Gateway) -> crate::dp::LinkCapabilities {
+    let mut features: std::collections::BTreeSet<String> = [
+        crate::dp::FEED_INGEST,
+        crate::dp::FEED_MUTABLE,
+        crate::dp::FEED_MUTABLE_RECOVERY,
+        crate::dp::SPEND_ALLOWANCES,
+        crate::dp::FEED_EVENT_ESCROW,
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    if gateway
+        .install()
+        .is_some_and(|install| install.store.is_some())
+    {
+        features.insert(crate::dp::FEED_HEALTH_PARTS.into());
+    }
+    crate::dp::LinkCapabilities { features }
+}
+
+async fn consumer_capabilities(
+    State(gateway): State<Arc<Gateway>>,
+) -> Json<crate::dp::LinkCapabilities> {
+    Json(control_capabilities(&gateway))
+}
+
 /// The control plane an install runs for its own shards, served on the
 /// nodes' internal address with the link's token.
 pub fn control_plane(gateway: Arc<Gateway>) -> Router {
     Router::new()
         .route("/dp/v1/feed", post(feed))
+        .route(
+            "/dp/v1/feed/health",
+            post(health_custody::accept).layer(axum::Extension(health_custody::Intake::new())),
+        )
         .route(
             crate::dp::MUTABLE_RECONCILE_PATH,
             post(crate::mutable_recovery_api::install_reconcile)
@@ -67,11 +100,7 @@ pub fn control_plane(gateway: Arc<Gateway>) -> Router {
         )
         .route(
             crate::dp::FEED_MUTABLE_PATH,
-            post(feed).get(|| async { Json(crate::dp::LinkCapabilities::control_plane()) }),
-        )
-        .route(
-            "/dp/v1/capabilities",
-            get(|| async { Json(crate::dp::LinkCapabilities::control_plane()) }),
+            post(feed).get(consumer_capabilities),
         )
         .route("/dp/v1/tenants/{tenant}/allowances", post(allowance))
         .with_state(gateway)

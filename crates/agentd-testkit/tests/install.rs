@@ -1449,3 +1449,6 @@ async fn standalone_fork_copies_a_closed_complete_image_and_session_credentials(
 
 #[path = "install/transport_recovery.rs"]
 mod transport_recovery;
+
+#[path = "install/capabilities.rs"]
+mod capabilities;
