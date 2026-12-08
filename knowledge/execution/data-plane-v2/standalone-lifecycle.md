@@ -22,6 +22,25 @@ fields are refused rather than silently discarded. See
 [`session_record.rs`](../../../crates/agentd/src/session_record.rs) and
 [`session_dto.rs`](../../../crates/agentd/src/session_dto.rs).
 
+## Local ownership and shutdown
+
+A standalone installation acquires one exclusive data-directory lease before
+opening keys, listeners or its WAL. Its private regular lock file remains in
+place across restarts; symlinks, multiple hardlinks and permissive modes are
+refused. The lease belongs to the installation's runtime owner, so a second
+start cannot race either a live instance or unfinished shutdown I/O.
+
+The installation owns the runtime that runs its node, executor, accepted HTTP
+connections and nested background workers. Stop requests runtime shutdown;
+shutdown and ordinary Drop join its teardown and blocking disk writes before
+returning. Cancellation during startup or async shutdown retains this ownership.
+A Drop executed inside that same runtime requests stop and uses an external
+reaper; its lease still prevents reopen until teardown finishes. Generic in-node
+turn execution has a separate runtime: this standalone boundary stops its owned
+Raft writer, while already sent external calls may finish. It does not claim to
+join arbitrary application tasks. See
+[`serve_runtime.rs`](../../../crates/agentd/src/serve_runtime.rs).
+
 ## Deletion and retry
 
 Deletion permanently reserves the session identifier in its directory slot,

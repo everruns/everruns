@@ -22,7 +22,7 @@ fn quoted(value: &str) -> String {
 }
 async fn sql(query: String) -> Value {
     tokio::task::spawn_blocking(move || {
-        let mut child = Command::new("psql")
+        let child = Command::new("psql")
             .args(["--no-psqlrc", "-At", "-v", "ON_ERROR_STOP=1"])
             .env(
                 "PGDATABASE",

@@ -153,21 +153,7 @@ def run(args):
     receipts = []
     try:
         fleet.up(2, 3, args.base_port)
-        versions = [call(shard, node, "GET", "/shard/inspect")
-                    for shard in (0, 1) for node in NODES]
-        protocol = getattr(args, "protocol_version", None)
-        if protocol is None:
-            protocol = min(view["max_protocol_version"] for view in versions)
-        assert all(view["min_protocol_version"] <= protocol <= view["max_protocol_version"]
-                   and view["active_protocol_version"] <= protocol for view in versions), versions
-        for shard in (0, 1):
-            active = call(shard, leader(shard), "GET", "/shard/inspect")["active_protocol_version"]
-            for version in range(active + 1, protocol + 1):
-                call(shard, leader(shard), "POST", f"/v1/shards/{shard}/protocol/finalize",
-                     {"version": version})
-            until("all owned replicas finalized the proof protocol", lambda shard=shard:
-                all(call(shard, node, "GET", "/shard/inspect")["active_protocol_version"] == protocol
-                    for node in NODES))
+        protocol = fleet.finalize_protocol(getattr(args, "protocol_version", None))
         # A negative control starts with no armed/fired marker on any replica.
         assert not list(root.glob("data/*/wal/*fault*.json"))
         agent = json.loads(subprocess.check_output([str(Path(args.drive_bin).resolve()), "agent", "slow"]))
@@ -221,7 +207,9 @@ def run(args):
                 return all(records.get("fault/"+key) == args.seed for key in ("baseline", "eio", "enospc")) and "fault/stale" not in records
             until("all acknowledged keys retained after SIGKILL and disk failures", retained)
         result = {"ok": True, "seed": args.seed, "session": session, "executed_cases": 1,
-            "protocol_version": protocol,
+            "protocol_version": protocol["protocol_version"],
+            "protocol_before_faults": protocol["replicas"],
+            "protocol_after_faults": fleet.protocol_reports(protocol["protocol_version"]),
             "wal_receipts": receipts, "source_sigkill_pid": killed_pid, "old_fence": old_fence,
             "new_fence": new_fence, "used_micros": 100, "reserved_micros": 100,
             "unarmed_control": True, "replicas_checked": 6}
