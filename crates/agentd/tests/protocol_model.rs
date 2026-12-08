@@ -417,7 +417,7 @@ impl World {
             && directory != Some(Placed { shard, generation })
         {
             self.violate(format!(
-                "the live copy in {shard} at {generation} is not the directory's {directory:?}"
+                "one owner: the live copy in {shard} at {generation} is not the directory's {directory:?}"
             ));
         }
         let mut problems = Vec::new();

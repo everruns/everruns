@@ -34,7 +34,9 @@ if [[ "${1:-}" == "--safe" ]]; then
   exit 0
 fi
 
-# patch  invariant the checks must report
+# patch  invariant the checks must report. The walk runs on several threads,
+# so which broken state it reports first varies between runs; each message
+# starts with the invariant it breaks, and that prefix is what is matched.
 expectations=(
   "late-freeze-retargets.patch|one owner"
   "late-thaw.patch|one owner"
