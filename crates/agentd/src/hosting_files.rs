@@ -132,6 +132,28 @@ fn root(session: SessionId) -> SessionFile {
     }
 }
 
+impl Inner {
+    /// [`read`](Self::read) for a reader of the workspace's entries: an
+    /// unloaded list is loaded back first (`files.rs`).
+    pub(crate) async fn read_files<T>(
+        &self,
+        session: SessionId,
+        f: impl FnOnce(&SessionState) -> T,
+    ) -> Result<T> {
+        let shared = self.caught_up(session).await?;
+        loop {
+            shared.load_files(session).await.map_err(store_err)?;
+            let state = shared.state.read();
+            match state.sessions.get(&session) {
+                // Unloaded again between the load and the lock: load again.
+                Some(s) if s.files.unloaded() => continue,
+                Some(s) => return Ok(f(s)),
+                None => return Err(missing(&state, session)),
+            }
+        }
+    }
+}
+
 impl ShardFiles {
     fn store(&self) -> Result<crate::store::Store> {
         match &self.inner.source {

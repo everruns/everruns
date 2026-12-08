@@ -915,14 +915,8 @@ pub struct SessionView {
     /// Tool calls finishing after their turn parked (`detach.rs`).
     #[serde(default)]
     pub detached: usize,
-    /// The workspace's version, and entries this replica holds in memory.
-    #[serde(default)]
-    pub files_version: u64,
-    #[serde(default)]
-    pub files_resident: usize,
-    /// The list is in the object store only, on this replica (`files.rs`).
-    #[serde(default)]
-    pub files_unloaded: bool,
+    #[serde(default, flatten)]
+    pub files: crate::files::FilesView,
 }
 
 impl SessionView {
@@ -937,9 +931,7 @@ impl SessionView {
             placement: s.placement,
             tenant: s.tenant.clone(),
             detached: s.authority.detached.len(),
-            files_version: s.files.version,
-            files_resident: s.files.entries.len(),
-            files_unloaded: s.files.unloaded(),
+            files: crate::files::FilesView::of(&s.files),
         }
     }
 }

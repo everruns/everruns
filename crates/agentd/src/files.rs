@@ -99,6 +99,29 @@ impl PartialEq for Files {
     }
 }
 
+/// A workspace as a session view shows it (`api::SessionView`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FilesView {
+    /// The workspace's version, and entries this replica holds in memory.
+    #[serde(default)]
+    pub files_version: u64,
+    #[serde(default)]
+    pub files_resident: usize,
+    /// The list is in the object store only, on this replica.
+    #[serde(default)]
+    pub files_unloaded: bool,
+}
+
+impl FilesView {
+    pub fn of(files: &Files) -> Self {
+        Self {
+            files_version: files.version,
+            files_resident: files.entries.len(),
+            files_unloaded: files.unloaded(),
+        }
+    }
+}
+
 /// Which copy of a workspace a reader holds: its version and its latest
 /// commit (a commit that changed nothing still records its reply).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
