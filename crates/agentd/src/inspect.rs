@@ -332,13 +332,17 @@ pub struct Inspector {
 
 impl Inspector {
     pub fn new(topology: Topology) -> anyhow::Result<Self> {
+        Self::with_token(topology, crate::node_control::link_token().map(Arc::from))
+    }
+
+    fn with_token(topology: Topology, token: Option<Arc<str>>) -> anyhow::Result<Self> {
         Ok(Self {
             http: crate::shard_http::ShardHttp::new(
                 reqwest::Client::builder()
                     .no_proxy()
                     .timeout(Duration::from_secs(5))
                     .build()?,
-                crate::node_control::link_token().map(Arc::from),
+                token,
             ),
             topology,
         })
@@ -465,7 +469,10 @@ pub enum Target {
 }
 
 pub async fn output(topology: Topology, json: bool, target: Target) -> anyhow::Result<String> {
-    let inspector = Inspector::new(topology)?;
+    output_from(Inspector::new(topology)?, json, target).await
+}
+
+async fn output_from(inspector: Inspector, json: bool, target: Target) -> anyhow::Result<String> {
     Ok(match target {
         Target::Shards => {
             let reports = inspector.reports().await;
@@ -557,7 +564,11 @@ async fn serve(
     target: Target,
 ) -> Result<Response, (StatusCode, String)> {
     let topology = gateway.topology()?;
-    let body = output(topology, json, target)
+    // Standalone serve creates its private token in its data directory; it
+    // need not exist in the process environment used by the operator CLI.
+    let inspector = Inspector::with_token(topology, gateway.link_token())
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let body = output_from(inspector, json, target)
         .await
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let content_type = if json {

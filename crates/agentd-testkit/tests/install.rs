@@ -1287,10 +1287,22 @@ async fn standalone_fork_copies_a_closed_complete_image_and_session_credentials(
             .0,
         401
     );
+    let (status, refused) = client.call(Method::POST, &path, Some(body.clone())).await;
     assert_eq!(
-        client.call(Method::POST, &path, Some(body.clone())).await.0,
-        409,
-        "old protocol never emits fork state"
+        status, 409,
+        "old protocol never emits fork state: {refused}"
+    );
+    assert!(
+        refused.as_str().unwrap().contains("protocol 4"),
+        "{refused}"
+    );
+    assert_eq!(
+        client
+            .call(Method::GET, &format!("/v1/sessions/{child}"), None)
+            .await
+            .0,
+        404,
+        "protocol refusal must not reserve or import the child"
     );
     for version in 2..=4 {
         client

@@ -99,7 +99,11 @@ async fn standalone_discovery_keeps_link_auth_and_negotiates_implemented_protoco
         )
         .await;
     let created = public
-        .ready(Method::POST, "/v1/sessions", json!({"agent_id":"plain"}))
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({"agent_id":"plain","labels":{"org":"discovery"}}),
+        )
         .await;
     let session = created["id"].as_str().unwrap();
     let (status, patched) = public
