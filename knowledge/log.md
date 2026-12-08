@@ -21,6 +21,7 @@
   restored with it; channels and triggers act as the agent's live identity
   instead of a snapshot.
 
+- [Disaster recovery](execution/data-plane-v2/design.md#disaster-recovery) preserves bootstrap membership and current-entry replay positions, backfills only actual WAL authority, and refuses modern replay without a provable base.
 - [Applications](integrations/applications.md) defines per-host PWA installation,
   capability-detected native prompts, bounded offline chat text and durable drafts,
   explicit online sends, login-scoped clearing and mobile qualification across themes,
