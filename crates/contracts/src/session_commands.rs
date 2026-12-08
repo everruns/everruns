@@ -84,6 +84,11 @@ pub const CLAIM_APPROVAL: SessionCommand = command(
 /// A person's change to the session's storage (values, sealed secrets).
 pub const STORAGE: SessionCommand =
     command("storage", "a person's change to the session's storage");
+/// Bounded, retry-safe value and sealed-secret imports for moves and forks.
+pub const STORAGE_BATCH: SessionCommand =
+    command("storage-batch", "bounded session storage imports");
+pub const STORAGE_BATCH_MAX_OPERATIONS: usize = 128;
+pub const STORAGE_BATCH_MAX_BYTES: usize = 1 << 20;
 /// The session's files: a message's uploads, copied before it is sent, and
 /// every file with its content for a git commit (`snapshot`).
 pub const FS: SessionCommand = command(
@@ -153,6 +158,7 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     RECORD,
     CLAIM_APPROVAL,
     STORAGE,
+    STORAGE_BATCH,
     FS,
     SQLDB,
     ACTIVATE,

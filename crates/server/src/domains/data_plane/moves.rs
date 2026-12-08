@@ -422,24 +422,20 @@ async fn storage(
     session: SessionId,
     report: &mut MoveReport,
 ) -> anyhow::Result<()> {
+    let mut seeder = super::storage_batches::StorageSeeder::new(plane);
     for key in cp.db.list_session_keys(session.uuid()).await? {
         if let Some(row) = cp
             .db
             .get_session_key_value(session.uuid(), &key.key)
             .await?
         {
-            plane
-                .command(
-                    &session_commands::STORAGE,
-                    &json!({ "kind": "set_value", "key": row.key, "value": row.value }),
-                )
-                .await?;
+            seeder.value(row.key, row.value).await?;
             report.values += 1;
         }
     }
     let secrets = cp.db.list_session_secrets(session.uuid()).await?;
     if secrets.is_empty() {
-        return Ok(());
+        return seeder.finish().await;
     }
     let data_key = cp.data_key(org)?;
     let org_id = org_public(org.org_id);
@@ -468,15 +464,10 @@ async fn storage(
             &value,
         )
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        plane
-            .command(
-                &session_commands::STORAGE,
-                &json!({ "kind": "set_secret", "name": row.name, "sealed": sealed }),
-            )
-            .await?;
+        seeder.secret(row.name, sealed).await?;
         report.secrets += 1;
     }
-    Ok(())
+    seeder.finish().await
 }
 
 /// Copy the workspace's files, each written only where nothing is yet.

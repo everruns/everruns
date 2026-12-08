@@ -22,6 +22,7 @@ use crate::domains::budgets::BudgetService;
 
 mod attachments;
 mod capabilities;
+mod storage_batches;
 
 const ORG: i64 = 2;
 

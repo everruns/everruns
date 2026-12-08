@@ -39,6 +39,7 @@ pub const SECRET_SOURCE_RESOLVE: &str = "secret_source.resolve";
 pub const FEED_REPLAY: &str = "feed.replay";
 pub const FEED_INGEST: &str = "feed.ingest";
 pub const SPEND_ALLOWANCES: &str = "spend.allowances";
+pub const SESSION_STORAGE_BATCH: &str = "session.storage_batch";
 
 impl LinkCapabilities {
     pub fn supports(&self, feature: &str) -> bool {
@@ -47,10 +48,15 @@ impl LinkCapabilities {
 
     pub fn data_plane() -> Self {
         Self {
-            features: [SECRET_SOURCE_ENV, SECRET_SOURCE_RESOLVE, FEED_REPLAY]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+            features: [
+                SECRET_SOURCE_ENV,
+                SECRET_SOURCE_RESOLVE,
+                FEED_REPLAY,
+                SESSION_STORAGE_BATCH,
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         }
     }
 

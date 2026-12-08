@@ -59,6 +59,12 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .route("/dp/v1/orgs/{org}/sessions", post(org_session))
         .route("/dp/v1/orgs/{org}/session-checks", post(org_session_check))
         .route(
+            "/dp/v1/orgs/{org}/sessions/{session}/storage-batch",
+            post(org_session_storage_batch).layer(axum::extract::DefaultBodyLimit::max(
+                session_commands::STORAGE_BATCH_MAX_BYTES,
+            )),
+        )
+        .route(
             "/dp/v1/orgs/{org}/sessions/{session}/sse",
             get(org_session_sse),
         )
@@ -380,6 +386,11 @@ async fn org_session_command(
         ));
     }
     let session = owned_session(&gateway, &org, &session).await?;
+    if command == session_commands::STORAGE_BATCH.name {
+        return crate::gateway_storage_batch::apply(&gateway, session, body)
+            .await
+            .map(Json);
+    }
     let body = if command == session_commands::DEFINITION.name {
         redefinition(&gateway, &org, session, body).await?
     } else {
@@ -388,6 +399,17 @@ async fn org_session_command(
     Ok(Json(
         gateway.session_command(session, &command, &body).await?,
     ))
+}
+
+async fn org_session_storage_batch(
+    State(gateway): State<Arc<Gateway>>,
+    Path((org, session)): Path<(String, String)>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let session = owned_session(&gateway, &org, &session).await?;
+    crate::gateway_storage_batch::apply(&gateway, session, body)
+        .await
+        .map(Json)
 }
 
 /// The `definition` command's body for the shard: the control plane sends

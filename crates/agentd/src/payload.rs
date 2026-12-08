@@ -86,7 +86,7 @@ impl std::io::Write for Count {
     }
 }
 
-fn encoded_len<T: serde::Serialize>(value: &T) -> usize {
+pub(crate) fn encoded_len<T: serde::Serialize>(value: &T) -> usize {
     let mut count = Count(0);
     let _ = serde_json::to_writer(&mut count, value);
     count.0
