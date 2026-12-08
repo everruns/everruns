@@ -91,8 +91,9 @@ sandbox with scripts and network access disabled.
 
 ## Connection recovery
 
-Drafts and uncertain message requests are retained in this tab's session storage,
-scoped to a random namespace issued for the browser login and the conversation.
+Standalone Work Chat drafts and uncertain message requests use tab-local storage;
+Application Chats use durable device storage. Both are scoped to a random namespace
+issued for the browser login and the conversation.
 The namespace is not a login credential. Retry uses the original request body
 and Agent API idempotency key; reload never resends an old instruction. Retry is
 blocked before the server's one-day retention expires. Discard removes a local
@@ -100,4 +101,18 @@ copy without cancelling accepted work. Logout clears local recovery.
 
 Browser quota or disabled storage produces a warning; keep the tab open and
 copy unsent text before leaving. Closing the tab or clearing site data can remove
-recovery. An offline application shell and offline inference are not provided.
+recovery. Published Applications also expose a per-host web manifest, name-initial PNG icons
+and an install action in their sidebar. Installed windows launch the overview with
+the publisher's name and appearance. The worker caches the public offline reader
+and build assets only. An authenticated text projection retains up to 25 opened
+conversations (250 messages each, three MiB total, seven-day expiry). API responses,
+credentials, widgets, files and Room feeds are not cached. HTTPS and a browser with installation support are
+required. The install action appears only when a deferred browser prompt is
+available and opens it directly; there is no instruction dialog. Browsers without
+that capability retain their own install menus. Unpublished Applications and the
+login broker do not serve install assets. Offline drafts survive closing the window;
+returning online requires explicit Send/Retry. Logout, a new login, observed access
+denial and Clear offline data remove saved history and recovery. A disconnected
+copy cannot be remotely erased before expiry or reconnection. Offline inference
+is not provided. Mobile qualification covers themes, Chat modes, view placements,
+light/dark, short/landscape viewports and Chromium/WebKit.

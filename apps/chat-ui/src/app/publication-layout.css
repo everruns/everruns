@@ -122,6 +122,12 @@
 .application-signout {
   text-align: left;
 }
+.application-install {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
 .application-mobile-bar,
 .application-close-navigation,
 .navigation-backdrop {
@@ -360,5 +366,252 @@
   .application-mobile-bar button,
   .application-close-navigation {
     min-height: 40px;
+  }
+}
+
+.offline-status {
+  padding: 8px 16px;
+  margin: 0;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 13px;
+}
+.connection-actions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.connection-actions:empty {
+  display: none;
+}
+.composer-area .offline-status {
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+.offline-draft {
+  display: block;
+  width: 100%;
+  min-height: 88px;
+  max-height: 30vh;
+  padding: 12px;
+  resize: vertical;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.offline-reader .sidebar nav {
+  flex: 1;
+  overflow: auto;
+}
+.offline-reader .sidebar > strong {
+  padding: 12px;
+}
+.offline-reader .sidebar > button:last-child {
+  margin-top: auto;
+}
+.offline-reader .row small {
+  display: block;
+  color: var(--muted);
+}
+.offline-reader main > header > a {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.offline-reader main {
+  min-height: 0;
+}
+.offline-reader .conversation img {
+  display: none;
+}
+.offline-reader .composer-area small {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .application-shell,
+  .standalone-chat,
+  .offline-reader {
+    height: var(--app-height, 100dvh);
+    min-height: 0;
+  }
+  .application-content > .app {
+    height: 100%;
+  }
+  .app main,
+  .conversation {
+    min-height: 0;
+  }
+  .app main > header,
+  .composer-area {
+    flex-shrink: 0;
+  }
+  .application-mobile-bar {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+    gap: 8px;
+  }
+  .application-mobile-bar strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :root[data-theme] .app main > header {
+    min-height: 60px;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .standalone-chat main > header,
+  .offline-reader main > header {
+    padding-top: max(8px, env(safe-area-inset-top)) !important;
+  }
+  .app main > header > div:not(.header-actions) {
+    min-width: 0;
+    flex: 1;
+  }
+  .app main > header strong {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .header-actions {
+    gap: 4px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .header-actions button {
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  :root[data-theme] .composer-area {
+    padding: 8px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+  :root[data-theme] .conversation {
+    padding: 16px 12px;
+  }
+  :root[data-theme] .welcome {
+    margin: 3vh auto;
+  }
+  :root[data-theme="chatgpt"] main:has(.welcome) > .conversation {
+    margin-top: 0;
+  }
+  :root[data-theme] :is(textarea, input:not([type="checkbox"]):not([type="radio"]), select) {
+    font-size: 16px;
+  }
+  .er-composer-controls > span {
+    display: none;
+  }
+  .er-composer-controls {
+    min-width: 0;
+  }
+  .er-composer-controls > select {
+    max-width: 42vw;
+  }
+  .app :is(.mobile-menu, .header-actions button, .conversation-menu summary, .er-composer-button),
+  .application-mobile-bar button,
+  .application-close-navigation,
+  .resource-link,
+  .row,
+  .application-sidebar-footer > button {
+    min-height: 44px;
+  }
+  .app .mobile-menu,
+  .conversation-menu summary,
+  .er-composer-button {
+    min-width: 44px;
+  }
+  .application-sidebar,
+  .sidebar.open {
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    height: var(--app-height, 100dvh);
+    gap: 12px;
+    width: min(320px, 88vw) !important;
+    z-index: 50;
+  }
+  .standalone-backdrop,
+  .offline-backdrop {
+    z-index: 49;
+  }
+  .application-close-navigation {
+    flex-shrink: 0;
+  }
+  .sidebar .chat-sidebar-content {
+    overflow: hidden;
+  }
+  .context {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: var(--app-height, 100dvh);
+    max-height: var(--app-height, 100dvh);
+    z-index: 60;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .context-header {
+    min-height: 56px;
+    flex-shrink: 0;
+  }
+  .context-header button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .application-room > header h1,
+  .application-memory > header h1,
+  .application-welcome h1 {
+    overflow-wrap: anywhere;
+  }
+  .customizations header,
+  .customizations-body {
+    padding: 12px;
+  }
+  .plugin-row {
+    gap: 10px;
+  }
+  .plugin-title {
+    flex-wrap: wrap;
+  }
+  .plugin-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 380px) {
+  .app main > header {
+    flex-wrap: wrap;
+  }
+  .app .header-actions {
+    margin-left: auto;
+  }
+}
+@media (max-height: 500px) and (max-width: 760px) {
+  .application-mobile-bar {
+    min-height: 44px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .app main > header {
+    min-height: 44px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+  :root[data-theme] .composer-area {
+    padding-top: 4px;
+  }
+  .er-composer .er-composer-input {
+    min-height: 44px;
+    max-height: 20vh;
+  }
+  .application-sidebar {
+    gap: 8px;
   }
 }

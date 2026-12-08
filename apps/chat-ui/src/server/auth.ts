@@ -45,7 +45,7 @@ export async function viewerFor(request: Request): Promise<Viewer | null> {
   return viewerFromIdToken(session.identity);
 }
 
-/** Non-credential namespace for tab-local intent, renewed at each browser login. */
+/** Non-credential namespace for local intent, renewed at each browser login. */
 export async function recoveryScope(request: Request): Promise<string | null> {
   const token = (await cookies()).get(SESSION)?.value;
   if (!token) return null;
@@ -295,10 +295,15 @@ export async function authenticate(request: Request, action: string): Promise<Re
     const destination = consumed.selectedSession
       ? `?session=${encodeURIComponent(consumed.selectedSession)}`
       : "";
-    return Response.redirect(
-      `https://${hostOf(request)}${consumed.returnTo ?? "/"}${destination}`,
-      303,
-    );
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: `https://${hostOf(request)}${consumed.returnTo ?? "/"}${destination}`,
+        // A different login must not inherit the previous user's offline copies.
+        "Clear-Site-Data": '"storage", "cache"',
+        "Cache-Control": "no-store",
+      },
+    });
   }
   throw new Error("Unknown login route");
 }

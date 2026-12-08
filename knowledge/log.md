@@ -2,6 +2,11 @@
 
 ## 2026-12-08
 
+- [Applications](integrations/applications.md) defines per-host PWA installation,
+  capability-detected native prompts, bounded offline chat text and durable drafts,
+  explicit online sends, login-scoped clearing and mobile qualification across themes,
+  chat modes and view placements.
+
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
   allowance retries to the authenticated organization and rejects cross-org
   identity collisions without committing grants or settlements.
