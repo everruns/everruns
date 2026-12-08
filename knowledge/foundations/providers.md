@@ -98,7 +98,7 @@ Entra auth. Bedrock uses the same provider boundary while retaining the AWS SDK
 client in provider-owned auth so ConverseStream framing and SigV4 signing remain
 unchanged.
 
-The `meta` driver (`everruns_drivers::meta`) wraps `OpenResponsesProtocolChatDriver` for Meta Model API at `api.meta.ai`. It uses Meta's stateful Responses API, bearer API-key authentication, and host-gated `/models` discovery. Muse profiles keep the Standard and Contributor data-use/pricing tiers distinct.
+The `meta` driver (`everruns_drivers::meta`) wraps `OpenResponsesProtocolChatDriver` for Meta Model API at `api.meta.ai`. It uses Meta's stateful Responses API, bearer API-key authentication, and host-gated `/models` discovery. Muse profiles keep the Standard and Contributor data-use/pricing tiers distinct. Ember versions retain separate profiles and rate cards; the small-model recommendation follows 1.1, while explicit 1.0 selections and the gateway's unversioned 1.0 alias keep their original costs. The [Meta guide](../../docs/providers/meta.md) documents the versions and official sources.
 
 Each registered driver declares:
 

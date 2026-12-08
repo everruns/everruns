@@ -2,6 +2,9 @@
 
 ## 2026-12-08
 
+- [Providers](foundations/providers.md) keeps Ember 1.1 as the Meta small-model
+  recommendation while preserving explicit Ember 1.0 and gateway alias pricing.
+
 - [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
   allowance retries to the authenticated organization and rejects cross-org
   identity collisions without committing grants or settlements.

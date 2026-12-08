@@ -11,7 +11,7 @@ use everruns_contracts::tool_types::{
 use everruns_drivers::meta::provider;
 
 const LIVE_MODEL: &str = "muse-spark-1.3-contributor";
-const EMBER_MODEL: &str = "muse-ember-1.0";
+const EMBER_MODEL: &str = "muse-ember-1.1";
 
 fn api_key() -> String {
     std::env::var("MODEL_API_KEY")

@@ -538,6 +538,48 @@ fn test_muse_surface_capabilities_are_transport_gated() {
 }
 
 #[test]
+fn test_muse_ember_1_1_profile_and_gateway_alias() {
+    let ember = get_model_profile("meta", "muse-ember-1.1").unwrap();
+    assert_eq!(ember.name, "Muse Ember 1.1");
+    assert_eq!(ember.release_date.as_deref(), Some("2026-12-08"));
+    assert!(ember.tool_call && ember.structured_output && ember.attachment);
+    assert!(ember.tool_search && ember.supports_phases);
+    let limits = ember.limits.as_ref().unwrap();
+    assert_eq!((limits.context, limits.output), (1_048_576, 524_288));
+    let cost = ember.cost.as_ref().unwrap();
+    assert_eq!(
+        (cost.input, cost.output, cost.cache_read),
+        (0.07, 0.35, Some(0.002))
+    );
+    assert!(
+        cost.cost_tiers.is_empty(),
+        "1.1 has no long-context premium"
+    );
+    // Exercise the estimator above 1.0's tier boundary, including cached input.
+    let estimate = estimate_cost_usd("meta", "muse-ember-1.1", 300_000, 1_000, 100_000, 0).unwrap();
+    assert!((estimate - 0.02155).abs() < 1e-10);
+
+    let efforts = ember.reasoning_effort.as_ref().unwrap();
+    assert_eq!(efforts.default, ReasoningEffort::Max);
+    assert_eq!(efforts.values.len(), 6);
+    assert!(
+        efforts
+            .values
+            .iter()
+            .any(|v| v.value == ReasoningEffort::Max)
+    );
+    assert!(get_model_profile("meta", "muse-ember-1.1-contributor").is_none());
+
+    let gateway = get_model_profile("openrouter", "meta/muse-ember-1.1").unwrap();
+    assert_eq!(gateway.cost, ember.cost);
+    assert_eq!(gateway.limits, ember.limits);
+    assert!(!gateway.tool_search && !gateway.supports_phases);
+    // OpenRouter's unversioned alias still lists Ember 1.0 and its rate card.
+    let old = get_model_profile("openrouter", "meta/muse-ember").unwrap();
+    assert_eq!(old.cost.as_ref().unwrap().input, 0.10);
+}
+
+#[test]
 fn test_muse_ember_profile_matches_meta_api() {
     let ember = get_model_profile("meta", "muse-ember-1.0").unwrap();
     assert_eq!(ember.name, "Muse Ember");
