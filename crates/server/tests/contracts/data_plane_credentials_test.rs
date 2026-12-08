@@ -11,9 +11,8 @@ use everruns_contracts::runtime::capabilities::injected::{
     SESSION_TOKEN_AUDIENCE, SESSION_TOKEN_TYP, SessionTokenClaims,
 };
 use everruns_core::mcp::session_token::{SessionTokenRequest, SessionTokenSigner};
-use everruns_server::channels::email::tools::EmailTools;
 use everruns_server::domains::data_plane::{ControlPlane, Link, credentials, org_public};
-use everruns_server::injected::{InjectedCapabilities, routes};
+use everruns_server::injected::routes;
 use everruns_server::storage::{CreateOrganizationRow, EncryptionService, StorageBackend};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -129,14 +128,14 @@ fn signer(key: &seal::Key) -> SessionTokenSigner {
 #[tokio::test]
 async fn hosted_endpoint_verifies_the_organization_owners_key_even_without_a_kid() {
     let f = fixture().await;
-    let state = InjectedCapabilities::new("http://localhost/api", None)
-        .register(Arc::new(EmailTools::new(
-            f.cp.db.clone(),
-            "http://localhost/api",
-        )))
-        .with_data_plane_trust(f.cp.clone())
-        .await;
-    let definition = state.definitions().remove(0);
+    // Exercise production startup wiring: no opt-in verifier can bypass the
+    // placement-bound provider installed by from_env.
+    let state = everruns_server::injected::from_env(f.cp.db.clone(), "http://localhost/api").await;
+    let definition = state
+        .definitions()
+        .into_iter()
+        .find(|definition| definition.name() == "email")
+        .unwrap();
     let path = format!("/v1/injected/{}/mcp", definition.name());
     let app = routes(Arc::new(state), "/v1");
     let request = SessionTokenRequest {
