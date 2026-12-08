@@ -16,7 +16,10 @@ With executors, every node runs with `--executor-cap` (AGENTD_EXECUTOR_CAP,
 default 256 here) and turns run only on the executors, which pull them
 from every shard with credits. Executor n serves /metrics on port 7000 + n.
 
-State lives in .shard/ (topology.json, data/, logs/, pids/). topology.json
+State lives in .shard/ by default (topology.json, data/, logs/, pids/).
+AGENTD_STATE_DIR selects a fresh private absolute directory for an isolated
+proof, including its fleet.py subprocesses. Proofs may reset that directory;
+create it with mktemp under umask 077 rather than reusing another run. topology.json
 is only the seed the fleet starts from: nodes and shards added later are not
 written to it (the runtime learns them from Raft membership and the
 directory's shard registry); this script keeps its own note of them in
@@ -25,7 +28,12 @@ extra.json so it can address and restart them.
 import argparse, json, os, signal, subprocess, sys, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-STATE = os.path.join(ROOT, ".shard")
+_state_dir = os.environ.get("AGENTD_STATE_DIR")
+if _state_dir is not None and not os.path.isabs(_state_dir):
+    raise ValueError("AGENTD_STATE_DIR must be a nonempty absolute private directory")
+STATE = os.path.realpath(_state_dir) if _state_dir is not None else os.path.join(ROOT, ".shard")
+if _state_dir is not None and os.path.commonpath((os.path.realpath(ROOT), STATE)) == STATE:
+    raise ValueError("AGENTD_STATE_DIR must not contain the checkout")
 TOPO = os.path.join(STATE, "topology.json")
 
 

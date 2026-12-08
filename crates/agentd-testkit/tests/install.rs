@@ -1142,14 +1142,14 @@ async fn deleted_sessions_stay_missing_while_private_feed_history_survives_resta
         key: Some(fleet.clone()),
         http: reqwest::Client::new(),
     };
-    let (status, config) = internal
+    let (status, pushed_config) = internal
         .call(Method::GET, "/shard/orgs/o1/full", None)
         .await;
-    assert_eq!(status, 200, "{config}");
+    assert_eq!(status, 200, "{pushed_config}");
     let removed_scope = format!("@session.{session}");
     let other_scope = format!("@session.{other}");
     for field in ["secrets", "connections"] {
-        let names = config[field].as_object().unwrap();
+        let names = pushed_config[field].as_object().unwrap();
         assert!(
             !names.keys().any(|id| id.ends_with(&removed_scope)),
             "{field}: deletedscope remains"
