@@ -13,7 +13,7 @@
 //! pages histories in on demand, and each snapshot is also copied to the
 //! object store.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Seek};
 use std::path::PathBuf;

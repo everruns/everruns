@@ -85,17 +85,34 @@ pub struct ListRef {
     pub sha256: String,
     /// Entries in the list.
     pub count: usize,
+    /// The latest commit reply the list holds: a commit that changed
+    /// nothing keeps the version but adds a reply, and must be stored too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_op: Option<String>,
+}
+
+/// What a stored list object holds: the entries and the kept commit
+/// replies, so an unloaded workspace keeps neither in memory.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StoredList {
+    pub entries: BTreeMap<String, Entry>,
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub ops: VecDeque<(String, Value)>,
 }
 
 impl PartialEq for Files {
     /// Replicas may hold a list loaded or not: equal when they agree on
-    /// everything else, and on the entries where both hold them.
+    /// everything else, and on the entries and replies where both hold
+    /// them (an unloaded workspace keeps only its latest reply).
     fn eq(&self, other: &Self) -> bool {
         self.version == other.version
             && self.bytes == other.bytes
-            && self.ops == other.ops
             && self.stored == other.stored
-            && (self.unloaded() || other.unloaded() || self.entries == other.entries)
+            && if self.unloaded() || other.unloaded() {
+                self.ops.back() == other.ops.back()
+            } else {
+                self.entries == other.entries && self.ops == other.ops
+            }
     }
 }
 
@@ -146,33 +163,48 @@ impl Files {
     /// The entries are in the object store only: load them
     /// ([`load`](Self::load)) before reading or changing them.
     pub fn unloaded(&self) -> bool {
-        self.entries.is_empty()
-            && self
-                .stored
-                .as_ref()
-                .is_some_and(|list| list.version == self.version && list.count > 0)
+        self.entries.is_empty() && self.stored.as_ref().is_some_and(|list| self.holds(list))
+    }
+
+    /// Whether `list` is this workspace as it stands: its version and its
+    /// latest reply. A list stored before lists held replies names none,
+    /// and holds the workspace at its version; the replies stay in memory.
+    fn holds(&self, list: &ListRef) -> bool {
+        list.version == self.version
+            && list.count > 0
+            && (list.last_op.is_none() || list.last_op.as_deref() == self.last_op())
+    }
+
+    fn last_op(&self) -> Option<&str> {
+        self.ops.back().map(|(op, _)| op.as_str())
     }
 
     /// The list should be stored before it can be unloaded.
     pub fn wants_storing(&self) -> bool {
-        !self.entries.is_empty()
-            && self
-                .stored
-                .as_ref()
-                .is_none_or(|list| list.version != self.version)
+        !self.entries.is_empty() && self.stored.as_ref().is_none_or(|list| !self.holds(list))
+    }
+
+    /// What a stored list object holds now.
+    pub fn to_store(&self) -> StoredList {
+        StoredList {
+            entries: self.entries.clone(),
+            ops: self.ops.clone(),
+        }
     }
 
     /// Record that `list` holds the workspace, if it is still the version
-    /// it was stored at. `false`: a commit came after, nothing changes.
+    /// and reply it was stored at. `false`: a commit came after, nothing
+    /// changes.
     pub fn record_stored(&mut self, list: ListRef) -> bool {
-        if list.version != self.version || self.unloaded() {
+        if self.unloaded() || self.entries.len() != list.count || !self.holds(&list) {
             return false;
         }
         self.stored = Some(list);
         true
     }
 
-    /// Drop the entries the object store holds; the number dropped.
+    /// Drop the entries and all but the latest reply, which the object
+    /// store holds; the number of entries dropped.
     pub fn unload(&mut self) -> usize {
         if self.wants_storing() || self.unloaded() {
             return 0;
@@ -180,16 +212,36 @@ impl Files {
         let dropped = self.entries.len();
         self.entries = BTreeMap::new();
         self.inline_bytes = Some(0);
+        // The latest stays: a reader's copy mark (`Mark`) names it. A list
+        // that names no reply does not hold them: keep them all.
+        if self
+            .stored
+            .as_ref()
+            .is_some_and(|list| list.last_op.is_some())
+        {
+            while self.ops.len() > 1 {
+                self.ops.pop_front();
+            }
+        }
         dropped
     }
 
-    /// Put back the entries of `list`, read from the object store. `false`
-    /// when the workspace is not unloaded at that list any more.
-    pub fn load(&mut self, list: &ListRef, entries: BTreeMap<String, Entry>) -> bool {
-        if !self.unloaded() || self.stored.as_ref() != Some(list) || entries.len() != list.count {
+    /// Put back the entries and replies of `list`, read from the object
+    /// store. `false` when the workspace is not unloaded at that list any
+    /// more, or the object does not match it.
+    pub fn load(&mut self, list: &ListRef, stored: StoredList) -> bool {
+        if !self.unloaded()
+            || self.stored.as_ref() != Some(list)
+            || stored.entries.len() != list.count
+            || list.last_op.is_some()
+                && stored.ops.back().map(|(op, _)| op.as_str()) != list.last_op.as_deref()
+        {
             return false;
         }
-        self.entries = entries;
+        self.entries = stored.entries;
+        if list.last_op.is_some() {
+            self.ops = stored.ops;
+        }
         self.recount_inline_bytes();
         true
     }
@@ -938,34 +990,33 @@ mod tests {
             vec![put("/a.md", "alpha"), put("/x/b.md", "beta")],
             1,
         );
+        files.commit("a2".into(), vec![put("/y.md", "y")], 2);
         assert!(files.wants_storing());
         assert_eq!(files.unload(), 0, "never before the list is stored");
-        let list = ListRef {
-            version: files.version,
-            key: "fs/lists/s/1".into(),
-            sha256: "ab".into(),
-            count: files.entries.len(),
-        };
+        let list = stored_ref(&files, "fs/lists/s/1");
+        let object = files.to_store();
         assert!(files.record_stored(list.clone()));
         let held = files.clone();
         assert!(!files.wants_storing());
-        assert_eq!(files.unload(), 3);
+        assert_eq!(files.unload(), held.entries.len());
         assert!(files.unloaded());
         assert_eq!(files.inline_bytes(), 0);
+        assert_eq!(files.ops.len(), 1, "only the latest reply stays");
         assert_eq!(files.bytes, held.bytes, "the header stays");
         assert_eq!(files.mark(), held.mark());
         assert_eq!(files, held, "a replica with the list loaded agrees");
 
         assert!(
-            !files.load(&list, BTreeMap::new()),
+            !files.load(&list, StoredList::default()),
             "a short list is refused"
         );
-        assert!(files.load(&list, held.entries.clone()));
+        assert!(files.load(&list, object));
         assert_eq!(files.entries, held.entries);
+        assert_eq!(files.ops, held.ops, "the replies come back");
         assert_eq!(files.inline_bytes(), held.inline_bytes());
 
         // A commit after storing makes the stored list stale.
-        files.commit("b".into(), vec![put("/c.md", "gamma")], 2);
+        files.commit("b".into(), vec![put("/c.md", "gamma")], 3);
         assert!(files.wants_storing());
         assert_eq!(files.unload(), 0);
         assert!(
@@ -975,16 +1026,68 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_that_changes_nothing_after_storing_stores_again() {
+        let mut files = Files::default();
+        files.commit("a".into(), vec![put("/a.md", "alpha")], 1);
+        let list = stored_ref(&files, "k1");
+        assert!(files.record_stored(list.clone()));
+        assert!(!files.wants_storing());
+        let version = files.version;
+        files.commit(
+            "b".into(),
+            vec![Change::Delete {
+                path: "/missing".into(),
+                recursive: false,
+            }],
+            2,
+        );
+        assert_eq!(files.version, version, "nothing changed");
+        assert!(files.wants_storing(), "but the new reply is not stored");
+        assert_eq!(files.unload(), 0);
+        assert!(!files.record_stored(list), "the old list lacks the reply");
+        assert!(files.record_stored(stored_ref(&files, "k2")));
+        assert_eq!(files.unload(), 1);
+        assert_eq!(files.mark().last_op.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_list_stored_before_lists_held_replies_still_loads() {
+        let mut files = Files::default();
+        files.commit("a".into(), vec![put("/a.md", "alpha")], 1);
+        files.commit("b".into(), vec![put("/b.md", "beta")], 2);
+        let legacy = ListRef {
+            last_op: None,
+            ..stored_ref(&files, "old")
+        };
+        assert!(files.record_stored(legacy.clone()));
+        let held = files.clone();
+        assert_eq!(files.unload(), 2);
+        assert!(files.unloaded());
+        assert_eq!(files.ops, held.ops, "replies stay in memory");
+        let object = StoredList {
+            entries: held.entries.clone(),
+            ops: VecDeque::new(),
+        };
+        assert!(files.load(&legacy, object));
+        assert_eq!(files, held);
+    }
+
+    fn stored_ref(files: &Files, key: &str) -> ListRef {
+        ListRef {
+            version: files.version,
+            key: key.into(),
+            sha256: "ab".into(),
+            count: files.entries.len(),
+            last_op: files.ops.back().map(|(op, _)| op.clone()),
+        }
+    }
+
+    #[test]
     #[should_panic(expected = "has not loaded the list")]
     fn a_commit_to_an_unloaded_list_never_applies_to_an_empty_map() {
         let mut files = Files::default();
         files.commit("a".into(), vec![put("/a.md", "alpha")], 1);
-        files.record_stored(ListRef {
-            version: files.version,
-            key: "k".into(),
-            sha256: "s".into(),
-            count: 2,
-        });
+        files.record_stored(stored_ref(&files, "k"));
         files.unload();
         files.commit("b".into(), vec![put("/b.md", "beta")], 2);
     }
