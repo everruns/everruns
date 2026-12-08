@@ -297,3 +297,11 @@ async fn without_session_storage_a_hold_point_cannot_pass() {
         "{decision:?}"
     );
 }
+
+#[test]
+fn the_flags_key_is_reserved_from_the_model() {
+    assert!(
+        FLAGS_KEY.starts_with(everruns_contracts::tool_approval_types::GUARDRAIL_WATCH_KV_PREFIX)
+    );
+    assert!(crate::host::is_internal_session_kv_key(FLAGS_KEY));
+}

@@ -19,7 +19,9 @@
 // Spec: knowledge/execution/guardrails.md ("Watch and hold points").
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use async_trait::async_trait;
 use std::time::Duration;
 
 use everruns_contracts::rt::{self, Instant, JoinHandle};
@@ -31,7 +33,9 @@ use crate::builtins::tool_approval::{
     ApprovalDecision, ApprovalMode, DEFAULT_APPROVAL_TIMEOUT_SECONDS, ToolApprover,
     approval_deferral,
 };
-use crate::builtins::tool_hooks::PreToolUseDecision;
+use crate::builtins::tool_hooks::{
+    PolicyGate, PostToolExecHook, PreToolUseDecision, PreToolUseHook,
+};
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::builtins::typed_id::SessionId;
 use crate::builtins::utility_llm::{UtilityLlmReasoningEffort, UtilityLlmRequest};
@@ -39,7 +43,7 @@ use crate::builtins::{DurableToolApprover, Message, MessageRole};
 use crate::tool_context::ToolContext;
 
 /// Session-storage key holding the session's open watch flags (reserved).
-pub use everruns_contracts::tool_approval_types::GUARDRAIL_WATCH_KV_PREFIX;
+/// Under `tool_approval_types::GUARDRAIL_WATCH_KV_PREFIX`, which reserves it.
 const FLAGS_KEY: &str = "guardrail_watch/flags";
 
 /// Most pattern entries in one list.
@@ -614,6 +618,65 @@ pub async fn before_hold_point(
                 }
             }
         }
+    }
+}
+
+// ============================================================================
+// Capability wiring
+// ============================================================================
+
+fn watch_config(config: &Value) -> Option<WatchConfig> {
+    WatchConfig::from_config(config)
+        .inspect_err(|error| tracing::warn!(%error, "guardrails: skipping invalid watch config"))
+        .ok()
+        .flatten()
+}
+
+/// The hold-point gate, when the config names hold tools.
+pub(super) fn hold_hook(config: &Value) -> Option<Arc<dyn PreToolUseHook>> {
+    let watch = watch_config(config).filter(|w| !w.hold_tools.is_empty())?;
+    let advisory = crate::builtins::guardrail_checks::GuardrailsConfig::from_value(config)
+        .is_ok_and(|c| c.mode == crate::builtins::guardrail_checks::GuardrailMode::Advisory);
+    Some(Arc::new(PolicyGate(WatchHoldHook { watch, advisory })))
+}
+
+/// The untrusted-result hook, when the config names untrusted tools.
+pub(super) fn untrusted(config: &Value) -> Option<Arc<dyn PostToolExecHook>> {
+    let watch = watch_config(config).filter(|w| !w.untrusted_tools.is_empty())?;
+    Some(Arc::new(WatchUntrustedHook { watch }))
+}
+
+struct WatchHoldHook {
+    watch: WatchConfig,
+    advisory: bool,
+}
+
+#[async_trait]
+impl PreToolUseHook for WatchHoldHook {
+    async fn before_exec(
+        &self,
+        tool_call: ToolCall,
+        tool_def: &ToolDefinition,
+        context: &ToolContext,
+    ) -> PreToolUseDecision {
+        before_hold_point(&self.watch, self.advisory, tool_call, tool_def, context).await
+    }
+}
+
+struct WatchUntrustedHook {
+    watch: WatchConfig,
+}
+
+#[async_trait]
+impl PostToolExecHook for WatchUntrustedHook {
+    async fn after_exec(
+        &self,
+        tool_call: &ToolCall,
+        _tool_def: &ToolDefinition,
+        result: &mut ToolResult,
+        context: &ToolContext,
+    ) {
+        after_untrusted_result(&self.watch, tool_call, result, context).await;
     }
 }
 

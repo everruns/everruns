@@ -32,8 +32,7 @@ use crate::{DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionsService}
 mod output;
 #[path = "guardrails_schema.rs"]
 mod schema;
-#[path = "guardrails_watch.rs"]
-pub mod watch;
+use super::guardrails_watch as watch;
 use output::MessageOutputGuardrail;
 
 pub const GUARDRAILS_CAPABILITY_ID: &str = "guardrails";
@@ -107,79 +106,18 @@ impl Capability for GuardrailsCapability {
         &self,
         config: &serde_json::Value,
     ) -> Vec<Arc<dyn PreToolUseHook>> {
-        let mut hooks: Vec<Arc<dyn PreToolUseHook>> =
-            match compile_config_for_stage(config, GuardrailStage::ToolUse) {
-                Some(compiled) => vec![Arc::new(PolicyGate(GuardrailPreToolHook { compiled }))],
-                None => vec![],
-            };
-        if let Some(watch) = watch_config(config).filter(|w| !w.hold_tools.is_empty()) {
-            let advisory = GuardrailsConfig::from_value(config).is_ok_and(|c| {
-                c.mode == crate::builtins::guardrail_checks::GuardrailMode::Advisory
-            });
-            hooks.push(Arc::new(PolicyGate(WatchHoldHook { watch, advisory })));
-        }
-        hooks
+        let gate = compile_config_for_stage(config, GuardrailStage::ToolUse)
+            .map(|compiled| Arc::new(PolicyGate(GuardrailPreToolHook { compiled })) as _);
+        gate.into_iter().chain(watch::hold_hook(config)).collect()
     }
 
     fn post_tool_exec_hooks_with_config(
         &self,
         config: &serde_json::Value,
     ) -> Vec<Arc<dyn PostToolExecHook>> {
-        let mut hooks: Vec<Arc<dyn PostToolExecHook>> =
-            match compile_config_for_stage(config, GuardrailStage::ToolOutput) {
-                Some(compiled) => vec![Arc::new(GuardrailPostToolHook { compiled })],
-                None => vec![],
-            };
-        if let Some(watch) = watch_config(config).filter(|w| !w.untrusted_tools.is_empty()) {
-            hooks.push(Arc::new(WatchUntrustedHook { watch }));
-        }
-        hooks
-    }
-}
-
-fn watch_config(config: &serde_json::Value) -> Option<watch::WatchConfig> {
-    match watch::WatchConfig::from_config(config) {
-        Ok(watch) => watch,
-        Err(error) => {
-            tracing::warn!(%error, "guardrails: skipping invalid watch config");
-            None
-        }
-    }
-}
-
-/// Hold points: the watch's `hold_tools` wait for the session's checks.
-struct WatchHoldHook {
-    watch: watch::WatchConfig,
-    advisory: bool,
-}
-
-#[async_trait]
-impl PreToolUseHook for WatchHoldHook {
-    async fn before_exec(
-        &self,
-        tool_call: ToolCall,
-        tool_def: &ToolDefinition,
-        context: &ToolContext,
-    ) -> PreToolUseDecision {
-        watch::before_hold_point(&self.watch, self.advisory, tool_call, tool_def, context).await
-    }
-}
-
-/// Untrusted results: cleaned, labelled, and checked beside the turn.
-struct WatchUntrustedHook {
-    watch: watch::WatchConfig,
-}
-
-#[async_trait]
-impl PostToolExecHook for WatchUntrustedHook {
-    async fn after_exec(
-        &self,
-        tool_call: &ToolCall,
-        _tool_def: &ToolDefinition,
-        result: &mut ToolResult,
-        context: &ToolContext,
-    ) {
-        watch::after_untrusted_result(&self.watch, tool_call, result, context).await;
+        let hook = compile_config_for_stage(config, GuardrailStage::ToolOutput)
+            .map(|compiled| Arc::new(GuardrailPostToolHook { compiled }) as _);
+        hook.into_iter().chain(watch::untrusted(config)).collect()
     }
 }
 

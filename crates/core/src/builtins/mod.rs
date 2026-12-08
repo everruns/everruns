@@ -47,6 +47,7 @@ pub mod dry_run;
 pub mod error_disclosure;
 mod framework_config;
 pub mod guardrails;
+mod guardrails_watch;
 pub mod human_intent;
 pub mod infinity_context;
 pub mod loop_detection;

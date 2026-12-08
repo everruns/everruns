@@ -23,3 +23,13 @@ injection check that runs while the turn goes on. Only the steps you mark as
 hold points, such as merging or posting, wait for those checks and a secret
 scan. A hit asks a person through tool approval, and a checker that cannot
 answer counts as a hit.
+
+```json
+{
+  "watch": {
+    "untrusted_tools": ["mcp__github__*", "web_fetch"],
+    "hold_tools": ["*merge*", "*comment*", "send_message"],
+    "on_hit": "hold"
+  }
+}
+```
