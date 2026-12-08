@@ -172,8 +172,7 @@ impl DurableToolApprover {
 
     /// The decision for exactly this call, ignoring any "always" answer for
     /// the tool: for gates where a standing answer must not count, because
-    /// who may answer depends on the call (roles,
-    /// `knowledge/runtime-resources/roles.md`).
+    /// who may answer depends on the call (roles).
     ///
     /// Also answers who allowed it, when the host recorded them.
     pub async fn one_off_in_context(

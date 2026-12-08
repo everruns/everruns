@@ -403,7 +403,7 @@ pub trait UserConnectionResolver: Send + Sync {
     }
 
     /// Ask the control plane about roles, as the person the bound input
-    /// acts for (`knowledge/runtime-resources/roles.md`).
+    /// acts for.
     ///
     /// THREAT[TM-AUTHZ]: fail-closed by default. `Ok(None)` means roles
     /// cannot be known here, and the `roles` gate then treats the turn as

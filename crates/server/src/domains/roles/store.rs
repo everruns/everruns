@@ -153,7 +153,7 @@ pub struct SetWrite<'a> {
 
 /// Create a set with its roles, in one transaction.
 pub async fn create_set(pool: &PgPool, org_id: i64, write: SetWrite<'_>) -> Result<Uuid> {
-    let mut tx = pool.begin().await?;
+    let mut tx = everruns_durable::begin_transaction(pool).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO role_sets (org_id, name, description, everyone_steers) \
          VALUES ($1, $2, $3, $4) RETURNING id",
@@ -166,14 +166,14 @@ pub async fn create_set(pool: &PgPool, org_id: i64, write: SetWrite<'_>) -> Resu
     .await
     .map_err(unique_name)?;
     replace_roles(&mut tx, org_id, id, write.roles).await?;
-    tx.commit().await?;
+    everruns_durable::commit_transaction(tx).await?;
     Ok(id)
 }
 
 /// Replace a set's fields and roles. A role kept by name keeps its holders;
 /// a role left out is archived, and its assignments stop counting with it.
 pub async fn update_set(pool: &PgPool, org_id: i64, id: Uuid, write: SetWrite<'_>) -> Result<bool> {
-    let mut tx = pool.begin().await?;
+    let mut tx = everruns_durable::begin_transaction(pool).await?;
     let updated = sqlx::query(
         "UPDATE role_sets SET name = $3, description = $4, everyone_steers = $5, updated_at = now() \
          WHERE org_id = $1 AND id = $2 AND archived_at IS NULL",
@@ -192,7 +192,7 @@ pub async fn update_set(pool: &PgPool, org_id: i64, id: Uuid, write: SetWrite<'_
         return Ok(false);
     }
     replace_roles(&mut tx, org_id, id, write.roles).await?;
-    tx.commit().await?;
+    everruns_durable::commit_transaction(tx).await?;
     Ok(true)
 }
 

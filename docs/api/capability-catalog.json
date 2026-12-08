@@ -1355,6 +1355,26 @@
       ]
     },
     {
+      "category": "Safety",
+      "dependencies": [],
+      "docs_slug": "roles",
+      "feature_flag": null,
+      "features": [],
+      "grades": [
+        "prod",
+        "dev"
+      ],
+      "id": "roles",
+      "name": "Roles",
+      "status": "available",
+      "tools": [
+        "roles_assign",
+        "roles_current",
+        "roles_list",
+        "roles_remove"
+      ]
+    },
+    {
       "category": "Sandboxes",
       "dependencies": [
         "session_storage"

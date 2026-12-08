@@ -1,6 +1,6 @@
 //! Roles for virtual users, as the runtime sees them.
 //!
-//! Spec: `knowledge/runtime-resources/roles.md`.
+//! See the [roles capability](https://everruns.com/docs/capabilities/roles/).
 //!
 //! Decisions:
 //!
