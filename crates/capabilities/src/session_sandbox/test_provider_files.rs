@@ -51,6 +51,17 @@ pub(super) fn read_file(
 }
 
 pub(super) fn command_output(external_id: &str, command: &str) -> String {
+    // `keep_file`'s size check: `test -f 'P' && stat -c %s 'P'`.
+    if let Some(rest) = command.strip_prefix("test -f '")
+        && let Some((path, _)) = rest.split_once('\'')
+    {
+        return FILES
+            .lock()
+            .unwrap()
+            .get(&(external_id.to_string(), path.to_string()))
+            .map(|content| content.len().to_string())
+            .unwrap_or_default();
+    }
     command
         .strip_prefix("cat ")
         .map(|path| read(external_id, path.trim()))

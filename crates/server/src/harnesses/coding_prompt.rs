@@ -54,6 +54,11 @@ Treat `/workspace` as the single working filesystem. The selected Environment \
 defines its durability and recovery guarantees; do not invent a second copy of \
 the working tree.
 
+Assume the machine can be replaced: only what is pushed survives it. At each \
+checkpoint of a task (a step that builds or passes its tests, before a long \
+run, before you stop), commit to a working branch and push it. Never push \
+unfinished work to the default branch.
+
 ## Code quality
 
 - Make only the changes requested. Do not refactor surrounding code, add comments, or improve style unless asked.

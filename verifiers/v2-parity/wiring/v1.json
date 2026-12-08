@@ -3712,6 +3712,7 @@
         "edit_file",
         "glob",
         "grep",
+        "keep_file",
         "kv_store",
         "list_directory",
         "read_file",

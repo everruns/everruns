@@ -312,6 +312,19 @@ there when it wakes.
 Files under the managed workspace survive replacement. Running processes, open terminals, and
 in-memory process state do not.
 
+## Keep files from a Sandbox
+
+On the data plane, a Sandbox's disk is scratch space. The Session's files go into `/workspace`
+before each command, but nothing the Sandbox writes comes back on its own. To keep a file, such as
+a report or a build artifact, the agent calls `keep_file` with its path (and an optional `to`
+session path). The file becomes a Session file: it shows in Files, can be sent with
+`send_message`, and is put back into `/workspace` if the Sandbox is replaced. One call keeps one
+file of up to 32 MiB.
+
+When a lost Sandbox is replaced, the agent's next command says so: the Session's files are back,
+and installed packages, running processes and files it never kept are gone. Code survives through
+`git push`; the Coding harness commits and pushes to a working branch at each checkpoint.
+
 ## API
 
 Create a reusable template:

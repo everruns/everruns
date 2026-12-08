@@ -1901,7 +1901,9 @@ plane's feed gets it. Every call's overhead is also on each executor's
 `/metrics` (`executor_mcp_credential_seconds`, by kind, and
 `executor_mcp_refreshes_total`, by outcome).
 
-**11.3 Sandboxes.** A session's managed sandbox (Daytona, E2B, boxd,
+**11.3 Sandboxes.** (Since 2026-12-07 the pull described below is gone:
+pushes are one way and never delete what the sandbox made, files come
+out only through `keep_file`; see `fs.md`, "Sandboxes".) A session's managed sandbox (Daytona, E2B, boxd,
 Modal, Kubernetes) runs from the data plane in sync mode: the session's
 workspace in the shard stays the source of truth and the sandbox is a
 disposable copy of it. The control plane pins the sandbox at create, as

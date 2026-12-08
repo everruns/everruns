@@ -1,6 +1,6 @@
 //! Durable checkpoints of a managed sandbox's workspace, and the hook a host
-//! replaces them with (`workspace_sync`): a host whose own workspace is the
-//! source of truth syncs instead of archiving.
+//! replaces them with (`workspace_sync`): a host that treats the sandbox as
+//! disposable takes no checkpoint at all.
 
 use serde_json::Value;
 
@@ -36,9 +36,9 @@ pub async fn checkpoint_session_sandbox(
     config: &SessionSandboxConfig,
     state: &mut SessionSandboxState,
 ) -> Result<(), ToolExecutionResult> {
-    // A syncing host's workspace takes the change instead of an archive.
-    if let Some(sync) = super::workspace_sync::installed(context) {
-        return sync.pull(context, provider, config, state).await;
+    // A pushing host's sandbox is disposable: no archive, no copy back.
+    if super::workspace_sync::installed(context).is_some() {
+        return Ok(());
     }
     let checkpointed = provider
         .checkpoint(context, config, &state.instance)

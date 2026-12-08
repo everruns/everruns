@@ -333,9 +333,19 @@ async fn read_files(
                 )));
             }
             Ok(None) => {
-                return Err(ToolExecutionResult::tool_error(format!(
-                    "Session file {path} not found; nothing was sent"
-                )));
+                // A file made in a sandbox is not a session file until the
+                // agent keeps it: say how, where that tool exists.
+                let keep = context
+                    .tool_registry
+                    .as_ref()
+                    .is_some_and(|tools| tools.has("keep_file"));
+                return Err(ToolExecutionResult::tool_error(if keep {
+                    format!(
+                        "Session file {path} not found; nothing was sent. A file you made in the sandbox must be kept first: call keep_file with its path, then send the path it returns."
+                    )
+                } else {
+                    format!("Session file {path} not found; nothing was sent")
+                }));
             }
             Err(error) => return Err(ToolExecutionResult::internal_error(error)),
         };

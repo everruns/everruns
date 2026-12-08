@@ -1,12 +1,19 @@
-//! A host whose own workspace is the managed sandbox's source of truth.
+//! A host that pushes the session's files into a disposable sandbox.
 //!
 //! By default the sandbox becomes the source of truth once seeded, and a
 //! provider checkpoint archives it after each mutating call. A host that
-//! installs [`SandboxWorkspaceSyncExt`] keeps the session's workspace
-//! authoritative instead (data plane v2, `fs.md` "sync mode"): before a
-//! sandbox call the sandbox catches up with the workspace, after a mutating
-//! call the workspace takes what the sandbox changed. A lost sandbox then
-//! restores from the workspace, and provider checkpoints are not taken.
+//! installs [`SandboxWorkspaceSyncExt`] treats the sandbox's disk as
+//! disposable instead (data plane v2, "session files and disposable
+//! machines"): session files flow one way, workspace -> sandbox, before a
+//! sandbox call. Nothing the sandbox writes is copied back automatically;
+//! the agent keeps a file with `keep_file` (or sends it), which uploads that
+//! one file under a hard byte cap. A lost sandbox is replaced, the session
+//! files are pushed again, and the agent is told what was kept and what is
+//! gone. Provider checkpoints are not taken.
+//!
+//! Decision (owner, 2026-12-07): never copy sandbox files automatically. The
+//! bulk pull after every mutating call was the v2 executor OOM cause, and a
+//! restore from a synced subset misled agents about what survived.
 
 use std::sync::Arc;
 
@@ -34,8 +41,9 @@ pub trait SandboxWorkspaceSync: Send + Sync {
         Ok(())
     }
 
-    /// Bring the sandbox's workspace to the session's. `fresh`: the sandbox
-    /// was just created or replaced, and holds nothing of the session yet.
+    /// Write the session's files into the sandbox. `fresh`: the sandbox was
+    /// just created or replaced, and holds nothing of the session yet. Never
+    /// deletes a file the sandbox created itself.
     async fn push(
         &self,
         context: &ToolContext,
@@ -43,15 +51,6 @@ pub trait SandboxWorkspaceSync: Send + Sync {
         config: &SessionSandboxConfig,
         state: &mut SessionSandboxState,
         fresh: bool,
-    ) -> Result<(), ToolExecutionResult>;
-
-    /// Take what a sandbox call changed into the session's workspace.
-    async fn pull(
-        &self,
-        context: &ToolContext,
-        provider: &dyn SessionSandboxProvider,
-        config: &SessionSandboxConfig,
-        state: &mut SessionSandboxState,
     ) -> Result<(), ToolExecutionResult>;
 }
 

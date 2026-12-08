@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 
 use super::environment_file_tools::{EnvironmentListDirectoryTool, EnvironmentReadManyFilesTool};
+use super::environment_keep_tool::EnvironmentKeepFileTool;
 use super::environment_tools::{
     EnvironmentBashTool, EnvironmentEditFileTool, EnvironmentGlobTool, EnvironmentGrepTool,
     EnvironmentReadFileTool, EnvironmentWriteFileTool,
@@ -61,7 +62,8 @@ static SYSTEM_PROMPT: LazyLock<String> = LazyLock::new(|| {
     }
     prompt.push_str(
         "Use `bash` and the generic file tools against `/workspace`. The Sandbox starts or \
-         resumes automatically, and completed mutations are checkpointed before success.",
+         resumes automatically and can be replaced: save files that must outlive it with \
+         `keep_file`.",
     );
     prompt
 });
@@ -109,6 +111,7 @@ impl Capability for SessionSandboxCapability {
             Box::new(EnvironmentGlobTool::new(config.clone())),
             Box::new(EnvironmentGrepTool::new(config.clone())),
             Box::new(EnvironmentListDirectoryTool::new(config.clone())),
+            Box::new(EnvironmentKeepFileTool::new(config.clone())),
         ]
     }
 
