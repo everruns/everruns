@@ -16,6 +16,12 @@ cannot catch, and what is still missing. The target design (deterministic
 simulation, CI tiers, budgets) is in [design.md](design.md), "Testing"; this
 page is the state of it.
 
+Local process proofs can select a fresh private absolute state directory with
+`AGENTD_STATE_DIR` (create it with `mktemp` under `umask 077`). The inherited
+environment keeps imports and `fleet.py` cleanup/restart subprocesses on that
+same root; without the variable, `.shard` remains the default. Proofs may reset
+the selected directory, so it must belong exclusively to that run.
+
 ## Standalone TLS and process recovery
 
 The existing install target includes real CLI subprocess qualifications for the

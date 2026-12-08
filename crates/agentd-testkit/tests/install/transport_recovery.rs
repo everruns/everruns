@@ -1,7 +1,7 @@
 //! Real CLI listeners and process death complement the in-process install cases.
 use super::*;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::time::Instant;
 
 const OWNER_KEY: &str = "0123456789abcdef0123456789";
