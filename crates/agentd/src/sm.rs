@@ -75,6 +75,10 @@ pub struct Shared {
     leading: std::sync::atomic::AtomicBool,
     /// Snapshot copies on their way to the object store.
     archiver: Arc<Archiver>,
+    /// What names the current snapshot's archived copy, kept from when the
+    /// state was last decoded or built so a new leader needs no read of
+    /// the file to name its copy.
+    snapshot_stamp: parking_lot::Mutex<Option<SnapshotStamp>>,
     /// This replica's snapshot directory, once its state machine opened.
     snapshot_dir: std::sync::OnceLock<PathBuf>,
     /// Called with every applied change (the node's Engine hosting hears
@@ -146,6 +150,7 @@ impl Shared {
             last_snapshot: parking_lot::Mutex::new(Instant::now()),
             leading: Default::default(),
             archiver: Default::default(),
+            snapshot_stamp: Default::default(),
             snapshot_dir: Default::default(),
             on_change: std::sync::OnceLock::new(),
         })
@@ -682,9 +687,8 @@ pub(crate) type Meta = SnapshotMeta<NodeId, openraft::BasicNode>;
 
 mod snapshot_format;
 pub use snapshot_format::decode_archived;
-use snapshot_format::snapshot_header;
 pub(crate) use snapshot_format::{
-    archived_parts, read_snapshot_file, split_snapshot, write_snapshot_file,
+    archived_parts, open_snapshot_file, read_snapshot_file, split_snapshot, write_snapshot_file,
 };
 
 /// One snapshot copy waiting for the object store.
@@ -695,7 +699,11 @@ struct Copy {
     inc: u64,
     index: u64,
     clock_ms: i64,
-    parts: [bytes::Bytes; 2],
+    /// The snapshot file as stored (header and body), open: a newer
+    /// snapshot replacing `current.snap` does not change these bytes.
+    file: Arc<fs::File>,
+    /// The packs its sessions' segments name (`packs.rs` sidecar).
+    packs: Arc<Vec<crate::packs::PackId>>,
 }
 
 /// Snapshot copies to the object store: one in flight, the newest waiting.
@@ -715,13 +723,81 @@ impl Default for Archiver {
     }
 }
 
-/// The fields of a shard state an archived copy is named by.
-#[derive(serde::Deserialize)]
-struct Stamp {
-    #[serde(default)]
-    incarnation: u64,
-    #[serde(default)]
+/// What an archived copy of one snapshot is named by, and the packs its
+/// sidecar keeps (`packs.rs`).
+#[derive(Clone, Debug)]
+struct SnapshotStamp {
+    id: String,
+    inc: u64,
     clock_ms: i64,
+    packs: Vec<crate::packs::PackId>,
+}
+
+impl SnapshotStamp {
+    fn of(id: &str, state: &ShardState) -> Self {
+        Self {
+            id: id.to_owned(),
+            inc: state.incarnation,
+            clock_ms: state.clock_ms,
+            packs: packs_in(state),
+        }
+    }
+}
+
+/// The packs a shard state's sessions name, sorted, once each.
+fn packs_in(state: &ShardState) -> Vec<crate::packs::PackId> {
+    let mut packs: Vec<_> = state
+        .sessions
+        .values()
+        .flat_map(|s| s.segments.iter().filter_map(|seg| seg.pack))
+        .collect();
+    packs.sort_unstable();
+    packs.dedup();
+    packs
+}
+
+/// Name a stored snapshot's copy by streaming through its file, holding
+/// only the names: for a snapshot this process did not decode or build.
+fn scan_snapshot_file(id: &str, file: &fs::File) -> io::Result<SnapshotStamp> {
+    use std::io::{Read, Seek, SeekFrom};
+    #[derive(serde::Deserialize)]
+    struct Scan {
+        #[serde(default)]
+        incarnation: u64,
+        #[serde(default)]
+        clock_ms: i64,
+        #[serde(default)]
+        sessions: HashMap<String, ScanSession>,
+    }
+    #[derive(serde::Deserialize)]
+    struct ScanSession {
+        #[serde(default)]
+        segments: Vec<ScanSeg>,
+    }
+    #[derive(serde::Deserialize)]
+    struct ScanSeg {
+        #[serde(rename = "p", default)]
+        pack: Option<crate::packs::PackId>,
+    }
+    let mut file = file.try_clone()?;
+    file.seek(SeekFrom::Start(0))?;
+    let mut input = io::BufReader::with_capacity(1 << 20, file);
+    let mut header = Vec::new();
+    io::BufRead::read_until(&mut (&mut input).take(64 * 1024), b'\n', &mut header)?;
+    let scan: Scan = serde_json::from_reader(input)?;
+    let mut packs: Vec<_> = scan
+        .sessions
+        .into_values()
+        .flat_map(|s| s.segments.into_iter().filter_map(|seg| seg.pack))
+        .collect();
+    packs.sort_unstable();
+    packs.dedup();
+    Ok(SnapshotStamp {
+        id: id.to_owned(),
+        inc: scan.incarnation,
+        clock_ms: scan.clock_ms,
+        packs,
+    })
 }
 
 impl Shared {
@@ -747,17 +823,38 @@ impl Shared {
         };
         let shared = self.clone();
         tokio::spawn(async move {
+            let known = shared.snapshot_stamp.lock().clone();
             let read = tokio::task::spawn_blocking(move || {
-                let Some((meta, data)) = read_snapshot_file(&dir)? else {
+                let Some((meta, file)) = open_snapshot_file(&dir)? else {
                     return Ok(None);
                 };
-                let stamp: Stamp = serde_json::from_slice(&data)?;
-                io::Result::Ok(Some((meta, data, stamp)))
+                let stamp = match known {
+                    Some(stamp) if stamp.id == meta.snapshot_id => stamp,
+                    _ => scan_snapshot_file(&meta.snapshot_id, &file)?,
+                };
+                io::Result::Ok(Some((meta, file, stamp)))
             })
             .await;
             match read {
-                Ok(Ok(Some((meta, data, stamp)))) => {
-                    shared.archive(&meta, data.into(), stamp.incarnation, stamp.clock_ms)
+                Ok(Ok(Some((meta, file, stamp)))) => {
+                    let index = meta.last_log_id.map_or(0, |id| id.index);
+                    // Decision: a new leader skips a snapshot the store
+                    // already holds. After a restart the copy is usually
+                    // there already, and copying it again read the whole
+                    // file into memory while the node was starting.
+                    let held =
+                        shared
+                            .store
+                            .snapshot_copies(shared.shard)
+                            .await
+                            .is_ok_and(|copies| {
+                                copies
+                                    .iter()
+                                    .any(|c| c.inc == stamp.inc && c.index == index)
+                            });
+                    if !held {
+                        shared.archive(&meta, file, stamp.packs, stamp.inc, stamp.clock_ms);
+                    }
                 }
                 Ok(Ok(None)) => {}
                 Ok(Err(error)) => {
@@ -769,8 +866,8 @@ impl Shared {
     }
 
     /// Copy a snapshot to the object store; best effort, and only while
-    /// this replica leads. It shares `data` with the caller instead of
-    /// copying it.
+    /// this replica leads. It streams `file` (the stored snapshot, open)
+    /// instead of holding its bytes.
     ///
     /// Decision: the leader's copies only, one upload at a time, and the
     /// newest snapshot waiting replaces an older one. Every replica's
@@ -789,13 +886,17 @@ impl Shared {
     /// on left the shipped log with a hole no snapshot covered, and the
     /// shard could not be rebuilt (10-minute store outage on the Mac mini,
     /// 2026-11-24: "shipped log ... has a hole: 565 to 1025").
-    pub(crate) fn archive(&self, meta: &Meta, data: bytes::Bytes, inc: u64, clock_ms: i64) {
+    pub(crate) fn archive(
+        &self,
+        meta: &Meta,
+        file: fs::File,
+        packs: Vec<crate::packs::PackId>,
+        inc: u64,
+        clock_ms: i64,
+    ) {
         if !self.leading.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(header) = snapshot_header(meta, &data) else {
-            return;
-        };
         let mut next = self.archiver.next.lock();
         if !self.leading.load(Ordering::Acquire) {
             return;
@@ -806,7 +907,8 @@ impl Shared {
             inc,
             index: meta.last_log_id.map_or(0, |id| id.index),
             clock_ms,
-            parts: [bytes::Bytes::from(header), data],
+            file: Arc::new(file),
+            packs: Arc::new(packs),
         });
         drop(next);
         if self.archiver.busy.swap(true, Ordering::AcqRel) {
@@ -833,13 +935,14 @@ impl Shared {
                     continue;
                 }
                 let result = tokio::select! {
-                    result = store.put_snapshot(
+                    result = store.put_snapshot_file(
                         shard,
                         &copy.id,
                         copy.inc,
                         copy.index,
                         copy.clock_ms,
-                        copy.parts.clone(),
+                        &copy.file,
+                        &copy.packs,
                     ) => result,
                     _ = generation.changed() => continue,
                 };
@@ -977,21 +1080,16 @@ impl StateMachine {
             dir,
             snapshot_seq: Default::default(),
         };
-        if let Some((_, data)) = machine.read_current()? {
-            let mut state: ShardState = serde_json::from_slice(&data).map_err(io::Error::other)?;
+        if let Some((meta, mut state)) = snapshot_format::decode_snapshot_file(&machine.dir)? {
             crate::protocol::ensure_supported(state.active_protocol_version())?;
+            *machine.shared.snapshot_stamp.lock() =
+                Some(SnapshotStamp::of(&meta.snapshot_id, &state));
             state.resolve_definitions();
             let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
             *machine.shared.state.write() = state;
             machine.shared.applied.send_replace(applied);
         }
         Ok(machine)
-    }
-
-    /// The current snapshot's metadata and state. The state is the file's
-    /// own buffer with the header cut off, not a copy.
-    fn read_current(&self) -> io::Result<Option<(Meta, Vec<u8>)>> {
-        read_snapshot_file(&self.dir)
     }
 
     /// Write `state` directly to the current snapshot file.
@@ -1046,6 +1144,8 @@ impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
         let started = Instant::now();
         let mut state = self.snapshot_state();
         state.share_definitions();
+        let packs = packs_in(&state);
+        let (stamp_inc, stamp_clock) = (state.incarnation, state.clock_ms);
         let (last_applied, membership) = (state.last_applied, state.membership.clone());
         let (inc, clock_ms) = (state.incarnation, state.clock_ms);
         let seq = self
@@ -1075,19 +1175,25 @@ impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
         .await
         .map_err(sm_err)?
         .map_err(sm_err)?;
-        // Only the leader copies its snapshot to the object store; it reads
-        // the file back once the copy is gone.
+        // Only the leader copies its snapshot to the object store, streamed
+        // from the file it just wrote.
         if self.shared.leading.load(Ordering::Relaxed) {
             let dir = self.dir.clone();
-            let archived = tokio::task::spawn_blocking(move || read_snapshot_file(&dir))
+            let archived = tokio::task::spawn_blocking(move || open_snapshot_file(&dir))
                 .await
                 .map_err(sm_err)?
                 .map_err(sm_err)?;
-            if let Some((_, data)) = archived {
+            if let Some((_, file)) = archived {
                 self.shared
-                    .archive(&meta, bytes::Bytes::from(data), inc, clock_ms);
+                    .archive(&meta, file, packs.clone(), inc, clock_ms);
             }
         }
+        *self.shared.snapshot_stamp.lock() = Some(SnapshotStamp {
+            id: meta.snapshot_id.clone(),
+            inc: stamp_inc,
+            clock_ms: stamp_clock,
+            packs,
+        });
         self.shared
             .snapshot_ms
             .store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
@@ -1197,17 +1303,19 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         let freed = self.shared.shed_stored();
         let mut file = snapshot.into_std().await;
         let (dir, meta) = (self.dir.clone(), meta.clone());
-        let (state, bytes) = tokio::task::spawn_blocking(move || -> io::Result<_> {
+        let state = tokio::task::spawn_blocking(move || -> io::Result<_> {
             file.rewind()?;
             let mut state: ShardState = serde_json::from_reader(io::BufReader::new(&file))?;
             crate::protocol::ensure_supported(state.active_protocol_version())?;
+            let stamp = SnapshotStamp::of(&meta.snapshot_id, &state);
             state.resolve_definitions();
             let bytes = snapshot_format::write_snapshot_stream(&dir, &meta, &mut file)?;
-            Ok((state, bytes))
+            Ok((state, bytes, stamp))
         })
         .await
         .map_err(sm_err)?
         .map_err(sm_err)?;
+        let (state, bytes, stamp) = state;
         let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
         let sessions: Vec<_> = state.sessions.keys().copied().collect();
         tracing::info!(
@@ -1220,6 +1328,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         // A failed write must not make an unpersisted snapshot visible to
         // readers, watchers or the applied-index waiters.
         let old = std::mem::replace(&mut *self.shared.state.write(), state);
+        *self.shared.snapshot_stamp.lock() = Some(stamp);
         let current_ids: HashSet<_> = sessions.iter().copied().collect();
         let removed: Vec<_> = old
             .sessions

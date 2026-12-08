@@ -262,9 +262,19 @@ impl Store {
         state: bytes::Bytes,
     ) -> anyhow::Result<()> {
         let packs = tokio::task::spawn_blocking(move || packs_of(&state)).await??;
+        self.put_pack_list(shard, snapshot, &packs).await
+    }
+
+    /// Record the packs `snapshot` names (sorted, once each).
+    pub(crate) async fn put_pack_list(
+        &self,
+        shard: u32,
+        snapshot: &Path,
+        packs: &[PackId],
+    ) -> anyhow::Result<()> {
         self.put(
             self.pack_refs_key(shard, snapshot),
-            serde_json::to_vec(&packs)?,
+            serde_json::to_vec(packs)?,
         )
         .await
     }
