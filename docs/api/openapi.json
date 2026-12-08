@@ -69948,6 +69948,13 @@
             "description": "Data plane the shard belongs to.",
             "example": "dp-eks-1"
           },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local display label; the shard field remains the stable scoped route key."
+          },
           "leader": {
             "type": [
               "string",
