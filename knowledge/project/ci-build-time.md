@@ -130,6 +130,13 @@ durable 9.1m to 2-3m.
 
 ## Constraints
 
+- **Core has no workspace-docs build dependency.** Its old build script
+  emitted a documentation-presence flag with no consumers in the core crate
+  and watched the entire documentation tree. Cargo consequently rebuilt the
+  library after unrelated changelog edits. Removing that unused script keeps
+  the core cache independent of those edits; crates that embed documentation
+  declare their own inputs. A small Cargo reproduction with the original
+  script confirms that the library stays fresh after the script is removed.
 - **Generated descriptors are outputs.** The [E2B build](../../crates/integrations/build.rs)
   generates a descriptor before calling ConnectRPC codegen. Registering that same
   descriptor as a Cargo input invalidated warm integration and downstream builds.

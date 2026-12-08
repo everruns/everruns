@@ -6,6 +6,9 @@
   used by both binaries in the agentd mixed-version proof, preserving compiled
   dependencies instead of caching an unused repository target directory.
 
+- [CI build time](project/ci-build-time.md) removes the core crate's unused
+  documentation-presence build script, avoiding rebuilds on unrelated docs edits.
+
 - [CI build time](project/ci-build-time.md) gives the foundation test group
   bounded cold-build headroom after its forty-minute limit cancelled a run
   during documentation tests with no reported test failures.
