@@ -1,4 +1,5 @@
 CREATE TABLE dp_link_credentials (
+    id UUID NOT NULL UNIQUE DEFAULT uuidv7(),
     data_plane_id TEXT PRIMARY KEY REFERENCES data_planes(data_plane_id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     wrapping_key_encrypted BYTEA NOT NULL,

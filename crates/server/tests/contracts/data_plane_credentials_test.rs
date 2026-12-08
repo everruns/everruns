@@ -713,3 +713,48 @@ async fn feed_cannot_overwrite_another_organizations_existing_summary() {
         .fetch_one(f.cp.db.pool()).await.unwrap();
     assert_eq!(stored, (3, "plane-b".into(), "private title".into(), 1));
 }
+
+#[tokio::test]
+async fn registered_credentials_rotate_without_the_previous_encryption_key() {
+    use everruns_server::storage::{ENCRYPTED_COLUMNS, encryption_rotation};
+    let f = fixture().await;
+    let next = format!(
+        "next:{}",
+        base64::engine::general_purpose::STANDARD.encode(seal::random_key())
+    );
+    let old = "kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    let rotating = EncryptionService::new(&next, &[old]).unwrap();
+    let columns: Vec<_> = ENCRYPTED_COLUMNS
+        .iter()
+        .filter(|column| column.table == "dp_link_credentials")
+        .collect();
+    assert_eq!(columns.len(), 2);
+    for column in columns {
+        assert_eq!(
+            encryption_rotation::process_table(f.cp.db.pool(), &rotating, column, 1, false)
+                .await
+                .unwrap(),
+            (2, 2)
+        );
+        assert_eq!(
+            encryption_rotation::process_table(f.cp.db.pool(), &rotating, column, 1, false)
+                .await
+                .unwrap(),
+            (2, 0)
+        );
+    }
+    let mut cp = f.cp.clone();
+    cp.encryption = Some(Arc::new(EncryptionService::new(&next, &[]).unwrap()));
+    for (index, id) in ["plane-a", "plane-b"].into_iter().enumerate() {
+        let link = credentials::link_for(&cp, id).await.unwrap();
+        assert_eq!(link.dp_key, Some(f.keys[index]));
+        assert_eq!(link.token.as_deref(), Some(f.tokens[index].as_str()));
+        assert_eq!(
+            credentials::token_plane(&cp, &f.tokens[index])
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(id)
+        );
+    }
+}
