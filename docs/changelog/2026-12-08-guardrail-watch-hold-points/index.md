@@ -27,8 +27,15 @@ answer counts as a hit.
 ```json
 {
   "watch": {
-    "untrusted_tools": ["mcp__github__*", "web_fetch"],
-    "hold_tools": ["*merge*", "*comment*", "send_message"],
+    "untrusted_tools": [
+      "mcp__github__*",
+      "web_fetch"
+    ],
+    "hold_tools": [
+      "*merge*",
+      "*comment*",
+      "send_message"
+    ],
     "on_hit": "hold"
   }
 }
