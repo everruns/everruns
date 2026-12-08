@@ -28,9 +28,6 @@ The [architecture](/explanation/architecture/) page describes the *logical* shap
 
 agentd never talks to PostgreSQL, NATS or Valkey. It gets each organization's agents, sealed secrets, connections and limits from the API server's pushes, and reports usage, cost and session summaries back in batches. A turn reads and writes only its session's shard, so the API server and PostgreSQL are off the turn path.
 
-:::note[Data plane v1 is deprecated]
-Earlier releases ran turns on a pool of workers that leased sessions from the API server, with every session in PostgreSQL ("data plane v1"). New organizations run on agentd. v1 is deprecated and will be removed; move existing organizations with [`dataplane move-orgs`](/agentd/operations/#move-organizations-from-v1).
-:::
 
 ## PostgreSQL, the only required stateful component
 

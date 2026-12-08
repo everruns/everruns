@@ -6,9 +6,8 @@ sidebar:
 ---
 
 This page describes what `agentd` guarantees about your sessions and data, what
-each failure mode costs, how to monitor it with Prometheus, how to run
-point-in-time restores, and (when running inside the Everruns Platform) how to
-move organizations from data plane v1.
+each failure mode costs, how to monitor it with Prometheus, and how to run
+point-in-time restores.
 
 One image, `ghcr.io/everruns/agentd`, runs every data-plane role:
 
@@ -201,49 +200,10 @@ agentd restore-org --org <org-id> --at 2026-11-22T14:00:00Z
 In the container image the binary is `/app/agentd-testnode`; Compose and Helm
 supply `AGENTD_TOPOLOGY` and `AGENTD_STORE`, which restore commands also read.
 
-## Move organizations from v1
-
-When running `agentd` as the Everruns Platform's data plane, upgrading from a
-pre-v2 install leaves older organizations on the legacy workers (v1); new
-organizations start on `agentd`. Move existing organizations with
-`dataplane move-orgs` from the admin image against the Platform database and
-encryption keys. Each organization switches to `agentd` and its sessions move
-one by one with their conversation, values, secrets, and files (active turns
-are skipped; re-run to pick them up). Session ids stay unchanged.
-
-```bash
-# Docker Compose: on the stack's network, with its .env
-docker run --rm --network everruns_default --env-file .env \
-  -e DATABASE_URL=postgres://everruns:everruns@postgres:5432/everruns \
-  ghcr.io/everruns/everruns-admin:$EVERRUNS_TAG \
-  dataplane move-orgs local <org-id> <org-id> ...
-```
-
-On Kubernetes, run the same image as a Job with `DATABASE_URL` and the
-`everruns` Secret (`SECRETS_ENCRYPTION_KEY`, `EVERRUNS_DP_TOKEN`,
-`EVERRUNS_DP_KEY`); the data plane id is `local`. Pass `-` to read org ids from
-stdin. Useful companions:
-
-- `dataplane check-orgs <org-id> ...`: dry-check which sessions would be
-  refused (for example, an unsupported agent definition) without moving
-  anything.
-- `dataplane move <org-id>` / `dataplane status <org-id>`: move or check one
-  organization.
-- `dataplane settle-moved <org-id> ...`: pause legacy worker sandboxes left
-  running for sessions moved before automatic pause landed.
-- `dataplane to-v1 local [<org-id> ...]`: return organizations that have never
-  run a session on `agentd` back to v1 (sessions that already ran on `agentd`
-  do not move back).
-
-Installs no longer offer v1 for new organizations; a self-hosted server still
-reads `EVERRUNS_DATA_PLANE=v1` until v1 is removed.
-
 ## How it is tested
 
-Every promise on this page has an automated test that fails if the promise
-breaks: crash tests of the WAL, formal models of session moves, spend grants,
-and epochs, fault-injection tests killing nodes and executors mid-turn, real
-object-store conformance checks (`store-check`), and a weekly disaster drill
-that destroys a whole shard under load and rebuilds it. Full test inventory:
-[guarantees](https://github.com/everruns/everruns/blob/main/knowledge/execution/data-plane-v2/guarantees.md)
-and [testing](https://github.com/everruns/everruns/blob/main/knowledge/execution/data-plane-v2/testing.md).
+Every promise on this page is covered by automated tests: crash tests of the
+write-ahead log, formal models of session moves, spend grants, and epochs,
+fault-injection tests that kill shard nodes and executors mid-turn, real
+object-store conformance checks (`store-check`), and recurring disaster drills
+that destroy a full shard under load and rebuild it from object storage.

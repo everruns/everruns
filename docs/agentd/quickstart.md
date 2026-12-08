@@ -190,7 +190,7 @@ picks up cleanly. The stream retains 30 days; an expired cursor returns
 - [HTTP API](/agentd/api/): complete endpoint reference.
 - [Guarantees & Operations](/agentd/operations/): commit guarantees, failure
   matrix, Prometheus metrics, `agentd inspect`, and point-in-time restore.
-- Try the three runnable examples in the repository:
-  [agentd-standalone](https://github.com/everruns/everruns/tree/main/examples/agentd-standalone),
-  [agentd-client-tools](https://github.com/everruns/everruns/tree/main/examples/agentd-client-tools),
-  and [agentd-assistant](https://github.com/everruns/everruns/tree/main/examples/agentd-assistant).
+- Try the [runnable examples](/agentd/examples/):
+  [Multi-tenant controller](/agentd/examples/controller/),
+  [Client-side tools](/agentd/examples/client-tools/),
+  and [Custom Rust binary](/agentd/examples/custom-binary/).

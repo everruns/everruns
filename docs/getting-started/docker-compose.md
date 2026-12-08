@@ -134,8 +134,8 @@ Data plane v1, where the workers ran every agent, is deprecated and the stack
 no longer offers it: `EVERRUNS_DATA_PLANE`, `DATA_PLANE_REPLICAS` and
 `DATA_PLANE_PULL_POLICY` in `.env` are ignored. Upgrading an install that
 used v1 starts the shard; organizations that already have sessions on the
-workers keep running there until you
-[move them](/agentd/operations/#move-organizations-from-v1). The stack needs images
+workers keep running there until you move them with `dataplane move-orgs` from
+the [admin container](/sre/admin-container/). The stack needs images
 that ship `ghcr.io/everruns/agentd`, so an older `EVERRUNS_TAG` does not run.
 
 What the data plane promises about your sessions, how to keep its copies

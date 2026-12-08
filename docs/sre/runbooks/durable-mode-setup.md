@@ -5,7 +5,7 @@ description: "Run the control plane's PostgreSQL-backed durable task engine and 
 
 This guide explains how to run the control plane's PostgreSQL-backed durable task engine and the worker that runs its background jobs (agent triggers, scheduled channels, leased-resource cleanup).
 
-Agent turns do not run here: sessions live and run in [agentd](/agentd/operations/), the data plane. The worker also still runs turns for organizations on the deprecated data plane v1; [move them](/agentd/operations/#move-organizations-from-v1) before v1 is removed.
+Agent turns do not run here: sessions live and run in [agentd](/agentd/operations/), the data plane.
 
 ## Overview
 

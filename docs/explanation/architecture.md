@@ -143,12 +143,6 @@ Everruns enforces organization boundaries across both planes:
 If you already have your own auth, tenant model, and UI, you can skip the
 control plane and run [`agentd` standalone](/agentd/).
 
-:::note[Upgrading from data plane v1]
-Earlier releases ran turns on a worker pool backed by PostgreSQL ("data plane
-v1"). New organizations run on `agentd`, and v1 is deprecated. Move existing
-organizations with [`dataplane move-orgs`](/agentd/operations/#move-organizations-from-v1).
-:::
-
 ## Further reading
 
 - [Physical Architecture](/advanced/physical-architecture/): every process,

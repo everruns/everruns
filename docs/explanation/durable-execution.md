@@ -63,8 +63,6 @@ What it doesn't give you:
 - **Idempotence of side effects.** A tool that declares itself idempotent is run again after a crash, so if it POSTs to an external API it must make the repeat harmless, for example by forwarding the call's idempotency key (`ToolContext::idempotency_key`). An unfinished tool call with the default at-most-once declaration is not automatically replayed after a recorded start, but a crash after it acted and before its result was recorded leaves its outcome unknown.
 - **Real-time latency guarantees.** Committing every step adds replication latency; streaming deltas are not committed. LLM latency often dominates a turn, but that does not make storage overhead negligible under every workload.
 
-Earlier releases kept the session log in PostgreSQL and ran turns on leased workers (data plane v1). The guarantees above held there too; v1 is deprecated and will be removed, see [Move organizations from v1](/agentd/operations/#move-organizations-from-v1).
-
 ## Durability in the Framework
 
 Rust applications that embed the [Framework](/framework/) share the execution
