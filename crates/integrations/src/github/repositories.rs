@@ -1,5 +1,6 @@
 //! `repositories`: the set of GitHub repositories a session works on, checked
-//! out side by side in the sandbox at `/workspace/<name>`.
+//! out side by side in the sandbox's repositories folder: `/workspace/<name>`,
+//! or `/repos/<name>` when `/workspace` holds the session's mounted files.
 //!
 //! Decisions:
 //! - One repository is a list with one entry. There is no single-repository
@@ -373,12 +374,13 @@ fn environment_block(config: &RepositoriesConfig, session: SessionId) -> String 
     } else {
         block.push_str(
             "This session works on these GitHub repositories, each checked out in its own \
-             directory under `/workspace`:\n\n",
+             directory of the repositories folder: `/workspace`, or `/repos` when `/workspace` \
+             holds the session's files. The repository tools report each one's path.\n\n",
         );
         for entry in &config.repositories {
             let name = directory_names(&entry.repo).0;
             block.push_str(&format!(
-                "- `{}` at `/workspace/{name}` ({}{})\n",
+                "- `{}` as `{name}` ({}{})\n",
                 entry.repo,
                 entry.access.as_str(),
                 entry
@@ -391,7 +393,7 @@ fn environment_block(config: &RepositoriesConfig, session: SessionId) -> String 
     }
     block.push_str(&format!(
         "\n\nCheck the repositories out before anything else: asking for their status does it \
-         and shows each one's branch and changes. `/workspace` itself is not a repository. \
+         and shows each one's branch and changes. The repositories folder itself is not a repository. \
          Read a repository's `AGENTS.md` before changing it.\n\n\
          Writable repositories start on the work branch `{}`. Commit there with git as usual. \
          The sandbox holds no GitHub credential, so `git push`, `git fetch` and `git clone` \
@@ -460,6 +462,9 @@ pub(super) fn sandbox(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Checkout {
     pub(super) directory: String,
+    /// The folder the checkout is in, as the model names it (`/workspace`,
+    /// or `/repos` when `/workspace` holds the session's mounted files).
+    pub(super) root: String,
     repo: Option<String>,
     branch: String,
     head: String,
@@ -511,6 +516,7 @@ fn parse_status(stdout: &str) -> Vec<Checkout> {
                 return None;
             };
             Some(Checkout {
+                root: "/workspace".to_string(),
                 directory: directory.to_string(),
                 repo: repo_from_url(url),
                 branch: branch.to_string(),
@@ -529,10 +535,21 @@ pub(super) async fn checkouts(
     sandbox: &dyn SandboxWorkspace,
     context: &ToolContext,
 ) -> Result<(String, Vec<Checkout>), ToolExecutionResult> {
-    let root = sandbox.provider_root(context).await?;
-    let response = sandbox
-        .exec_raw(context, STATUS_SCRIPT, Some(&root), Some(STATUS_TIMEOUT_MS))
-        .await?;
+    let root = sandbox.code_root(context).await?;
+    let response = if root.display == sandbox.workspace_root() {
+        sandbox
+            .exec_raw(context, STATUS_SCRIPT, Some(&root.provider), Some(STATUS_TIMEOUT_MS))
+            .await?
+    } else {
+        sandbox
+            .exec_raw(
+                context,
+                &in_folder(&root.provider, STATUS_SCRIPT),
+                None,
+                Some(STATUS_TIMEOUT_MS),
+            )
+            .await?
+    };
     if response.exit_code != 0 {
         return Err(ToolExecutionResult::tool_error(format!(
             "Could not list repositories (exit {}): {}",
@@ -540,7 +557,29 @@ pub(super) async fn checkouts(
             tail(&response.stderr)
         )));
     }
-    Ok((root, parse_status(&response.stdout)))
+    let mut present = parse_status(&response.stdout);
+    for checkout in &mut present {
+        checkout.root = root.display.clone();
+    }
+    Ok((root.provider, present))
+}
+
+/// `script` run in `folder`, created first: the repositories folder of a
+/// mounted sandbox (`/repos`) does not exist until something is checked out.
+pub(super) fn in_folder(folder: &str, script: &str) -> String {
+    if folder == "/workspace" {
+        // The command already runs there.
+        return script.to_string();
+    }
+    format!("mkdir -p -- {folder} && cd -- {folder}\n{script}", folder = quote(folder))
+}
+
+/// The model's name for the folder repositories are checked out in.
+pub(super) async fn code_folder(
+    sandbox: &dyn SandboxWorkspace,
+    context: &ToolContext,
+) -> Result<String, ToolExecutionResult> {
+    Ok(sandbox.code_root(context).await?.display)
 }
 
 /// A token for one operation, admitted only with installation-mint evidence
@@ -739,6 +778,14 @@ async fn clone_repositories(
             }
         };
         let script = clone_script(&targets, &work_branch, config);
+        let folder = match code_folder(sandbox, context).await {
+            Ok(folder) => folder,
+            Err(error) => {
+                fail(&mut results, error_text(&error));
+                continue;
+            }
+        };
+        let script = in_folder(&folder, &script);
         match sandbox
             .exec_with_secret_file(context, &script, sandbox.workspace_root(), &token)
             .await
@@ -803,7 +850,7 @@ pub(super) fn checkout_json(
         .and_then(|repo| config.access(repo));
     json!({
         "repo": checkout.repo,
-        "path": format!("/workspace/{}", checkout.directory),
+        "path": format!("{}/{}", checkout.root, checkout.directory),
         "access": access.map(RepositoryAccess::as_str).unwrap_or("none"),
         "branch": checkout.branch,
         "on_work_branch": checkout.branch == work_branch,
@@ -954,7 +1001,10 @@ impl RepoTool {
             .iter()
             .find(|checkout| checkout.directory == directory)
             .map(|checkout| checkout_json(checkout, &self.config, &work_branch))
-            .unwrap_or_else(|| json!({ "repo": repo, "path": format!("/workspace/{directory}") }));
+            .unwrap_or_else(|| {
+                let folder = present.first().map_or("/workspace", |c| c.root.as_str());
+                json!({ "repo": repo, "path": format!("{folder}/{directory}") })
+            });
         result["already_present"] = json!(!cloned);
         if cloned
             && let Some(text) = instructions(sandbox.as_ref(), context, &root, &directory).await
@@ -982,7 +1032,7 @@ impl RepoTool {
             })
             .ok_or_else(|| {
                 ToolExecutionResult::tool_error(format!(
-                    "{repo} is not checked out in /workspace. Check it out first."
+                    "{repo} is not checked out. Check it out first."
                 ))
             })
     }
@@ -1043,6 +1093,7 @@ impl RepoTool {
             refspec = quote(&format!("+refs/heads/{branch}:{remote}")),
             remote = quote(&remote),
         );
+        let script = in_folder(&checkout.root, &script);
         let response = sandbox
             .exec_with_secret_file(context, &script, sandbox.workspace_root(), &token)
             .await?;
@@ -1069,7 +1120,7 @@ impl RepoTool {
         };
         Ok(json!({
             "repo": repo,
-            "path": format!("/workspace/{}", checkout.directory),
+            "path": format!("{}/{}", checkout.root, checkout.directory),
             "fetched": format!("origin/{branch}"),
             "remote_sha": value("remote_sha"),
             "commits_behind": value("behind").parse::<u64>().ok(),
@@ -1137,6 +1188,7 @@ impl RepoTool {
             refspec = quote(&format!("HEAD:refs/heads/{work_branch}")),
             remote = quote(&remote),
         );
+        let script = in_folder(&checkout.root, &script);
         let response = sandbox
             .exec_with_secret_file(context, &script, sandbox.workspace_root(), &token)
             .await?;
@@ -1194,10 +1246,10 @@ impl Tool for RepoTool {
     fn description(&self) -> &str {
         match self.action {
             RepoAction::Status => {
-                "Check out the session's repositories that are not in /workspace yet, then report every repository there: path, access, branch, uncommitted files, commits ahead of the base branch and commits not pushed. Call it first, and again whenever you need the state of the whole change."
+                "Check out the session's repositories that are not checked out yet, then report every repository there: path, access, branch, uncommitted files, commits ahead of the base branch and commits not pushed. Call it first, and again whenever you need the state of the whole change."
             }
             RepoAction::Add => {
-                "Check out another GitHub repository at /workspace/<name>, next to the ones already there. Use it when the task turns out to need code from a repository that is not in the session yet."
+                "Check out another GitHub repository next to the ones already there. Use it when the task turns out to need code from a repository that is not in the session yet."
             }
             RepoAction::Sync => {
                 "Fetch a branch of a checked-out repository from GitHub into origin/<branch> (the base branch by default) and report how far the checkout is ahead and behind. It merges nothing. Raise `depth` when you need more history than the checkout has."

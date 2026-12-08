@@ -15,14 +15,14 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use everruns_contracts::CapabilityRef;
 use everruns_contracts::runtime::sandbox_workspace::{
-    SECRET_FILE_ENV, SandboxWorkspace, SandboxWorkspaceExt,
+    CodeRoot, SECRET_FILE_ENV, SandboxWorkspace, SandboxWorkspaceExt,
 };
 use everruns_core::tool_context::{ToolContext, ToolContextExtensions};
 use everruns_core::tools::ToolExecutionResult;
 
 use super::environment_tools::{
-    canonicalize_workspace_output, resolve_workspace_path, shell_escape,
-    translate_workspace_command, workspace_root,
+    canonicalize_output, repos_root, resolve_workspace_path, shell_escape, translate_command,
+    workspace_root,
 };
 use super::session_sandbox::provider_for_config;
 use crate::session_sandbox::{
@@ -115,7 +115,7 @@ impl SandboxWorkspace for ManagedSandboxWorkspace {
         let config = &self.config;
         let provider = provider_for_config(config)?;
         let mut state = ensure_session_sandbox_running(context, config).await?;
-        let root = workspace_root(&state.instance).to_string();
+        let instance = state.instance.clone();
         let cwd = resolve_workspace_path(&state.instance, cwd)
             .map_err(ToolExecutionResult::tool_error)?;
         // Decision: the secret lives in a directory only the command's user
@@ -163,7 +163,7 @@ impl SandboxWorkspace for ManagedSandboxWorkspace {
                             posix_sh(&with_secret_file(
                                 &secret_dir,
                                 &secret_path,
-                                &translate_workspace_command(command, &root),
+                                &translate_command(command, &instance),
                             )),
                             Some(cwd),
                         ),
@@ -187,16 +187,16 @@ impl SandboxWorkspace for ManagedSandboxWorkspace {
         let mut response = ran?;
         checkpoint_session_sandbox(context, provider.as_ref(), config, &mut state).await?;
         response.stdout = redact(
-            canonicalize_workspace_output(&response.stdout, &root),
+            canonicalize_output(&response.stdout, &instance),
             secret,
         );
         response.stderr = redact(
-            canonicalize_workspace_output(&response.stderr, &root),
+            canonicalize_output(&response.stderr, &instance),
             secret,
         );
         response.raw_output = response
             .raw_output
-            .map(|raw| redact(canonicalize_workspace_output(&raw, &root), secret));
+            .map(|raw| redact(canonicalize_output(&raw, &instance), secret));
         Ok(response)
     }
 
@@ -205,6 +205,22 @@ impl SandboxWorkspace for ManagedSandboxWorkspace {
         Ok(workspace_root(&state.instance)
             .trim_end_matches('/')
             .to_string())
+    }
+
+    async fn code_root(&self, context: &ToolContext) -> Result<CodeRoot, ToolExecutionResult> {
+        let state = ensure_session_sandbox_running(context, &self.config).await?;
+        Ok(match repos_root(&state.instance) {
+            Some(provider) => CodeRoot {
+                display: super::environment_tools::REPOS_ALIAS.to_string(),
+                provider,
+            },
+            None => CodeRoot {
+                display: "/workspace".to_string(),
+                provider: workspace_root(&state.instance)
+                    .trim_end_matches('/')
+                    .to_string(),
+            },
+        })
     }
 
     async fn exec_raw(

@@ -381,7 +381,8 @@ impl Tool for CheckoutGitHubPullRequestTool {
     }
 
     fn description(&self) -> &str {
-        "Check out a GitHub pull request (private repositories too) at /workspace/<repo name> or \
+        "Check out a GitHub pull request (private repositories too) at /workspace/<repo name> \
+         (/repos/<repo name> when /workspace holds the session's files) or \
          `path`. In a managed sandbox: a git checkout of its head at a detached HEAD plus its base \
          branch, so `bash` can build, test and diff it. Without one (Bashkit): a snapshot of the \
          head's text files in the session files, readable with `bash` and the file tools, with no \
@@ -440,6 +441,20 @@ impl Tool for CheckoutGitHubPullRequestTool {
         let Some(sandbox) = context.extension::<SandboxWorkspaceExt>() else {
             return self.checkout_into_files(request, context).await;
         };
+        let mut request = request;
+        // A sandbox whose `/workspace` is the session's mounted files keeps
+        // checkouts on its own disk, under `/repos`: unless the agent named a
+        // folder, the pull request goes there.
+        if arguments.get("path").and_then(Value::as_str).is_none_or(|p| p.trim().is_empty()) {
+            match sandbox.0.code_root(context).await {
+                Ok(root) if root.display != WORKSPACE => {
+                    let name = request.repo.rsplit('/').next().unwrap_or(&request.repo);
+                    request.path = format!("{}/{name}", root.display);
+                }
+                Ok(_) => {}
+                Err(e) => return e,
+            }
+        }
         let token = match checkout_token(context, self.acts_as, &request.repo).await {
             Ok(token) => token,
             Err(e) => return e,
