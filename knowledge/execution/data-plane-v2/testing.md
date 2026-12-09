@@ -687,6 +687,14 @@ and [channel proof](../../../crates/agentd-testkit/tests/qualification/runtime_s
 
 ## Mixed-version build artifact provenance
 
+The pre-rename protocol3 baseline does not qualify actor-valued schedule owners
+across the separate [actor rename](../../runtime-resources/virtual-users.md).
+That rename changed the serialized principal kind while still advertising
+protocol3 and requires the upstream control-plane/data-plane cutover; version
+numbers alone cannot distinguish those writers. The current4/5 proof uses the
+actual merged actor-aware version4 baseline. Preserve legacy read aliases and
+opaque historical provenance rather than rewriting authenticated input bytes.
+
 The old executable is staged outside the shared target and hashed before the
 current build. The runner then cleans only explicit workspace package IDs from
 metadata of the pinned, unchanged old checkout. Third-party dependency artifacts
