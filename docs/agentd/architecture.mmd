@@ -1,22 +1,34 @@
-%%{init: {'look': 'handDrawn'}}%%
-graph LR
-    App[Your Application<br/>owns users, auth, billing, UI]
+flowchart LR
+    App["Your App<br/>Users, auth, billing, UI"]
 
-    subgraph AGENTD["agentd (single binary or HA cluster)"]
-        GW[Gateway :7700<br/>API keys · JWKS · mTLS<br/>push API &amp; /v1/stream]
-        Shard[Raft Shard<br/>Leader + Followers<br/>WAL · sessions · files · SQLite · limits]
-        Exec[Stateless Executors<br/>epoch-fenced turns<br/>sealed secret open · crash takeover]
+    subgraph agentd["agentd (1 process locally, or scaled cluster)"]
+        GW["Stateless Gateways (:7700)<br/>HTTP push API &amp; /v1/stream<br/>Scale out for HTTP &amp; SSE"]
+
+        subgraph cells["Independent Cells (Shards): add cells for more sessions"]
+            C0["Cell 0 (Raft: Leader + 2 Followers)"]
+            C1["Cell 1 (Raft: Leader + 2 Followers)"]
+            CN["Cell N (live session moves copy metadata only)"]
+        end
+
+        subgraph execs["Stateless Executors: add executors for more concurrent turns"]
+            E1["Executor 1"]
+            E2["Executor 2"]
+            EM["Executor M"]
+        end
+
+        S3["Object Storage (S3 or local dir)<br/>10 s log segments · ship-first writes · idle history · 30-day stream"]
     end
 
-    Store[(Object Store — S3 / local<br/>10 s segments · ship-first · 7 d PITR)]
-    LLM[LLM Providers<br/>OpenAI · Anthropic · Gemini]
-    Tools[MCP, Sandboxes &amp; Client-side Tools]
+    LLM["LLM Providers"]
+    Tools["Tools, MCP &amp; Sandboxes"]
+    Res["External Secret Resolver"]
 
-    App -->|PUT agents / secrets / groups<br/>POST sessions &amp; messages| GW
-    GW -->|GET /v1/stream SSE &amp; cursors| App
-    GW <--> Shard
-    Shard <-->|credit / epoch claim| Exec
-    Shard -.->|10 s segments| Store
-    Shard -->|ship-first writes| Store
-    Exec --> LLM
-    Exec --> Tools
+    App -->|HTTP push API| GW
+    GW -->|GET /v1/stream| App
+    GW -->|route by session| cells
+    cells <-->|claim / commit turns| execs
+    cells -->|10 s segments &amp; ship-first| S3
+    execs -.->|page idle history| S3
+    execs --> LLM
+    execs --> Tools
+    execs -.-> Res

@@ -453,7 +453,7 @@ impl StorageBackend {
     ) -> Result<bool> {
         {
             let db = self.database();
-            Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runtime_invocations WHERE session_id=$1 AND input_message_id=$2 AND virtual_user_id IS NOT NULL)").bind(session).bind(message).fetch_one(db.pool()).await?)
+            Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runtime_invocations r JOIN virtual_users v ON v.id=r.virtual_user_id AND v.org_id=r.org_id WHERE r.session_id=$1 AND r.input_message_id=$2 AND v.usage<>'application')").bind(session).bind(message).fetch_one(db.pool()).await?)
         }
     }
     pub async fn runtime_invocation_responder(
@@ -486,7 +486,7 @@ impl StorageBackend {
     ) -> Result<Option<Option<Uuid>>> {
         {
             let db = self.database();
-            Ok(sqlx::query_scalar::<_, Option<Uuid>>("SELECT responder_agent_id FROM runtime_invocations WHERE session_id=$1 AND input_message_id=$2 AND management_user_id IS NULL AND virtual_user_id IS NULL").bind(session_id).bind(message_id).fetch_optional(db.pool()).await?)
+            Ok(sqlx::query_scalar::<_, Option<Uuid>>("SELECT r.responder_agent_id FROM runtime_invocations r LEFT JOIN virtual_users v ON v.id=r.virtual_user_id AND v.org_id=r.org_id WHERE r.session_id=$1 AND r.input_message_id=$2 AND r.management_user_id IS NULL AND (r.virtual_user_id IS NULL OR v.usage='application')").bind(session_id).bind(message_id).fetch_optional(db.pool()).await?)
         }
     }
     pub async fn runtime_invocation_subject(
@@ -522,8 +522,10 @@ impl StorageBackend {
                     .await?
                     .ok_or_else(|| anyhow::anyhow!("Runtime subject not found"))?,
             };
-            if row.status != "active" || row.usage != "end_user" {
-                bail!("Runtime subject is not an active end user");
+            // An agent key's application speaks for itself; it is never a
+            // person (`runtime_invocation_subject` ignores it).
+            if row.status != "active" || (row.usage != "end_user" && row.usage != "application") {
+                bail!("Runtime subject is not an active end user or application");
             }
         }
         if let Some(agent) = responder_agent_id {

@@ -152,6 +152,29 @@ agent connects its own accounts. The
 split identities that agents shared before, recording each in
 `agent_identity_splits`.
 
+### Who speaks
+
+Two more identities are records of who caused a turn, not runtime accounts a
+person manages; the Virtual users list and API do not show or edit them:
+
+- **Application** (usage `application`): every agent key has one, created with
+  the key, renamed with it and archived when the key is revoked. A turn the key
+  starts without an end user is spoken by it: v1 records it as the turn's
+  subject and session participant, and both planes carry it in the message's
+  `api_application` metadata. It is not a person, so `actsAs: user` finds no
+  one and the agent's own service connections apply, exactly as on an
+  unattended turn (`runtime_invocation_subject`, `runtime_invocation_has_subject`,
+  `runtime_invocation_automated_responder` treat it as absent).
+- **GitHub sender**: a signed GitHub trigger delivery records the GitHub user
+  who sent it as an end user (provider `github`, realm = GitHub host, subject =
+  numeric user id) on `agent_trigger_deliveries`, with their
+  `author_association` to the repository taken only from what they wrote. The
+  event context exposes `github.sender_id` and `github.author_association`, so
+  a filter can admit only `OWNER`, `MEMBER` or `COLLABORATOR`. The sender is not
+  the turn's subject: the agent still acts with its own GitHub App.
+- The [migration](../../crates/server/migrations/20261209011658_application_and_sender_actors.sql)
+  backfilled one application per existing key.
+
 ### Bindings and principals
 
 Use one canonical virtual user with several independently verified bindings:

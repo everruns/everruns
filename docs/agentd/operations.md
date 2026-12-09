@@ -5,21 +5,21 @@ sidebar:
   label: Guarantees & Operations
 ---
 
-This page describes what `agentd` guarantees about your sessions and data, what
-each failure mode costs, how to monitor it with Prometheus, and how to run
-point-in-time restores.
+This page covers what `agentd` guarantees about your sessions and data, what
+each failure mode costs, how to monitor a cluster with Prometheus, and how to
+run point-in-time restores.
 
-One image, `ghcr.io/everruns/agentd`, runs every data-plane role:
+One container image (`ghcr.io/everruns/agentd`) runs every role:
 
 | Role | Does | Keeps state |
 | --- | --- | --- |
-| Shard node | Holds sessions: messages, events, workspace files, and SQLite databases. A shard is one node, or three nodes replicating via Raft. | Its data directory (`/data`) and an object store |
-| Executor | Runs turns: calls models and tools, writing each step back to the shard. | None; a turn continues on another executor if it stops |
-| Gateway / Edge | Serves the HTTP API (standalone `--install`) or routes Platform session calls to each session's shard (`edge`). | None |
+| Cell node (`shard`) | Owns a slice of sessions: messages, events, workspace files, and SQLite databases. Each cell is 1 node locally, or 3 nodes replicating via Raft in HA. *(Called `shard` in CLI flags and Prometheus metrics.)* | Its local data directory (`/data`) and object storage (S3) |
+| Executor | Runs turns: calls models and tools, committing each step back to the session's cell. | None; another executor picks up the turn if it stops |
+| Gateway / Edge | Serves the HTTP API and `/v1/stream` (standalone `--install`) or routes Platform requests to each session's cell (`edge`). | None |
 
-For running `agentd` on its own, see [Quickstart](/agentd/quickstart/) and
-[Production & HA](/agentd/production/). For running it inside the Platform, see
-[Docker Compose](/getting-started/docker-compose/#data-plane),
+For standalone setup, see [Quickstart](/agentd/quickstart/) and
+[Production & HA](/agentd/production/). For running `agentd` inside the
+Platform, see [Docker Compose](/getting-started/docker-compose/#data-plane),
 [Kubernetes](/getting-started/kubernetes/#the-data-plane), and
 [Environment Variables](/sre/environment-variables/#data-plane-v2).
 

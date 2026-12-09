@@ -498,6 +498,12 @@ pub(super) async fn dispatch_to_trigger(
         .map(|repo| Value::String(repo.to_ascii_lowercase()))
         .unwrap_or(Value::Null);
     let source = super::manual::source_name(manual, "github");
+    // A manual fire's payload is made up by whoever fired it, so it names no
+    // sender; only a signed delivery does.
+    let sender = match manual {
+        Some(_) => None,
+        None => sender(db, row.org_id, &delivery.payload).await,
+    };
     let context = json!({
         "agent": { "id": agent.public_id, "name": agent.name },
         "trigger": { "id": row.id.to_string(), "type": "github" },
@@ -528,6 +534,7 @@ pub(super) async fn dispatch_to_trigger(
         },
         TriggerEvent {
             requested_by: manual.and_then(|f| f.requested_by),
+            sender,
             source,
             event_id: super::manual::event_id(manual, Some(delivery.delivery_id.clone())),
             event_type: Some(event_key(&delivery.event, action)),
@@ -537,6 +544,55 @@ pub(super) async fn dispatch_to_trigger(
         request_id,
     )
     .await
+}
+
+/// The GitHub user who sent a signed delivery, as an end user of the org
+/// (provider `github`, realm = the GitHub host, subject = their numeric id,
+/// which unlike a login never changes hands), with their association to the
+/// repository. `None` when the payload names no sender; a lookup failure is
+/// logged and the event still runs, attributed to no one.
+async fn sender(
+    db: &Arc<StorageBackend>,
+    org_id: i64,
+    payload: &Value,
+) -> Option<events::TriggerSender> {
+    let id = payload.pointer("/sender/id").and_then(Value::as_i64)?;
+    let login = payload
+        .pointer("/sender/login")
+        .and_then(Value::as_str)
+        .unwrap_or("GitHub user");
+    let realm = sender_realm(payload);
+    let user = db
+        .resolve_runtime_identity(crate::storage::runtime_identity::VerifiedRuntimeIdentity {
+            org_id,
+            provider: GITHUB_PROVIDER.into(),
+            realm,
+            subject: id.to_string(),
+            name: login.into(),
+            avatar_url: payload
+                .pointer("/sender/avatar_url")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            management_user_id: None,
+        })
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "could not record the GitHub sender"))
+        .ok()?;
+    Some(events::TriggerSender {
+        virtual_user_id: user.id,
+        association: everruns_core::triggers_github::author_association(payload),
+    })
+}
+
+/// The GitHub host a sender belongs to (`github.com`, or an Enterprise
+/// Server's), from their profile URL.
+fn sender_realm(payload: &Value) -> String {
+    payload
+        .pointer("/sender/html_url")
+        .and_then(Value::as_str)
+        .and_then(|url| url::Url::parse(url).ok())
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .unwrap_or_else(|| "github.com".to_string())
 }
 
 #[cfg(test)]
