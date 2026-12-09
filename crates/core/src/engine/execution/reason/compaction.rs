@@ -138,7 +138,7 @@ fn context_window(
         .unwrap_or(128_000)
 }
 
-/// Take the request's volatile suffix (turn budget line, trailing facts,
+/// Take the request's volatile suffix (turn-limit notice, trailing facts,
 /// loop warnings) out of what compaction reads, measures and rewrites.
 ///
 /// Decision (2026-12-09): those messages describe this one request and are
