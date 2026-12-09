@@ -11,10 +11,15 @@
 //!   schedule into the shard under the same id, with its times, runs and
 //!   budget, then marks the control plane's row deleted
 //!   (`stop_reason = moved_to_data_plane`); records are never purged.
-//! - Adoption takes the row from the control plane's scheduler first (its
-//!   claim lease, `claimed_by = ADOPTION`), so the two never fire the same
-//!   occurrence, and skips a row due within a minute, which the scheduler
-//!   fires as before.
+//! - Adoption takes the row from the control plane's scheduler first
+//!   (`claimed_by = ADOPTION`), so the two never fire the same occurrence,
+//!   and skips a row due within a minute, which the scheduler fires as
+//!   before. The scheduler never takes a row the adoption holds, however
+//!   old the claim: when the shard's answer to the create is lost (a
+//!   timeout, a 5xx, an unreadable body) the shard may hold the schedule
+//!   already, so the claim stays and the next sweep sends the create again
+//!   (same id, idempotent) until the shard confirms. Only a certain refusal
+//!   (a 4xx, no connection, no data plane) hands the row back.
 //! - A v2 session bound to a Slack conversation: only the control plane
 //!   holds the conversation, so its shard is told
 //!   (`Op::ChannelDelivery`) before any schedule moves in, and its fires
@@ -36,7 +41,7 @@ use super::{ControlPlane, for_org, org_public};
 use crate::domains::session_schedules::SessionScheduleService;
 
 /// The control plane's scheduler id while the sweep adopts a row.
-pub const ADOPTION: &str = "data-plane-adoption";
+pub const ADOPTION: &str = crate::storage::SESSION_SCHEDULE_ADOPTION_CLAIM;
 
 /// Why an adopted row stopped on the control plane.
 pub const MOVED: &str = "moved_to_data_plane";
@@ -138,7 +143,8 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
           WHERE s.deleted_at IS NULL
             AND (s.next_trigger_at IS NULL OR s.next_trigger_at > NOW() + INTERVAL '1 minute')
             AND (s.claimed_by IS NULL OR s.claimed_at IS NULL
-                 OR s.claimed_at < NOW() - ($2 * INTERVAL '1 second'))
+                 OR s.claimed_at < NOW() - ($2 * INTERVAL '1 second')
+                 OR s.claimed_by = $3)
             AND (NOT EXISTS (
                      SELECT 1 FROM channel_bindings b
                       WHERE b.session_id = s.session_id
@@ -149,6 +155,7 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
     )
     .bind(SWEEP_BATCH)
     .bind(crate::storage::SESSION_SCHEDULE_CLAIM_LEASE_SECONDS)
+    .bind(ADOPTION)
     .fetch_all(cp.db.pool())
     .await?;
     let service = SessionScheduleService::new(cp.db.clone());
@@ -184,7 +191,7 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
                 adopted += 1;
                 tracing::info!(org_id, %session, %schedule_id, "schedule moved to the session's data plane");
             }
-            Err(error) => {
+            Err(error) if certainly_not_applied(&error) => {
                 release(cp, id).await?;
                 tracing::warn!(
                     org_id,
@@ -194,9 +201,29 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
                     "schedule not moved to the session's data plane; the control plane keeps firing it"
                 );
             }
+            Err(error) => {
+                tracing::warn!(
+                    org_id,
+                    %session,
+                    %schedule_id,
+                    error = %format!("{error:#}"),
+                    "the data plane's answer to a schedule move was lost; held until the next sweep asks again"
+                );
+            }
         }
     }
     Ok(adopted)
+}
+
+/// Whether a failed shard command certainly changed nothing: the data plane
+/// refused it (4xx), the request never connected, or it never left (no data
+/// plane, a 404 the link reports itself). A timeout, a 5xx or an unreadable
+/// answer may follow a change the shard made.
+fn certainly_not_applied(error: &anyhow::Error) -> bool {
+    match error.downcast_ref::<reqwest::Error>() {
+        Some(error) => error.is_connect() || error.status().is_some_and(|s| s.is_client_error()),
+        None => true,
+    }
 }
 
 /// The shard op that adopts `schedule` as it is (id, times, runs, budget).
@@ -210,7 +237,8 @@ async fn claim(cp: &ControlPlane, id: uuid::Uuid) -> anyhow::Result<bool> {
         "UPDATE session_schedules SET claimed_by = $2, claimed_at = NOW()
           WHERE id = $1 AND deleted_at IS NULL
             AND (claimed_by IS NULL OR claimed_at IS NULL
-                 OR claimed_at < NOW() - ($3 * INTERVAL '1 second'))",
+                 OR claimed_at < NOW() - ($3 * INTERVAL '1 second')
+                 OR claimed_by = $2)",
     )
     .bind(id)
     .bind(ADOPTION)
