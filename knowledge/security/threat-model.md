@@ -2354,6 +2354,13 @@ missing historical actors are never inferred. Corrected ingress writes carry pro
 and ambiguous older schedule labels are reported as unknown. Native discovery and CLI composition
 continue through the same domain dispatcher.
 
+Durable v2 channel occurrences retain only credential-free preparation. Retries
+reuse the frozen input and authority while rechecking current tenant, agent,
+channel, target and binding. The completed producer receipt, successful audit
+and host reply custody share a transaction; stale failures cannot reopen a
+completed handoff. Provider credentials are resolved afresh and never enter the
+preparation receipt. See [trigger custody](../runtime-resources/agent-triggers.md).
+
 Joint cost grouping uses fixed SQL fragments from an allowlist; filters are bound
 parameters. Read pages are bounded, delivery retention is time-based, and compact
 v2 cost reads omit model request/response content. The new reads retain the existing
