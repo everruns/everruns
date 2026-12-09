@@ -93,7 +93,7 @@ async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_r
         "value"
     );
     assert!(
-        cp.mutable_records().is_empty(),
+        cp.mutable_records().unwrap().is_empty(),
         "readable4/active3 must not opt in"
     );
     cp.set_mutable_enabled(false);
@@ -154,7 +154,7 @@ async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_r
             fleet.stats(0).await["feed_pending"] == 0
         })
         .await;
-    assert!(cp.mutable_records().is_empty());
+    assert!(cp.mutable_records().unwrap().is_empty());
     check_callback_auth(&fleet, id, &key).await;
     cp.set_mutable_enabled(true);
     // Restart resets process-local discovery cooldown. The durable pending
@@ -170,7 +170,7 @@ async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_r
     );
     fleet
         .until("proven baseline and projection delivered", || async {
-            let records = cp.mutable_records();
+            let records = cp.mutable_records().unwrap();
             records.iter().any(|r| r["type"] == "MutableReset")
                 && records.iter().any(|r| {
                     r["type"] == "Session"
@@ -184,7 +184,7 @@ async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_r
             fleet.stats(0).await["feed_pending"] == 0
         })
         .await;
-    let seen = cp.mutable_records().len();
+    let seen = cp.mutable_records().unwrap().len();
     cp.set_mutable_enabled(false);
     for node in &nodes {
         fleet.restart_with(0, *node, |_| {});
@@ -198,14 +198,14 @@ async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_r
     );
     assert!(fleet.stats(0).await["feed_pending"].as_u64().unwrap() > 0);
     assert_eq!(
-        cp.mutable_records().len(),
+        cp.mutable_records().unwrap().len(),
         seen,
         "old endpoint must never Ack modern records"
     );
     cp.set_mutable_enabled(true);
     fleet
         .until("retained modern record delivered", || async {
-            cp.mutable_records().iter().any(|r| {
+            cp.mutable_records().unwrap().iter().any(|r| {
                 r["resource"]["display_name"] == "queued-after-downgrade"
                     && r["stamp"]["revision"].as_u64().unwrap_or(0) > 0
             })
@@ -278,7 +278,7 @@ async fn whole_shard_pit_attests_a_new_branch_before_resuming_mutable_writes() {
     fleet.rebuild(0, Some(point)).await;
     fleet
         .until("new branch's authorized baseline delivered", || async {
-            cp.mutable_records().iter().any(|record| {
+            cp.mutable_records().unwrap().iter().any(|record| {
                 record["type"] == "SessionResource"
                     && record["resource"]["display_name"] == "before-point"
                     && record["stamp"]["history_branch"]
@@ -293,7 +293,7 @@ async fn whole_shard_pit_attests_a_new_branch_before_resuming_mutable_writes() {
     );
     fleet
         .until("post-recovery mutation uses attested branch", || async {
-            cp.mutable_records().iter().any(|record| {
+            cp.mutable_records().unwrap().iter().any(|record| {
                 record["resource"]["display_name"] == "after-recovery"
                     && record["stamp"]["history_branch"]
                         .as_u64()

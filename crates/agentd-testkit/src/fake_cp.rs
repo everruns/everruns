@@ -192,12 +192,12 @@ impl FakeCp {
     pub fn set_mutable_enabled(&self, enabled: bool) {
         self.knobs.mutable_enabled.store(enabled, Ordering::SeqCst);
     }
-    pub fn mutable_records(&self) -> Vec<serde_json::Value> {
+    pub fn mutable_records(&self) -> serde_json::Result<Vec<serde_json::Value>> {
         self.ledger
             .lock()
             .mutable_records
             .iter()
-            .map(|record| serde_json::to_value(record).unwrap())
+            .map(serde_json::to_value)
             .collect()
     }
 
