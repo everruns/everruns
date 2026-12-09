@@ -212,6 +212,13 @@ are not controlled by this harness. The offline endpoint defaults to OpenRouter;
 `EVERRUNS_EVAL_OFFLINE_BASE_URL` selects another compatible endpoint. Credentials
 must be supplied through `OPENROUTER_API_KEY`.
 
+For a prompt A/B, `EVERRUNS_EVAL_SYSTEM_PROMPT_FILE` replaces the system prompt
+while the surface, tools, dataset and model stay fixed. A 2026-12-09 run (Muse
+Spark 1.3, CLI surface, 5 trials) compared the shipped prompt with one that
+stated the page-draft rule once and dropped the four-step "run an agent"
+recipe: 143/175 versus 140/175, with the same tool calls per case. The trim
+saved about 8% of the prompt but did not hold up, so the prompt was kept.
+
 The bounded arm starts with `tool_search` only. It uses the production
 `ToolSearchIndex` over the same catalog's operation and source metadata; at most
 eight operation summaries fit in a 32 KiB search response. Full canonical
