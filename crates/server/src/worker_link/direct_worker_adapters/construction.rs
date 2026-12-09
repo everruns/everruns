@@ -182,6 +182,8 @@ impl DirectWorkerAdapters {
     ) -> Self {
         Self {
             input_message_id: None,
+            data_plane_maintenance: false,
+            maintenance_before_sequence: None,
             db,
             event_service,
             budget_service: None,

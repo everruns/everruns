@@ -64,7 +64,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/stats", get(stats::stats))
         .route("/shard/usage", get(usage))
         .route("/shard/inspect", get(crate::inspect::shard))
-        .route("/shard/protocol/finalize", post(protocol::finalize))
+        .merge(protocol::routes())
         .route(
             "/shard/sessions/{session}/inspect",
             get(crate::inspect::session),

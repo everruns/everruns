@@ -1,4 +1,4 @@
-//! The CLI's command transport through the edge (`edge.rs`).
+//! The CLI's command transport through the edge (`router.rs`).
 //!
 //! `everruns-cli` sends every call as `POST /v1/commands/{name}` with an
 //! envelope (`{ "params": ..., "api_version": ... }`) to the control plane,

@@ -13,11 +13,11 @@ The [architecture](/explanation/architecture/) page describes the *logical* shap
 
 | Component | Role | Required | Default port |
 |-----------|------|----------|--------------|
-| Reverse proxy | TLS termination; sends session calls to the agentd edge and everything else (`/api`, `/mcp`, `/.well-known/*`) to the API server, the rest to the UI | Yes (or equivalent ingress) | 443 |
+| Reverse proxy | TLS termination; sends session calls to the platform edge (`everruns-edge`) and everything else (`/api`, `/mcp`, `/.well-known/*`) to the API server, the rest to the UI | Yes (or equivalent ingress) | 443 |
 | API server | REST API, MCP, auth, configuration; pushes each organization's configuration to agentd and takes its usage feed | Yes | 9000 (HTTP), 9001 (gRPC) |
 | agentd shard nodes | Hold sessions: messages, events, workspace files, SQL databases. A shard is one node, or three that keep copies of each other | Yes | 7000 |
 | agentd executors | Run turns: model calls and tools, each step written back to the session's shard | Yes | 7001 |
-| agentd edge | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
+| platform edge (`everruns-edge`) | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
 | Object store | S3 (or a compatible store, or a directory): the shards' log copies and restore points | Yes | – |
 | Worker | The control plane's background jobs: agent triggers, scheduled channels, leased-resource cleanup | Yes | – (outbound only) |
 | PostgreSQL 17 | Organizations, agents, secrets, connections, budgets, the background task queue, session summaries | Yes | 5432 |
@@ -111,7 +111,7 @@ A reverse proxy (or platform ingress that enforces the same routes) is mandatory
 
 | Route | Destination | Notes |
 |-------|-------------|-------|
-| `/api/v1/platform/sessions*`, `/api/v1/platform/commands*`, `/api/v1/platform/workspaces/{id}/fs*` (and the same paths without `platform/`) | agentd edge, then the API server | Disable proxy buffering for SSE. The edge forwards calls it does not own to the API server |
+| `/api/v1/platform/sessions*`, `/api/v1/platform/commands*`, `/api/v1/platform/workspaces/{id}/fs*` (and the same paths without `platform/`) | platform edge (`everruns-edge`), then the API server | Disable proxy buffering for SSE. The edge forwards calls it does not own to the API server |
 | `/api/*` | API server | |
 | `/mcp` | API server | Do **not** rewrite under `/api` |
 | `/.well-known/*` | API server | OAuth discovery; do **not** rewrite |
@@ -167,7 +167,7 @@ The same binaries collapse into smaller deployments for local work:
 - **`DEV_MODE=true` (single process).** Nothing to install or run beside the binary: the server starts a temporary PostgreSQL of its own and deletes it on exit. Data is lost on restart. Useful for UI iteration and API development.
 - **`just start-all` (full local).** Brings up PostgreSQL, Valkey and NATS as local processes (no Docker required) and starts the API server, the worker, a three-node agentd shard, an executor and the edge against them. Mirrors production wiring on a single machine.
 - **Docker Compose.** The production-shaped topology in one machine; see [Docker Compose](/getting-started/docker-compose/).
-- **agentd alone.** `agentd serve --dev` runs a shard, an executor and the edge in one process with no API server or database, as the backend for your own app's agents; see [Run agents with agentd](/agentd/quickstart/).
+- **agentd alone.** `agentd serve --dev` runs a shard, an executor and its native gateway in one process with no API server or database, as the backend for your own app's agents; see [Run agents with agentd](/agentd/quickstart/).
 
 ## Multi-instance deployment
 

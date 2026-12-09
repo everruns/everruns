@@ -854,6 +854,11 @@ pub use super::message_origin::{
 /// and uses it to make a retried send idempotent; clients use the echo to
 /// reconcile an optimistic message with the stored one.
 pub const CLIENT_MESSAGE_ID_METADATA_KEY: &str = "everruns_client_message_id";
+/// Provenance authored by an authenticated host admission, never client metadata.
+/// Kept with canonical input data when another process owns the journal.
+/// Opaque CP-authenticated input envelope. A JSON value or a reserved name
+/// alone never grants provenance; the controller verifies its bound input.
+pub const TRUSTED_PROVENANCE_METADATA_KEY: &str = "everruns_trusted_provenance";
 
 /// Metadata for a platform-injected task wake-up message.
 pub fn task_wake_message_metadata() -> std::collections::HashMap<String, serde_json::Value> {
@@ -880,6 +885,7 @@ pub fn strip_reserved_message_metadata(
         map.remove("everruns_mcp_client");
         map.remove(crate::message_reactions::MESSAGE_REACTIONS_METADATA_KEY);
         map.remove(CLIENT_MESSAGE_ID_METADATA_KEY);
+        map.remove(TRUSTED_PROVENANCE_METADATA_KEY);
         map.remove(super::saved_scripts::SCRIPT_RUN_METADATA_KEY);
         if map.is_empty() {
             *metadata = None;

@@ -112,6 +112,7 @@ async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_r
         .propose(
             0,
             serde_json::to_value(Command::Claim {
+                injected_runtime: false,
                 session: id,
                 holder: "bootstrap-liveness".into(),
                 node: leader,

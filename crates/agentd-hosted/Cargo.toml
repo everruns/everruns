@@ -1,0 +1,30 @@
+[package]
+name = "everruns-agentd-hosted"
+description = "Everruns product composition for the generic agentd runtime."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+everruns-agentd = { path = "../agentd" }
+everruns.workspace = true
+everruns-capabilities = { workspace = true, features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
+everruns-core.workspace = true
+everruns-contracts.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+futures.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tikv-jemallocator.workspace = true
+
+[[bin]]
+name = "agentd-hosted"
+path = "src/main.rs"

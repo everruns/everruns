@@ -180,6 +180,10 @@ pub enum Command {
         /// Stable across proposal retries after a lost reply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         claim_id: Option<EventId>,
+        /// This holder supports controller-declared runtime services. Old
+        /// executors omit it; a required definition fences them at apply.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        injected_runtime: bool,
     },
     /// Extend an epoch and record the input it consumed. `receipts` ride
     /// on it (Engine's `commit_with_lease`): committed if absent, only if
@@ -758,6 +762,9 @@ impl ShardState {
     /// [`ShardState::apply`] without the event tap (`tap.rs`): nested
     /// commands come through here so the tap sees each change once.
     fn apply_inner(&mut self, command: Command, changes: &mut Vec<Change>) -> Response {
+        if let Some(refused) = self.guard_runtime(&command) {
+            return refused;
+        }
         if let Some(at) = command.time()
             && at > self.clock_ms
         {
@@ -1006,30 +1013,19 @@ impl ShardState {
                 ttl_ms,
                 now_ms,
                 claim_id,
-            } => {
-                let Some(state) = self.session_mut(session) else {
-                    return self.missing(session);
-                };
-                if state.placement != Placement::Live {
-                    return Response::Frozen;
-                }
-                let duplicate = claim_id.as_ref().is_some_and(|id| {
-                    state
-                        .authority
-                        .claim_replies
-                        .iter()
-                        .any(|(old, _)| old == id)
-                });
-                let value = state.claim_with_id(&holder, node, ttl_ms, now_ms, claim_id.as_ref());
-                changes.push(Change::Session(session));
-                if value.is_some() && !duplicate {
-                    let tenant = state.tenant.clone();
-                    self.allowances.close_dangling(tenant.as_deref(), session);
-                }
-                Response::Value {
-                    value: value.unwrap_or_default(),
-                }
-            }
+                injected_runtime,
+            } => self.apply_claim(
+                session,
+                claim::Claim {
+                    holder,
+                    node,
+                    ttl_ms,
+                    now_ms,
+                    claim_id,
+                    injected_runtime,
+                },
+                changes,
+            ),
             Command::Tenant { session } => self.tenant_response(session),
             Command::Redefine {
                 session,
@@ -1480,3 +1476,9 @@ mod moves_tests;
 #[cfg(test)]
 #[path = "state_format_tests.rs"]
 mod format_tests;
+
+#[path = "state_claim.rs"]
+mod claim;
+
+#[path = "state_runtime.rs"]
+mod runtime_guard;

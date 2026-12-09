@@ -71,6 +71,10 @@ const CALL_DEADLINE: Duration = Duration::from_secs(45);
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Gateway {
+    runtime_catalog: std::sync::OnceLock<
+        Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>,
+    >,
+    capabilities: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>>,
     topology: TopologySource,
     /// The directory shard's shard registry, refreshed every second.
     registry: Mutex<crate::api::Registry>,
@@ -106,6 +110,8 @@ impl Gateway {
     )]
     pub fn new(topology: TopologySource) -> Arc<Self> {
         let gateway = Arc::new(Self {
+            runtime_catalog: Default::default(),
+            capabilities: Default::default(),
             topology,
             registry: Mutex::default(),
             loads: Mutex::default(),
@@ -151,6 +157,49 @@ impl Gateway {
     }
 
     /// Require `token` on `/dp/v1` and send it to internal shard routes.
+    /// Operator composition also applies when restoring historical images.
+    pub fn set_capability_catalog(
+        &self,
+        catalog: Option<Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>>,
+    ) {
+        if let Some(catalog) = catalog {
+            let _ = self.runtime_catalog.set(catalog);
+        }
+    }
+    pub(crate) fn project_runtime_image(
+        &self,
+        image: &mut crate::state::SessionState,
+    ) -> anyhow::Result<()> {
+        let Some(catalog) = self.runtime_catalog.get() else {
+            return Ok(());
+        };
+        image.definition = Arc::new(
+            catalog
+                .project(&image.definition)
+                .map_err(anyhow::Error::msg)?,
+        );
+        if let Some(pending) = image.next_definition.as_mut() {
+            *pending = catalog.project(pending).map_err(anyhow::Error::msg)?;
+        }
+        Ok(())
+    }
+
+    /// Native capability composition for starter-file resolution.
+    pub fn set_capability_registry(
+        &self,
+        registry: Arc<everruns_core::capabilities::CapabilityRegistry>,
+    ) {
+        let _ = self.capabilities.set(registry);
+    }
+    pub(crate) fn capability_registry(
+        &self,
+    ) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+        self.capabilities
+            .get()
+            .cloned()
+            .unwrap_or_else(crate::host::portable_registry)
+    }
+
     pub fn set_link_token(&self, token: Option<String>) {
         self.http.set_token(token.map(Arc::from));
     }
@@ -957,7 +1006,8 @@ pub struct Joining {
     pub labels: std::collections::BTreeMap<String, String>,
 }
 
-pub(crate) fn max_request_bytes() -> usize {
+/// Request body budget shared by native gateway clients and front-end routers.
+pub fn max_request_bytes() -> usize {
     std::env::var("AGENTD_MAX_REQUEST_MB")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())

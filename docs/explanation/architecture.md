@@ -27,13 +27,14 @@ A running Everruns Platform deployment has two halves behind one reverse proxy:
   session's messages, events, workspace files, and SQLite databases live in an
   `agentd` **shard** backed by an object store (S3 or a local directory),
   stateless `agentd` **executors** run turns (model calls and tools), and the
-  `agentd` **edge** routes session requests to the shard that holds each
-  session.
+  separate platform-owned **edge** (`everruns-edge`) routes session requests
+  to the shard that holds each session. Credential exchange and Platform API
+  routing belong to that edge, outside generic agentd.
 
 ![Platform overview: your application calls one reverse proxy; management calls go to the API server and PostgreSQL (control plane), while session and SSE calls go to the agentd data plane (edge, shards with object store, and stateless executors calling LLM providers). Control plane pushes configuration and receives batched usage and summaries from shards.](../images/architecture/platform-overview.svg)
 
 Callers talk to one URL; the reverse proxy sends management calls to the API
-server and session calls to the `agentd` edge.
+server and session calls to the platform edge.
 
 A running turn never touches the API server or PostgreSQL. The executor reads
 the agent definition and sealed secrets from what the control plane pushed,

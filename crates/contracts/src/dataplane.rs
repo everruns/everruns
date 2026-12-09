@@ -94,6 +94,8 @@ pub const FEED_INGEST_MAX_BYTES: usize = 4 << 20;
 pub const FEED_INGEST_MAX_RECORDS: usize = 4096;
 
 pub const SPEND_ALLOWANCES: &str = "spend.allowances";
+pub const INJECTED_RUNTIME_SERVICES: &str = "runtime.injected_services";
+
 pub const SESSION_STORAGE_BATCH: &str = "session.storage_batch";
 
 impl LinkCapabilities {
@@ -157,6 +159,11 @@ impl ConfigUpdate {
     pub fn required_features(&self) -> serde_json::Result<BTreeSet<&'static str>> {
         let mut required = BTreeSet::new();
         for change in &self.changes {
+            if change.get("kind").and_then(Value::as_str) == Some("RuntimePolicy") {
+                let _: ConfigChange = serde_json::from_value(change.clone())?;
+                required.insert(INJECTED_RUNTIME_SERVICES);
+                continue;
+            }
             if change.get("kind").and_then(Value::as_str) != Some("Secret") {
                 continue;
             }
@@ -189,6 +196,8 @@ pub enum ConfigChange {
     Connection(Connection),
     /// The tenant's policy, whole.
     Policy(TenantPolicy),
+    /// Typed runtime policy; emitted only to a negotiated protocol-5 fleet.
+    RuntimePolicy(crate::runtime::runtime_policy::RuntimePolicy),
     /// `of` is `agent`, `secret` or `connection`. Running turns keep the
     /// revision they started with.
     Removal { of: String, id: String },

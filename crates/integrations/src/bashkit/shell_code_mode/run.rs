@@ -56,6 +56,7 @@ struct Stop {
 #[derive(Debug, Default)]
 struct State {
     done: Vec<Value>,
+    calls: usize,
     read_only_calls: usize,
     stopped: Option<Stop>,
 }
@@ -67,6 +68,17 @@ pub(crate) struct Run(Mutex<State>);
 impl Run {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Shared across forwarded CLI, tools, and nested saved scripts.
+    pub(super) fn next_call(&self) -> usize {
+        let mut state = self.state();
+        let ordinal = state.calls;
+        state.calls = state.calls.saturating_add(1);
+        ordinal
+    }
+    pub(super) fn calls(&self) -> usize {
+        self.state().calls
     }
 
     /// Whether an earlier call stopped the script.
@@ -191,6 +203,9 @@ pub(crate) fn open(context: &ToolContext) -> Arc<Run> {
     if let Some(key) = key(context) {
         let mut runs = runs();
         runs.retain(|_, run| run.strong_count() > 0);
+        if let Some(existing) = runs.get(&key).and_then(Weak::upgrade) {
+            return existing;
+        }
         runs.insert(key, Arc::downgrade(&run));
     }
     run

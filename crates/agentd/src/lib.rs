@@ -36,12 +36,12 @@ pub mod control;
 mod controller;
 #[cfg(test)]
 mod controller_fixture;
+mod credential_resolver;
 pub mod deleted_history;
 pub mod detach;
 pub mod dispatch;
 pub mod dp;
-pub mod edge;
-mod edge_commands;
+mod edge_compat;
 mod event_buffer;
 pub mod event_custody;
 pub mod event_pages;
@@ -75,6 +75,7 @@ pub mod lease_sweep;
 pub mod linked;
 pub mod lookups;
 pub mod mcp;
+mod mcp_files;
 pub mod memory;
 pub mod memwatch;
 pub mod metrics;
@@ -88,7 +89,6 @@ pub mod org_token;
 pub mod packs;
 pub mod payload;
 pub mod platform;
-mod platform_calls;
 pub mod platform_store;
 pub mod pressure;
 pub mod prof;
@@ -102,9 +102,9 @@ pub mod remote;
 pub mod restore;
 pub mod restore_points;
 mod run_chat;
+mod runtime_services;
 pub mod sandbox;
 pub mod sandbox_mount;
-mod saved_scripts;
 pub mod scoped_records;
 pub mod secret_sources;
 pub mod secrets;
@@ -132,13 +132,23 @@ pub mod subagents;
 pub mod tasks;
 pub mod tenants;
 pub mod thread_turns;
+pub mod turn_mcp;
 pub mod types;
-mod user_mcp;
 pub mod wal;
 #[cfg(feature = "store-faults")]
 mod wal_faults;
 
 pub use host::{Host, StandardHost};
+
+#[cfg(test)]
+mod runtime_claim_tests;
+
+mod capability_catalog;
+
+mod runtime_conversation;
+mod runtime_queries;
+
+mod runtime_authority;
 
 mod mutable_projection;
 

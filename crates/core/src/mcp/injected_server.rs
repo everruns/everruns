@@ -69,6 +69,18 @@ pub trait InjectedCapabilityService: Send + Sync {
     /// The context the tools run with: org, session and hosted services.
     async fn tool_context(&self, session: &VerifiedSession) -> Result<ToolContext>;
 
+    /// Saved scripts for this verified session's agent. The declaration is
+    /// controller-owned; a caller cannot select a different service or agent.
+    async fn saved_scripts(
+        &self,
+        _session: &VerifiedSession,
+        _request: everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsRequest,
+    ) -> Result<everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsResponse> {
+        Err(anyhow::anyhow!(
+            "this capability does not provide saved scripts"
+        ))
+    }
+
     /// Facts for the session's next turn. Listing any turns on the facts
     /// extension.
     async fn facts(&self, _session: &VerifiedSession) -> Result<Option<Vec<Fact>>> {
@@ -151,15 +163,37 @@ async fn extensions(service: &dyn InjectedCapabilityService, session: &VerifiedS
     if service.serves_files() {
         extensions.insert(FILES_EXTENSION.to_string(), json!({}));
     }
+    if service
+        .definition()
+        .capability
+        .runtime_services
+        .saved_scripts
+    {
+        extensions.insert(
+            everruns_contracts::runtime::mcp_saved_scripts::SAVED_SCRIPTS_EXTENSION.to_string(),
+            json!({}),
+        );
+    }
     Value::Object(extensions)
 }
 
 fn tool_listing(tool: &dyn Tool) -> Value {
-    json!({
-        "name": tool.name(),
-        "description": tool.description(),
+    let hints = tool.hints();
+    let mut listing = json!({
+        "name": tool.name(), "description": tool.description(),
         "inputSchema": tool.parameters_schema(),
-    })
+        "annotations": { "readOnlyHint": hints.readonly, "destructiveHint": hints.destructive,
+            "idempotentHint": hints.idempotent, "openWorldHint": hints.open_world },
+    });
+    if let Some(spelling) = tool.cli_spelling() {
+        listing["_meta"] = json!({ "io.everruns/cli": {
+            "root": spelling.root, "script_parameter": spelling.script_parameter,
+        }});
+    }
+    if tool.runtime_only() {
+        listing["_meta"]["io.everruns/runtime_only"] = json!(true);
+    }
+    listing
 }
 
 /// Answer one JSON-RPC message. `None` for notifications, which get no reply.
@@ -230,6 +264,39 @@ async fn dispatch(
             Ok(result)
         }
         "ping" => Ok(json!({})),
+        everruns_contracts::runtime::mcp_saved_scripts::SAVED_SCRIPTS_METHOD
+            if definition.capability.runtime_services.saved_scripts =>
+        {
+            use everruns_contracts::runtime::mcp_saved_scripts::{
+                SavedScriptsRequest, SavedScriptsResponse,
+            };
+            let mut params = params;
+            if let Some(fields) = params.as_object_mut() {
+                fields.remove("_meta");
+            }
+            let request: SavedScriptsRequest = serde_json::from_value(params)
+                .map_err(|_| (INVALID_PARAMS, "invalid saved-script request".to_string()))?;
+            // Saving requires an exact admitted turn even if a service's
+            // implementation accidentally forgets its own policy check.
+            if matches!(request, SavedScriptsRequest::Save { .. }) && session.claims.turn.is_none()
+            {
+                return Err((
+                    INVALID_PARAMS,
+                    "saving a script requires a management-authorized turn".into(),
+                ));
+            }
+            let expects_saved = matches!(request, SavedScriptsRequest::Save { .. });
+            let response = service
+                .saved_scripts(session, request)
+                .await
+                .map_err(|error| (INVALID_PARAMS, error.to_string()))?;
+            if expects_saved != matches!(response, SavedScriptsResponse::Saved { .. }) {
+                return Err(internal(anyhow::anyhow!(
+                    "invalid saved-script service response"
+                )));
+            }
+            serde_json::to_value(response).map_err(|error| internal(error.into()))
+        }
         "tools/list" => {
             let tools = service.tools(session).await.map_err(internal)?;
             Ok(

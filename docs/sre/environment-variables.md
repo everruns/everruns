@@ -681,7 +681,9 @@ set these; the Compose guide's `.env` needs the first two.
 
 When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
 also needs nonempty `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and
-`AGENTD_DATA_PLANE`; the edge needs `AGENTD_DATA_PLANE`. An install gateway
+`AGENTD_DATA_PLANE`; the platform `everruns-edge` binary also needs
+`AGENTD_DATA_PLANE` and retains the existing `AGENTD_EDGE_*` settings. Stage its
+qualified binary beside agentd before using the legacy `agentd edge` launcher. An install gateway
 needs `AGENTD_DP_TOKEN` for its shard requests even when TLS client-certificate
 authentication protects its inbound API. Missing
 settings now stop startup rather than leaving the link or org-token scope open.

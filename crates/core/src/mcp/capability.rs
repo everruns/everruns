@@ -130,6 +130,12 @@ impl McpCapability {
         if let Some(uri) = mcp_apps::tool_view_uri(mcp_tool.meta.as_ref()) {
             metadata[mcp_apps::MCP_APP_DETAILS_KEY] = serde_json::json!({ "resource_uri": uri });
         }
+        if let Some(spelling) = everruns_contracts::runtime::tools::CliSpelling::from_mcp_metadata(
+            mcp_tool.meta.as_ref(),
+            &mcp_tool.input_schema,
+        ) {
+            metadata[everruns_contracts::runtime::tools::MCP_CLI_META_KEY] = serde_json::json!({ "root": spelling.root, "script_parameter": spelling.script_parameter });
+        }
         hints.metadata = Some(metadata);
 
         ToolDefinition::Builtin(BuiltinTool {
@@ -251,7 +257,14 @@ impl Capability for McpCapability {
         let mut definitions: Vec<ToolDefinition> = self
             .tools
             .iter()
-            .filter(|t| !mcp_apps::tool_is_app_only(t.meta.as_ref()))
+            .filter(|t| {
+                !mcp_apps::tool_is_app_only(t.meta.as_ref())
+                    && t.meta
+                        .as_ref()
+                        .and_then(|meta| meta.get("io.everruns/runtime_only"))
+                        .and_then(serde_json::Value::as_bool)
+                        != Some(true)
+            })
             .map(|t| self.mcp_tool_to_definition(t))
             .collect();
         definitions.sort_by(|a, b| a.name().cmp(b.name()));

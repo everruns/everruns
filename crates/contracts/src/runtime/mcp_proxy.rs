@@ -26,6 +26,21 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+/// Internal route retained when an injected tool uses its native public name.
+/// Remote tool metadata is never copied into this key; only trusted host
+/// discovery creates it from a session-token server's own discovered operation.
+pub fn mcp_proxy_call_name(definition: &ToolDefinition) -> Option<&str> {
+    let ToolDefinition::Builtin(tool) = definition else {
+        return None;
+    };
+    tool.hints
+        .metadata
+        .as_ref()?
+        .get("mcp_call_name")?
+        .as_str()
+        .filter(|name| parse_mcp_tool_name(name).is_some())
+}
+
 /// Host-provided backend that executes an MCP tool call against the right
 /// server. Implemented in `everruns_contracts::runtime::mcp` over the shared MCP client; the
 /// implementation owns connection resolution and credentials so the proxy tool
@@ -199,8 +214,14 @@ impl ScopedMcpToolInvoker {
         let allowed_tool_names: HashSet<String> = definitions
             .iter()
             .filter_map(|def| match def {
-                ToolDefinition::Builtin(builtin) if is_mcp_tool(&builtin.name) => {
-                    Some(builtin.name.clone())
+                ToolDefinition::Builtin(builtin)
+                    if mcp_proxy_call_name(def).is_some() || is_mcp_tool(&builtin.name) =>
+                {
+                    Some(
+                        mcp_proxy_call_name(def)
+                            .unwrap_or(&builtin.name)
+                            .to_string(),
+                    )
                 }
                 // Client-side tools are session/agent-authored metadata and are
                 // not worker-executable MCP proxy tools, even if their names
@@ -380,7 +401,9 @@ impl McpProxyTool {
     ) -> ToolExecutionResult {
         let call = ToolCall {
             id: tool_call_id,
-            name: self.definition.name.clone(),
+            name: mcp_proxy_call_name(&ToolDefinition::Builtin(self.definition.clone()))
+                .unwrap_or(&self.definition.name)
+                .to_owned(),
             arguments,
         };
         match self.invoker.invoke_keyed(&call, idempotency_key).await {
@@ -426,6 +449,13 @@ impl Tool for McpProxyTool {
         true
     }
 
+    fn cli_spelling(&self) -> Option<crate::runtime::tools::CliSpelling> {
+        crate::runtime::tools::CliSpelling::from_mcp_metadata(
+            self.definition.hints.metadata.as_ref(),
+            &self.definition.parameters,
+        )
+    }
+
     fn to_definition(&self) -> ToolDefinition {
         ToolDefinition::Builtin(self.definition.clone())
     }
@@ -462,7 +492,7 @@ pub fn build_mcp_proxy_tools(
 ) -> Vec<Box<dyn Tool>> {
     definitions
         .iter()
-        .filter(|def| is_mcp_tool(def.name()))
+        .filter(|def| is_mcp_tool(def.name()) || mcp_proxy_call_name(def).is_some())
         .filter_map(|def| match def {
             // A deferred server's placeholder reveals the server; it never
             // reaches the server itself.
@@ -523,7 +553,10 @@ fn attach_view(definition: &BuiltinTool, result: &mut crate::runtime::tool_types
     if result.error.is_some() || result.connection_required.is_some() {
         return;
     }
-    let Some((server, tool)) = parse_mcp_tool_name(&definition.name) else {
+    let route = ToolDefinition::Builtin(definition.clone());
+    let Some((server, tool)) =
+        parse_mcp_tool_name(mcp_proxy_call_name(&route).unwrap_or(&definition.name))
+    else {
         return;
     };
     let mut view = serde_json::json!({
@@ -636,6 +669,40 @@ mod tests {
             connection_required: None,
             raw_output: None,
         }
+    }
+
+    #[tokio::test]
+    async fn native_proxy_keeps_exact_target_and_scoped_invoker_rejects_siblings() {
+        let mut definition = builtin_def("platform_list_agents");
+        definition.hints.metadata =
+            Some(serde_json::json!({"mcp_call_name":"mcp_custom__platform_list_agents"}));
+        let definitions = [ToolDefinition::Builtin(definition)];
+        let recorder = Arc::new(RecordingInvoker {
+            calls: Mutex::new(vec![]),
+            result: ok_result(serde_json::json!("same result")),
+        });
+        let scoped = Arc::new(ScopedMcpToolInvoker::new(&definitions, recorder.clone()));
+        let tools = build_mcp_proxy_tools(&definitions, scoped.clone());
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name(), "platform_list_agents");
+        let result = tools[0]
+            .execute_with_context(
+                serde_json::json!({"q":"x"}),
+                &ToolContext::new(crate::typed_id::SessionId::new()),
+            )
+            .await;
+        assert!(matches!(result, ToolExecutionResult::Success(_)));
+        assert_eq!(
+            recorder.calls.lock().unwrap()[0].name,
+            "mcp_custom__platform_list_agents"
+        );
+        let refused = ToolCall {
+            id: "other".into(),
+            name: "mcp_custom__platform_delete_agent".into(),
+            arguments: serde_json::json!({}),
+        };
+        assert!(scoped.invoke(&refused).await.is_err());
+        assert_eq!(recorder.calls.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

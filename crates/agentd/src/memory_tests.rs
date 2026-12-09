@@ -404,7 +404,10 @@ mod files_server {
             .read_file(SessionId::new(), "/memory/user/notes.md")
             .await
             .unwrap_err();
-        assert!(error.to_string().contains("only its own Memory"), "{error}");
+        assert!(
+            error.to_string().contains("only its own mounted files"),
+            "{error}"
+        );
         assert!(files.asked.lock().is_empty());
     }
 

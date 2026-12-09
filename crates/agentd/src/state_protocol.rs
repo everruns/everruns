@@ -72,10 +72,49 @@ impl Command {
             Self::ScheduleQuota { .. }
             | Self::ScheduleAdmission { .. }
             | Self::ScheduleFence { .. }
-            | Self::ScheduleRestore { .. }
             | Self::RegisterQuotaShard { .. } => 4,
             Self::BumpProtocol { .. } => 2,
-            Self::CompleteMutableRecovery { .. }
+            Self::Platform {
+                action:
+                    crate::platform::Op::Records(crate::session_records::RecordOp::RetireRetained {
+                        ..
+                    }),
+                ..
+            } => 5,
+            Self::Claim {
+                injected_runtime: true,
+                ..
+            } => 5,
+            Self::Host {
+                definition: Some(definition),
+                ..
+            }
+            | Self::Redefine { definition, .. }
+                if crate::runtime_services::required(definition) =>
+            {
+                5
+            }
+            Self::Import { image, .. }
+            | Self::Revert { image, .. }
+            | Self::ImportFork { image, .. }
+            | Self::ScheduleRestore { image, .. }
+                if crate::runtime_services::required_at_claim(image) =>
+            {
+                5
+            }
+            Self::Config { update, .. }
+                if update.changes.iter().any(|change| {
+                    change.get("kind").and_then(serde_json::Value::as_str) == Some("RuntimePolicy")
+                        || change
+                            .get("package")
+                            .is_some_and(crate::runtime_services::required)
+                }) =>
+            {
+                5
+            }
+
+            Self::ScheduleRestore { .. }
+            | Self::CompleteMutableRecovery { .. }
             | Self::EnableMutableProjection { .. }
             | Self::AppendBatch { .. }
             | Self::FeedCustodyReady { .. }

@@ -115,6 +115,12 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
             mcp,
         ));
         for tool in crate::build_mcp_proxy_tools(&input.tool_definitions, invoker.clone()) {
+            if tool_registry.get(tool.name()).is_some() {
+                return Err(crate::AgentLoopError::config(format!(
+                    "MCP tool name collides with an existing tool: {}",
+                    tool.name()
+                )));
+            }
             tool_registry.register_boxed(tool);
         }
         mcp_invoker = Some(invoker);
