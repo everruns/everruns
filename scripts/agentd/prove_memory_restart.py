@@ -72,7 +72,7 @@ if a.out:
     fleet.TOPO = os.path.join(fleet.STATE, "topology.json")
     fleet.EXTRA = os.path.join(fleet.STATE, "extra.json")
 if a.stall_s:
-    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, live_leader
+    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, emergency_exit_permille, live_leader
 
 
 def interrupted(signum, _frame):
@@ -301,7 +301,7 @@ def run():
                         pressing.discard(n)
                         fleet.start(0, n)
                         continue
-                    if a.stall_s and stall is None and n == min(driven) and share >= 0.95 and not down:
+                    if a.stall_s and stall is None and n == min(driven) and share >= 0.92 and not down:
                         # Separate existing restart paths: normal runs still use 98%;
                         # the stall uses 95% plus the product's 30-second timer, leaving
                         # catch-up headroom after SIGCONT. Peers ramp only once paused.
@@ -313,13 +313,16 @@ def run():
                         if announcement and announcement.get("rss", 0) >= announcement.get("limit", 1) * 0.95:
                             if emergency_observed is None:
                                 emergency_observed = time.monotonic()
-                        if announced_candidate(n, driven, share, 0.95, announcement, "emergency_30s"):
+                        if (peak_share[n] < 0.98
+                                and announced_candidate(n, driven, share, 0.92, announcement, "emergency_30s")):
                             now = time.monotonic()
                             phase = {"phase_seconds": now - phase_started,
                                      "since_first_emergency_observation_seconds": now - emergency_observed if emergency_observed is not None else None,
-                                     "timer_authority": "node pending below 98%", "target": min(driven)}
+                                     "timer_authority": "node pending below 98%", "target": min(driven),
+                                     "ballast_target_share": 0.95, "emergency_hysteresis_clear_share": 0.92,
+                                     "peak_observed_candidate_share": peak_share[n]}
                             stall = StallGuard(a.stall_s, {node: pid_of(node) for node in NODES}, n, driven, 0.983, announcement, share,
-                                               candidate_threshold=0.95, due_path="emergency_30s", phase=phase)
+                                               candidate_threshold=0.92, due_path="emergency_30s", phase=phase)
                             stall.pause()
                             print(f"t={t}: SIGSTOP owned Emergency-timer candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
                     threshold = ballast_threshold(n, driven, stall is not None) if a.stall_s else 0.983
@@ -380,6 +383,13 @@ def run():
         }
         if a.stall_s:
             res["stall"] = stall.report() if stall else {"ok": False, "reason": "no pressure candidate was paused"}
+            if stall:
+                with open(os.path.join(fleet.STATE, "logs", f"c0n{stall.target}.log"), errors="replace") as log:
+                    exit_permille = emergency_exit_permille(log.read())
+                res["stall"]["emergency_exit_permille"] = exit_permille
+                # The actual controlled restart's own reading rules out stale
+                # pending from a direct98% crossing before SIGSTOP.
+                res["stall"]["ok"] &= exit_permille is not None
         res["ok"] = (set(driven) <= restarted and overlap == 0 and leader_restarted and handed_over
                      and not crashes and not ooms and bool(check.get("ok"))
                      and (report.get("errors") or 0) == 0 and (not a.stall_s or res["stall"]["ok"]))

@@ -2,6 +2,9 @@
 
 ## 2026-12-09
 
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) follows the existing
+  Emergency hysteresis when selecting an announced stalled-restart candidate.
+
 - [Immutable event custody](execution/data-plane-v2/event-custody.md) distinguishes
   an absent manifest from a storage outage, refusing unknown digests promptly
   while preserving retries and fail-closed reads for referenced payloads.

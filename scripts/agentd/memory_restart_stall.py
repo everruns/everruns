@@ -2,6 +2,7 @@
 import atexit
 import os
 from pathlib import Path
+import re
 import signal
 import time
 
@@ -31,8 +32,10 @@ def announced_candidate(node, driven, share, threshold, reading, due_path="thres
         return False
     if due_path == "emergency_30s":
         # Below direct 98%, pending can only be the product's actual 30-second
-        # Emergency timer. The proof never fabricates that elapsed time.
-        due = 950 * limit <= rss * 1000 < 980 * limit and node == min(driven)
+        # Emergency timer. Its hot_since survives readings down to the existing
+        # 92% hysteresis floor, so a 949-permille reading is still a real due
+        # candidate. The proof never fabricates that elapsed time.
+        due = 920 * limit <= rss * 1000 < 980 * limit and node == min(driven)
     else:
         due = due_path == "threshold_98" and rss * 1000 >= limit * 980
     return (reading.get("pending") is True
@@ -56,6 +59,18 @@ def live_leader(nodes, paused_target, read_stats):
         reading = read_stats(node)
         if reading and reading.get("leader") is not None:
             return reading["leader"]
+    return None
+
+
+def emergency_exit_permille(log):
+    """Confirm the actual restart's own reading, after the paused PID resumes."""
+    for line in reversed(log.splitlines()):
+        if "out of memory: restarting before the kernel kills this node" not in line:
+            continue
+        match = re.search(r"\bpermille=(\d+)\b", line)
+        if match:
+            value = int(match[1])
+            return value if 920 <= value < 980 else None
     return None
 
 
