@@ -616,9 +616,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     {
       id: "service",
       label: ui("Service account"),
-      summary: agent.identity_id
-        ? (serviceAccount?.name ?? ui("Assigned"))
-        : ui("On first use"),
+      summary: agent.identity_id ? (serviceAccount?.name ?? ui("Assigned")) : ui("On first use"),
     },
     {
       id: "files",
