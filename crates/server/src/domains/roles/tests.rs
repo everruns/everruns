@@ -226,7 +226,12 @@ async fn a_turn_acts_with_its_speakers_roles_and_an_assignment_changes_them_live
     assert_eq!(refused["kind"], "refused");
 
     let list = ask(&worker, session, Some(ann_turn), json!({"op": "list"})).await;
-    let maintainer = &list["roles"][1];
+    let maintainer = list["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|role| role["name"] == "Maintainer")
+        .unwrap();
     assert_eq!(maintainer["name"], "Maintainer");
     assert_eq!(maintainer["holders"][0]["name"], "Carol");
     assert_eq!(maintainer["rules"], json!(["slack/T1"]));

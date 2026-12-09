@@ -340,6 +340,14 @@ providers update	--api --api-key --base-url --context-revision --id! --name --pr
 resources grants grant	--constraints --consumer-id --consumer-scope! --context-revision --expires-at --id! --reason --usage!
 resources grants list	--context-revision --id! --reason
 resources grants revoke	--context-revision --grant-id! --id! --reason
+roles assign	--context-revision --holder! --id --reason --role! <id>
+roles create-set	--context-revision --description --everyone-steers --name! --reason --roles
+roles delete-set	--context-revision --id --reason <id>
+roles get-set	--context-revision --id --reason <id>
+roles of	--context-revision --holder --reason <holder>
+roles remove	--context-revision --holder! --id --reason --role! <id>
+roles sets	--context-revision --include-archived --reason
+roles update-set	--context-revision --description --everyone-steers --id --name! --reason --roles <id>
 rooms archive	--archived --context-revision --reason --room-id!
 rooms create	--context-revision --external-ref --link-template --loop-limits --members --metadata --name! --reason --topic
 rooms events	--after --context-revision --limit --reason --room-id!
