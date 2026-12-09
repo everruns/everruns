@@ -436,7 +436,14 @@ Both scenarios retain 512 MiB, the full load, two actual controlled restarts,
 leadership handoff, no overlap/OOM/crash, and external-work ledger checks.
 Separate artifacts retain each result and logs. The stalled scenario also records
 its Emergency due path, captured node reading, phase elapsed time, owned PID
-identity and resume RSS. Production thresholds and restart logic are unchanged.
+identity and resume RSS. Production pressure thresholds are unchanged. Once an
+enabled memory restart starts its actual Raft shutdown, the resulting normal stop
+must not trigger the fatal-error fence instead of the controlled exit. Pending or
+admitted intent without that shutdown does not suppress the fence; storage errors
+and panics remain genuine fatal failures.
+After shutdown, a reported genuine fatal blocks the restart notification, and a
+ready fatal-fence notification takes priority over a ready controlled restart or
+server completion in the node process.
 
 ## Gaps
 

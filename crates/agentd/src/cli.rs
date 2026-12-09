@@ -626,13 +626,14 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             // A node out of memory restarts itself (`pressure`, level 4).
             crate::pressure::enable_restart();
             tokio::select! {
-                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
-                () = crate::pressure::restart_requested() => {
-                    std::process::exit(crate::memwatch::RESTART_EXIT)
-                }
+                biased;
                 () = crate::pressure::fence_requested() => {
                     std::process::exit(crate::pressure::FENCE_EXIT)
                 }
+                () = crate::pressure::restart_requested() => {
+                    std::process::exit(crate::memwatch::RESTART_EXIT)
+                }
+                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
             }
         }
         Mode::Executor {
