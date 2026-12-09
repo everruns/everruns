@@ -167,6 +167,20 @@ impl Database {
         .await?)
     }
 
+    /// Orgs still on v1: on no data plane and never sent back from one
+    /// (`to-v1` was an operator's choice; such an org is enabled by name).
+    /// `move-orgs <plane> all-v1` moves these. Decision (user, 2026-12-09):
+    /// no org stays on v1, the unused ones included.
+    pub async fn dp_v1_orgs(&self) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT o.public_id FROM organizations o
+             WHERE NOT EXISTS (SELECT 1 FROM dp_orgs d WHERE d.org_id = o.org_id)
+             ORDER BY o.org_id",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn dp_data_plane(&self, id: &str) -> Result<Option<DataPlaneRow>> {
         Ok(sqlx::query_as(
             "SELECT data_plane_id, url, admin_url FROM data_planes WHERE data_plane_id = $1",
