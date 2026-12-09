@@ -294,12 +294,7 @@ pub async fn reconcile(
             (Some((local_content, local_hash)), Some(remote_entry)) => {
                 let prev_local = prev.and_then(|p| p.local_hash.as_deref());
                 let prev_remote = prev.and_then(|p| p.remote_hash.as_deref());
-                // Use content_hash if available, fall back to updated_at for change detection
-                let remote_hash = remote_entry
-                    .content_hash
-                    .as_deref()
-                    .or(remote_entry.updated_at.as_deref())
-                    .unwrap_or("");
+                let remote_hash = remote_entry.change_marker().unwrap_or("");
 
                 let local_changed = prev_local.is_none_or(|h| h != local_hash);
                 let remote_changed = prev_remote.is_none_or(|h| h != remote_hash);
@@ -313,17 +308,24 @@ pub async fn reconcile(
                     if verbose {
                         eprintln!("  ↑ {}", path);
                     }
-                    if !dry_run
-                        && let Err(e) = client
+                    let written = if dry_run {
+                        None
+                    } else {
+                        match client
                             .write_file(&format!("/{}", path), local_content, false)
                             .await
-                    {
-                        eprintln!("  x upload {}: {}", path, e);
-                        stats.errors += 1;
-                        continue;
-                    }
+                        {
+                            Ok(marker) => marker,
+                            Err(e) => {
+                                eprintln!("  x upload {}: {}", path, e);
+                                stats.errors += 1;
+                                continue;
+                            }
+                        }
+                    };
                     stats.uploaded += 1;
-                    update_state(state, path, Some(local_hash), Some(remote_hash));
+                    let marker = written.as_deref().unwrap_or(remote_hash);
+                    update_state(state, path, Some(local_hash), Some(marker));
                 } else if !local_changed && remote_changed {
                     if verbose {
                         eprintln!("  ↓ {}", path);
@@ -348,17 +350,24 @@ pub async fn reconcile(
                     eprintln!("  ! conflict: {} ({} wins)", path, winner);
 
                     if winner == "local" {
-                        if !dry_run
-                            && let Err(e) = client
+                        let written = if dry_run {
+                            None
+                        } else {
+                            match client
                                 .write_file(&format!("/{}", path), local_content, false)
                                 .await
-                        {
-                            eprintln!("  x upload {}: {}", path, e);
-                            stats.errors += 1;
-                            continue;
-                        }
+                            {
+                                Ok(marker) => marker,
+                                Err(e) => {
+                                    eprintln!("  x upload {}: {}", path, e);
+                                    stats.errors += 1;
+                                    continue;
+                                }
+                            }
+                        };
                         stats.uploaded += 1;
-                        update_state(state, path, Some(local_hash), Some(remote_hash));
+                        let marker = written.as_deref().unwrap_or(remote_hash);
+                        update_state(state, path, Some(local_hash), Some(marker));
                     } else {
                         if !dry_run {
                             match download_file(client, local_dir, path).await {
@@ -392,29 +401,32 @@ pub async fn reconcile(
                     if verbose {
                         eprintln!("  ↑ {}", path);
                     }
-                    if !dry_run
-                        && let Err(e) = client
+                    let written = if dry_run {
+                        None
+                    } else {
+                        match client
                             .write_file(&format!("/{}", path), local_content, true)
                             .await
-                    {
-                        eprintln!("  x upload {}: {}", path, e);
-                        stats.errors += 1;
-                        continue;
-                    }
+                        {
+                            Ok(marker) => marker,
+                            Err(e) => {
+                                eprintln!("  x upload {}: {}", path, e);
+                                stats.errors += 1;
+                                continue;
+                            }
+                        }
+                    };
                     stats.uploaded += 1;
-                    // Use local hash as remote_hash so next cycle won't
-                    // treat the remote as changed (server may update hash).
-                    update_state(state, path, Some(local_hash), Some(local_hash));
+                    // Record the server's marker for what we just wrote so the
+                    // next cycle doesn't download our own upload back.
+                    let marker = written.as_deref().unwrap_or(local_hash);
+                    update_state(state, path, Some(local_hash), Some(marker));
                 }
             }
 
             (None, Some(remote_entry)) => {
                 let was_synced = prev.is_some();
-                let remote_hash = remote_entry
-                    .content_hash
-                    .as_deref()
-                    .or(remote_entry.updated_at.as_deref())
-                    .unwrap_or("");
+                let remote_hash = remote_entry.change_marker().unwrap_or("");
 
                 if was_synced && delete {
                     if verbose {
@@ -833,6 +845,106 @@ mod tests {
 
     // EVE-1191: a symlink inside the workspace must never cause bytes from
     // outside the workspace to be uploaded.
+    /// Production lists `content_hash: null`, so `updated_at` is the remote
+    /// change marker. A file sync just uploaded must not be pulled back down
+    /// on the next cycle (echo download; a local edit in that window would be
+    /// treated as a conflict).
+    #[tokio::test]
+    async fn sync_does_not_redownload_own_uploads() {
+        use crate::commands::files::test_server::FsApiStub;
+        let stub = FsApiStub::start_stateful().await;
+        let client = RemoteClient::new(&stub.url, "key", "ses_test");
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("local.txt"), "from local").unwrap();
+        stub.put_remote("/remote.txt", "from remote", "2025-12-31T00:00:00Z");
+        let mut state = SyncState::new("ses_test");
+        async fn cycle(client: &RemoteClient, dir: &Path, state: &mut SyncState) -> SyncStats {
+            reconcile(
+                client,
+                dir,
+                state,
+                Conflict::LastWrite,
+                false,
+                &[],
+                false,
+                false,
+                false,
+            )
+            .await
+            .unwrap()
+        }
+
+        let first = cycle(&client, dir.path(), &mut state).await;
+        assert_eq!((first.uploaded, first.downloaded), (1, 1));
+
+        let second = cycle(&client, dir.path(), &mut state).await;
+        assert_eq!(
+            (second.uploaded, second.downloaded, second.conflicts),
+            (0, 0, 0),
+            "new upload echoed back"
+        );
+
+        // Modify an already-synced file: the update must not echo either.
+        fs::write(dir.path().join("remote.txt"), "edited locally").unwrap();
+        let third = cycle(&client, dir.path(), &mut state).await;
+        assert_eq!((third.uploaded, third.downloaded), (1, 0));
+        let fourth = cycle(&client, dir.path(), &mut state).await;
+        assert_eq!(
+            (fourth.uploaded, fourth.downloaded, fourth.conflicts),
+            (0, 0, 0),
+            "updated upload echoed back"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("remote.txt")).unwrap(),
+            "edited locally"
+        );
+    }
+
+    /// `push` must record the server's marker too: otherwise the next `pull`
+    /// re-downloads the pushed file and clobbers a local edit made since.
+    #[tokio::test]
+    async fn pull_after_push_keeps_local_edit() {
+        use crate::commands::files::test_server::FsApiStub;
+        let stub = FsApiStub::start_stateful().await;
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().to_string_lossy().into_owned();
+        fs::write(dir.path().join("a.txt"), "v1").unwrap();
+        let fmt = crate::output::OutputFormat::Json;
+
+        crate::commands::files::push::run(
+            &stub.url,
+            "key",
+            None,
+            fmt,
+            true,
+            "ses_test".into(),
+            local.clone(),
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        fs::write(dir.path().join("a.txt"), "v2 local edit").unwrap();
+        crate::commands::files::pull::run(
+            &stub.url,
+            "key",
+            None,
+            fmt,
+            true,
+            "ses_test".into(),
+            local,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "v2 local edit"
+        );
+    }
+
     #[cfg(unix)]
     mod symlink_upload {
         use super::*;

@@ -54,7 +54,7 @@ pub async fn run(
             .write_file(&format!("/{}", path), content, true)
             .await
         {
-            Ok(()) => {
+            Ok(marker) => {
                 uploaded += 1;
                 let entry = state.files.entry(path.clone()).or_insert_with(|| {
                     crate::commands::files::state::FileSyncState {
@@ -65,9 +65,10 @@ pub async fn run(
                     }
                 });
                 entry.local_hash = Some(hash.clone());
-                // Set remote_hash to local hash so subsequent pull/sync
+                // Record the server's change marker for what we just wrote
+                // (local hash if the response had none) so a later pull/sync
                 // won't re-download content we just uploaded.
-                entry.remote_hash = Some(hash.clone());
+                entry.remote_hash = Some(marker.unwrap_or_else(|| hash.clone()));
             }
             Err(e) => {
                 eprintln!("  ✗ {}: {}", path, e);
