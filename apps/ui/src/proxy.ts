@@ -112,7 +112,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/",
-    "/virtual-users/:path*",
+    "/identities/:path*",
     "/agents/:path*",
     "/capabilities/:path*",
     "/chat/:path*",

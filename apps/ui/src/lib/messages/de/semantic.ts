@@ -18,7 +18,7 @@ export const messages: Readonly<Record<string, string>> = {
     "Geben Sie ein gültiges, eindeutiges Gebietsschema ein. Bis zu 64 Gebietsschemas werden unterstützt.",
   "Interface language": "Oberflächensprache",
   "System (browser language)": "System (Browsersprache)",
-  "Changes the interface on this device. Agent response language is configured separately in session and virtual user settings.":
+  "Changes the interface on this device. Agent response language is configured separately in session and actor settings.":
     "Ändert die Schnittstelle auf diesem Gerät. Die Antwortsprache des Agenten wird separat in den Sitzungs- und virtuellen Benutzereinstellungen konfiguriert.",
   thinking: "Denken",
   "Iteration {value}": "Iteration {value}",

@@ -6,7 +6,7 @@
 // under the set's own `can_assign` grants (`worker.rs`).
 
 use super::store::{self, ChangedBy, Holder, SetWrite};
-use super::types::{HeldRoleView, RoleSet, RoleSetInput};
+use super::types::{HeldRoleView, RoleHolderView, RoleHoldersView, RoleSet, RoleSetInput};
 use super::{ROLE_MANAGE, ROLE_VIEW};
 use crate::domains::common::*;
 use everruns_contracts::typed_id::{RoleSetId, VirtualUserId};
@@ -105,6 +105,70 @@ impl Command for GetRoleSet {
 
     async fn execute(self, ctx: &Ctx) -> Result<RoleSet, CommandError> {
         load(ctx, parse_set_id(&self.id)?).await
+    }
+}
+
+// ============================================================================
+// ListRoleHolders
+// ============================================================================
+
+/// List who holds each role of a set by assignment.
+#[derive(Debug, Deserialize, ToSchema, serde::Serialize)]
+pub struct ListRoleHolders {
+    /// Prefixed public identifier (`roleset_...`).
+    pub id: String,
+}
+
+#[command(
+    name = "list_role_holders",
+    http = plain,
+    tag = "roles",
+    category = "roles",
+    summary = "List a role set's holders",
+    description = "List the actors and agents each role of a set is assigned to. People a rule gives a role to are not listed; the role's rules say who they are.",
+    method = "GET",
+    path = "/v1/platform/role-sets/{id}/holders",
+    policy = ROLE_VIEW,
+    positional = "id",
+    cli = CliRoute::new(&["roles"], "holders").with_args(&[CliArg::new("id").at(1)]).with_examples(&[CliExample::new("See who holds each role of a set", "everruns roles holders roleset_01h9",)]),
+)]
+impl Command for ListRoleHolders {
+    type Output = Vec<RoleHoldersView>;
+
+    async fn execute(self, ctx: &Ctx) -> Result<Vec<RoleHoldersView>, CommandError> {
+        let pool = ctx.db.pool();
+        let id = parse_set_id(&self.id)?;
+        if store::get_set(pool, ctx.org_id(), id.uuid())
+            .await?
+            .is_none()
+        {
+            return Err(CommandError::not_found("Role set"));
+        }
+        let roles = store::roles_of(pool, id.uuid()).await?;
+        let assigned = store::assignments(pool, ctx.org_id(), id.uuid()).await?;
+        Ok(roles
+            .into_iter()
+            .map(|role| RoleHoldersView {
+                holders: assigned
+                    .iter()
+                    .filter(|a| a.role_id == role.id)
+                    .filter_map(|a| match (a.actor_id, a.agent_id) {
+                        (Some(actor), _) => Some(RoleHolderView {
+                            id: VirtualUserId::from_uuid(actor).to_string(),
+                            name: a.holder_name.clone(),
+                            kind: "actor".into(),
+                        }),
+                        (_, Some(agent)) => Some(RoleHolderView {
+                            id: everruns_contracts::typed_id::AgentId::from_uuid(agent).to_string(),
+                            name: a.holder_name.clone(),
+                            kind: "agent".into(),
+                        }),
+                        _ => None,
+                    })
+                    .collect(),
+                role: role.name,
+            })
+            .collect())
     }
 }
 

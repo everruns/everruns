@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AgentCard } from "@/components/agents/agent-card";
-import { VirtualUserCard } from "@/app/(main)/virtual-users/page";
+import { VirtualUserCard } from "@/app/(main)/identities/(tabs)/page";
 import { InstalledPluginCard } from "@/components/plugins/plugin-sources";
 import type { Agent, VirtualUser, InstalledPlugin } from "@/lib/api/types";
 
@@ -76,12 +76,12 @@ describe("entity identity consumers", () => {
     expect(screen.queryByText(agent.name)).not.toBeInTheDocument();
   });
 
-  it("keeps virtual user identifiers in details while preserving named navigation", () => {
+  it("keeps actor identifiers in details while preserving named navigation", () => {
     render(<VirtualUserCard identity={identity} />);
     expect(screen.queryByText(identity.id)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: identity.name })).toHaveAttribute(
       "href",
-      `/virtual-users/${identity.id}`,
+      `/identities/${identity.id}`,
     );
   });
 

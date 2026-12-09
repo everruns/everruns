@@ -16,6 +16,7 @@ import { AgentSourcePanel } from "@/components/agents/agent-source";
 import { useAgentSource } from "@/hooks/use-agent-source";
 import { exportAgentPackage } from "@/lib/api/agents";
 import { AgentMembersTab, agentMembers } from "@/components/agents/agent-members-tab";
+import { AgentAccessTab } from "@/components/agents/agent-access-tab";
 
 // Agent page: one layout for reading and editing an agent.
 //
@@ -1076,6 +1077,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                     />
                   )}
                   {shownTab === "agents" && <AgentMembersTab agent={agent} canEdit={canEdit} />}
+                  {shownTab === "access" && <AgentAccessTab agent={agent} canEdit={canEdit} />}
                   {shownTab === "integrations" && (
                     <AgentIntegrationsPanel
                       agent={agent}

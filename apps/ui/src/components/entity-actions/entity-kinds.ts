@@ -32,7 +32,7 @@ const KIND_LABELS: Record<EntityKind, string> = {
   model: "model",
   mcp_server: "MCP server",
   plugin: "plugin",
-  virtual_user: "virtual user",
+  virtual_user: "actor",
   observer: "observer",
   eval: "eval",
   schedule: "schedule",

@@ -22,7 +22,7 @@ interface VirtualUserSelectProps {
 export function VirtualUserSelect({
   value,
   onValueChange,
-  placeholder = "Select virtual user",
+  placeholder = "Select actor",
   includeNone = true,
   noneLabel = "No identity",
   disabled,
@@ -81,13 +81,13 @@ export function VirtualUserSelect({
       onValueChange={(next) => onValueChange(next === "none" ? "" : next)}
       options={options}
       placeholder={placeholder}
-      searchPlaceholder="Search virtual users"
+      searchPlaceholder="Search actors"
       disabled={disabled}
       clearable={false}
       className={className}
       onSearchChange={setSearch}
       loading={isLoading}
-      error={error ? "Could not load virtual users. Try searching again." : undefined}
+      error={error ? "Could not load actors. Try searching again." : undefined}
       footer={
         hasNextPage ? (
           <Button
@@ -96,7 +96,7 @@ export function VirtualUserSelect({
             disabled={isFetchingNextPage}
             onClick={() => fetchNextPage()}
           >
-            {isFetchingNextPage ? ui("Loading…") : ui("Load more virtual users")}
+            {isFetchingNextPage ? ui("Loading…") : ui("Load more actors")}
           </Button>
         ) : undefined
       }

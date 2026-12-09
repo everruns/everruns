@@ -177,6 +177,27 @@ pub struct HeldRoleView {
     pub source: String,
 }
 
+/// Who holds one role of a set by assignment.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct RoleHoldersView {
+    /// Role name.
+    pub role: String,
+    /// Actors and agents the role is assigned to. Holders a rule gives the
+    /// role to are not listed: the role's `rules` say who they are.
+    pub holders: Vec<RoleHolderView>,
+}
+
+/// One assigned holder of a role.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct RoleHolderView {
+    /// An actor (`identity_...`) or an agent (`agent_...`).
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// `actor` or `agent`.
+    pub kind: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

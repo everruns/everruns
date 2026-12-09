@@ -208,9 +208,9 @@ export const defaultBlocksNavigation: NavigationItem[] = [
     keywords: ["remember", "decisions", "rules", "facts", "blocked", "team", "files"],
   },
   {
-    name: "Virtual Users",
+    name: "Identities",
     description: "Manage the identities and personas agents interact with.",
-    href: "/virtual-users",
+    href: "/identities",
     icon: VirtualUserIcon,
     keywords: ["persona", "principal", "identity"],
   },
@@ -357,7 +357,7 @@ function isUnder(pathname: string, href: string): boolean {
  * so their pages take no group prefix.
  *
  * Matching is longest-href-first so `/agents/all` resolves through `/agents`
- * without `/virtual-users` colliding with it, and `/durable/workers` picks
+ * without `/identities` colliding with it, and `/durable/workers` picks
  * its own entry over `/durable`.
  *
  * This is the only place a page's group is decided: adding a route to a section

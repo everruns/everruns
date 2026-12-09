@@ -5,7 +5,7 @@ date: 2026-12-08
 kind: feature
 significance: major
 products: [platform, cloud]
-surfaces: [agent, api, cli]
+surfaces: [agent, api, cli, ui]
 links:
   docs: [/capabilities/roles/]
 ---
@@ -36,4 +36,4 @@ with one rule). Each agent picks a set and lists the tools that need a role:
 Anyone can ask the agent about a failing build, but a visitor's merge waits
 until a maintainer approves it. "Always allow" doesn't get past a role, and a
 scheduled run uses the agent's own roles. Maintainers can hand out roles by
-asking the agent.
+asking the agent, or in the console under Identities > Roles.

@@ -191,7 +191,7 @@ function RunSetup() {
       {ui("Identity")}{" "}
       {session.identity_id ? (
         <Link
-          href={`/virtual-users/${session.identity_id}`}
+          href={`/identities/${session.identity_id}`}
           className="text-foreground hover:underline"
         >
           {identity ? getDisplayName(identity, displayLocale) : session.identity_id}

@@ -77,7 +77,7 @@ export default function VirtualUserDetailPage({
   const [tab, setTab] = useState("overview");
   useChatPageFilters({ tab: tab });
   const { data: identity, isLoading } = useVirtualUser(identityId);
-  usePageTitle(identity?.name ?? null, ui("Virtual User"));
+  usePageTitle(identity?.name ?? null, ui("Actor"));
   const updateIdentity = useUpdateVirtualUser();
   const deleteIdentity = useDeleteVirtualUser();
   const destroyIdentity = useDestroyVirtualUser();
@@ -111,7 +111,7 @@ export default function VirtualUserDetailPage({
     values: formData,
     entityId: identityId,
     entityType: "virtual_user",
-    label: identity?.name ?? "Virtual user",
+    label: identity?.name ?? "Actor",
     baseline: JSON.stringify(initialFormData),
     dirty: JSON.stringify(formData) !== JSON.stringify(initialFormData),
     writable:
@@ -153,7 +153,7 @@ export default function VirtualUserDetailPage({
   const handleDestroy = async () => {
     try {
       await destroyIdentity.mutateAsync(identityId);
-      router.push("/virtual-users");
+      router.push("/identities");
     } catch (error) {
       console.error("Failed to delete identity:", error);
     }
@@ -176,12 +176,12 @@ export default function VirtualUserDetailPage({
   if (!identity) {
     return (
       <ResourceNotFound
-        title={ui("Virtual user not found")}
+        title={ui("Actor not found")}
         description={ui(
-          "This virtual user may have been deleted, moved to another organization, or the URL may be wrong.",
+          "This actor may have been deleted, moved to another organization, or the URL may be wrong.",
         )}
-        backHref="/virtual-users"
-        backLabel="Back to virtual users"
+        backHref="/identities"
+        backLabel="Back to actors"
         resourceId={identityId}
       />
     );
@@ -190,7 +190,7 @@ export default function VirtualUserDetailPage({
   return (
     <PageContainer>
       <PageBreadcrumb
-        items={[{ label: ui("Virtual Users"), href: "/virtual-users" }, { label: identity.name }]}
+        items={[{ label: ui("Identities"), href: "/identities" }, { label: identity.name }]}
       />
 
       <PageMasthead
@@ -251,7 +251,7 @@ export default function VirtualUserDetailPage({
                   ? [
                       {
                         id: "unarchive",
-                        label: ui("Unarchive virtual user"),
+                        label: ui("Unarchive actor"),
                         icon: <ArchiveRestore className="size-4" />,
                         disabled: updateIdentity.isPending,
                         onSelect: () =>
@@ -265,7 +265,7 @@ export default function VirtualUserDetailPage({
                   ? undefined
                   : {
                       onSelect: handleArchive,
-                      label: deleteIdentity.isPending ? "Archiving..." : "Archive virtual user",
+                      label: deleteIdentity.isPending ? "Archiving..." : "Archive actor",
                       disabled: deleteIdentity.isPending,
                     }
               }
@@ -345,7 +345,7 @@ export default function VirtualUserDetailPage({
                   <Label htmlFor="name">{ui("Name")}</Label>
                   <Input
                     id="name"
-                    placeholder={ui("Virtual user name")}
+                    placeholder={ui("Actor name")}
                     value={formData.name}
                     onChange={(e) => handleFormChange("name", e.target.value)}
                     disabled={isSaving || isReadOnly}
@@ -357,7 +357,7 @@ export default function VirtualUserDetailPage({
                   <Label htmlFor="description">{ui("Description")}</Label>
                   <PromptEditor
                     id="description"
-                    placeholder={ui("Describe this virtual user...")}
+                    placeholder={ui("Describe this actor...")}
                     value={formData.description}
                     onChange={(value) => handleFormChange("description", value)}
                     disabled={isSaving || isReadOnly}
@@ -447,13 +447,13 @@ export default function VirtualUserDetailPage({
       </form>
 
       <PageFooter>
-        <BackLink href="/virtual-users">{ui("Back to Virtual Users")}</BackLink>
+        <BackLink href="/identities">{ui("Back to Identities")}</BackLink>
       </PageFooter>
 
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{ui("Delete Virtual User")}</DialogTitle>
+            <DialogTitle>{ui("Delete actor")}</DialogTitle>
             <DialogDescription>
               {ui('Permanently delete the archived identity "')}
               {identity.name}
@@ -477,7 +477,7 @@ export default function VirtualUserDetailPage({
               onClick={handleDestroy}
               disabled={destroyIdentity.isPending}
             >
-              {destroyIdentity.isPending ? ui("Deleting...") : ui("Delete Virtual User")}
+              {destroyIdentity.isPending ? ui("Deleting...") : ui("Delete actor")}
             </Button>
           </DialogFooter>
         </DialogContent>

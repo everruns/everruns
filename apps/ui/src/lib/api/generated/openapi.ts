@@ -7996,6 +7996,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/role-sets/{id}/holders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a role set's holders
+     * @description List the actors and agents each role of a set is assigned to. People a rule gives a role to are not listed; the role's rules say who they are.
+     */
+    get: operations["list_role_holders"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/rooms": {
     parameters: {
       query?: never;
@@ -30410,6 +30430,25 @@ export interface components {
       name: string;
       /** @description Rules that give the role without an assignment. */
       rules?: components["schemas"]["RoleRule"][];
+    };
+    /** @description One assigned holder of a role. */
+    RoleHolderView: {
+      /** @description An actor (`identity_...`) or an agent (`agent_...`). */
+      id: string;
+      /** @description `actor` or `agent`. */
+      kind: string;
+      /** @description Display name. */
+      name: string;
+    };
+    /** @description Who holds one role of a set by assignment. */
+    RoleHoldersView: {
+      /**
+       * @description Actors and agents the role is assigned to. Holders a rule gives the
+       *     role to are not listed: the role's `rules` say who they are.
+       */
+      holders: components["schemas"]["RoleHolderView"][];
+      /** @description Role name. */
+      role: string;
     };
     /**
      * @description A rule that gives a role to everyone with an active binding of this
@@ -61409,6 +61448,29 @@ export interface operations {
         };
         content: {
           "application/json": unknown;
+        };
+      };
+    };
+  };
+  list_role_holders: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleHoldersView"][];
         };
       };
     };

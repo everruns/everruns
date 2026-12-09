@@ -18,7 +18,7 @@ export const messages: Readonly<Record<string, string>> = {
     "输入有效、唯一的区域设置。最多支持 64 个区域设置。",
   "Interface language": "界面语言",
   "System (browser language)": "系统（浏览器语言）",
-  "Changes the interface on this device. Agent response language is configured separately in session and virtual user settings.":
+  "Changes the interface on this device. Agent response language is configured separately in session and actor settings.":
     "更改此设备上的界面。智能体响应语言在会话和虚拟用户设置中单独配置。",
   thinking: "思考",
   "Iteration {value}": "迭代 {value}",

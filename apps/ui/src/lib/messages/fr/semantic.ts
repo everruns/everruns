@@ -18,7 +18,7 @@ export const messages: Readonly<Record<string, string>> = {
     "Entrez un paramètre régional valide et unique. Jusqu'à 64 paramètres régionaux sont pris en charge.",
   "Interface language": "Langue de l’interface",
   "System (browser language)": "Système (langue du navigateur)",
-  "Changes the interface on this device. Agent response language is configured separately in session and virtual user settings.":
+  "Changes the interface on this device. Agent response language is configured separately in session and actor settings.":
     "Modifie la langue de l’interface sur cet appareil. La langue des réponses de l’agent se règle séparément dans les paramètres de session et d’utilisateur virtuel.",
   thinking: "en pensant",
   "Iteration {value}": "Itération {value}",

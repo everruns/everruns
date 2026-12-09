@@ -1,5 +1,5 @@
 import { AgentIcon, SessionIcon } from "@/components/icons/facet-icons";
-import { BarChart3, Eye, FlaskConical, Plug, Users } from "lucide-react";
+import { BarChart3, Eye, FlaskConical, Plug, ShieldCheck, Users } from "lucide-react";
 import type { SectionTabItem } from "@/components/layout";
 
 // One tab row for the agent page. MCP and Credentials are configuration, so
@@ -10,11 +10,13 @@ import type { SectionTabItem } from "@/components/layout";
 // evals flag) shows the agent's datasets, experiments and findings.
 // "Team" lists the agents this one hands work to; it shows only when the
 // agent has the Agents capability, the one opt-in for using other agents.
+// "Access" picks the agent's role set and the tools only some roles may use.
 export type AgentTab =
   | "agent"
   | "agents"
   | "preview"
   | "integrations"
+  | "access"
   | "stats"
   | "evals"
   | "sessions";
@@ -72,6 +74,11 @@ export function getAgentTabItems(
       icon: <Plug className="size-4" />,
     },
     {
+      value: "access",
+      label: translate("Access"),
+      icon: <ShieldCheck className="size-4" />,
+    },
+    {
       value: "stats",
       label: translate("Stats"),
       icon: <BarChart3 className="size-4" />,
@@ -106,6 +113,7 @@ const TABS = new Set<string>([
   "agents",
   "preview",
   "integrations",
+  "access",
   "stats",
   "evals",
   "sessions",

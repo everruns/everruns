@@ -137,7 +137,7 @@ test("the shared list opens from the row and links agent and user context", asyn
   );
   expect(screen.getByRole("link", { name: "Alex" })).toHaveAttribute(
     "href",
-    "/virtual-users/identity_customer",
+    "/identities/identity_customer",
   );
   expect(screen.getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/playground/new");
 });
@@ -162,7 +162,7 @@ test("archived tabs and pagination preserve server-side Playground filtering", a
 test("agent filter and grouping controls the current page without a virtual-user select", async () => {
   renderLibrary();
   await screen.findByRole("link", { name: "Support test" });
-  expect(screen.queryByText("Virtual user filter")).not.toBeInTheDocument();
+  expect(screen.queryByText("Actor filter")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Day" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(screen.getByRole("button", { name: "Filter" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: /Support agent/ }));
@@ -209,7 +209,7 @@ test("chat breadcrumbs return to Playground and session/workspace inspection use
   );
   expect(screen.getByRole("link", { name: "Alex" })).toHaveAttribute(
     "href",
-    "/virtual-users/identity_customer",
+    "/identities/identity_customer",
   );
   expect(screen.getAllByRole("link", { name: "Open session" })[0]).toHaveAttribute(
     "href",

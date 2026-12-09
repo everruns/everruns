@@ -38,7 +38,7 @@ import { LOCALE_OPTIONS, TIMEZONE_OPTIONS } from "@/lib/locale-data";
 
 export default function NewVirtualUserPage() {
   const ui = useUiTranslations();
-  usePageTitle(ui("New virtual user"), ui("Virtual Users"));
+  usePageTitle(ui("New actor"), ui("Identities"));
   const router = useRouter();
   const createIdentity = useCreateVirtualUser();
   const [usage, setUsage] = useState<"end_user" | "service">("service");
@@ -52,7 +52,7 @@ export default function NewVirtualUserPage() {
     schema: virtualUserCreateDraftSchema,
     values: { usage, name, description, locale, timezone },
     entityType: "virtual_user",
-    label: ui("New virtual user"),
+    label: ui("New actor"),
     baseline: "new",
     dirty: !!(name || description || locale || timezone || usage !== "service"),
     writable: !createIdentity.isPending,
@@ -86,7 +86,7 @@ export default function NewVirtualUserPage() {
       locale: parsed.data.locale,
       timezone: parsed.data.timezone,
     });
-    router.push(`/virtual-users/${identity.id}`);
+    router.push(`/identities/${identity.id}`);
   }
 
   const isSaving = createIdentity.isPending;
@@ -94,21 +94,18 @@ export default function NewVirtualUserPage() {
   return (
     <PageContainer>
       <PageBreadcrumb
-        items={[
-          { label: ui("Virtual Users"), href: "/virtual-users" },
-          { label: ui("New virtual user") },
-        ]}
+        items={[{ label: ui("Identities"), href: "/identities" }, { label: ui("New actor") }]}
       />
 
       <PageMasthead
         icon={<VirtualUserIcon />}
-        title={ui("New virtual user")}
+        title={ui("New actor")}
         description={ui("Create an end user profile or an agent service account.")}
         actions={
           <>
             <Button type="submit" form="identity-edit-form" disabled={isSaving || !name}>
               <Check className="size-4" />
-              {isSaving ? ui("Creating...") : ui("Create virtual user")}
+              {isSaving ? ui("Creating...") : ui("Create actor")}
             </Button>
             <Button type="button" variant="outline" onClick={() => router.back()}>
               {ui("Discard")}
@@ -174,7 +171,7 @@ export default function NewVirtualUserPage() {
                       setFieldErrors((prev) => ({ ...prev, description: undefined }));
                     }}
                     aria-invalid={!!fieldErrors.description}
-                    placeholder={ui("Describe this virtual user...")}
+                    placeholder={ui("Describe this actor...")}
                     rows={3}
                   />
                   {fieldErrors.description && (
@@ -226,7 +223,7 @@ export default function NewVirtualUserPage() {
               <CardContent className="pt-6">
                 <p className="text-sm text-muted-foreground">
                   {ui(
-                    "A virtual user has its own profile, runtime defaults, and connections. End users use agents; service accounts let agents act on external services.",
+                    "An actor has its own profile, runtime defaults, and connections. End users use agents; service accounts let agents act on external services.",
                   )}
                 </p>
               </CardContent>
@@ -236,7 +233,7 @@ export default function NewVirtualUserPage() {
       </form>
 
       <PageFooter>
-        <BackLink href="/virtual-users">{ui("Back to Virtual Users")}</BackLink>
+        <BackLink href="/identities">{ui("Back to Identities")}</BackLink>
       </PageFooter>
     </PageContainer>
   );

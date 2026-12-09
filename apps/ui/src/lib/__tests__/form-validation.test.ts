@@ -77,7 +77,7 @@ describe("form validation schemas", () => {
     expect(parsed.system_prompt).toBeUndefined();
   });
 
-  it("rejects invalid virtual user locale and timezone values", () => {
+  it("rejects invalid actor locale and timezone values", () => {
     const parsed = virtualUserFormSchema.safeParse({
       name: "Ops Bot",
       description: "",

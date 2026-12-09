@@ -16979,6 +16979,24 @@
     "read_only": true
   },
   {
+    "description": "List the actors and agents each role of a set is assigned to. People a rule gives a role to are not listed; the role's rules say who they are.",
+    "input_schema": {
+      "description": "List who holds each role of a set by assignment.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier (`roleset_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "list_role_holders",
+    "read_only": true
+  },
+  {
     "description": "List the organization's role sets and their roles. An agent uses one through its `roles` capability.",
     "input_schema": {
       "description": "List the org's role sets with their roles.",

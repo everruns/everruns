@@ -88,7 +88,7 @@ function targetDescription(target: SandboxTargetDescriptor): string {
  * Provider account choices, in plain words: whose connection the sandbox uses
  * and therefore who pays the provider. Mirrors the server's resolution in
  * sessions/service/create.rs (session_user → the caller's default Virtual
- * User; agent → the Agent's Virtual User; organization → a named account).
+ * User; agent → the Agent's actor; organization → a named account).
  */
 function credentialChoices(provider: string): Array<{
   value: CredentialSource;
@@ -104,7 +104,7 @@ function credentialChoices(provider: string): Array<{
     {
       value: "agent",
       label: `${provider} · This Agent`,
-      description: `Uses the ${provider} connection on this Agent's Virtual User; that account pays for every Session.`,
+      description: `Uses the ${provider} connection on this Agent's actor; that account pays for every Session.`,
     },
     {
       value: "organization",
@@ -548,7 +548,7 @@ function TemplateSpecEditor({
                 <Link href="/settings/connections" className="underline underline-offset-2">
                   {ui("Connections")}
                 </Link>
-                {ui("; Agent connections belong to its Virtual User.")}
+                {ui("; Agent connections belong to its Actor.")}
               </p>
               {hasTriggers && credentialSource === "session_user" ? (
                 // A trigger starts its session without a person, so the server

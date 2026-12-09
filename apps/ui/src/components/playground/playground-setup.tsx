@@ -46,7 +46,7 @@ function Setup() {
       <PageMasthead
         icon={<FlaskConical />}
         title={ui("New Playground chat")}
-        description={ui("Choose an agent and a virtual user to start a shared chat.")}
+        description={ui("Choose an agent and an actor to start a shared chat.")}
         actions={
           <LinkButton variant="outline" href="/chats/new">
             {ui("New private Platform Chat")}
@@ -70,15 +70,15 @@ function Setup() {
                     onValueChange={setSelected}
                     includeNone={false}
                     disabled={!hasRole("admin")}
-                    placeholder={ui("Talk as virtual user")}
+                    placeholder={ui("Talk as actor")}
                     className="w-full"
                   />
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    {ui("The agent and virtual user stay fixed for this chat.")}
+                    {ui("The agent and actor stay fixed for this chat.")}
                   </p>
                   {error && (
                     <p role="alert" className="text-xs text-destructive">
-                      {ui("Could not load your virtual user. Please reload.")}
+                      {ui("Could not load your actor. Please reload.")}
                     </p>
                   )}
                 </div>

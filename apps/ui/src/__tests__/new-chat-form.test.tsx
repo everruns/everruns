@@ -437,7 +437,7 @@ describe("NewPlaygroundChatForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create an agent" }));
     expect(mockPush).toHaveBeenCalledWith("/agents/new");
   });
-  it("waits for the default virtual user before creation", () => {
+  it("waits for the default actor before creation", () => {
     render(<NewPlaygroundChatForm />);
     fireEvent.change(screen.getByRole("combobox", { name: "Chat counterpart" }), {
       target: { value: "agent:agent_1" },

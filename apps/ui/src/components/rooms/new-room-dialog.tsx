@@ -130,7 +130,7 @@ export function NewRoomDialog({
               "test-users",
               ui("You, and test users you post as"),
               ui(
-                "Post as test users named after your virtual users, to try a conversation with several people.",
+                "Post as test users named after your actors, to try a conversation with several people.",
               ),
             )}
             {option("only-you", ui("Only you"))}
@@ -141,7 +141,7 @@ export function NewRoomDialog({
               options={virtualUsers.map((user) => ({ value: user.id, label: user.name }))}
               value={testUserIds}
               onChange={setTestUserIds}
-              emptyMessage={ui("No virtual users yet")}
+              emptyMessage={ui("No actors yet")}
             />
           )}
           <div>

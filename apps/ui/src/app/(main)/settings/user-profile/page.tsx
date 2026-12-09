@@ -65,8 +65,8 @@ export default function UserProfilePage() {
         <p className="text-sm text-muted-foreground">
           {ui("Your name, locale, and timezone for chats in this organization.")}
         </p>
-        <Link className="text-sm text-primary underline" href={`/virtual-users/${user.id}`}>
-          {ui("View virtual user")}
+        <Link className="text-sm text-primary underline" href={`/identities/${user.id}`}>
+          {ui("View actor")}
         </Link>
       </div>
       <form

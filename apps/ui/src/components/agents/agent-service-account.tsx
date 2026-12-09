@@ -14,7 +14,7 @@ export function AgentServiceAccount({ value }: { agentId: string; value?: string
         {ui("The agent acts as its own service account, created with the agent.")}
       </p>
       {value && (
-        <Link className="text-sm text-primary underline" href={`/virtual-users/${value}`}>
+        <Link className="text-sm text-primary underline" href={`/identities/${value}`}>
           {ui("Manage service account and connections")}
         </Link>
       )}
