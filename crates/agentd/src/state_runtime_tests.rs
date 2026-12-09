@@ -5,8 +5,10 @@ fn runtime() -> serde_json::Value {
     json!({"capabilities":[{"ref":"injected:custom_context","config":{"runtime_services":{"session_spend":true}}}]})
 }
 fn state() -> (ShardState, SessionId) {
-    let mut state = ShardState::default();
-    state.active_protocol_version = 5;
+    let mut state = ShardState {
+        active_protocol_version: 5,
+        ..Default::default()
+    };
     let session = SessionId::new();
     state.sessions.insert(
         session,
@@ -94,8 +96,10 @@ fn old_full_writer_cannot_clear_policy_or_smuggle_legacy_agent_packages() {
 }
 #[test]
 fn a_nested_batch_is_preflighted_before_any_earlier_write() {
-    let mut state = ShardState::default();
-    state.active_protocol_version = 5;
+    let mut state = ShardState {
+        active_protocol_version: 5,
+        ..Default::default()
+    };
     let session = SessionId::new();
     state.sessions.insert(session, SessionState::default());
     refused_unchanged(
@@ -255,8 +259,10 @@ fn monetary_deltas_retain_committed_runtime_policy() {
 
 #[test]
 fn a_single_update_cannot_install_then_remove_the_runtime_policy() {
-    let mut state = ShardState::default();
-    state.active_protocol_version = 5;
+    let mut state = ShardState {
+        active_protocol_version: 5,
+        ..Default::default()
+    };
     for of in ["policy", "runtime_policy"] {
         refused_unchanged(
             state.clone(),

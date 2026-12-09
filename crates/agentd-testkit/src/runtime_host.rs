@@ -40,6 +40,9 @@ impl Host for Composed {
         self.inner.register_drivers(drivers)
     }
 }
+/// # Panics
+/// Panics if the supplied operator fixture catalog is invalid.
+#[allow(clippy::expect_used)]
 pub fn host_with_catalog(catalog: CapabilityCatalog) -> Arc<dyn Host> {
     catalog.validate().expect("valid operator test catalog");
     Arc::new(Composed {

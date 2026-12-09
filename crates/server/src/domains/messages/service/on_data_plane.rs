@@ -68,28 +68,35 @@ pub(super) async fn create(
         } else {
             false
         };
-        if !ready && plane.supports_injected_runtime().await? {
-            if let Some(id) = plane.id() {
-                anyhow::ensure!(
-                    cp.db.dp_record_runtime_protocol(id, 5).await?,
-                    "provenance placement disappeared"
-                );
-                ready = true;
-            }
+        if !ready
+            && plane.supports_injected_runtime().await?
+            && let Some(id) = plane.id()
+        {
+            anyhow::ensure!(
+                cp.db.dp_record_runtime_protocol(id, 5).await?,
+                "provenance placement disappeared"
+            );
+            ready = true;
         }
         if ready {
+            let encryption = cp.encryption()?;
+            let parts = serde_json::to_value(&content)?;
+            let metadata_value = if metadata.is_empty() {
+                Value::Null
+            } else {
+                serde_json::to_value(&metadata)?
+            };
+            let actor = serde_json::to_value(&req.external_actor)?;
             let envelope = super::super::trusted_provenance::seal(
-                cp.encryption()?,
-                ctx.org_id,
-                session,
-                id,
-                &serde_json::to_value(&content)?,
-                &if metadata.is_empty() {
-                    Value::Null
-                } else {
-                    serde_json::to_value(&metadata)?
+                encryption,
+                super::super::trusted_provenance::Input {
+                    org: ctx.org_id,
+                    session,
+                    message: id,
+                    parts: &parts,
+                    metadata: &metadata_value,
+                    actor: &actor,
                 },
-                &serde_json::to_value(&req.external_actor)?,
                 provenance,
             )?;
             metadata.insert(

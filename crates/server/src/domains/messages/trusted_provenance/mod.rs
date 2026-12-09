@@ -41,22 +41,27 @@ fn digest(parts: &Value, metadata: &Value, actor: &Value) -> anyhow::Result<Vec<
     ))?)
     .to_vec())
 }
+/// The exact admitted input bound to the CP-authored provenance envelope.
+/// Named fields keep body and identity values from being swapped at a call site.
+pub(crate) struct Input<'a> {
+    pub org: i64,
+    pub session: SessionId,
+    pub message: MessageId,
+    pub parts: &'a Value,
+    pub metadata: &'a Value,
+    pub actor: &'a Value,
+}
 pub(crate) fn seal(
     encryption: &EncryptionService,
-    org: i64,
-    session: SessionId,
-    message: MessageId,
-    parts: &Value,
-    metadata: &Value,
-    actor: &Value,
+    input: Input<'_>,
     provenance: &Value,
 ) -> anyhow::Result<Value> {
     let envelope = Envelope {
         domain: DOMAIN.into(),
-        org,
-        session,
-        message,
-        digest: digest(parts, metadata, actor)?,
+        org: input.org,
+        session: input.session,
+        message: input.message,
+        digest: digest(input.parts, input.metadata, input.actor)?,
         provenance: provenance.clone(),
     };
     let plaintext = serde_json::to_vec(&envelope)?;
