@@ -1,4 +1,4 @@
-// Console connection shortcuts resolve the default virtual user in the selected org.
+// Console connection shortcuts resolve the default actor in the selected org.
 
 import { api } from "./client";
 import type {

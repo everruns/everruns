@@ -145,10 +145,8 @@ function Conversation({ id }: { id: string }) {
                 {session.archived_at
                   ? ui("Unarchive this chat to continue.")
                   : subject?.status !== "active"
-                    ? ui("The selected virtual user is unavailable.")
-                    : ui(
-                        "An organisation admin can continue Playground chats as another virtual user.",
-                      )}
+                    ? ui("The selected actor is unavailable.")
+                    : ui("An organisation admin can continue Playground chats as another actor.")}
               </p>
             </>
           )}
@@ -164,7 +162,7 @@ function Conversation({ id }: { id: string }) {
           </RailSection>
           <RailSection label={ui("Talk as")}>
             <Link
-              href={`/virtual-users/${session.playground_user_id}`}
+              href={`/identities/${session.playground_user_id}`}
               className="text-sm font-medium underline underline-offset-4 hover:text-primary"
             >
               {subject?.name ?? session.playground_user_id}

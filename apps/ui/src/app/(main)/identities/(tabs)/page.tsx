@@ -14,11 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { EntityCard, EntityCardDescription } from "@/components/ui/entity-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useVirtualUsers } from "@/hooks/use-virtual-users";
+import { useAllRoleHolders, useRoleSets } from "@/hooks/use-roles";
 import { usePageTitle } from "@/hooks";
 import {
-  PageContainer,
-  PageBreadcrumb,
-  PageMasthead,
   IconTile,
   PageControlStrip,
   SectionTabs,
@@ -32,13 +30,21 @@ import type { VirtualUser } from "@/lib/api/types";
 
 type StatusTab = "all" | "active" | "archived";
 
-export function VirtualUserCard({ identity }: { identity: VirtualUser }) {
+export type ActorRole = { set: string; role: string };
+
+export function VirtualUserCard({
+  identity,
+  roles = [],
+}: {
+  identity: VirtualUser;
+  roles?: ActorRole[];
+}) {
   const ui = useUiTranslations();
   return (
     <EntityCard
       icon={<IconTile size="md" icon={<VirtualUserIcon />} />}
       title={identity.name}
-      href={`/virtual-users/${identity.id}`}
+      href={`/identities/${identity.id}`}
       titleClassName={getEntityNameClassName(identity.status)}
       headerActions={<EntityStatus status={identity.status} />}
     >
@@ -46,9 +52,16 @@ export function VirtualUserCard({ identity }: { identity: VirtualUser }) {
         {identity.description && (
           <EntityCardDescription>{identity.description}</EntityCardDescription>
         )}
-        <Badge variant="outline">
-          {identity.usage === "end_user" ? ui("End user") : ui("Service")}
-        </Badge>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge variant="outline">
+            {identity.usage === "end_user" ? ui("End user") : ui("Service")}
+          </Badge>
+          {roles.map((held) => (
+            <Badge key={`${held.set}/${held.role}`} variant="accent">
+              <span className="font-normal opacity-80">{held.set}</span> {held.role}
+            </Badge>
+          ))}
+        </div>
         <p className="text-[13px] text-muted-foreground">
           {identity.locale || ui("No locale")} · {identity.timezone || ui("No timezone")}
         </p>
@@ -60,7 +73,7 @@ export function VirtualUserCard({ identity }: { identity: VirtualUser }) {
 export default function VirtualUsersPage() {
   const { displayLocale } = useFormattingLocale();
   const ui = useUiTranslations();
-  usePageTitle(ui("Virtual Users"));
+  usePageTitle(ui("Identities"));
   const [search, setSearch] = useState("");
   const [usage, setUsage] = useState("all");
   const [statusTab, setStatusTab] = useState<StatusTab>("active");
@@ -78,6 +91,23 @@ export default function VirtualUsersPage() {
     usage: usage === "all" ? undefined : (usage as "end_user" | "service"),
     search: search || undefined,
   });
+
+  // Assigned roles only: a rule-given role (every member of a GitHub owner)
+  // shows on the actor's own page, where its bindings are known.
+  const { data: roleSets } = useRoleSets();
+  const holdersBySet = useAllRoleHolders((roleSets ?? []).map((set) => set.id));
+  const rolesByActor = useMemo(() => {
+    const map = new Map<string, ActorRole[]>();
+    for (const set of roleSets ?? []) {
+      for (const role of holdersBySet.get(set.id) ?? []) {
+        for (const holder of role.holders) {
+          if (holder.kind !== "actor") continue;
+          map.set(holder.id, [...(map.get(holder.id) ?? []), { set: set.name, role: role.role }]);
+        }
+      }
+    }
+    return map;
+  }, [roleSets, holdersBySet]);
 
   const counts = useMemo(() => {
     const list = identities ?? [];
@@ -107,30 +137,16 @@ export default function VirtualUsersPage() {
   ];
 
   return (
-    <PageContainer>
-      <PageBreadcrumb items={[{ label: ui("Virtual Users") }]} />
-
-      <PageMasthead
-        icon={<VirtualUserIcon />}
-        title={ui("Virtual Users")}
-        description={ui("Profiles and connections for people using agents and service accounts.")}
-        actions={
-          <LinkButton variant="accent" href="/virtual-users/new">
-            <Plus className="size-4" />
-            {ui("New virtual user")}
-          </LinkButton>
-        }
-      />
-
+    <>
       {error && (
         <div className="border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {ui("Error loading virtual users:")} {error.message}
+          {ui("Error loading actors:")} {error.message}
         </div>
       )}
 
       <PageControlStrip className="flex flex-wrap items-center gap-3">
         <SearchInput
-          placeholder={ui("Search virtual users…")}
+          placeholder={ui("Search actors…")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           containerClassName="w-64"
@@ -167,15 +183,15 @@ export default function VirtualUsersPage() {
             icon={<VirtualUserIcon />}
             title={
               search || statusTab !== "active"
-                ? ui("No virtual users match your filters.")
-                : ui("No virtual users yet.")
+                ? ui("No actors match your filters.")
+                : ui("No actors yet.")
             }
             action={
               !search &&
               statusTab === "active" && (
-                <LinkButton variant="accent" href="/virtual-users/new">
+                <LinkButton variant="accent" href="/identities/new">
                   <Plus className="size-4" />
-                  {ui("Create your first virtual user")}
+                  {ui("Create your first actor")}
                 </LinkButton>
               )
             }
@@ -183,7 +199,11 @@ export default function VirtualUsersPage() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {filteredIdentities.map((identity) => (
-              <VirtualUserCard key={identity.id} identity={identity} />
+              <VirtualUserCard
+                key={identity.id}
+                identity={identity}
+                roles={rolesByActor.get(identity.id)}
+              />
             ))}
           </div>
         )}
@@ -197,7 +217,7 @@ export default function VirtualUsersPage() {
       <PageFooter>
         <span>
           {ui("Showing")} {filteredIdentities.length} {ui("of")} {counts.all}{" "}
-          {pluralize(counts.all, "virtual user", "virtual users", displayLocale)}
+          {pluralize(counts.all, "actor", "actors", displayLocale)}
         </span>
         {counts.archived > 0 && statusTab !== "archived" && (
           <button
@@ -209,6 +229,6 @@ export default function VirtualUsersPage() {
           </button>
         )}
       </PageFooter>
-    </PageContainer>
+    </>
   );
 }

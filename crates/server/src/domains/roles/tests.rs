@@ -402,3 +402,52 @@ async fn role_sets_are_validated_and_managed_by_admins_only() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn a_sets_holders_list_assigned_actors_and_agents_per_role() {
+    let db = Arc::new(StorageBackend::test_database());
+    let ctx = admin(&db, Uuid::new_v4());
+    let set = repository_set(&ctx).await;
+    let ann = actor(&db, "Ann").await;
+    let agent = agent_with_roles(&db, "Repository").await;
+    for holder in [ann.to_string(), agent.to_string()] {
+        run(
+            &ctx,
+            "assign_role",
+            json!({"id": set, "role": "Maintainer", "holder": holder}),
+        )
+        .await
+        .unwrap();
+    }
+
+    let holders = run(&member(&db), "list_role_holders", json!({"id": set}))
+        .await
+        .unwrap();
+    let maintainer = holders
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|role| role["role"] == "Maintainer")
+        .unwrap();
+    let kinds: Vec<(&str, &str)> = maintainer["holders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| (h["kind"].as_str().unwrap(), h["name"].as_str().unwrap()))
+        .collect();
+    assert!(kinds.contains(&("actor", "Ann")), "{kinds:?}");
+    assert!(kinds.iter().any(|(kind, _)| *kind == "agent"), "{kinds:?}");
+    assert_eq!(maintainer["holders"][0]["id"], ann.to_string());
+
+    let missing = run(
+        &ctx,
+        "list_role_holders",
+        json!({"id": "roleset_00000000000040008000000000000001"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        missing.to_string().to_lowercase().contains("not found"),
+        "{missing}"
+    );
+}

@@ -13649,6 +13649,33 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "list_role_holders",
+    "path": [
+      "roles"
+    ],
+    "verb": "holders",
+    "description": "List the actors and agents each role of a set is assigned to. People a rule gives a role to are not listed; the role's rules say who they are.",
+    "method": "GET",
+    "http_path": "/v1/platform/role-sets/{id}/holders",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier (`roleset_...`)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "See who holds each role of a set",
+        "command": "everruns roles holders roleset_01h9"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
     "wire_name": "list_holder_roles",
     "path": [
       "roles"

@@ -5,7 +5,7 @@ const routes = [
   ["harnesses", "harness"],
   ["skills", "skill"],
   ["capabilities/declarative", "capability"],
-  ["virtual-users", "actor"],
+  ["actors", "actor"],
   ["observers", "observer"],
   ["evals", "eval"],
   ["models", "model"],

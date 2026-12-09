@@ -30357,6 +30357,48 @@
         }
       }
     },
+    "/v1/platform/role-sets/{id}/holders": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "List a role set's holders",
+        "description": "List the actors and agents each role of a set is assigned to. People a rule gives a role to are not listed; the role's rules say who they are.",
+        "operationId": "list_role_holders",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoleHoldersView"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/rooms": {
       "get": {
         "tags": [
@@ -76296,6 +76338,50 @@
               "$ref": "#/components/schemas/RoleRule"
             },
             "description": "Rules that give the role without an assignment."
+          }
+        }
+      },
+      "RoleHolderView": {
+        "type": "object",
+        "description": "One assigned holder of a role.",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "An actor (`identity_...`) or an agent (`agent_...`)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`actor` or `agent`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          }
+        }
+      },
+      "RoleHoldersView": {
+        "type": "object",
+        "description": "Who holds one role of a set by assignment.",
+        "required": [
+          "role",
+          "holders"
+        ],
+        "properties": {
+          "holders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleHolderView"
+            },
+            "description": "Actors and agents the role is assigned to. Holders a rule gives the\nrole to are not listed: the role's `rules` say who they are."
+          },
+          "role": {
+            "type": "string",
+            "description": "Role name."
           }
         }
       },

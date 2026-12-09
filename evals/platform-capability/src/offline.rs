@@ -46,6 +46,7 @@ impl OfflineSubject {
     /// - `EVERRUNS_EVAL_HARNESS` (`platform-chat`, the default, or
     ///   `legacy`, the historical baseline)
     /// - `EVERRUNS_EVAL_SURFACE` (`cli`, `native-eager`, `native-bounded`, overrides harness)
+    /// - `EVERRUNS_EVAL_SYSTEM_PROMPT_FILE` (optional system prompt replacing the shipped one)
     pub fn from_env() -> Self {
         Self {
             base_url: std::env::var("EVERRUNS_EVAL_OFFLINE_BASE_URL")
@@ -119,7 +120,14 @@ impl Subject for OfflineSubject {
         }
         let mut bounded = (self.harness == Harness::NativeBounded).then(BoundedSurface::new);
         let fixed_tools = tool_definitions(self.harness);
-        let prompt = if sample
+        // `EVERRUNS_EVAL_SYSTEM_PROMPT_FILE` swaps the prompt for a prompt A/B
+        // with everything else (surface, tools, dataset, model) held fixed.
+        let prompt_override = std::env::var("EVERRUNS_EVAL_SYSTEM_PROMPT_FILE")
+            .ok()
+            .and_then(|path| std::fs::read_to_string(path).ok());
+        let prompt = if let Some(prompt) = prompt_override {
+            prompt
+        } else if sample
             .metadata
             .get("surface_comparison")
             .and_then(Value::as_bool)

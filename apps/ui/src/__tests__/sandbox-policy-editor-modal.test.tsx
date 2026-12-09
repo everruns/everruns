@@ -380,7 +380,7 @@ describe("SandboxPolicyEditor provider account picker", () => {
     expect(screen.getByLabelText("Provider account")).toHaveTextContent("Daytona · This Agent");
     expect(
       screen.getByText(
-        "Uses the Daytona connection on this Agent's Virtual User; that account pays for every Session.",
+        "Uses the Daytona connection on this Agent's actor; that account pays for every Session.",
       ),
     ).toBeInTheDocument();
     unmount();

@@ -95,7 +95,7 @@ export function CredentialConsentSummary({ value }: { value: unknown }) {
                   ? ui("Use requires an explicit organization access grant.")
                   : scope === "actor"
                     ? ui(
-                        "Reusable across agents when acting as this exact virtual user in this organization.",
+                        "Reusable across agents when acting as this exact actor in this organization.",
                       )
                     : ui("Available only to the authorized acting identity in this session.")}
             </p>

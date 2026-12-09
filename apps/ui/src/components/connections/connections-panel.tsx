@@ -246,7 +246,7 @@ export function ConnectionsPanel({ identityId = "me" }: { identityId?: string })
         <div className="mb-4">
           <h2 className="text-xl font-semibold">{ui("Connections")}</h2>
           <p className="text-sm text-muted-foreground">
-            {ui("Connections belong to this virtual user in the current organization.")}
+            {ui("Connections belong to this actor in the current organization.")}
           </p>
         </div>
 

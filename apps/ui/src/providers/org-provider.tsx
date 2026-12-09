@@ -58,7 +58,7 @@ export function hasPermission(currentRole: OrgRole, requiredRole: OrgRole): bool
 // with the dynamic [id] routes under apps/ui/src/app/(main)/.
 const ENTITY_PREFIXES = [
   "/playground/",
-  "/virtual-users/",
+  "/identities/",
   "/agents/",
   "/capabilities/",
   "/evals/",

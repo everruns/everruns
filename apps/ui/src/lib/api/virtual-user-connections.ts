@@ -1,5 +1,5 @@
-// Virtual User Connections API functions
-// Identity-scoped (not user-scoped) — connections belong to an virtual user
+// Actor Connections API functions
+// Identity-scoped (not user-scoped) — connections belong to an actor
 
 import { api } from "./client";
 import type { UserConnection, VerifyConnectionResponse } from "./types";

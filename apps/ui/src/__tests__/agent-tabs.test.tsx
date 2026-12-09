@@ -17,6 +17,7 @@ describe("agent tab definitions", () => {
       "Agent",
       "Preview",
       "Channels and triggers",
+      "Access",
       "Stats",
       "Evals",
       "Sessions",
@@ -39,6 +40,7 @@ describe("agent tab definitions", () => {
     ["versions", "agent", null, "history"],
     ["overview", "agent", null, null],
     ["integrations", "integrations", null, null],
+    ["access", "access", null, null],
     ["sessions", "sessions", null, null],
     [null, "agent", null, null],
   ])(

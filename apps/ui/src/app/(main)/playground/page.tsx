@@ -116,7 +116,7 @@ function PlaygroundLibrary() {
         title={ui("Playground")}
         badges={activeFacets ? <Badge variant="outline">{activeFacets.total}</Badge> : undefined}
         description={ui(
-          "Test agents as virtual users. Playground chats are shared with your organisation.",
+          "Test agents as actors. Playground chats are shared with your organisation.",
         )}
         actions={
           <LinkButton href="/playground/new" variant="accent">
@@ -233,7 +233,7 @@ function PlaygroundLibrary() {
                 : ui("No Playground chats yet")}
           </div>
           <p className="text-[13px] text-muted-foreground">
-            {ui("Choose an agent and a virtual user to start a shared chat.")}
+            {ui("Choose an agent and an actor to start a shared chat.")}
           </p>
         </div>
       )}

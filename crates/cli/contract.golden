@@ -352,6 +352,7 @@ roles assign	--context-revision --holder! --id --reason --role! <id>
 roles create-set	--context-revision --description --everyone-steers --name! --reason --roles
 roles delete-set	--context-revision --id --reason <id>
 roles get-set	--context-revision --id --reason <id>
+roles holders	--context-revision --id --reason <id>
 roles of	--context-revision --holder --reason <holder>
 roles remove	--context-revision --holder! --id --reason --role! <id>
 roles sets	--context-revision --include-archived --reason

@@ -51,8 +51,8 @@
     "settings/user-profile/page.tsx",
     "skills/[skillId]/page.tsx",
     "skills/page.tsx",
-    "virtual-users/[identityId]/page.tsx",
-    "virtual-users/new/page.tsx",
+    "identities/[identityId]/page.tsx",
+    "identities/new/page.tsx",
     "web-search/(tabs)/defaults/page.tsx"
   ],
   "view": [
@@ -101,7 +101,8 @@
     "sessions/page.tsx",
     "settings/health/page.tsx",
     "system/health/page.tsx",
-    "virtual-users/page.tsx",
+    "identities/(tabs)/page.tsx",
+    "identities/(tabs)/roles/page.tsx",
     "web-search/(tabs)/page.tsx"
   ],
   "conversation": [

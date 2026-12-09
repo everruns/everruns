@@ -324,6 +324,32 @@ pub fn reason_schedules_act(state: &TurnState, reason_result: &ReasonResult) -> 
 /// background tasks or later turns; one turn of two hours is a runaway.
 pub const MAX_TURN_DURATION: chrono::TimeDelta = chrono::TimeDelta::hours(2);
 
+/// Tell the model its turn budget up front, in the system prompt.
+///
+/// Decision (2026-12-09): the wrap-up notice only arrives near a limit, so a
+/// model planning long work could not see the budget earlier. The system
+/// prompt is stable for the whole turn, so stating the limits there costs no
+/// cache churn, unlike a per-call line (which broke Claude message threads,
+/// system-message folding and scripted drivers). Agents with no system prompt
+/// are left alone: they are bare test or protocol agents.
+pub fn state_turn_limits(agent: &mut crate::TurnAgent) {
+    if agent.system_prompt.trim().is_empty() || agent.max_iterations == 0 {
+        return;
+    }
+    agent
+        .system_prompt
+        .push_str(&turn_limits_block(agent.max_iterations));
+}
+
+fn turn_limits_block(max_calls: usize) -> String {
+    format!(
+        "\n\n<turn_limits>\nEach turn can make up to {max_calls} model calls and run for up to {hours} hours. \
+         You get a wrap-up notice near either limit. Plan longer work to fit, or continue it in a \
+         background task or a later turn.\n</turn_limits>",
+        hours = MAX_TURN_DURATION.num_hours(),
+    )
+}
+
 /// The turn used its model-request budget: `max_iterations` counts reason
 /// steps and, since one step can make several provider calls (native tool
 /// loops), every model call too. Clock-free, so hosts can evaluate it before
@@ -710,4 +736,37 @@ pub fn plan_after_act(
     };
 
     (TurnPlan::ScheduleReason(next), effects)
+}
+
+#[cfg(test)]
+mod turn_limits_tests {
+    use super::state_turn_limits;
+    use crate::TurnAgentBuilder;
+
+    #[test]
+    fn states_call_and_time_limits_in_system_prompt() {
+        let mut agent = TurnAgentBuilder::new()
+            .system_prompt("You help.")
+            .max_iterations(40)
+            .build();
+        state_turn_limits(&mut agent);
+        assert!(
+            agent
+                .system_prompt
+                .starts_with("You help.\n\n<turn_limits>")
+        );
+        assert!(agent.system_prompt.contains("up to 40 model calls"));
+        assert!(agent.system_prompt.contains("up to 2 hours"));
+        assert!(agent.system_prompt.ends_with("</turn_limits>"));
+    }
+
+    #[test]
+    fn leaves_agents_without_system_prompt_alone() {
+        let mut agent = TurnAgentBuilder::new()
+            .system_prompt("")
+            .max_iterations(40)
+            .build();
+        state_turn_limits(&mut agent);
+        assert!(agent.system_prompt.is_empty());
+    }
 }
