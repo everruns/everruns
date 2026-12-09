@@ -29,6 +29,10 @@
   both actual direct-threshold controlled restarts; the stalled-peer pressure
   interval and all load, memory, ledger and no-overlap requirements remain.
 
+- [Injected capabilities](execution/injected-capabilities.md) keeps product image
+  role commands compatible with older published images while generic binaries
+  remain neutral, and scopes typed runtime payloads to the contracts runtime feature.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) distinguishes
   hydration/acquisition wait from apply timing and lock-held duration, so
   throughput changes cannot be mistaken for a uniform queue-wait improvement.

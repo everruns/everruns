@@ -75,8 +75,8 @@ RUN case "$TARGETARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) exit 1 ;; es
  && install -m 0755 /tmp/fsdmount "/out/fsdmount/fsdmount-$a"
 
 # ============================================================================
-# Data plane v2 runtime (distroless): one binary, roles chosen by the first
-# argument: `node` (a shard's Raft node, gateway on 7000), `executor` (runs
+# Product data plane image (distroless): hosted composition by default,
+# with a separate generic /app/agentd executable. Roles use the first argument: `node` (a shard's Raft node, gateway on 7000), `executor` (runs
 # turns, 7001) and `serve` (a whole
 # install on its own, 7700: infra/agentd, charts/agentd).
 # ============================================================================
@@ -105,7 +105,7 @@ EXPOSE 7700
 
 ENV RUST_LOG=info,openraft=warn
 
-ENTRYPOINT ["/app/agentd"]
+ENTRYPOINT ["/app/agentd-hosted"]
 
 # ============================================================================
 # Admin runtime (migrations, key rotation). See docs/sre/admin-container.md.

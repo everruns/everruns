@@ -143,6 +143,7 @@ pub const PROMPT_PARTS: SessionCommand = read(
 );
 /// Trusted external host access to the generic task registry.
 pub const TASK_STATE: SessionCommand = command("task-state", "external host task registry");
+#[cfg(feature = "runtime")]
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum TaskStateRequest {
