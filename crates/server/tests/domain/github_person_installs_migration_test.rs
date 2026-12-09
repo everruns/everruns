@@ -14,6 +14,14 @@ use uuid::Uuid;
 const MIGRATION: &str =
     include_str!("../../migrations/20261018212249_github_person_installs_to_org_links.sql");
 
+/// The migration as it would read against today's schema: it ran before the
+/// actor rename (20261209154809_actors), which this test database already has.
+fn migration() -> String {
+    MIGRATION
+        .replace("virtual_users", "actors")
+        .replace("virtual_user", "actor")
+}
+
 async fn org(tx: &mut Transaction<'_, Postgres>) -> i64 {
     sqlx::query(
         "INSERT INTO organizations (public_id, name) \
@@ -105,7 +113,7 @@ async fn legacy_installs_become_org_links_and_agent_choices() {
     // The same installation, attached later in another org.
     legacy_install(&mut tx, other_agent, installation, "2026-03-01T00:00:00Z").await;
 
-    sqlx::raw_sql(MIGRATION)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(migration()))
         .execute(&mut *tx)
         .await
         .expect("run migration");
@@ -128,7 +136,7 @@ async fn legacy_installs_become_org_links_and_agent_choices() {
     );
 
     // Idempotent: nothing legacy is left, so a rerun changes nothing.
-    sqlx::raw_sql(MIGRATION)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(migration()))
         .execute(&mut *tx)
         .await
         .expect("re-run migration");
@@ -176,7 +184,7 @@ async fn an_installation_already_linked_keeps_its_link() {
     )
     .await;
 
-    sqlx::raw_sql(MIGRATION)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(migration()))
         .execute(&mut *tx)
         .await
         .expect("run migration");

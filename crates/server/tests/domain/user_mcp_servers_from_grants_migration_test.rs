@@ -14,7 +14,7 @@ use crate::test_harness::database_migrated_before;
 use sqlx::Row;
 
 const SEED: &str = r#"
-INSERT INTO actors (id, org_id, usage, name)
+INSERT INTO virtual_users (id, org_id, usage, name)
 VALUES ('00000000-0000-7000-8000-0000000205a1', 1, 'end_user', 'Alice'),
        ('00000000-0000-7000-8000-0000000205b1', 1, 'end_user', 'Bob'),
        ('00000000-0000-7000-8000-0000000205c1', 1, 'service', 'Agent');
@@ -28,11 +28,11 @@ VALUES ('00000000-0000-7000-8000-000000020501', 1, 'visti', 'https://mcp.visti.e
 
 -- Alice already has a custom `Linear` (same tool prefix as the preset).
 -- Bob already listed visti under another name.
-INSERT INTO mcp_servers (id, org_id, owner_actor_id, catalog_mcp_server_id, name, url, settings)
+INSERT INTO mcp_servers (id, org_id, owner_virtual_user_id, catalog_mcp_server_id, name, url, settings)
 VALUES ('00000000-0000-7000-8000-000000020506', 1, '00000000-0000-7000-8000-0000000205a1', NULL, 'Linear', 'https://notes.example/mcp', '{"auth_mode": "oauth"}'),
        ('00000000-0000-7000-8000-000000020505', 1, '00000000-0000-7000-8000-0000000205b1', '00000000-0000-7000-8000-000000020501', 'my-visti', 'https://mcp.visti.example/mcp', '{"auth_mode": "none"}');
 
-INSERT INTO actor_connections (actor_id, provider, connection_type, created_at)
+INSERT INTO virtual_user_connections (virtual_user_id, provider, connection_type, created_at)
 VALUES ('00000000-0000-7000-8000-0000000205a1', 'mcp_oauth_00000000-0000-7000-8000-000000020501', 'oauth', '2026-01-01T00:00:00Z'),
        ('00000000-0000-7000-8000-0000000205a1', 'mcp_oauth_00000000-0000-7000-8000-000000020502', 'oauth', '2026-01-02T00:00:00Z'),
        ('00000000-0000-7000-8000-0000000205a1', 'mcp_oauth_00000000-0000-7000-8000-000000020503', 'oauth', '2026-01-03T00:00:00Z'),
@@ -65,7 +65,7 @@ async fn personal_catalog_sign_ins_are_listed_once() {
         "SELECT v.name AS owner, s.name, p.name AS preset, s.status, s.deferred,
                 s.settings->>'auth_mode' AS auth_mode, s.url
          FROM mcp_servers s
-         JOIN actors v ON v.id = s.owner_actor_id
+         JOIN virtual_users v ON v.id = s.owner_virtual_user_id
          LEFT JOIN mcp_servers p ON p.id = s.catalog_mcp_server_id
          ORDER BY v.name, s.name",
     )
