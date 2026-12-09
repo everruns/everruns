@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [Data plane testing](execution/data-plane-v2/testing.md) distinguishes
+  hydration/acquisition wait from apply timing and lock-held duration, so
+  throughput changes cannot be mistaken for a uniform queue-wait improvement.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) drives the Emergency
   fixture from actual product pressure feedback rather than fractional VmRSS,
   retaining its real pending timer, below-98% pause bound and both restart gates.

@@ -573,6 +573,12 @@ With `AGENTD_PROF` enabled, the existing latency log appends timed observation
 count and a nearest-rank p99 upper bound from fixed power-of-two microsecond
 buckets. One `prof::add` duration is one observation, even when its batch item
 count differs; `apply_lock` reports one timed lock acquisition per observation.
+That timer includes workspace hydration and write-lock acquisition/retry, and
+ends before mutations; it does not measure lock-held duration. The `apply` timer
+includes acquisition, mutation and deferred-drop waiting after unlock, while
+target discovery and publication sit outside it. Assess these bounds alongside
+completed work and client latency: less mutation work need not lower acquisition
+wait. See [the state machine](../../../crates/agentd/src/sm.rs).
 Durations round up before bucketing, so the field is an upper bound rather than
 an exact percentile. Empty, saturated or open-ended overflow results have no
 finite bound. Named histograms are capped, excess names share one aggregate, and
