@@ -18,3 +18,13 @@ fn product_composition_preserves_integrations_without_changing_generic_default()
     };
     assert!(tree.all_files().next().is_some());
 }
+
+#[test]
+fn product_services_are_explicit_and_generic_services_remain_unconfigured() {
+    let generic = everruns_agentd::StandardHost::new();
+    assert!(generic.lease_cleanup().is_none());
+    assert!(generic.decision_model_executor().is_none());
+    let hosted = everruns_agentd_hosted::host();
+    assert!(hosted.lease_cleanup().is_some());
+    assert!(hosted.decision_model_executor().is_some());
+}

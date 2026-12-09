@@ -178,6 +178,14 @@ artifacts include that companion and the separate edge executable; standalone
 `agentd` keeps its generic entry point. Product policy, credentials and personal
 MCP records remain in the control plane.
 
+Provider resource cleanup and decision-model execution are explicit
+[host services](../../crates/agentd/src/host.rs). The runtime retains lease
+claiming and retry authority; a missing cleaner records a retryable failure
+instead of treating a resource as released. Hosted composition supplies the
+provider implementations, while explicit per-turn executors keep precedence.
+An unavailable decision executor follows core's existing guardrail error policy;
+it does not select deployment credentials.
+
 The published product image defaults to `agentd-hosted`; its separate
 `/app/agentd` executable and generic release artifact remain neutral. Compose and
 its CLI copy keep the stable `node`, `executor` and `edge` role commands, so they

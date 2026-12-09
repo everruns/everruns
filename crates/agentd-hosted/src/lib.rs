@@ -13,7 +13,26 @@ pub fn capability_registry() -> Arc<everruns_core::capabilities::CapabilityRegis
 /// Preserve the deployment's native integrations while generic agentd embeds
 /// only portable capabilities and operator-selected remote services.
 pub fn host() -> everruns_agentd::StandardHost {
-    everruns_agentd::StandardHost::new().with_capability_registry(capability_registry())
+    everruns_agentd::StandardHost::new()
+        .with_capability_registry(capability_registry())
+        .with_lease_cleanup(Arc::new(ProviderLeaseCleanup))
+        .with_decision_model_executor(Arc::new(
+            everruns_integrations::typesafe::BoundDecisionExecutor,
+        ))
+}
+
+struct ProviderLeaseCleanup;
+impl everruns_agentd::host::LeasedResourceCleanup for ProviderLeaseCleanup {
+    fn cleanup<'a>(
+        &'a self,
+        resource: &'a everruns_contracts::runtime::LeasedResource,
+        resolver: &'a dyn everruns_core::UserConnectionResolver,
+        storage: &'a dyn everruns_core::session_services::SessionStorageStore,
+    ) -> futures::future::BoxFuture<'a, anyhow::Result<String>> {
+        Box::pin(everruns_capabilities::leased_cleanup::cleanup_resource(
+            resource, resolver, storage,
+        ))
+    }
 }
 
 /// Operator composition loaded once before the deployment accepts work.
@@ -24,6 +43,16 @@ pub struct ConfiguredHost {
     catalog: Option<Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>>,
 }
 impl everruns_agentd::Host for ConfiguredHost {
+    fn lease_cleanup(&self) -> Option<Arc<dyn everruns_agentd::host::LeasedResourceCleanup>> {
+        self.inner.lease_cleanup()
+    }
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
+        self.inner.decision_model_executor()
+    }
+
     fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
         self.inner.capability_registry()
     }
