@@ -52,15 +52,10 @@ pub fn routes(state: ApiState) -> Router {
                 .put(set_preference)
                 .delete(delete_preference),
         )
-        .route(
-            "/v1/platform/actors",
-            post(create_actor).get(list_actors),
-        )
+        .route("/v1/platform/actors", post(create_actor).get(list_actors))
         .route(
             "/v1/platform/actors/{identity_id}",
-            get(get_actor)
-                .patch(update_actor)
-                .delete(delete_actor),
+            get(get_actor).patch(update_actor).delete(delete_actor),
         )
         .route(
             "/v1/platform/actors/{identity_id}/delete",

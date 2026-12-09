@@ -151,9 +151,7 @@ pub fn validate_simulated_user(user: &SimulatedUser) -> Result<(), String> {
             .parse::<everruns_contracts::typed_id::VirtualUserId>()
             .is_err()
     {
-        return Err(format!(
-            "simulated_user.actor_id '{id}' is not an actor id"
-        ));
+        return Err(format!("simulated_user.actor_id '{id}' is not an actor id"));
     }
     Ok(())
 }
