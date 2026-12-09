@@ -1355,6 +1355,13 @@
         "help": "Client-supplied agent ID (format: agent_{32-hex}). If not provided, one is auto-generated."
       },
       {
+        "field": "identity_id",
+        "long": "identity-id",
+        "kind": "string",
+        "required": false,
+        "help": "The agent's own identity (service account)."
+      },
+      {
         "field": "initial_files",
         "long": "initial-files",
         "kind": "json",
@@ -1439,12 +1446,6 @@
         "field": "sandbox_policy",
         "long": "sandbox-policy",
         "kind": "json",
-        "required": false
-      },
-      {
-        "field": "service_virtual_user_id",
-        "long": "service-virtual-user-id",
-        "kind": "string",
         "required": false
       },
       {
@@ -3856,6 +3857,13 @@
         "help": "Harness ID used as this agent's base execution environment."
       },
       {
+        "field": "identity_id",
+        "long": "identity-id",
+        "kind": "string",
+        "required": false,
+        "help": "The agent's own identity (service account)."
+      },
+      {
         "field": "initial_files",
         "long": "initial-files",
         "kind": "json",
@@ -3933,12 +3941,6 @@
         "field": "sandbox_policy",
         "long": "sandbox-policy",
         "kind": "json",
-        "required": false
-      },
-      {
-        "field": "service_virtual_user_id",
-        "long": "service-virtual-user-id",
-        "kind": "string",
         "required": false
       },
       {
@@ -4080,6 +4082,13 @@
         "help": "Harness ID used as this agent's base execution environment."
       },
       {
+        "field": "identity_id",
+        "long": "identity-id",
+        "kind": "string",
+        "required": false,
+        "help": "The agent's own identity (service account)."
+      },
+      {
         "field": "initial_files",
         "long": "initial-files",
         "kind": "json",
@@ -4164,12 +4173,6 @@
         "field": "sandbox_policy",
         "long": "sandbox-policy",
         "kind": "json",
-        "required": false
-      },
-      {
-        "field": "service_virtual_user_id",
-        "long": "service-virtual-user-id",
-        "kind": "string",
         "required": false
       },
       {
@@ -16640,6 +16643,13 @@
         "help": "Session-level client hints — arbitrary key-value pairs that tell the server what the client c..."
       },
       {
+        "field": "identity_id",
+        "long": "identity-id",
+        "kind": "string",
+        "required": false,
+        "help": "Optional resident identity used for unattended/background execution."
+      },
+      {
         "field": "initial_files",
         "long": "initial-files",
         "kind": "json",
@@ -16733,13 +16743,6 @@
         "kind": "json",
         "required": false,
         "help": "Client-side tools for this session (additive to agent tools). These tools are sent to the LLM..."
-      },
-      {
-        "field": "virtual_user_id",
-        "long": "virtual-user-id",
-        "kind": "string",
-        "required": false,
-        "help": "Optional resident virtual user used for unattended/background execution."
       }
     ],
     "examples": [
@@ -19706,6 +19709,13 @@
         "help": "Updated session objective."
       },
       {
+        "field": "identity_id",
+        "long": "identity-id",
+        "kind": "string",
+        "required": false,
+        "help": "Optional resident identity used for unattended/background execution."
+      },
+      {
         "field": "locale",
         "long": "locale",
         "kind": "string",
@@ -19732,13 +19742,6 @@
         "kind": "string",
         "required": false,
         "help": "Human-readable title for the session."
-      },
-      {
-        "field": "virtual_user_id",
-        "long": "virtual-user-id",
-        "kind": "string",
-        "required": false,
-        "help": "Optional resident virtual user used for unattended/background execution."
       }
     ],
     "examples": [

@@ -3580,6 +3580,13 @@
             "null"
           ]
         },
+        "identity_id": {
+          "description": "The agent's own identity (service account).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "initial_files": {
           "description": "Starter files copied into each new session for this agent.",
           "example": [
@@ -3688,12 +3695,6 @@
             {
               "type": "null"
             }
-          ]
-        },
-        "service_virtual_user_id": {
-          "type": [
-            "string",
-            "null"
           ]
         },
         "short_description": {
@@ -6015,6 +6016,14 @@
         "SimulatedUser": {
           "description": "A model that plays the user for a multistep case.",
           "properties": {
+            "actor_id": {
+              "description": "Actor the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
+              "example": "identity_01933b5a000070008000000000000001",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "done_when": {
               "description": "When the user stops: the simulator ends the conversation once this\nholds. Defaults to \"the goal is met or clearly cannot be\".",
               "example": "The agent opened a refund ticket with the right order number.",
@@ -6051,14 +6060,6 @@
               "description": "Who the user is, what they know and how they write.",
               "example": "Small shop owner charged twice for the Pro plan. Writes short messages. Gives the order number ORD-48213 only when asked.",
               "type": "string"
-            },
-            "virtual_user_id": {
-              "description": "Virtual user the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
-              "example": "identity_01933b5a000070008000000000000001",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -10826,6 +10827,14 @@
             "null"
           ]
         },
+        "identity_id": {
+          "description": "Optional resident identity used for unattended/background execution.",
+          "example": "identity_01933b5a00007000800000000000001",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "initial_files": {
           "description": "Starting files for a new file tree (additive to agent/harness files).\nMatching paths override earlier layers. Rejected when attaching workspace_id.",
           "example": [
@@ -10888,7 +10897,7 @@
           ]
         },
         "playground_user_id": {
-          "description": "Fixed Playground end user. Defaults to the caller's linked virtual user. Only valid with source=playground.",
+          "description": "Fixed Playground end user. Defaults to the caller's linked actor. Only valid with source=playground.",
           "type": [
             "string",
             "null"
@@ -10964,14 +10973,6 @@
             "$ref": "#/$defs/ToolDefinition"
           },
           "type": "array"
-        },
-        "virtual_user_id": {
-          "description": "Optional resident virtual user used for unattended/background execution.",
-          "example": "identity_01933b5a00007000800000000000001",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "type": "object"
@@ -26688,6 +26689,13 @@
                 "null"
               ]
             },
+            "identity_id": {
+              "description": "The agent's own identity (service account).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "initial_files": {
               "description": "Starter files copied into each new session for this agent.",
               "example": [
@@ -26804,12 +26812,6 @@
                 {
                   "type": "null"
                 }
-              ]
-            },
-            "service_virtual_user_id": {
-              "type": [
-                "string",
-                "null"
               ]
             },
             "short_description": {
@@ -28684,6 +28686,14 @@
         "SimulatedUser": {
           "description": "A model that plays the user for a multistep case.",
           "properties": {
+            "actor_id": {
+              "description": "Actor the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
+              "example": "identity_01933b5a000070008000000000000001",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "done_when": {
               "description": "When the user stops: the simulator ends the conversation once this\nholds. Defaults to \"the goal is met or clearly cannot be\".",
               "example": "The agent opened a refund ticket with the right order number.",
@@ -28720,14 +28730,6 @@
               "description": "Who the user is, what they know and how they write.",
               "example": "Small shop owner charged twice for the Pro plan. Writes short messages. Gives the order number ORD-48213 only when asked.",
               "type": "string"
-            },
-            "virtual_user_id": {
-              "description": "Virtual user the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
-              "example": "identity_01933b5a000070008000000000000001",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -32672,6 +32674,14 @@
                 "null"
               ]
             },
+            "identity_id": {
+              "description": "Optional resident identity used for unattended/background execution.",
+              "example": "identity_01933b5a00007000800000000000001",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "locale": {
               "description": "Session locale (BCP 47, e.g. `uk-UA`).",
               "example": "uk-UA",
@@ -32704,14 +32714,6 @@
             "title": {
               "description": "Human-readable title for the session.",
               "example": "Updated session title",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "virtual_user_id": {
-              "description": "Optional resident virtual user used for unattended/background execution.",
-              "example": "identity_01933b5a00007000800000000000001",
               "type": [
                 "string",
                 "null"
@@ -33419,6 +33421,13 @@
                 "null"
               ]
             },
+            "identity_id": {
+              "description": "The agent's own identity (service account).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "initial_files": {
               "description": "Starter files copied into each new session for this agent.",
               "example": [
@@ -33527,12 +33536,6 @@
                 {
                   "type": "null"
                 }
-              ]
-            },
-            "service_virtual_user_id": {
-              "type": [
-                "string",
-                "null"
               ]
             },
             "short_description": {
