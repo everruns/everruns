@@ -14,8 +14,9 @@
 //!   A lease is claimed through its session's shard first, a compare-and-set
 //!   on its state, so of several executors one cleans it; a claim older than
 //!   [`STALE_AFTER`] whose sweep never reported is due again.
-//! - The release itself is the worker's (`everruns_capabilities::
-//!   leased_cleanup`), so both planes stop a provider resource the same way.
+//! - Provider release code belongs to the embedding Host. Hosted composition
+//!   supplies the same provider implementation as the worker; a generic host
+//!   without one records a retryable failure instead of discarding the lease.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -86,12 +87,9 @@ pub async fn sweep(hosting: &RaftHosting, due: Vec<(SessionId, LeasedResource)>)
                 continue;
             }
         };
-        let outcome = everruns_capabilities::leased_cleanup::cleanup_resource(
-            &claimed,
-            resolver.as_ref(),
-            storage.as_ref(),
-        )
-        .await;
+        let outcome = hosting
+            .cleanup_lease(&claimed, resolver.as_ref(), storage.as_ref())
+            .await;
         let error = match &outcome {
             Ok(detail) => {
                 tracing::info!(%session, provider = %claimed.provider, external_id = %claimed.external_id, %detail, "released a leased resource");
@@ -130,3 +128,7 @@ impl everruns_core::UserConnectionResolver for NoKeys {
 pub(crate) fn no_keys() -> Arc<dyn everruns_core::UserConnectionResolver> {
     Arc::new(NoKeys)
 }
+
+#[cfg(test)]
+#[path = "lease_sweep_tests.rs"]
+mod tests;

@@ -134,6 +134,18 @@ pub fn expand_service_urls(
     visit(&mut expanded, services, false).map(|changed| changed.then_some(expanded))
 }
 
+/// Provider cleanup supplied by the embedding application. The runtime owns
+/// claim/finish/retry authority; the implementation receives only that claim's
+/// existing session-scoped resolver and storage ports.
+pub trait LeasedResourceCleanup: Send + Sync {
+    fn cleanup<'a>(
+        &'a self,
+        resource: &'a everruns_contracts::runtime::LeasedResource,
+        resolver: &'a dyn everruns_core::UserConnectionResolver,
+        storage: &'a dyn everruns_core::session_services::SessionStorageStore,
+    ) -> futures::future::BoxFuture<'a, anyhow::Result<String>>;
+}
+
 pub trait Host: Send + Sync + 'static {
     /// Native capabilities explicitly composed by the embedding application.
     /// The generic binary supplies only the portable Framework catalog.
@@ -145,6 +157,22 @@ pub trait Host: Send + Sync + 'static {
     fn capability_catalog(
         &self,
     ) -> Option<Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>> {
+        None
+    }
+
+    /// Provider-specific release code. Missing support remains a retryable
+    /// cleanup failure; a generic host never pretends a lease was released.
+    fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
+        None
+    }
+
+    /// Optional executor for organization-selected decision models. Without
+    /// one, the neutral decision service reports unavailable and never falls
+    /// back to deployment credentials for an organization-selected model.
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
         None
     }
 
@@ -186,6 +214,9 @@ pub struct StandardHost {
     tools: BTreeMap<String, ToolFactory>,
     capabilities: Option<Arc<everruns_core::capabilities::CapabilityRegistry>>,
     providers: BTreeMap<String, ModelFactory>,
+    lease_cleanup: Option<Arc<dyn LeasedResourceCleanup>>,
+    decision_executor:
+        Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>,
     /// The agents' outbound boundary, when not the Framework's own.
     egress: Option<Arc<dyn everruns_core::EgressService>>,
     /// Model drivers beyond the open-source set.
@@ -204,6 +235,19 @@ impl StandardHost {
         registry: Arc<everruns_core::capabilities::CapabilityRegistry>,
     ) -> Self {
         self.capabilities = Some(registry);
+        self
+    }
+
+    pub fn with_lease_cleanup(mut self, cleanup: Arc<dyn LeasedResourceCleanup>) -> Self {
+        self.lease_cleanup = Some(cleanup);
+        self
+    }
+
+    pub fn with_decision_model_executor(
+        mut self,
+        executor: Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    ) -> Self {
+        self.decision_executor = Some(executor);
         self
     }
 
@@ -312,6 +356,16 @@ pub fn package_with_bindings(
 }
 
 impl Host for StandardHost {
+    fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
+        self.lease_cleanup.clone()
+    }
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
+        self.decision_executor.clone()
+    }
+
     fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
         self.capabilities.clone().unwrap_or_else(portable_registry)
     }
@@ -611,3 +665,33 @@ mod tests {
         }
     }
 }
+
+/// Layer the selected service over existing activation extensions, preserving
+/// an explicitly supplied per-turn executor and every other embedder service.
+pub(crate) fn attach_decision_executor(
+    mut backends: everruns_core::host::HostBackends,
+    executor: Option<
+        &Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    >,
+) -> everruns_core::host::HostBackends {
+    use everruns_contracts::runtime::connection_services::DecisionModelExecutorExt;
+    let Some(executor) = executor.cloned() else {
+        return backends;
+    };
+    let embedder = backends.tool_context_extensions_factory.take();
+    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+        let mut extensions = embedder
+            .as_ref()
+            .map(|factory| factory(org, session))
+            .unwrap_or_default();
+        if extensions.get::<DecisionModelExecutorExt>().is_none() {
+            extensions.insert(Arc::new(DecisionModelExecutorExt(executor.clone())));
+        }
+        extensions
+    }));
+    backends
+}
+
+#[cfg(test)]
+#[path = "host_services_tests.rs"]
+mod service_tests;

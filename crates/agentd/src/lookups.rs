@@ -29,9 +29,9 @@ use everruns_contracts::session_sandbox::SessionSandboxCredential;
 use everruns_contracts::tool_approval_policy::{PersonalToolApproval, SessionToolApprovalPolicy};
 use everruns_contracts::typed_id::{MessageId, OrgId, SessionId};
 use everruns_core::connection_services::{
-    DecisionModelBinding, DecisionModelExecutorExt, GitHubAccess, ImageModelBinding,
-    McpResolvedCredential, ProviderCredentialStore, ProviderCredentials, ServiceApiKeyConnection,
-    SystemDecisionModel, UserConnectionResolver,
+    DecisionModelBinding, GitHubAccess, ImageModelBinding, McpResolvedCredential,
+    ProviderCredentialStore, ProviderCredentials, ServiceApiKeyConnection, SystemDecisionModel,
+    UserConnectionResolver,
 };
 use everruns_core::host::HostBackends;
 use serde_json::{Value, json};
@@ -424,19 +424,6 @@ pub fn attach(
         backends.extensions.stores.provider_credentials = Some(Arc::new(
             ShardProviderCredentials::new(lookups.clone(), session),
         ));
-        // The org's decision default answers guardrail checks on the Jev
-        // tool's budget, egress and usage path, as on a v1 worker.
-        let embedder = backends.tool_context_extensions_factory.take();
-        backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
-            let mut extensions = embedder
-                .as_ref()
-                .map(|factory| factory(org, session))
-                .unwrap_or_default();
-            extensions.insert(Arc::new(DecisionModelExecutorExt(Arc::new(
-                everruns_integrations::typesafe::BoundDecisionExecutor,
-            ))));
-            extensions
-        }));
     }
     // Managed sandboxes are labelled with the session's real org, not the
     // cell's default one, so the control plane's orphan scan finds them.

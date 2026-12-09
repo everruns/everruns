@@ -62,6 +62,10 @@ pub fn build_for(definition: &Value, build_id: &str) -> everruns::hosting::Agent
 
 struct Inner {
     source: Source,
+    lease_cleanup: std::sync::OnceLock<Arc<dyn crate::host::LeasedResourceCleanup>>,
+    decision_executor: std::sync::OnceLock<
+        Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    >,
     capabilities: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>>,
     catalog: std::sync::OnceLock<
         Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>,
@@ -147,6 +151,8 @@ impl RaftHosting {
         Self {
             inner: Arc::new(Inner {
                 source,
+                lease_cleanup: Default::default(),
+                decision_executor: Default::default(),
                 capabilities: Default::default(),
                 catalog: Default::default(),
                 fences: Default::default(),
@@ -507,7 +513,7 @@ impl SessionHosting for RaftHosting {
             crate::turn_mcp::attach(backends, material, Port(self.inner.clone()), session);
         let backends =
             sqldb::attach_databases(backends, self.databases().for_epoch(session, fence));
-        Ok(match self.inner.sandboxes.get() {
+        let backends = match self.inner.sandboxes.get() {
             Some(sandboxes) => sandboxes.attach(
                 session,
                 backends,
@@ -515,7 +521,11 @@ impl SessionHosting for RaftHosting {
                 &definition,
             ),
             None => backends,
-        })
+        };
+        Ok(crate::host::attach_decision_executor(
+            backends,
+            self.inner.decision_executor.get(),
+        ))
     }
 
     async fn command(&self, session: SessionId, command: SessionCommand) -> Result<Value> {
