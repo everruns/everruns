@@ -138,7 +138,10 @@ impl Command for ListRoleHolders {
     async fn execute(self, ctx: &Ctx) -> Result<Vec<RoleHoldersView>, CommandError> {
         let pool = ctx.db.pool();
         let id = parse_set_id(&self.id)?;
-        if store::get_set(pool, ctx.org_id(), id.uuid()).await?.is_none() {
+        if store::get_set(pool, ctx.org_id(), id.uuid())
+            .await?
+            .is_none()
+        {
             return Err(CommandError::not_found("Role set"));
         }
         let roles = store::roles_of(pool, id.uuid()).await?;

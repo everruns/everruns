@@ -50,6 +50,7 @@ import { messages as tracing } from "./uk/tracing";
 import { messages as chatCrash } from "./uk/chat-crash";
 
 /** Product catalogs use null-prototype maps so hostile lookup keys fall back safely. */
+import { messages as roles } from "./uk/roles";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
   onboardingModels,

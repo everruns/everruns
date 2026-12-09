@@ -17,6 +17,7 @@ Role sets: who may give an agent work, approve held calls, assign roles.
 | [`roles delete-set`](#roles-delete-set) | Archive a role set. |
 | [`roles get-set`](#roles-get-set) | Get a role set and its roles. |
 | [`roles of`](#roles-of) | List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule. |
+| [`roles holders`](#roles-holders) | List the actors and agents each role of a set is assigned to. |
 | [`roles sets`](#roles-sets) | List the organization's role sets and their roles. |
 | [`roles remove`](#roles-remove) | Take an assigned role from an actor or an agent. |
 | [`roles update-set`](#roles-update-set) | Replace a role set's name, description, steering default and roles. |
@@ -125,6 +126,27 @@ Example:
 ```bash
 # See what a person may ask agents to do
 everruns roles of identity_01h9
+```
+
+## roles holders
+
+List the actors and agents each role of a set is assigned to. People a rule gives a role to are not listed; the role's rules say who they are.
+
+```bash
+everruns roles holders [OPTIONS] [ID]
+```
+
+| Flag | Description |
+|---|---|
+| `--id <ID>` | Prefixed public identifier (`roleset_...`). |
+
+Output: a JSON array. Read the items with jq '.[]'.
+
+Example:
+
+```bash
+# See who holds each role of a set
+everruns roles holders roleset_01h9
 ```
 
 ## roles sets

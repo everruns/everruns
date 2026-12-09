@@ -143,7 +143,7 @@ export function AgentAccessTab({ agent, canEdit }: { agent: Agent; canEdit: bool
             </Select>
           </Field>
           <LinkButton variant="link" href="/identities/roles">
-            {set ? `${ui("Edit")} ${set.name} ${ui("roles")}` : ui("Manage role sets")}
+            {ui(set ? "Edit role set" : "Manage role sets")}
           </LinkButton>
         </div>
         {config && !set && sets && (

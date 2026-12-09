@@ -446,5 +446,8 @@ async fn a_sets_holders_list_assigned_actors_and_agents_per_role() {
     )
     .await
     .unwrap_err();
-    assert!(missing.to_string().to_lowercase().contains("not found"), "{missing}");
+    assert!(
+        missing.to_string().to_lowercase().contains("not found"),
+        "{missing}"
+    );
 }
