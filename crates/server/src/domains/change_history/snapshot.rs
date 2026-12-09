@@ -199,8 +199,8 @@ fn provider_trace(value: &Value) -> Value {
 
 /// The entity as its read command returns it now.
 pub(super) async fn read(ctx: &Ctx, kind: EntityKind, entity_ref: &str) -> Option<Value> {
-    if kind == EntityKind::VirtualUser
-        && crate::domains::virtual_users::self_profile::owns(ctx, entity_ref).await
+    if kind == EntityKind::Actor
+        && crate::domains::actors::self_profile::owns(ctx, entity_ref).await
     {
         let text = dispatch(
             "get_own_actor_profile",
@@ -571,7 +571,7 @@ pub fn restore_command(kind: EntityKind) -> Option<(&'static str, &'static str)>
         EntityKind::Plugin => ("update_plugin", "id"),
         EntityKind::PluginMarketplace => ("update_plugin_marketplace", "id"),
         EntityKind::Workspace => ("update_workspace", "workspace_id"),
-        EntityKind::VirtualUser => ("update_actor", "id"),
+        EntityKind::Actor => ("update_actor", "id"),
         EntityKind::RoleSet => ("update_role_set", "id"),
         EntityKind::Observer => ("update_observer", "observer_id"),
         EntityKind::ModelPreset => ("update_model_preset", "id"),

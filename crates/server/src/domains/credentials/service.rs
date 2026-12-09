@@ -38,8 +38,8 @@ async fn available(
     let query = r#"
             SELECT c.id,c.env_name,c.binding,c.value_encrypted,c.expires_at,c.source_connection_id,c.source_github_access FROM credential_bindings c
             JOIN resource_access r ON r.id=c.id AND r.org_id=c.org_id
-            WHERE c.org_id=$1 AND c.kind='http' AND r.revoked_at IS NULL AND (r.owner_agent_id=$2 OR r.owner_virtual_user_id=$3 OR r.owner_session_id=$4 OR EXISTS(SELECT 1 FROM resource_grants g
-            WHERE g.resource_id=r.id AND g.org_id=r.org_id AND g.revoked_at IS NULL AND (g.consumer_agent_id=$2 OR g.consumer_virtual_user_id=$3 OR g.consumer_session_id=$4 OR g.consumer_scope='organization')))
+            WHERE c.org_id=$1 AND c.kind='http' AND r.revoked_at IS NULL AND (r.owner_agent_id=$2 OR r.owner_actor_id=$3 OR r.owner_session_id=$4 OR EXISTS(SELECT 1 FROM resource_grants g
+            WHERE g.resource_id=r.id AND g.org_id=r.org_id AND g.revoked_at IS NULL AND (g.consumer_agent_id=$2 OR g.consumer_actor_id=$3 OR g.consumer_session_id=$4 OR g.consumer_scope='organization')))
             ORDER BY c.id
             LIMIT 257
             "#;
@@ -209,8 +209,8 @@ async fn resolve_connection(
     // answer. The reference cannot manufacture another acting identity.
     let selected:Option<Value>=sqlx::query_scalar(
             r#"
-            SELECT jsonb_build_object('id',c.id,'source',c.provider_metadata->>'org_connection_id') FROM virtual_user_connections c
-            WHERE c.org_id=$1 AND c.virtual_user_id=$2 AND c.provider='github'
+            SELECT jsonb_build_object('id',c.id,'source',c.provider_metadata->>'org_connection_id') FROM actor_connections c
+            WHERE c.org_id=$1 AND c.actor_id=$2 AND c.provider='github'
             "#,
         )
         .bind(ctx.org_id())
@@ -260,7 +260,7 @@ fn target(actor: &ResourceActor, spec: &CaptureSpec) -> Result<Target, CommandEr
         ResourceScope::Agent if actor.usage == CredentialUsage::Service => {
             Some(actor.agent_id.ok_or_else(invalid)?)
         }
-        ResourceScope::VirtualUser => Some(actor.subject().ok_or_else(invalid)?),
+        ResourceScope::Actor => Some(actor.subject().ok_or_else(invalid)?),
         ResourceScope::Organization if actor.usage == CredentialUsage::Service => None,
         _ => {
             return Err(CommandError::forbidden(
@@ -570,11 +570,11 @@ async fn consent_summary(
                 .await?
                 .map(|a| a.name)
                 .ok_or_else(invalid)?,
-            ResourceScope::VirtualUser => ctx
+            ResourceScope::Actor => ctx
                 .db
-                .get_virtual_user(
+                .get_actor(
                     ctx.org_id(),
-                    everruns_contracts::typed_id::VirtualUserId::from_uuid(
+                    everruns_contracts::typed_id::ActorId::from_uuid(
                         target.owner_id.ok_or_else(invalid)?,
                     ),
                 )
@@ -737,12 +737,12 @@ async fn insert_access(
 ) -> Result<(), CommandError> {
     sqlx::query(
             r#"
-            INSERT INTO resource_access(id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_virtual_user_id,subject_id,usage)
+            INSERT INTO resource_access(id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_actor_id,subject_id,usage)
             VALUES($1,$2,'credential_binding',$3,$4,$5,$6,$7,$8)
             "#,
         )
         .bind(t.id).bind(org).bind(access::wire(t.scope)).bind(if t.scope==ResourceScope::Agent {t.owner_id}else{None})
-        .bind(if t.scope==ResourceScope::Session {t.owner_id}else{None}).bind(if t.scope==ResourceScope::VirtualUser {t.owner_id}else{None})
+        .bind(if t.scope==ResourceScope::Session {t.owner_id}else{None}).bind(if t.scope==ResourceScope::Actor {t.owner_id}else{None})
         .bind(t.subject_id).bind(access::wire(t.usage)).execute(&mut **tx).await.map_err(db_error)?;
     Ok(())
 }
@@ -791,7 +791,7 @@ pub async fn authorize_capture_answer(
             } else {
                 None
             },
-            owner_virtual_user_id: if t.scope == ResourceScope::VirtualUser {
+            owner_actor_id: if t.scope == ResourceScope::Actor {
                 t.owner_id
             } else {
                 None
@@ -847,8 +847,8 @@ pub(crate) async fn mcp_rows(
             r#"
             SELECT c.id,c.mcp_server_name,c.mcp_server_url,c.tool_name,c.parameter_name,c.label,c.value_encrypted,c.expires_at FROM credential_bindings c
             JOIN resource_access r ON r.id=c.id AND r.org_id=c.org_id
-            WHERE c.org_id=$1 AND c.kind='mcp_parameter' AND r.revoked_at IS NULL AND (r.owner_agent_id=$2 OR r.owner_virtual_user_id=$3 OR r.owner_session_id=$4 OR EXISTS(SELECT 1 FROM resource_grants g
-            WHERE g.resource_id=r.id AND g.org_id=r.org_id AND g.revoked_at IS NULL AND (g.consumer_agent_id=$2 OR g.consumer_virtual_user_id=$3 OR g.consumer_session_id=$4 OR g.consumer_scope='organization')))
+            WHERE c.org_id=$1 AND c.kind='mcp_parameter' AND r.revoked_at IS NULL AND (r.owner_agent_id=$2 OR r.owner_actor_id=$3 OR r.owner_session_id=$4 OR EXISTS(SELECT 1 FROM resource_grants g
+            WHERE g.resource_id=r.id AND g.org_id=r.org_id AND g.revoked_at IS NULL AND (g.consumer_agent_id=$2 OR g.consumer_actor_id=$3 OR g.consumer_session_id=$4 OR g.consumer_scope='organization')))
             ORDER BY c.id
             LIMIT 257
             "#,
@@ -876,14 +876,14 @@ pub(crate) async fn mcp_rows(
                             record.owner_session_id.ok_or_else(invalid)?
                         )
                     ),
-                    ResourceScope::VirtualUser => {
+                    ResourceScope::Actor => {
                         if record.usage == "user" {
                             "/settings/connections".into()
                         } else {
                             format!(
                                 "/virtual-users/{}?tab=connections",
-                                everruns_contracts::typed_id::VirtualUserId::from_uuid(
-                                    record.owner_virtual_user_id.ok_or_else(invalid)?
+                                everruns_contracts::typed_id::ActorId::from_uuid(
+                                    record.owner_actor_id.ok_or_else(invalid)?
                                 )
                             )
                         }

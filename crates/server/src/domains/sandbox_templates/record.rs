@@ -123,7 +123,7 @@ pub struct SandboxTargetSpec {
     #[schema(example = "conn_01933b5a000070008000000000000001")]
     pub connection_id: Option<String>,
     /// Provider credential source. User and Agent bindings are resolved to an
-    /// exact virtual user when the Session starts; organization bindings also
+    /// exact actor when the Session starts; organization bindings also
     /// pin the exact connection.
     #[serde(default)]
     pub credential: SessionSandboxCredential,

@@ -196,7 +196,7 @@ async fn run_case(
                 harness_name: None,
                 agent_id: None,
                 agent_name: None,
-                virtual_user_id: None,
+                actor_id: None,
                 title: Some(format!("Health check: {}", case.name)),
                 goal: None,
                 locale: None,

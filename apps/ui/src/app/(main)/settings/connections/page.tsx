@@ -14,7 +14,7 @@ export default function ConnectionsPage() {
     <div className="space-y-8">
       <PendingConnectionMigrations />
       <ConnectionsPanel />
-      <ScopedCredentialsPanel owner={{ scope: "virtual_user", owner_id: "me", usage: "user" }} />
+      <ScopedCredentialsPanel owner={{ scope: "actor", owner_id: "me", usage: "user" }} />
     </div>
   );
 }

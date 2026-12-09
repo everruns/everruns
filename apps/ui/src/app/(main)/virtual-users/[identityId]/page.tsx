@@ -110,7 +110,7 @@ export default function VirtualUserDetailPage({
     fields: ["name", "description", "locale", "timezone"],
     values: formData,
     entityId: identityId,
-    entityType: "virtual_user",
+    entityType: "actor",
     label: identity?.name ?? "Virtual user",
     baseline: JSON.stringify(initialFormData),
     dirty: JSON.stringify(formData) !== JSON.stringify(initialFormData),
@@ -118,7 +118,7 @@ export default function VirtualUserDetailPage({
       !!identity &&
       !isReadOnlyStatus(identity.status) &&
       !updateIdentity.isPending &&
-      can("virtual_user.manage"),
+      can("actor.manage"),
     enabled: !!identity && tab === "overview",
     apply: setFormChanges,
   });
@@ -243,9 +243,9 @@ export default function VirtualUserDetailPage({
             </Button>
             <EntityActionsMenu
               entityRef={identity.id}
-              kind="virtual_user"
+              kind="actor"
               entityName={identity.name}
-              permissions={{ manage: can("virtual_user.manage") }}
+              permissions={{ manage: can("actor.manage") }}
               actions={
                 identity.status === "archived"
                   ? [

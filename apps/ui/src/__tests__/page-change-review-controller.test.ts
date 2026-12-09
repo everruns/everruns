@@ -367,7 +367,7 @@ it("uses the server's captured baseline when first writing a migrated resource",
 
 it.each([
   ["/v1/platform/users/me", "user_profile"],
-  ["/v1/actors/me", "virtual_user"],
+  ["/v1/actors/me", "actor"],
 ])("guards %s using only the explicitly registered form identity", async (path, kind) => {
   const { manager, transport } = setup();
   expect(await manager.beforeWrite("PATCH", path)).toBeUndefined();

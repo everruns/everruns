@@ -1,15 +1,15 @@
 //! A personal sign-in to a catalog server puts it on the person's list (D8).
 
 use super::*;
-use crate::storage::{CreateUserConnectionRow, CreateVirtualUserRow, free_user_server_name};
-use everruns_contracts::typed_id::{McpServerId, VirtualUserId};
+use crate::storage::{CreateActorRow, CreateUserConnectionRow, free_user_server_name};
+use everruns_contracts::typed_id::{ActorId, McpServerId};
 use everruns_core::DEFAULT_ORG_ID;
 
 const TEST_KEY: &str = "kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
-async fn virtual_user(db: &StorageBackend, usage: &str) -> Uuid {
-    let id = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
+async fn actor(db: &StorageBackend, usage: &str) -> Uuid {
+    let id = ActorId::new();
+    db.create_actor(CreateActorRow {
         org_id: DEFAULT_ORG_ID,
         id,
         usage: usage.to_string(),
@@ -91,7 +91,7 @@ fn uuid_of(id: &str) -> Uuid {
 async fn a_sign_in_lists_the_catalog_server_once() {
     let db = StorageBackend::test_database();
     let encryption = EncryptionService::new(TEST_KEY, &[]).unwrap();
-    let alice = virtual_user(&db, "end_user").await;
+    let alice = actor(&db, "end_user").await;
     let visti = preset(&db, "visti").await;
     sign_in(&db, &encryption, alice, visti).await;
     let mine = servers(&db, &encryption, alice);
@@ -124,7 +124,7 @@ async fn a_sign_in_lists_the_catalog_server_once() {
 async fn a_server_the_person_turned_off_stays_off() {
     let db = StorageBackend::test_database();
     let encryption = EncryptionService::new(TEST_KEY, &[]).unwrap();
-    let alice = virtual_user(&db, "end_user").await;
+    let alice = actor(&db, "end_user").await;
     preset(&db, "visti").await;
     let mine = servers(&db, &encryption, alice);
     let added = mine
@@ -159,7 +159,7 @@ async fn a_server_the_person_turned_off_stays_off() {
 async fn a_taken_name_gets_the_next_free_suffix() {
     let db = StorageBackend::test_database();
     let encryption = EncryptionService::new(TEST_KEY, &[]).unwrap();
-    let alice = virtual_user(&db, "end_user").await;
+    let alice = actor(&db, "end_user").await;
     let linear = preset(&db, "linear").await;
     let mine = servers(&db, &encryption, alice);
     // `Linear` and `linear_2` produce the tool prefixes `linear` and `linear_2`.
@@ -194,8 +194,8 @@ fn free_names_keep_the_tool_prefix_valid() {
 async fn only_people_and_active_presets_are_listed() {
     let db = StorageBackend::test_database();
     let encryption = EncryptionService::new(TEST_KEY, &[]).unwrap();
-    let alice = virtual_user(&db, "end_user").await;
-    let service = virtual_user(&db, "service").await;
+    let alice = actor(&db, "end_user").await;
+    let service = actor(&db, "service").await;
     let visti = preset(&db, "visti").await;
     let archived = preset(&db, "old").await;
     db.update_mcp_server(
@@ -237,7 +237,7 @@ async fn only_people_and_active_presets_are_listed() {
 async fn a_full_list_is_left_alone() {
     let db = StorageBackend::test_database();
     let encryption = EncryptionService::new(TEST_KEY, &[]).unwrap();
-    let alice = virtual_user(&db, "end_user").await;
+    let alice = actor(&db, "end_user").await;
     let visti = preset(&db, "visti").await;
     let mine = servers(&db, &encryption, alice);
     for n in 0..MAX_USER_MCP_SERVERS {
@@ -253,7 +253,7 @@ async fn a_full_list_is_left_alone() {
 async fn removing_a_catalog_server_signs_the_person_out_of_it() {
     let db = StorageBackend::test_database();
     let encryption = EncryptionService::new(TEST_KEY, &[]).unwrap();
-    let alice = virtual_user(&db, "end_user").await;
+    let alice = actor(&db, "end_user").await;
     let visti = preset(&db, "visti").await;
     let provider = mcp_oauth_provider_id_for_uuid(visti);
     sign_in(&db, &encryption, alice, visti).await;
@@ -288,7 +288,7 @@ async fn removing_a_catalog_server_signs_the_person_out_of_it() {
 async fn a_sign_in_shared_with_another_listed_row_is_kept() {
     let db = StorageBackend::test_database();
     let encryption = EncryptionService::new(TEST_KEY, &[]).unwrap();
-    let alice = virtual_user(&db, "end_user").await;
+    let alice = actor(&db, "end_user").await;
     let visti = preset(&db, "visti").await;
     let provider = mcp_oauth_provider_id_for_uuid(visti);
     sign_in(&db, &encryption, alice, visti).await;

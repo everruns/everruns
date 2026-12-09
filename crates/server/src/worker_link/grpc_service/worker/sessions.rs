@@ -141,7 +141,7 @@ impl WorkerServiceImpl {
                 crate::api::sessions::UpdateSessionRequest {
                     title: Some(req.title),
                     goal: None,
-                    virtual_user_id: crate::storage::UpdateField::Unchanged,
+                    actor_id: crate::storage::UpdateField::Unchanged,
                     model_id: crate::storage::UpdateField::Unchanged,
                     locale: None,
                     tags: None,

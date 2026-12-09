@@ -34,7 +34,7 @@ pub(super) fn test_session_input(agent_id: Option<AgentId>) -> CreateSessionRow 
         harness_id: None,
         agent_id,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: PrincipalId::from_seed(1),
         resolved_owner_user_id: None,
         title: None,
@@ -261,7 +261,7 @@ pub(super) fn schedule_trigger_input(agent_id: AgentId) -> CreateAgentTriggerRow
         execution_harness_id: None,
         execution_owner_principal_id: None,
         execution_resolved_owner_user_id: None,
-        execution_virtual_user_id: None,
+        execution_actor_id: None,
     }
 }
 

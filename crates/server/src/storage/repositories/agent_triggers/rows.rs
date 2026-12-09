@@ -1,7 +1,7 @@
 // Rows the agent triggers repository reads and writes (agent-owned invocation triggers).
 
 use crate::kernel_imports::contracts::typed_id::{
-    AgentId, HarnessId, PrincipalId, TriggerId, VirtualUserId,
+    ActorId, AgentId, HarnessId, PrincipalId, TriggerId,
 };
 use crate::storage::UpdateField;
 use chrono::{DateTime, Utc};
@@ -23,7 +23,7 @@ pub struct AgentTriggerRow {
     pub execution_harness_id: Option<HarnessId>,
     pub execution_owner_principal_id: Option<PrincipalId>,
     pub execution_resolved_owner_user_id: Option<Uuid>,
-    pub execution_virtual_user_id: Option<VirtualUserId>,
+    pub execution_actor_id: Option<ActorId>,
     pub status: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -47,7 +47,7 @@ pub struct CreateAgentTriggerRow {
     pub execution_harness_id: Option<HarnessId>,
     pub execution_owner_principal_id: Option<PrincipalId>,
     pub execution_resolved_owner_user_id: Option<Uuid>,
-    pub execution_virtual_user_id: Option<VirtualUserId>,
+    pub execution_actor_id: Option<ActorId>,
 }
 
 #[derive(Debug, Clone, Default)]

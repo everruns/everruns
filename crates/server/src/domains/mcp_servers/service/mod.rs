@@ -110,7 +110,7 @@ pub struct McpServerSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oauth: Option<McpServerOAuthSettings>,
     /// Connection provider (e.g. `github`) whose connection on an agent's
-    /// service virtual user supplies the service credential for attachments
+    /// service actor supplies the service credential for attachments
     /// acting as `service` (or `user_or_service` falling back to the agent),
     /// instead of an MCP OAuth grant. Persisted in `settings`, so no migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]

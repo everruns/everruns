@@ -11,7 +11,7 @@
 // (`github_setup.rs`): GitHub's install redirect, then user authorization and
 // `GET /user/installations` to prove the admin's GitHub account can reach the
 // installation. Only the pending state's target differs: an org, not a
-// virtual user.
+// actor.
 //
 // Decision: unlinking forgets the link and every agent choice of it; it does
 // not uninstall the App on GitHub, which other orgs' admins or the GitHub org
@@ -158,7 +158,7 @@ pub(crate) async fn authorize_link(
         mode: ORG_LINK_MODE.into(),
         session_id: None,
         agent_id: None,
-        virtual_user_id: None,
+        actor_id: None,
         popup: query.popup.unwrap_or(false),
         code_verifier: String::new(),
         github_installation_id: None,
@@ -261,8 +261,8 @@ pub(super) async fn store_org_link(
         }
         state
             .db
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: existing.row.virtual_user_id,
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: existing.row.actor_id,
                 provider: GITHUB_PROVIDER.into(),
                 connection_type: EVERRUNS_APP_CONNECTION_TYPE.into(),
                 provider_user_id: Some(result.account_id),
@@ -302,7 +302,7 @@ pub(super) async fn store_org_link(
     }
 }
 
-/// The answer to installing the shared App on a virtual user's own connection,
+/// The answer to installing the shared App on an actor's own connection,
 /// a person's or an agent's: installations are the org's, linked by an org
 /// admin, and an agent then chooses one (D3, step 3b). People sign in instead.
 pub(super) fn refused_shared_app_install() -> (StatusCode, String) {

@@ -186,7 +186,7 @@ struct AuthorizedAgUiRequest {
     /// The endpoint this request arrived through: its threads are its own.
     channel: crate::domains::agent_channels::ingress::IngressChannel,
     channel_config: AgUiChannelConfig,
-    runtime_user: Option<everruns_contracts::typed_id::VirtualUserId>,
+    runtime_user: Option<everruns_contracts::typed_id::ActorId>,
 }
 
 async fn upload_image_channel(
@@ -358,7 +358,7 @@ async fn run_agent(
         AgUiSurface::AgUi,
         // An identified caller's threads are theirs: the same thread id from
         // another caller, or from an anonymous one, is another conversation.
-        runtime_user.map(|id| format!("virtual_user:{id}")),
+        runtime_user.map(|id| format!("actor:{id}")),
         runtime_user,
         request,
         request_id,
@@ -395,7 +395,7 @@ pub(crate) async fn run_channel_agent_stream(
     channel_config: AgUiChannelConfig,
     surface: AgUiSurface,
     owner: Option<String>,
-    runtime_user: Option<everruns_contracts::typed_id::VirtualUserId>,
+    runtime_user: Option<everruns_contracts::typed_id::ActorId>,
     request: Request,
     request_id: Option<String>,
 ) -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, Response> {
@@ -463,7 +463,7 @@ pub(crate) async fn run_channel_agent_stream(
             .map_err(internal_error)?;
         Some(
             principals
-                .ensure_virtual_user_principal(ingress.org_id, id, parent.id)
+                .ensure_actor_principal(ingress.org_id, id, parent.id)
                 .await
                 .map_err(internal_error)?
                 .id,

@@ -86,7 +86,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
         .unwrap();
     let binding = server
         .db
-        .list_virtual_user_bindings(DEFAULT_ORG_ID, account.id)
+        .list_actor_bindings(DEFAULT_ORG_ID, account.id)
         .await
         .unwrap()[0]
         .id;
@@ -99,14 +99,14 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
         server.db.clone(),
         server.encryption.clone(),
     ));
-    let router = api::virtual_users::routes(api::state::ApiState::basic(
+    let router = api::actors::routes(api::state::ApiState::basic(
         server.db.clone(),
         server.encryption.clone(),
         capabilities,
         auth.clone(),
     ))
-    .merge(api::virtual_user_connections::routes(
-        api::virtual_user_connections::AppState::new(
+    .merge(api::actor_connections::routes(
+        api::actor_connections::AppState::new(
             server.db.clone(),
             server.encryption.clone(),
             auth,
@@ -165,7 +165,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
             "GET",
             &format!(
                 "/v1/actors/{}",
-                everruns_contracts::typed_id::VirtualUserId::new()
+                everruns_contracts::typed_id::ActorId::new()
             ),
             Value::Null
         )
@@ -217,7 +217,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
             "GET",
             &format!(
                 "/v1/actors/{}/connections",
-                everruns_contracts::typed_id::VirtualUserId::from_uuid(Uuid::new_v4())
+                everruns_contracts::typed_id::ActorId::from_uuid(Uuid::new_v4())
             ),
             Value::Null
         )
@@ -283,7 +283,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
             "GET",
             &format!(
                 "/v1/actors/{}/mcp-servers",
-                everruns_contracts::typed_id::VirtualUserId::new()
+                everruns_contracts::typed_id::ActorId::new()
             ),
             Value::Null
         )
@@ -306,7 +306,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
     assert!(
         server
             .db
-            .revoke_virtual_user_binding(DEFAULT_ORG_ID, account.id, binding)
+            .revoke_actor_binding(DEFAULT_ORG_ID, account.id, binding)
             .await
             .unwrap()
     );

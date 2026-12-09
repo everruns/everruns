@@ -250,7 +250,7 @@ async fn scoped_mcp_lookup_uses_current_agent_config_in_direct_and_grpc_paths() 
             harness_id: Some(harness_id),
             agent_id: Some(agent_id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: PrincipalId::from_seed(1),
             resolved_owner_user_id: None,
             title: None,
@@ -435,7 +435,7 @@ async fn seed_platform_session(
             harness_id: Some(harness_id),
             agent_id: None,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
             resolved_owner_user_id,
             title: Some("platform-store-test".to_string()),
@@ -460,7 +460,7 @@ async fn seed_platform_session(
         .expect("seed session")
         .id;
     if let Some(user) = resolved_owner_user_id {
-        let subject = db.default_virtual_user(org_id, user).await.unwrap();
+        let subject = db.default_actor(org_id, user).await.unwrap();
         db.record_runtime_invocation(
             org_id,
             session,
@@ -1324,7 +1324,7 @@ async fn get_session_carries_org_public_id() {
             channel_id: None,
             agent_id: Some(AgentId::from_uuid(agent_id)),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             harness_id: Some(HarnessId::from_seed(1)),
             owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
             resolved_owner_user_id: None,

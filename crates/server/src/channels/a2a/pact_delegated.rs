@@ -26,7 +26,7 @@
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
-use everruns_contracts::typed_id::{PrincipalId, SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, PrincipalId, SessionId};
 use everruns_core::events::{TOOL_COMPLETED, TOOL_STARTED, ToolCompletedData, ToolStartedData};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -46,7 +46,7 @@ pub(super) const DELEGATION_HEADER: &str = "x-a2a-user-delegation";
 const RECEIPT_TYPE: &str = "pact-receipt+jws";
 /// Prefix of the session tag binding a context to one company user.
 const ACCOUNT_TAG_PREFIX: &str = "a2a_pact_account:";
-/// Virtual users are keyed by (provider, realm, subject).
+/// Actors are keyed by (provider, realm, subject).
 const IDENTITY_PROVIDER: &str = "pact";
 
 /// A verified delegation token.
@@ -163,7 +163,7 @@ pub(super) async fn runtime_subject(
     org_id: i64,
     channel_internal_id: Uuid,
     sub: &str,
-) -> anyhow::Result<(PrincipalId, VirtualUserId)> {
+) -> anyhow::Result<(PrincipalId, ActorId)> {
     let user = state
         .db
         .resolve_runtime_identity(crate::storage::runtime_identity::VerifiedRuntimeIdentity {
@@ -181,7 +181,7 @@ pub(super) async fn runtime_subject(
         .ensure_system_principal(org_id, "external-users")
         .await?;
     let principal = principals
-        .ensure_virtual_user_principal(org_id, user.id, parent.id)
+        .ensure_actor_principal(org_id, user.id, parent.id)
         .await?;
     Ok((principal.id, user.id))
 }
@@ -194,7 +194,7 @@ pub(super) async fn prepare_session(
     org_id: i64,
     session_id: SessionId,
     config: &PactDelegationConfig,
-    user: Option<(&str, VirtualUserId, Uuid, &str)>,
+    user: Option<(&str, ActorId, Uuid, &str)>,
 ) -> anyhow::Result<()> {
     if let Some((_, _, channel_internal_id, sub)) = user {
         let tag = account_tag(channel_internal_id, sub);
@@ -225,7 +225,7 @@ pub(super) async fn prepare_session(
     };
     let server_id = server.id.uuid();
     match user {
-        Some((token, virtual_user_id, _, _)) => {
+        Some((token, actor_id, _, _)) => {
             let encryption = state
                 .encryption
                 .as_ref()
@@ -235,7 +235,7 @@ pub(super) async fn prepare_session(
             state
                 .db
                 .upsert_mcp_oauth_session_credentials(UpsertMcpOAuthSessionCredentials {
-                    virtual_user_id: Some(virtual_user_id),
+                    actor_id: Some(actor_id),
                     session_id,
                     server_id,
                     access_token_encrypted: encryption.encrypt_string(token)?,

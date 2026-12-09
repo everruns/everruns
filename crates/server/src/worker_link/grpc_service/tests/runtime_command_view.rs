@@ -106,7 +106,7 @@ async fn runtime_command_views_project_records_and_fold_harness_inheritance() {
         "harness_id",
         "created_at",
         "status",
-        "service_virtual_user_id",
+        "service_actor_id",
         "identity_id",
     ] {
         assert!(
@@ -127,7 +127,7 @@ async fn runtime_command_views_project_records_and_fold_harness_inheritance() {
     let session: everruns_core::ExecutionSession = serde_json::from_value(runtime.clone()).unwrap();
     for field in [
         "owner_principal_id",
-        "virtual_user_id",
+        "actor_id",
         "identity_id",
         "created_at",
         "source",

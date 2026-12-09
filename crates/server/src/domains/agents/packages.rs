@@ -690,7 +690,7 @@ pub async fn request(
     let req = CreateAgentRequest {
         owner_agent_id: None,
         localizations: m.localizations.clone(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
         id: None,
         name: m.name.clone(),
         display_name: m.display_name.clone(),

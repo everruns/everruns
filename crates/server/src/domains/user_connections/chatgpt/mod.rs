@@ -30,7 +30,7 @@ pub async fn initial_settings(db: Arc<StorageBackend>, caller: &Caller) -> Resul
         .default_runtime_owner_principal(caller, None)
         .await?;
     // Bind the grant to the user's current personal runtime identity, never to
-    // its lineage's human owner. Other virtual users and Playground cannot borrow it.
+    // its lineage's human owner. Other actors and Playground cannot borrow it.
     Ok(
         json!({"owner_user_id":user.to_string(),"owner_principal_id":principal.id.to_string(),"host_id":format!("urn:uuid:{}",principal.id.uuid()),"status":"disconnected"}),
     )

@@ -142,7 +142,7 @@ async fn targeted_trigger(slack: &Slack, key: &str) -> TriggerId {
             execution_harness_id: None,
             execution_owner_principal_id: None,
             execution_resolved_owner_user_id: None,
-            execution_virtual_user_id: None,
+            execution_actor_id: None,
         })
         .await
         .unwrap();
@@ -342,7 +342,7 @@ async fn a_github_event_and_a_schedule_share_the_conversations_session() {
             execution_harness_id: None,
             execution_owner_principal_id: None,
             execution_resolved_owner_user_id: None,
-            execution_virtual_user_id: None,
+            execution_actor_id: None,
         })
         .await
         .unwrap();

@@ -2,7 +2,7 @@
 //
 // Every agent has exactly one identity, created in the same statement as the
 // agent (database trigger `agent_identity_create`), never shared with another
-// agent (`agents_virtual_user_one_to_one`) and never rebound
+// agent (`agents_actor_one_to_one`) and never rebound
 // (`agent_identity_immutable`). Its status follows the agent's. What is left
 // for the server is the identity's principal, which callers that start
 // unattended work need as the session owner.
@@ -11,7 +11,7 @@ use crate::domains::users::PrincipalService;
 use crate::kernel_imports::Caller;
 use crate::storage::StorageBackend;
 use crate::storage::{AgentRow, PrincipalRow};
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use std::sync::Arc;
 
 /// Resolve the agent's identity and the principal that owns its unattended
@@ -24,18 +24,18 @@ pub(crate) async fn ensure_identity_for_agent(
     db: &Arc<StorageBackend>,
     org_id: i64,
     agent: &AgentRow,
-) -> anyhow::Result<(VirtualUserId, PrincipalRow)> {
-    let identity_id = match agent.virtual_user_id {
+) -> anyhow::Result<(ActorId, PrincipalRow)> {
+    let identity_id = match agent.actor_id {
         Some(id) => id,
         // A row read before the identity trigger existed; read it again.
         None => db
             .get_agent(org_id, agent.id)
             .await?
-            .and_then(|a| a.virtual_user_id)
+            .and_then(|a| a.actor_id)
             .ok_or_else(|| anyhow::anyhow!("Agent {} has no identity", agent.public_id))?,
     };
     let identity = db
-        .get_virtual_user(org_id, identity_id)
+        .get_actor(org_id, identity_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Actor not found"))?;
     if identity.status != "active" || identity.usage != "service" {
@@ -130,11 +130,9 @@ mod tests {
     async fn an_agent_has_its_identity_from_creation() {
         let db = Arc::new(StorageBackend::test_database());
         let agent = seed_agent(&db).await;
-        let identity_id = agent
-            .virtual_user_id
-            .expect("identity created with the agent");
+        let identity_id = agent.actor_id.expect("identity created with the agent");
         let identity = db
-            .get_virtual_user(DEFAULT_ORG_ID, identity_id)
+            .get_actor(DEFAULT_ORG_ID, identity_id)
             .await
             .unwrap()
             .expect("identity row");
@@ -157,10 +155,10 @@ mod tests {
         let db = Arc::new(StorageBackend::test_database());
         let first = seed_agent(&db).await;
         let second = seed_named_agent(&db, "second-agent").await;
-        assert_ne!(first.virtual_user_id, second.virtual_user_id);
+        assert_ne!(first.actor_id, second.actor_id);
 
-        let shared = sqlx::query("UPDATE agents SET virtual_user_id=$1 WHERE id=$2")
-            .bind(first.virtual_user_id)
+        let shared = sqlx::query("UPDATE agents SET actor_id=$1 WHERE id=$2")
+            .bind(first.actor_id)
             .bind(second.id.uuid())
             .execute(db.database().pool())
             .await;
@@ -174,8 +172,8 @@ mod tests {
     async fn an_agent_identity_cannot_be_rebound() {
         let db = Arc::new(StorageBackend::test_database());
         let agent = seed_agent(&db).await;
-        let other = VirtualUserId::new();
-        db.create_virtual_user(crate::storage::CreateVirtualUserRow {
+        let other = ActorId::new();
+        db.create_actor(crate::storage::CreateActorRow {
             usage: "service".to_string(),
             org_id: DEFAULT_ORG_ID,
             id: other,
@@ -192,11 +190,11 @@ mod tests {
             .await
             .expect("principal ensured");
         assert!(
-            db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, other)
+            db.set_actor_id(DEFAULT_ORG_ID, agent.id, other)
                 .await
                 .is_err()
         );
-        let rebound = sqlx::query("UPDATE agents SET virtual_user_id=$1 WHERE id=$2")
+        let rebound = sqlx::query("UPDATE agents SET actor_id=$1 WHERE id=$2")
             .bind(other)
             .bind(agent.id.uuid())
             .execute(db.database().pool())
@@ -208,9 +206,9 @@ mod tests {
     async fn an_unused_identity_can_be_swapped_for_an_existing_account() {
         let db = Arc::new(StorageBackend::test_database());
         let agent = seed_agent(&db).await;
-        let created = agent.virtual_user_id.unwrap();
-        let adopted = VirtualUserId::new();
-        db.create_virtual_user(crate::storage::CreateVirtualUserRow {
+        let created = agent.actor_id.unwrap();
+        let adopted = ActorId::new();
+        db.create_actor(crate::storage::CreateActorRow {
             usage: "service".to_string(),
             org_id: DEFAULT_ORG_ID,
             id: adopted,
@@ -223,12 +221,12 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, adopted)
+            db.set_actor_id(DEFAULT_ORG_ID, agent.id, adopted)
                 .await
                 .unwrap()
         );
         let replaced = db
-            .get_virtual_user(DEFAULT_ORG_ID, created)
+            .get_actor(DEFAULT_ORG_ID, created)
             .await
             .unwrap()
             .unwrap();
@@ -251,14 +249,14 @@ mod tests {
     async fn the_identity_follows_the_agent_through_archive_and_restore() {
         let db = Arc::new(StorageBackend::test_database());
         let agent = seed_agent(&db).await;
-        let identity_id = agent.virtual_user_id.unwrap();
+        let identity_id = agent.actor_id.unwrap();
         ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
             .await
             .expect("principal ensured while active");
 
         assert!(db.delete_agent(DEFAULT_ORG_ID, agent.id).await.unwrap());
         let identity = db
-            .get_virtual_user(DEFAULT_ORG_ID, identity_id)
+            .get_actor(DEFAULT_ORG_ID, identity_id)
             .await
             .unwrap()
             .unwrap();
@@ -276,7 +274,7 @@ mod tests {
             .await
             .unwrap();
         let identity = db
-            .get_virtual_user(DEFAULT_ORG_ID, identity_id)
+            .get_actor(DEFAULT_ORG_ID, identity_id)
             .await
             .unwrap()
             .unwrap();

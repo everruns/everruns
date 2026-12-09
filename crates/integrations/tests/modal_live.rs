@@ -47,7 +47,7 @@ fn credentials() -> ModalCredentials {
 fn live_provider_credential() -> SessionSandboxCredential {
     SessionSandboxCredential {
         source: SessionSandboxCredentialSource::SessionUser,
-        virtual_user_id: Some(uuid::Uuid::nil()),
+        actor_id: Some(uuid::Uuid::nil()),
         connection_id: None,
     }
 }

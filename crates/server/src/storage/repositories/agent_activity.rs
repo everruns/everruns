@@ -13,7 +13,7 @@
 // Decision: "people reached" counts distinct end-user principals behind a
 // channel's sessions: the user participants a channel records (Slack senders),
 // minus the session owner that every session lists (on a channel that is the
-// channel's own identity), and the virtual user stamped on each `input.message`
+// channel's own identity), and the actor stamped on each `input.message`
 // (public chat, signed-in AG-UI, PACT A2A callers). Webhook, API, FCP and
 // anonymous AG-UI or plain A2A traffic carries no person, so those channels
 // report no identified sessions and the page shows sessions only rather than
@@ -86,7 +86,7 @@ people AS (
     FROM win w
     JOIN events e ON e.session_id = w.id
     WHERE e.event_type = 'input.message'
-      AND e.metadata->>'type' = 'virtual_user'
+      AND e.metadata->>'type' IN ('actor', 'virtual_user') -- old events kept the pre-rename type
       AND e.metadata->>'principal_id' IS NOT NULL
 )
 "#;

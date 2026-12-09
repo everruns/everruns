@@ -384,8 +384,8 @@ impl Database {
         // operator Agent and the identity created with it. Other authored
         // resources retain their FK protection.
         sqlx::query(
-            "WITH removed AS (DELETE FROM agents WHERE org_id = $1 AND is_built_in AND name = 'platform-chat' RETURNING virtual_user_id) \
-             DELETE FROM virtual_users WHERE org_id = $1 AND usage = 'service' AND id IN (SELECT virtual_user_id FROM removed)",
+            "WITH removed AS (DELETE FROM agents WHERE org_id = $1 AND is_built_in AND name = 'platform-chat' RETURNING actor_id) \
+             DELETE FROM actors WHERE org_id = $1 AND usage = 'service' AND id IN (SELECT actor_id FROM removed)",
         )
         .bind(org_id)
         .execute(&mut *tx)

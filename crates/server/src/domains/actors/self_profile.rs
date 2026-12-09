@@ -7,20 +7,20 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 pub const OWN_PROFILE: Policy = Policy {
-    id: "virtual_user.self_profile",
+    id: "actor.self_profile",
     rules: &[],
 };
 
 pub async fn owns(ctx: &Ctx, id: &str) -> bool {
     let (Some(user), Ok(id)) = (
         ctx.caller.user_id,
-        id.parse::<everruns_contracts::typed_id::VirtualUserId>(),
+        id.parse::<everruns_contracts::typed_id::ActorId>(),
     ) else {
         return false;
     };
     // Join the command transaction; using the raw pool here would deadlock a
     // one-connection pool while a save or inverse owns that connection.
-    sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM virtual_user_bindings WHERE org_id=$1 AND virtual_user_id=$2 AND management_user_id=$3 AND status='active')")
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM actor_bindings WHERE org_id=$1 AND actor_id=$2 AND management_user_id=$3 AND status='active')")
         .bind(ctx.org_id()).bind(id).bind(user).fetch_one(ctx.db.tx_pool()).await.unwrap_or(false)
 }
 

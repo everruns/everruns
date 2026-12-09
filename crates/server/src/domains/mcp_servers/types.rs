@@ -51,7 +51,7 @@ pub struct CreateMcpServerRequest {
     /// `off`). Defaults to `on`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interactive_views: Option<McpInteractiveViews>,
-    /// Connection provider whose connection on an agent's service virtual user
+    /// Connection provider whose connection on an agent's service actor
     /// supplies the service credential (currently `github`: the agent's GitHub
     /// App installation). Only allowed for MCP hosts that accept that
     /// provider's tokens.
@@ -112,7 +112,7 @@ pub struct UpdateMcpServerRequest {
     /// `off`). Defaults to `on`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interactive_views: Option<McpInteractiveViews>,
-    /// Connection provider whose connection on an agent's service virtual user
+    /// Connection provider whose connection on an agent's service actor
     /// supplies the service credential (`github`). An empty string clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "github")]

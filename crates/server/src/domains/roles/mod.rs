@@ -1,4 +1,4 @@
-// Roles domain: role sets, roles, assignments and rules for virtual users.
+// Roles domain: role sets, roles, assignments and rules for actors.
 //
 // Spec: knowledge/runtime-resources/roles.md. Roles never touch org
 // membership: they say what a person may ask an agent to do, not what they
@@ -17,17 +17,17 @@ pub use commands::*;
 
 pub const ROLE_VIEW: Policy = Policy {
     id: "role.view",
-    rules: &[Rule::UserHasPermission(Permission::OrgVirtualUsersView)],
+    rules: &[Rule::UserHasPermission(Permission::OrgActorsView)],
 };
 
-// Members hold OrgVirtualUsersManage, so that permission alone would let any
+// Members hold OrgActorsManage, so that permission alone would let any
 // member grant themselves a role that releases held calls. Managing role sets
 // and assignments through the API takes an org admin; holders assign within
 // their `can_assign` through the agent's tools.
 pub const ROLE_MANAGE: Policy = Policy {
     id: "role.manage",
     rules: &[
-        Rule::UserHasPermission(Permission::OrgVirtualUsersManage),
+        Rule::UserHasPermission(Permission::OrgActorsManage),
         Rule::UserHasRole(OrgRole::Admin),
     ],
 };

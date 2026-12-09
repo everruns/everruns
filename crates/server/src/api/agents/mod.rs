@@ -658,7 +658,7 @@ pub async fn upsert_agent(
                     model_role: None,
                     model_preset: None,
                     localizations: Some(req.localizations.clone()),
-                    service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+                    service_actor_id: crate::storage::UpdateField::Unchanged,
 
                     name: Some(req.name),
                     display_name: req.display_name,

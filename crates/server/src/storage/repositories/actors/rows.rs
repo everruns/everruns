@@ -1,16 +1,16 @@
-// Virtual user and virtual user preference rows.
+// Actor and actor preference rows.
 
-use crate::kernel_imports::contracts::typed_id::VirtualUserId;
-use crate::storage::{UpdateField, UserConnectionRow, VirtualUserConnectionRow};
+use crate::kernel_imports::contracts::typed_id::ActorId;
+use crate::storage::{ActorConnectionRow, UpdateField, UserConnectionRow};
 use chrono::{DateTime, Utc};
 use everruns_server_macros::Columns;
 use sqlx::FromRow;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, FromRow)]
-pub struct VirtualUserRow {
+pub struct ActorRow {
     pub usage: String,
-    pub id: VirtualUserId,
+    pub id: ActorId,
     pub org_id: i64,
     pub name: String,
     pub description: Option<String>,
@@ -25,10 +25,10 @@ pub struct VirtualUserRow {
 }
 
 #[derive(Debug, Clone)]
-pub struct CreateVirtualUserRow {
+pub struct CreateActorRow {
     pub usage: String,
     pub org_id: i64,
-    pub id: VirtualUserId,
+    pub id: ActorId,
     pub name: String,
     pub description: Option<String>,
     pub avatar_url: Option<String>,
@@ -37,7 +37,7 @@ pub struct CreateVirtualUserRow {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct UpdateVirtualUser {
+pub struct UpdateActor {
     pub name: Option<String>,
     pub description: UpdateField<String>,
     pub avatar_url: UpdateField<String>,
@@ -46,11 +46,11 @@ pub struct UpdateVirtualUser {
     pub status: Option<String>,
 }
 
-impl From<VirtualUserConnectionRow> for UserConnectionRow {
-    fn from(r: VirtualUserConnectionRow) -> Self {
+impl From<ActorConnectionRow> for UserConnectionRow {
+    fn from(r: ActorConnectionRow) -> Self {
         Self {
             id: r.id,
-            user_id: r.virtual_user_id.uuid(),
+            user_id: r.actor_id.uuid(),
             provider: r.provider,
             connection_type: r.connection_type,
             provider_user_id: r.provider_user_id,
@@ -68,9 +68,9 @@ impl From<VirtualUserConnectionRow> for UserConnectionRow {
 }
 
 #[derive(Debug, Clone, FromRow, serde::Serialize, Columns)]
-pub struct VirtualUserPreferenceRow {
+pub struct ActorPreferenceRow {
     pub id: Uuid,
-    pub virtual_user_id: VirtualUserId,
+    pub actor_id: ActorId,
     pub key: String,
     pub value: String,
     pub created_at: DateTime<Utc>,

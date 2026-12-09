@@ -4,7 +4,7 @@ use crate::storage::SessionScheduleRow;
 use chrono::{Duration, Utc};
 use everruns_contracts::typed_id::MessageId;
 
-type InvocationIdentity = (Option<VirtualUserId>, Option<Uuid>, Option<Uuid>);
+type InvocationIdentity = (Option<ActorId>, Option<Uuid>, Option<Uuid>);
 
 #[derive(Clone, Copy)]
 struct AttestedRetry {
@@ -55,19 +55,19 @@ impl StorageBackend {
         original: AttestedRetry,
     ) -> Result<bool> {
         let result = sqlx::query(
-            "INSERT INTO runtime_invocations (input_message_id,org_id,session_id,virtual_user_id,management_user_id,responder_agent_id) \
-             SELECT $1,origin.org_id,origin.session_id,origin.virtual_user_id,origin.management_user_id,origin.responder_agent_id \
+            "INSERT INTO runtime_invocations (input_message_id,org_id,session_id,actor_id,management_user_id,responder_agent_id) \
+             SELECT $1,origin.org_id,origin.session_id,origin.actor_id,origin.management_user_id,origin.responder_agent_id \
              FROM runtime_invocations origin WHERE origin.org_id=$2 AND origin.session_id=$3 AND origin.input_message_id=$4 \
-             AND origin.virtual_user_id IS NOT DISTINCT FROM $5 AND origin.management_user_id IS NOT DISTINCT FROM $6 \
+             AND origin.actor_id IS NOT DISTINCT FROM $5 AND origin.management_user_id IS NOT DISTINCT FROM $6 \
              AND origin.responder_agent_id IS NOT DISTINCT FROM $7 \
-             AND EXISTS (SELECT 1 FROM (SELECT virtual_user_id,management_user_id,responder_agent_id FROM runtime_invocations \
+             AND EXISTS (SELECT 1 FROM (SELECT actor_id,management_user_id,responder_agent_id FROM runtime_invocations \
                 WHERE org_id=$2 AND session_id=$3 ORDER BY input_message_id DESC LIMIT 1) latest \
-                WHERE latest.virtual_user_id IS NOT DISTINCT FROM origin.virtual_user_id \
+                WHERE latest.actor_id IS NOT DISTINCT FROM origin.actor_id \
                 AND latest.management_user_id IS NOT DISTINCT FROM origin.management_user_id \
                 AND latest.responder_agent_id IS NOT DISTINCT FROM origin.responder_agent_id) \
              ON CONFLICT (input_message_id) DO UPDATE SET input_message_id=EXCLUDED.input_message_id \
              WHERE runtime_invocations.org_id=EXCLUDED.org_id AND runtime_invocations.session_id=EXCLUDED.session_id \
-             AND runtime_invocations.virtual_user_id IS NOT DISTINCT FROM EXCLUDED.virtual_user_id \
+             AND runtime_invocations.actor_id IS NOT DISTINCT FROM EXCLUDED.actor_id \
              AND runtime_invocations.management_user_id IS NOT DISTINCT FROM EXCLUDED.management_user_id \
              AND runtime_invocations.responder_agent_id IS NOT DISTINCT FROM EXCLUDED.responder_agent_id",
         )
@@ -125,7 +125,7 @@ impl StorageBackend {
             return Ok(None);
         };
         let original: Option<InvocationIdentity> = sqlx::query_as(
-            "SELECT virtual_user_id,management_user_id,responder_agent_id FROM runtime_invocations \
+            "SELECT actor_id,management_user_id,responder_agent_id FROM runtime_invocations \
              WHERE org_id=$1 AND session_id=$2 AND input_message_id=$3",
         )
         .bind(schedule.org_id)

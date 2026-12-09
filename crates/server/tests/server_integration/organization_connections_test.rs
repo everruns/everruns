@@ -58,7 +58,7 @@ async fn organization_connections_are_named_exact_and_tenant_scoped() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, first.id);
     assert_eq!(listed[0].name.as_deref(), Some("Daytona production"));
-    assert_ne!(first.virtual_user_id, second.virtual_user_id);
+    assert_ne!(first.actor_id, second.actor_id);
     assert!(
         db.get_organization_connection(first_org, second.id)
             .await
@@ -66,7 +66,7 @@ async fn organization_connections_are_named_exact_and_tenant_scoped() {
             .is_none()
     );
     assert!(
-        db.get_virtual_user_connection_by_id(first.virtual_user_id, first.id, "daytona",)
+        db.get_actor_connection_by_id(first.actor_id, first.id, "daytona",)
             .await
             .expect("exact account lookup")
             .is_some()

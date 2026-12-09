@@ -37,7 +37,7 @@ export default function UserProfilePage() {
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
   const chat = usePageFormDraft({
     schema: profileSchema,
-    entityType: "virtual_user",
+    entityType: "actor",
     entityId: profile.data?.id,
     label: ui("Profile"),
     enabled: !!profile.data,

@@ -47,7 +47,7 @@ pub struct OrganizationConnectionResponse {
 }
 
 impl OrganizationConnectionResponse {
-    pub fn from_row(row: crate::storage::VirtualUserConnectionRow) -> Self {
+    pub fn from_row(row: crate::storage::ActorConnectionRow) -> Self {
         Self {
             id: row.id,
             name: row.name.unwrap_or_else(|| row.provider.clone()),

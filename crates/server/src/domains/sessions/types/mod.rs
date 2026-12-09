@@ -11,7 +11,7 @@ use crate::kernel_imports::{
 };
 use crate::storage::UpdateField;
 use everruns_contracts::CapabilityRef as AgentCapabilityConfig;
-use everruns_contracts::typed_id::{AgentId, HarnessId, ModelId, SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, HarnessId, ModelId, SessionId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -209,7 +209,7 @@ pub struct UpdateSessionRequest {
         example = "identity_01933b5a00007000800000000000001",
         nullable = true
     )]
-    pub virtual_user_id: UpdateField<VirtualUserId>,
+    pub actor_id: UpdateField<ActorId>,
     /// Model for this session's turns. `null` clears it so turns follow the
     /// agent's default model again.
     #[serde(default, with = "crate::domains::change_history::update_field")]
@@ -254,7 +254,7 @@ pub struct ListSessionsQuery {
     pub side_chats_only: Option<bool>,
     /// Filter by the fixed Playground end-user identity.
     #[param(value_type = Option<String>)]
-    pub playground_user_id: Option<VirtualUserId>,
+    pub playground_user_id: Option<ActorId>,
     /// Return only archived sessions.
     #[serde(
         default,

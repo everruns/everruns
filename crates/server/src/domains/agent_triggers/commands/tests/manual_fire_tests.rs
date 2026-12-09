@@ -91,7 +91,7 @@ impl Fixture {
             .create_github_app(CreateGitHubAppRow {
                 id: uuid::Uuid::new_v4(),
                 org_id: DEFAULT_ORG_ID,
-                virtual_user_id: identity_id,
+                actor_id: identity_id,
                 app_id: 42,
                 slug: "reviewer".to_string(),
                 name: "reviewer".to_string(),

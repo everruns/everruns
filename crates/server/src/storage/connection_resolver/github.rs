@@ -36,7 +36,7 @@ pub(crate) enum GitHubIdentityKind {
 }
 
 impl GitHubIdentityKind {
-    pub(crate) fn of(row: &VirtualUserConnectionRow) -> Self {
+    pub(crate) fn of(row: &ActorConnectionRow) -> Self {
         if row.connection_type == GITHUB_APP_CONNECTION_TYPE {
             Self::AgentApp
         } else if row.connection_type == EVERRUNS_APP_CONNECTION_TYPE {
@@ -107,11 +107,11 @@ impl DbConnectionResolver {
     async fn agent_app_credentials(
         &self,
         scope: OAuthScope,
-        row: &VirtualUserConnectionRow,
+        row: &ActorConnectionRow,
     ) -> Result<Option<AppCredentials>> {
         let Some(app) = self
             .db
-            .get_github_app_for_identity(self.scope_org_id(scope).await?, row.virtual_user_id)
+            .get_github_app_for_identity(self.scope_org_id(scope).await?, row.actor_id)
             .await
             .map_err(|e| {
                 AgentLoopError::store(format!("Failed to resolve agent GitHub App: {e}"))
@@ -136,7 +136,7 @@ impl DbConnectionResolver {
     async fn installation_credentials(
         &self,
         scope: OAuthScope,
-        row: &VirtualUserConnectionRow,
+        row: &ActorConnectionRow,
     ) -> Result<Option<AppCredentials>> {
         match GitHubIdentityKind::of(row) {
             GitHubIdentityKind::AgentApp => self.agent_app_credentials(scope, row).await,
@@ -161,7 +161,7 @@ impl DbConnectionResolver {
                 McpServerActsAs::User => match self.runtime_subject(session).await? {
                     Some(id) => self
                         .db
-                        .get_virtual_user_connection(id, PROVIDER)
+                        .get_actor_connection(id, PROVIDER)
                         .await
                         .map_err(|e| AgentLoopError::store(e.to_string()))?,
                     None => None,
@@ -202,7 +202,7 @@ impl DbConnectionResolver {
         let token_scope = token_scope(access)?;
         if let Some(row) = self
             .db
-            .get_virtual_user_connection(VirtualUserId::from_uuid(owner), PROVIDER)
+            .get_actor_connection(ActorId::from_uuid(owner), PROVIDER)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?
             && let Some(token) = self
@@ -253,11 +253,7 @@ impl DbConnectionResolver {
         let token_scope = token_scope(access)?;
         let Some(row) = self
             .db
-            .get_virtual_user_connection_by_id(
-                VirtualUserId::from_uuid(owner),
-                connection_id,
-                PROVIDER,
-            )
+            .get_actor_connection_by_id(ActorId::from_uuid(owner), connection_id, PROVIDER)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?
         else {
@@ -272,7 +268,7 @@ impl DbConnectionResolver {
     pub(super) async fn scoped_github_token(
         &self,
         scope: OAuthScope,
-        row: VirtualUserConnectionRow,
+        row: ActorConnectionRow,
         token_scope: &TokenScope,
     ) -> Result<Option<String>> {
         Ok(self
@@ -284,7 +280,7 @@ impl DbConnectionResolver {
     async fn scoped_github_credential(
         &self,
         scope: OAuthScope,
-        row: VirtualUserConnectionRow,
+        row: ActorConnectionRow,
         token_scope: &TokenScope,
         request: Option<&GitHubAccess>,
     ) -> Result<Option<ScopedGitHubToken>> {
@@ -322,7 +318,7 @@ impl DbConnectionResolver {
     async fn session_token_scope(
         &self,
         scope: OAuthScope,
-        row: &VirtualUserConnectionRow,
+        row: &ActorConnectionRow,
         token_scope: &TokenScope,
     ) -> Result<TokenScope> {
         let OAuthScope::Session(session) = scope else {
@@ -378,8 +374,8 @@ impl DbConnectionResolver {
     /// Refreshing is single-flight per connection, because GitHub rotates the
     /// refresh token on use. A failed refresh reads as no token, so the use
     /// asks the person to connect GitHub again.
-    async fn person_github_token(&self, row: VirtualUserConnectionRow) -> Result<Option<String>> {
-        let fresh = |row: &VirtualUserConnectionRow| {
+    async fn person_github_token(&self, row: ActorConnectionRow) -> Result<Option<String>> {
+        let fresh = |row: &ActorConnectionRow| {
             row.expires_at
                 .is_none_or(|expiry| expiry > Utc::now() + OAUTH_REFRESH_SKEW)
         };
@@ -402,7 +398,7 @@ impl DbConnectionResolver {
         // Another use may have refreshed it while this one waited.
         let Some(row) = self
             .db
-            .get_virtual_user_connection(row.virtual_user_id, PROVIDER)
+            .get_actor_connection(row.actor_id, PROVIDER)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?
             .filter(|current| current.id == row.id)
@@ -444,7 +440,7 @@ impl DbConnectionResolver {
             Some(v) => Some(encrypt(v)?),
             None => row.refresh_token_encrypted.clone(),
         };
-        let updated=sqlx::query("UPDATE virtual_user_connections SET access_token_encrypted=$2,refresh_token_encrypted=$3,expires_at=$4,updated_at=now() WHERE id=$1 AND access_token_encrypted=$5 AND refresh_token_encrypted IS NOT DISTINCT FROM $6 AND EXISTS(SELECT 1 FROM resource_access r WHERE r.id=$1 AND r.revoked_at IS NULL)")
+        let updated=sqlx::query("UPDATE actor_connections SET access_token_encrypted=$2,refresh_token_encrypted=$3,expires_at=$4,updated_at=now() WHERE id=$1 AND access_token_encrypted=$5 AND refresh_token_encrypted IS NOT DISTINCT FROM $6 AND EXISTS(SELECT 1 FROM resource_access r WHERE r.id=$1 AND r.revoked_at IS NULL)")
         .bind(row.id).bind(fresh_access).bind(fresh_refresh).bind(token.expires_at).bind(row.access_token_encrypted).bind(row.refresh_token_encrypted).execute(self.db.pool()).await.map_err(|_|AgentLoopError::store("Failed to persist refreshed GitHub connection"))?;
         if updated.rows_affected() != 1 {
             return Ok(None);
@@ -497,9 +493,9 @@ mod tests {
 
     #[test]
     fn kind_follows_the_connection_type_and_installation() {
-        let row = |connection_type: &str, installation_id: Option<i64>| VirtualUserConnectionRow {
+        let row = |connection_type: &str, installation_id: Option<i64>| ActorConnectionRow {
             id: Uuid::nil(),
-            virtual_user_id: VirtualUserId::from_uuid(Uuid::nil()),
+            actor_id: ActorId::from_uuid(Uuid::nil()),
             provider: PROVIDER.to_string(),
             owner_scope: "user".to_string(),
             name: None,

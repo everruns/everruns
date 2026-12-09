@@ -1,7 +1,7 @@
 //! An agent's MCP servers on its org's data plane (`mcp.rs`), on a real
 //! database.
 
-use everruns_contracts::typed_id::{AgentId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId};
 use everruns_core::mcp::oauth::TokenSet;
 
 use super::*;
@@ -17,7 +17,7 @@ const TOKEN_URL: &str = "https://crm.example/oauth/token";
 struct Agent {
     key: String,
     id: AgentId,
-    identity: VirtualUserId,
+    identity: ActorId,
     provider: String,
     config_hash: String,
 }
@@ -46,9 +46,9 @@ async fn agent(cp: &ControlPlane, encryption: &crate::storage::EncryptionService
         )
         .await
         .unwrap();
-    let identity = VirtualUserId::from_uuid(uuid::Uuid::now_v7());
+    let identity = ActorId::from_uuid(uuid::Uuid::now_v7());
     cp.db
-        .create_virtual_user(crate::storage::CreateVirtualUserRow {
+        .create_actor(crate::storage::CreateActorRow {
             org_id: ORG,
             id: identity,
             usage: "service".into(),
@@ -103,10 +103,7 @@ async fn agent(cp: &ControlPlane, encryption: &crate::storage::EncryptionService
         .await
         .unwrap()
         .unwrap();
-    cp.db
-        .set_virtual_user_id(ORG, row.id, identity)
-        .await
-        .unwrap();
+    cp.db.set_actor_id(ORG, row.id, identity).await.unwrap();
     let provider = format!("mcp_oauth_{server_id}");
     let settings: McpServerOAuthSettings = serde_json::from_value(oauth).unwrap();
     let config_hash = mcp_oauth_config_hash(CRM_URL, &settings);
@@ -116,8 +113,8 @@ async fn agent(cp: &ControlPlane, encryption: &crate::storage::EncryptionService
         config_hash: config_hash.clone(),
     };
     cp.db
-        .upsert_virtual_user_connection(crate::storage::CreateVirtualUserConnectionRow {
-            virtual_user_id: identity,
+        .upsert_actor_connection(crate::storage::CreateActorConnectionRow {
+            actor_id: identity,
             provider: provider.clone(),
             connection_type: "oauth".into(),
             provider_user_id: None,
@@ -308,7 +305,7 @@ async fn an_agents_mcp_credentials_travel_sealed_and_its_grant_stays_with_the_co
         .unwrap();
     let row = cp
         .db
-        .get_virtual_user_connection(agent.identity, &agent.provider)
+        .get_actor_connection(agent.identity, &agent.provider)
         .await
         .unwrap()
         .unwrap();
@@ -340,7 +337,7 @@ async fn an_agents_mcp_credentials_travel_sealed_and_its_grant_stays_with_the_co
     );
     let row = cp
         .db
-        .get_virtual_user_connection(agent.identity, &agent.provider)
+        .get_actor_connection(agent.identity, &agent.provider)
         .await
         .unwrap()
         .unwrap();

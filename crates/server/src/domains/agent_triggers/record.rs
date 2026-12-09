@@ -3,7 +3,7 @@
 // Design Decision:
 // - AgentTrigger is an org-scoped, agent-owned entity that describes how an
 //   agent gets invoked autonomously (e.g. on a schedule). It mirrors the
-//   VirtualUser CRUD shape (see `virtual_user.rs`).
+//   Actor CRUD shape (see `actor.rs`).
 // - The concrete per-type configuration lives in `config` (JSONB). Typed
 //   accessors parse it on demand, mirroring `AgentChannel::schedule_config()`.
 

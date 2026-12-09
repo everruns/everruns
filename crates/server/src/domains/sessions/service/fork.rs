@@ -114,7 +114,7 @@ impl SessionService {
             harness_name: None,
             agent_id: agent_public_id,
             agent_name: None,
-            virtual_user_id: parent.virtual_user_id,
+            actor_id: parent.actor_id,
             title,
             goal,
             locale: overrides.locale.or(parent.locale),

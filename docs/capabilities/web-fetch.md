@@ -95,7 +95,7 @@ declare every expected secret field:
     {
       "name": "MAIL_TOKEN",
       "from": "/access_token",
-      "scope": "virtual_user",
+      "scope": "actor",
       "binding": {
         "url": "https://mail.example/api",
         "auth": { "type": "bearer" }

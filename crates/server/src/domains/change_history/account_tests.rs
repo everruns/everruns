@@ -243,10 +243,7 @@ async fn console_self_profile_shares_management_history_and_guards_without_manag
     db.add_organization_member(DEFAULT_ORG_ID, user.id, "member")
         .await
         .unwrap();
-    let profile = db
-        .default_virtual_user(DEFAULT_ORG_ID, user.id)
-        .await
-        .unwrap();
+    let profile = db.default_actor(DEFAULT_ORG_ID, user.id).await.unwrap();
     // A self read inside Save/Undo must reuse the one available connection.
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)

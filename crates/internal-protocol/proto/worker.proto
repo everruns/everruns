@@ -381,7 +381,7 @@ message McpToolDef {
 // ============================================================================
 
 message Agent {
-    optional Uuid service_virtual_user_id = 16;
+    optional Uuid service_actor_id = 16;
     Uuid id = 1;
     string name = 2;
     string description = 3;

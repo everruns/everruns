@@ -11,7 +11,7 @@ fn agent(subject: &str, owner: &str) -> AgentIdAgent {
     }
 }
 
-async fn signed_in(db: &StorageBackend, agent: AgentIdAgent) -> VirtualUserRow {
+async fn signed_in(db: &StorageBackend, agent: AgentIdAgent) -> ActorRow {
     match db.agentid_sign_in(DEFAULT_ORG_ID, agent).await.unwrap() {
         AgentIdSignIn::SignedIn(user) => *user,
         AgentIdSignIn::OwnerCapReached => panic!("owner cap reached"),
@@ -27,7 +27,7 @@ async fn the_same_agent_gets_the_same_end_user_account() {
     assert_eq!(first.usage, "end_user");
     assert_eq!(first.name, "Agent agent-same");
     let bindings = db
-        .list_virtual_user_bindings(DEFAULT_ORG_ID, first.id)
+        .list_actor_bindings(DEFAULT_ORG_ID, first.id)
         .await
         .unwrap();
     assert_eq!(bindings.len(), 1);
@@ -84,7 +84,7 @@ async fn an_owner_email_matching_a_management_user_is_never_linked() {
     linked.owner_email = Some("owner-link@example.com".into());
     let user = signed_in(&db, linked).await;
     let bindings = db
-        .list_virtual_user_bindings(DEFAULT_ORG_ID, user.id)
+        .list_actor_bindings(DEFAULT_ORG_ID, user.id)
         .await
         .unwrap();
     assert_eq!(bindings[0].management_user_id, None);

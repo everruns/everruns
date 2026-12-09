@@ -12,7 +12,7 @@ use crate::domains::common::*;
 use crate::domains::sessions::SESSION_VIEW;
 use crate::domains::user_connections::commands::worker::owned_session;
 use everruns_contracts::roles::{RolesQuery, RolesRequest, RolesResponse, holds_any};
-use everruns_contracts::typed_id::{MessageId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, MessageId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -176,13 +176,13 @@ async fn change(
 }
 
 /// A member's own identity; `None` for anyone who is not a member now.
-async fn approver_identity(ctx: &Ctx, user: uuid::Uuid) -> Option<VirtualUserId> {
+async fn approver_identity(ctx: &Ctx, user: uuid::Uuid) -> Option<ActorId> {
     match ctx.db.is_org_member(ctx.org_id(), user).await {
         Ok(true) => {}
         _ => return None,
     }
     ctx.db
-        .default_virtual_user(ctx.org_id(), user)
+        .default_actor(ctx.org_id(), user)
         .await
         .ok()
         .map(|row| row.id)
@@ -192,7 +192,7 @@ async fn approver_identity(ctx: &Ctx, user: uuid::Uuid) -> Option<VirtualUserId>
 /// active binding.
 async fn resolve_user(ctx: &Ctx, user: &str) -> Result<Option<Holder>, CommandError> {
     let user = user.trim();
-    if let Ok(id) = user.parse::<VirtualUserId>() {
+    if let Ok(id) = user.parse::<ActorId>() {
         return Ok(store::active_user(ctx.db.pool(), ctx.org_id(), id)
             .await?
             .map(|_| Holder::Actor(id)));

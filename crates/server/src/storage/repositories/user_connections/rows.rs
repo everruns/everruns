@@ -1,5 +1,5 @@
-// User connection rows. `UpdateOAuthConnectionTokens` also rotates virtual user
-// connections (`virtual_user_connections`); it sits with the user rows, which
+// User connection rows. `UpdateOAuthConnectionTokens` also rotates actor
+// connections (`actor_connections`); it sits with the user rows, which
 // it was written for.
 
 use chrono::{DateTime, Utc};

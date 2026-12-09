@@ -416,7 +416,7 @@ pub(crate) fn test_agent() -> Agent {
         localizations: Default::default(),
         is_built_in: false,
         avatar: None,
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         public_id,
         internal_id: public_id.uuid(),
@@ -473,7 +473,7 @@ pub(crate) fn test_session(
         harness_id,
         agent_id: Some(agent_id),
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
         resolved_owner_user_id: None,
         owner: None,

@@ -168,7 +168,7 @@ impl Fixture {
                     auth_encrypted: None,
                     enabled: true,
                     status: "live".into(),
-                    virtual_user_id: None,
+                    actor_id: None,
                     owner_principal_id: PrincipalId::from_seed(1).uuid(),
                     resolved_owner_user_id: None,
                 },
@@ -639,7 +639,7 @@ async fn an_identified_caller_owns_the_sessions_it_starts() {
         .await
         .unwrap();
     let caller = principals
-        .ensure_virtual_user_principal(DEFAULT_ORG_ID, visitor.id, parent.id)
+        .ensure_actor_principal(DEFAULT_ORG_ID, visitor.id, parent.id)
         .await
         .unwrap()
         .id;
@@ -652,7 +652,7 @@ async fn an_identified_caller_owns_the_sessions_it_starts() {
                 scope: ChannelScope::new(scope),
                 ..ChannelConfig::new(fixture.name())
             },
-            binding_key: Some("thread:t|virtual_user:v".into()),
+            binding_key: Some("thread:t|actor:v".into()),
             title: "Caller thread".into(),
             metadata: json!({}),
         })
@@ -703,11 +703,7 @@ async fn existing_threads_keep_their_conversation() {
     tagged_session(&ag_ui, &[app.clone(), "ag_ui:thread:t1".into()]).await;
     let identified = tagged_session(
         &ag_ui,
-        &[
-            app,
-            "ag_ui:thread:t1".into(),
-            "ag_ui:virtual_user:vu_1".into(),
-        ],
+        &[app, "ag_ui:thread:t1".into(), "ag_ui:actor:vu_1".into()],
     )
     .await;
 
@@ -751,7 +747,7 @@ async fn existing_threads_keep_their_conversation() {
         Some(anonymous.to_string())
     );
     assert_eq!(
-        bound(&ag_ui, "thread:t1|virtual_user:vu_1".into()).await,
+        bound(&ag_ui, "thread:t1|actor:vu_1".into()).await,
         Some(identified.to_string())
     );
     assert_eq!(

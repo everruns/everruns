@@ -144,7 +144,7 @@ impl Command for CreateAgent {
             resolve_create_harness_id(ctx, req.harness_id, req.harness_name.as_deref()).await?;
         validate_sandbox_policy_for_harness(ctx, harness_id, req.sandbox_policy.as_ref()).await?;
 
-        validate_service_account(ctx, req.service_virtual_user_id).await?;
+        validate_service_account(ctx, req.service_actor_id).await?;
         let owner = match req.owner_agent_id {
             Some(owner) => Some(
                 ctx.db
@@ -239,13 +239,13 @@ impl Command for CreateAgent {
             (row, internal_uuid)
         };
 
-        let row = if let Some(id) = req.service_virtual_user_id {
+        let row = if let Some(id) = req.service_actor_id {
             ctx.db
                 .update_agent(
                     ctx.org_id(),
                     row.id,
                     UpdateAgent {
-                        virtual_user_id: Some(Some(id)),
+                        actor_id: Some(Some(id)),
                         ..Default::default()
                     },
                 )
@@ -430,7 +430,7 @@ impl Command for UpdateAgentCmd {
         let internal_id = existing.id;
         // Service account assignment is a destination binding, outside portable source.
         let mut authored = req.clone();
-        authored.service_virtual_user_id = StorageUpdate::Unchanged;
+        authored.service_actor_id = StorageUpdate::Unchanged;
         if serde_json::to_value(authored).map_err(|e| CommandError::internal(e.into()))?
             != serde_json::to_value(UpdateAgentRequest::default())
                 .map_err(|e| CommandError::internal(e.into()))?
@@ -516,9 +516,9 @@ impl Command for UpdateAgentCmd {
 
         // An agent's identity is created with it and never changes; the field
         // stays on the update request only so a client echoing it back works.
-        match req.service_virtual_user_id {
+        match req.service_actor_id {
             StorageUpdate::Unchanged => {}
-            StorageUpdate::Set(id) if existing.virtual_user_id == Some(id) => {}
+            StorageUpdate::Set(id) if existing.actor_id == Some(id) => {}
             _ => {
                 return Err(CommandError::bad_request(
                     "An agent's identity is created with the agent and cannot change",
@@ -526,7 +526,7 @@ impl Command for UpdateAgentCmd {
             }
         }
         let input = UpdateAgent {
-            virtual_user_id: None,
+            actor_id: None,
             name: req.name,
             localizations: req.localizations.clone(),
             display_name: req.display_name,
@@ -893,7 +893,7 @@ impl Command for CopyAgent {
 
         let req = CreateAgentRequest {
             owner_agent_id: None,
-            service_virtual_user_id: None,
+            service_actor_id: None,
 
             id: None,
             name: copy_name,

@@ -277,14 +277,14 @@ impl SessionService {
         )
         .await?;
 
-        let virtual_user_id = if let Some(identity_id) = req.virtual_user_id {
+        let actor_id = if let Some(identity_id) = req.actor_id {
             let identity = self
                 .db
-                .get_virtual_user(org_id, identity_id)
+                .get_actor(org_id, identity_id)
                 .await?
                 .ok_or_else(|| ResourceNotFoundError::new("Agent identity"))?;
             if identity.status != "active" {
-                anyhow::bail!("Archived or deleted virtual users cannot be assigned");
+                anyhow::bail!("Archived or deleted actors cannot be assigned");
             }
             Some(identity.id)
         } else {
@@ -406,7 +406,7 @@ impl SessionService {
             None => {
                 let owner_principal = self
                     .principal_service
-                    .default_runtime_owner_principal(caller, virtual_user_id)
+                    .default_runtime_owner_principal(caller, actor_id)
                     .await?;
                 (owner_principal.id, owner_principal.resolved_user_id)
             }
@@ -430,7 +430,7 @@ impl SessionService {
             harness_id: Some(harness_id),
             agent_id,
             agent_revision,
-            virtual_user_id,
+            actor_id,
             playground_user_id: req.playground_user_id,
             owner_principal_id,
             resolved_owner_user_id,
@@ -658,7 +658,7 @@ impl SessionService {
             harness_id: Some(harness_id),
             agent_id: None,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: owner_principal.id,
             resolved_owner_user_id: owner_principal.resolved_user_id,
             title: req.title,
@@ -929,7 +929,7 @@ pub(crate) async fn resolve_primary_sandbox(
                     .map_err(BadRequestError::new)?;
                 credential.source = SessionSandboxCredentialSource::Organization;
                 credential.connection_id = Some(account.id);
-                credential.virtual_user_id = Some(account.virtual_user_id.uuid());
+                credential.actor_id = Some(account.actor_id.uuid());
             }
             SessionSandboxCredentialSource::SessionUser => {
                 let user_id = user_id.ok_or_else(|| {
@@ -937,8 +937,7 @@ pub(crate) async fn resolve_primary_sandbox(
                         "This Sandbox Template requires the Session user's connection, but this session has no authenticated user",
                     )
                 })?;
-                credential.virtual_user_id =
-                    Some(db.default_virtual_user(org_id, user_id).await?.id.uuid());
+                credential.actor_id = Some(db.default_actor(org_id, user_id).await?.id.uuid());
                 credential.connection_id = None;
             }
             SessionSandboxCredentialSource::Agent => {
@@ -948,11 +947,9 @@ pub(crate) async fn resolve_primary_sandbox(
                     )
                 })?;
                 let (identity, _) =
-                    crate::domains::virtual_users::lifecycle::ensure_identity_for_agent(
-                        db, org_id, agent,
-                    )
-                    .await?;
-                credential.virtual_user_id = Some(identity.uuid());
+                    crate::domains::actors::lifecycle::ensure_identity_for_agent(db, org_id, agent)
+                        .await?;
+                credential.actor_id = Some(identity.uuid());
                 credential.connection_id = None;
             }
             SessionSandboxCredentialSource::Organization => {
@@ -971,7 +968,7 @@ pub(crate) async fn resolve_primary_sandbox(
                     )
                     .into());
                 }
-                credential.virtual_user_id = Some(connection.virtual_user_id.uuid());
+                credential.actor_id = Some(connection.actor_id.uuid());
             }
         }
     }

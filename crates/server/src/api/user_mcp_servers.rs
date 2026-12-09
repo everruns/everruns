@@ -2,11 +2,11 @@
 // themselves. Spec: knowledge/integrations/user-mcp-servers.md.
 //
 // Same authority as the other `/v1/platform/actors/{id}/...` profile routes:
-// `me` (or your own id) for yourself, or virtual-user management authority
+// `me` (or your own id) for yourself, or actor management authority
 // for an account you manage. Organization MCP management grants nothing here.
 
+use crate::api::actors::authorized_profile;
 use crate::api::state::ApiState;
-use crate::api::virtual_users::authorized_profile;
 use crate::auth::runtime::RuntimeAccount;
 use crate::domains::mcp_servers::tool_labels::McpServerTool;
 use crate::domains::mcp_servers::user_servers::{

@@ -30,15 +30,12 @@ impl Command for ListUserConnections {
         })?;
         let runtime_user = ctx
             .db
-            .default_virtual_user(ctx.org_id(), management_user_id)
+            .default_actor(ctx.org_id(), management_user_id)
             .await?;
         if runtime_user.status != "active" {
             return Err(CommandError::forbidden("Runtime account is not active"));
         }
-        let rows = ctx
-            .db
-            .list_virtual_user_connections(runtime_user.id)
-            .await?;
+        let rows = ctx.db.list_actor_connections(runtime_user.id).await?;
         Ok(rows
             .into_iter()
             .filter(|row| {
@@ -186,22 +183,12 @@ mod tests {
     async fn user_connections_are_current_user_scoped_and_secret_free() {
         let db = Arc::new(StorageBackend::test_database());
         let management = management_user(&db, 7).await;
-        let current_user = db
-            .default_virtual_user(7, management)
-            .await
-            .unwrap()
-            .id
-            .uuid();
-        let other_user = db.create_test_virtual_user(7).await.uuid();
+        let current_user = db.default_actor(7, management).await.unwrap().id.uuid();
+        let other_user = db.create_test_actor(7).await.uuid();
         db.add_organization_member(8, management, "member")
             .await
             .unwrap();
-        let other_org_user = db
-            .default_virtual_user(8, management)
-            .await
-            .unwrap()
-            .id
-            .uuid();
+        let other_org_user = db.default_actor(8, management).await.unwrap().id.uuid();
         assert_ne!(current_user, management);
         seed_connection(&db, current_user, "resend").await;
         seed_connection(&db, other_user, "other-provider").await;
@@ -236,9 +223,9 @@ mod tests {
     async fn connection_listing_rejects_an_archived_runtime_account() {
         let db = Arc::new(StorageBackend::test_database());
         let management = management_user(&db, 7).await;
-        let runtime_user = db.default_virtual_user(7, management).await.unwrap();
+        let runtime_user = db.default_actor(7, management).await.unwrap();
         seed_connection(&db, runtime_user.id.uuid(), "github").await;
-        db.delete_virtual_user(7, runtime_user.id).await.unwrap();
+        db.delete_actor(7, runtime_user.id).await.unwrap();
         let ctx = Ctx::minimal_for_test(caller(7, management), db, None);
         let error = ListUserConnections::default()
             .execute(&ctx)
@@ -262,12 +249,7 @@ mod tests {
     async fn plugin_oauth_provider_and_current_user_connection_are_independent() {
         let db = Arc::new(StorageBackend::test_database());
         let management = management_user(&db, 7).await;
-        let user_id = db
-            .default_virtual_user(7, management)
-            .await
-            .unwrap()
-            .id
-            .uuid();
+        let user_id = db.default_actor(7, management).await.unwrap().id.uuid();
         let mut servers = CapabilityMcpServers::new();
         servers.insert(
             "resend".to_string(),

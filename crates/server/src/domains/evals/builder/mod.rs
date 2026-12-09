@@ -384,7 +384,7 @@ fn check_case(raw: RawCase, sessions: usize) -> Option<ParsedProposal> {
                 .filter(|d| !d.is_empty()),
             max_turns: None,
             model_id: None,
-            virtual_user_id: None,
+            actor_id: None,
         });
     let scorers: Vec<Scorer> = raw
         .scorers

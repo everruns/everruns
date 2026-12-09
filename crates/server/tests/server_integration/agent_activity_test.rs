@@ -148,7 +148,7 @@ async fn activity_buckets_turns_by_hour_and_reports_load_and_triggers() {
             execution_harness_id: None,
             execution_owner_principal_id: None,
             execution_resolved_owner_user_id: None,
-            execution_virtual_user_id: None,
+            execution_actor_id: None,
         })
         .await
         .expect("create trigger");
@@ -213,7 +213,7 @@ async fn channel_audience_counts_people_once_and_takes_the_median_first_reply() 
                 auth_encrypted: None,
                 enabled: true,
                 status: "live".to_string(),
-                virtual_user_id: None,
+                actor_id: None,
                 owner_principal_id: owner.uuid(),
                 resolved_owner_user_id: None,
             },
@@ -221,8 +221,7 @@ async fn channel_audience_counts_people_once_and_takes_the_median_first_reply() 
         .await
         .expect("create channel");
 
-    let visitor =
-        |principal: &str| Some(json!({ "type": "virtual_user", "principal_id": principal }));
+    let visitor = |principal: &str| Some(json!({ "type": "actor", "principal_id": principal }));
     // Two sessions from one visitor (replies in 2s and 4s), one from another
     // visitor that never got a reply, and one with no identity at all.
     let replies = [

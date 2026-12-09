@@ -13,22 +13,22 @@ pub mod types;
 
 pub use commands::*;
 
-pub const VIRTUAL_USER_VIEW: Policy = Policy {
-    id: "virtual_user.view",
-    rules: &[Rule::UserHasPermission(Permission::OrgVirtualUsersView)],
+pub const ACTOR_VIEW: Policy = Policy {
+    id: "actor.view",
+    rules: &[Rule::UserHasPermission(Permission::OrgActorsView)],
 };
 
-pub const VIRTUAL_USER_MANAGE: Policy = Policy {
-    id: "virtual_user.manage",
-    rules: &[Rule::UserHasPermission(Permission::OrgVirtualUsersManage)],
+pub const ACTOR_MANAGE: Policy = Policy {
+    id: "actor.manage",
+    rules: &[Rule::UserHasPermission(Permission::OrgActorsManage)],
 };
 
-// Destructive virtual-user operations retain their explicit Owner-only gate.
-pub const VIRTUAL_USER_DANGEROUS: Policy = Policy {
-    id: "virtual_user.dangerous",
+// Destructive actor operations retain their explicit Owner-only gate.
+pub const ACTOR_DANGEROUS: Policy = Policy {
+    id: "actor.dangerous",
     rules: &[
-        Rule::UserHasPermission(Permission::OrgVirtualUsersManage),
-        Rule::UserHasPermission(Permission::OrgVirtualUsersDangerous),
+        Rule::UserHasPermission(Permission::OrgActorsManage),
+        Rule::UserHasPermission(Permission::OrgActorsDangerous),
     ],
 };
 
@@ -39,26 +39,26 @@ pub async fn connection_target(
     resolver: &dyn everruns_core::PermissionResolver,
     caller: &everruns_core::Caller,
     raw: &str,
-) -> Result<everruns_contracts::typed_id::VirtualUserId, crate::domains::common::CommandError> {
+) -> Result<everruns_contracts::typed_id::ActorId, crate::domains::common::CommandError> {
     use crate::domains::common::CommandError;
     let id = if raw == "me" {
         let uid = caller
             .user_id
             .ok_or_else(|| CommandError::forbidden("Authentication required"))?;
-        db.default_virtual_user(caller.org_id, uid).await?.id
+        db.default_actor(caller.org_id, uid).await?.id
     } else {
         raw.parse()
             .map_err(|_| CommandError::bad_request("Invalid actor ID"))?
     };
     let v = db
-        .get_virtual_user(caller.org_id, id)
+        .get_actor(caller.org_id, id)
         .await?
         .ok_or_else(|| CommandError::not_found("Actor"))?;
     if v.status != "active" {
         return Err(CommandError::forbidden("Runtime account is not active"));
     }
     if v.usage == "end_user" {
-        let bindings = db.list_virtual_user_bindings(caller.org_id, id).await?;
+        let bindings = db.list_actor_bindings(caller.org_id, id).await?;
         if caller.user_id.is_none()
             || !bindings
                 .iter()
@@ -67,7 +67,7 @@ pub async fn connection_target(
             return Err(CommandError::forbidden("Private end-user connection"));
         }
     } else {
-        VIRTUAL_USER_MANAGE
+        ACTOR_MANAGE
             .evaluate_with(resolver, caller)
             .map_err(|_| CommandError::forbidden("Permission denied"))?;
     }

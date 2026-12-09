@@ -12,10 +12,10 @@ async fn channel_migration_preserves_identity_secrets_attribution_and_spend_cont
     let setup = format!(
         "CREATE SCHEMA {schema}; SET LOCAL search_path TO {schema};
          CREATE TABLE agents (id UUID PRIMARY KEY, org_id BIGINT);
-         CREATE TABLE virtual_users (id UUID PRIMARY KEY, org_id BIGINT);
+         CREATE TABLE actors (id UUID PRIMARY KEY, org_id BIGINT);
          CREATE TABLE agent_endpoints (
              id UUID PRIMARY KEY, public_id TEXT UNIQUE, agent_id UUID,
-             virtual_user_id UUID, channel_config JSONB,
+             actor_id UUID, channel_config JSONB,
              channel_config_encrypted BYTEA, auth_encrypted BYTEA,
              legacy_alias_id TEXT, owner_principal_id UUID, status TEXT
          );
@@ -24,8 +24,8 @@ async fn channel_migration_preserves_identity_secrets_attribution_and_spend_cont
          CREATE INDEX idx_sessions_endpoint_id ON sessions(endpoint_id);
          CREATE FUNCTION update_updated_at_column() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
          CREATE TRIGGER update_agent_endpoints_updated_at BEFORE UPDATE ON agent_endpoints FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-         CREATE FUNCTION enforce_endpoint_virtual_user_org() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
-         CREATE TRIGGER endpoint_virtual_user_org_guard BEFORE INSERT OR UPDATE OF virtual_user_id,agent_id ON agent_endpoints FOR EACH ROW EXECUTE FUNCTION enforce_endpoint_virtual_user_org();
+         CREATE FUNCTION enforce_endpoint_actor_org() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+         CREATE TRIGGER endpoint_actor_org_guard BEFORE INSERT OR UPDATE OF actor_id,agent_id ON agent_endpoints FOR EACH ROW EXECUTE FUNCTION enforce_endpoint_actor_org();
          CREATE TABLE budgets (id UUID, subject_type TEXT CONSTRAINT budgets_subject_type_check CHECK(subject_type IN ('agent_endpoint','agent_trigger')), subject_id TEXT, balance DOUBLE PRECISION, period_started_at TIMESTAMPTZ);
          CREATE TABLE payment_policies (id UUID, subject_type TEXT CONSTRAINT payment_policies_subject_type_check CHECK(subject_type IN ('agent_endpoint','agent')), subject_id TEXT, max_amount_usd_per_day DOUBLE PRECISION);
          INSERT INTO agent_endpoints VALUES ('00000000-0000-0000-0000-000000000001', 'appchan_00000000000000000000000000000001', NULL, NULL, '{{}}', '\\x010203', '\\x040506', 'app_existing', '00000000-0000-0000-0000-000000000002', 'live');
@@ -88,16 +88,11 @@ async fn channel_migration_preserves_identity_secrets_attribution_and_spend_cont
         assert_eq!(subject, "agent_channel");
         assert_eq!(actual, before, "{table} does not reset or widen spending");
     }
-    let rejected = sqlx::query(
-        "UPDATE agent_channels SET virtual_user_id = '00000000-0000-0000-0000-000000000099'",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap_err();
-    assert!(
-        rejected
-            .to_string()
-            .contains("Channel virtual user must belong")
-    );
+    let rejected =
+        sqlx::query("UPDATE agent_channels SET actor_id = '00000000-0000-0000-0000-000000000099'")
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+    assert!(rejected.to_string().contains("Channel actor must belong"));
     tx.rollback().await.unwrap();
 }

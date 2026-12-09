@@ -31,9 +31,9 @@ use crate::github_apps::{
 };
 use crate::storage::background_work::SubjectHealthIssue;
 use crate::storage::encryption::EncryptionService;
-use crate::storage::{CreateVirtualUserConnectionRow, HealthIssueRow, StorageBackend};
+use crate::storage::{CreateActorConnectionRow, HealthIssueRow, StorageBackend};
 use chrono::Utc;
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -105,7 +105,7 @@ async fn live_scopes(
     encryption: Option<&EncryptionService>,
     github: &GitHubAppApi,
     app: &crate::storage::GitHubAppRow,
-    connection: crate::storage::VirtualUserConnectionRow,
+    connection: crate::storage::ActorConnectionRow,
 ) -> Option<String> {
     let Some(installation_id) = connection.installation_id else {
         return connection.scopes;
@@ -125,8 +125,8 @@ async fn live_scopes(
     let scopes = scopes_from_permissions(&installation.permissions);
     if scopes != connection.scopes {
         let stored = db
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: connection.virtual_user_id,
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: connection.actor_id,
                 provider: connection.provider,
                 connection_type: connection.connection_type,
                 provider_user_id: connection.provider_user_id,
@@ -152,7 +152,7 @@ async fn live_scopes(
 fn settings_url(
     web_url: &str,
     app: &crate::storage::GitHubAppRow,
-    connection: &crate::storage::VirtualUserConnectionRow,
+    connection: &crate::storage::ActorConnectionRow,
 ) -> String {
     let account_type = connection
         .provider_metadata
@@ -180,9 +180,9 @@ pub async fn sweep(
     let open = db.open_subject_health_issues(GITHUB_ACCESS).await?;
     let mut seen = Vec::new();
     for watched in db.agent_github_app_identities().await? {
-        let identity = VirtualUserId::from_uuid(watched.virtual_user_id);
+        let identity = ActorId::from_uuid(watched.actor_id);
         let Some(connection) = db
-            .get_virtual_user_connection(identity, GITHUB_PROVIDER)
+            .get_actor_connection(identity, GITHUB_PROVIDER)
             .await?
             .filter(|c| c.connection_type == crate::github_apps::GITHUB_APP_CONNECTION_TYPE)
         else {
@@ -361,7 +361,7 @@ mod tests {
         crate::storage::GitHubAppRow {
             id: Uuid::nil(),
             org_id: 1,
-            virtual_user_id: VirtualUserId::from_uuid(Uuid::nil()),
+            actor_id: ActorId::from_uuid(Uuid::nil()),
             app_id: 1,
             slug: "hk".into(),
             name: "hk".into(),
@@ -377,12 +377,12 @@ mod tests {
         }
     }
 
-    fn connection(account: &str, account_type: &str) -> crate::storage::VirtualUserConnectionRow {
-        crate::storage::VirtualUserConnectionRow {
+    fn connection(account: &str, account_type: &str) -> crate::storage::ActorConnectionRow {
+        crate::storage::ActorConnectionRow {
             id: Uuid::nil(),
-            virtual_user_id: VirtualUserId::from_uuid(Uuid::nil()),
+            actor_id: ActorId::from_uuid(Uuid::nil()),
             provider: "github".into(),
-            owner_scope: "virtual_user".into(),
+            owner_scope: "actor".into(),
             name: None,
             connection_type: "github_app".into(),
             provider_user_id: None,

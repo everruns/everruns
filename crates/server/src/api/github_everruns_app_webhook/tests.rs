@@ -6,11 +6,11 @@ use crate::api::channel_rate_limit::ChannelRateLimiter;
 use crate::github_apps::{EVERRUNS_APP_CONNECTION_TYPE, GITHUB_PROVIDER};
 use crate::live_updates::event_delivery::EventDelivery;
 use crate::storage::{
-    CreateOrganizationConnectionRow, CreateOrganizationRow, CreateVirtualUserConnectionRow,
-    CreateVirtualUserRow, StorageBackend,
+    CreateActorConnectionRow, CreateActorRow, CreateOrganizationConnectionRow,
+    CreateOrganizationRow, StorageBackend,
 };
 use async_trait::async_trait;
-use everruns_contracts::typed_id::{SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, SessionId};
 use everruns_core::DEFAULT_ORG_ID;
 use everruns_core::host::{TurnBackend, TurnRequest, TurnTicket};
 use hmac::{Hmac, KeyInit, Mac};
@@ -115,9 +115,9 @@ async fn link(db: &StorageBackend, org_id: i64, installation_id: i64) -> uuid::U
 }
 
 /// A service identity in `org_id` that chose the link for `installation_id`.
-async fn agent_choice(db: &StorageBackend, org_id: i64, installation_id: i64) -> VirtualUserId {
-    let identity_id = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
+async fn agent_choice(db: &StorageBackend, org_id: i64, installation_id: i64) -> ActorId {
+    let identity_id = ActorId::new();
+    db.create_actor(CreateActorRow {
         usage: "service".to_string(),
         org_id,
         id: identity_id,
@@ -129,8 +129,8 @@ async fn agent_choice(db: &StorageBackend, org_id: i64, installation_id: i64) ->
     })
     .await
     .unwrap();
-    db.upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-        virtual_user_id: identity_id,
+    db.upsert_actor_connection(CreateActorConnectionRow {
+        actor_id: identity_id,
         provider: GITHUB_PROVIDER.to_string(),
         connection_type: EVERRUNS_APP_CONNECTION_TYPE.to_string(),
         provider_user_id: None,
@@ -250,7 +250,7 @@ async fn uninstalling_removes_only_the_linking_orgs_rows() {
             .is_empty()
     );
     assert!(
-        db.get_virtual_user_connection(chose, GITHUB_PROVIDER)
+        db.get_actor_connection(chose, GITHUB_PROVIDER)
             .await
             .unwrap()
             .is_none(),
@@ -261,7 +261,7 @@ async fn uninstalling_removes_only_the_linking_orgs_rows() {
         1
     );
     assert!(
-        db.get_virtual_user_connection(elsewhere, GITHUB_PROVIDER)
+        db.get_actor_connection(elsewhere, GITHUB_PROVIDER)
             .await
             .unwrap()
             .is_some()
@@ -287,7 +287,7 @@ async fn accepted_permissions_refresh_the_link_and_its_agents() {
     let scopes = link.scopes.as_deref().unwrap();
     assert!(scopes.contains("pull_requests: write"), "{scopes}");
     let agent = db
-        .get_virtual_user_connection(chose, GITHUB_PROVIDER)
+        .get_actor_connection(chose, GITHUB_PROVIDER)
         .await
         .unwrap()
         .unwrap();

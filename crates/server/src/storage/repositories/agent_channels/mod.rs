@@ -90,7 +90,7 @@ impl Database {
                 agent.harness_id,
                 agent.status AS agent_status,
                 agent.exposures_suspended,
-                agent.virtual_user_id,
+                agent.actor_id,
                 -- No identity snapshot: the channel acts as its agent's
                 -- identity now (fixed for the agent's life), falling back to
                 -- the stored owner only before that identity's principal exists.
@@ -110,8 +110,8 @@ impl Database {
             JOIN agents AS agent ON agent.id = ae.agent_id
             LEFT JOIN principals AS identity_principal
                 ON identity_principal.org_id = agent.org_id
-               AND identity_principal.kind = 'virtual_user'
-               AND identity_principal.subject_id = agent.virtual_user_id
+               AND identity_principal.kind = 'actor'
+               AND identity_principal.subject_id = agent.actor_id
             WHERE ae.public_id = $1
             "#,
         )
@@ -148,7 +148,7 @@ impl Database {
                 COALESCE(NULLIF(agent.display_name, ''), agent.name) AS agent_name,
                 agent.description AS agent_description, agent.harness_id,
                 agent.status AS agent_status, agent.exposures_suspended,
-                agent.virtual_user_id,
+                agent.actor_id,
                 -- No identity snapshot: the channel acts as its agent's
                 -- identity now (fixed for the agent's life), falling back to
                 -- the stored owner only before that identity's principal exists.
@@ -161,8 +161,8 @@ impl Database {
             JOIN agents AS agent ON agent.id = ae.agent_id
             LEFT JOIN principals AS identity_principal
                 ON identity_principal.org_id = agent.org_id
-               AND identity_principal.kind = 'virtual_user'
-               AND identity_principal.subject_id = agent.virtual_user_id
+               AND identity_principal.kind = 'actor'
+               AND identity_principal.subject_id = agent.actor_id
             WHERE agent.org_id = $1 AND ae.agent_id = $2
             ORDER BY ae.created_at, ae.id
             "#,
@@ -188,7 +188,7 @@ impl Database {
                 COALESCE(NULLIF(agent.display_name, ''), agent.name) AS agent_name,
                 agent.description AS agent_description, agent.harness_id,
                 agent.status AS agent_status, agent.exposures_suspended,
-                agent.virtual_user_id,
+                agent.actor_id,
                 -- No identity snapshot: the channel acts as its agent's
                 -- identity now (fixed for the agent's life), falling back to
                 -- the stored owner only before that identity's principal exists.
@@ -201,8 +201,8 @@ impl Database {
             JOIN agents AS agent ON agent.id = ae.agent_id
             LEFT JOIN principals AS identity_principal
                 ON identity_principal.org_id = agent.org_id
-               AND identity_principal.kind = 'virtual_user'
-               AND identity_principal.subject_id = agent.virtual_user_id
+               AND identity_principal.kind = 'actor'
+               AND identity_principal.subject_id = agent.actor_id
             WHERE agent.org_id = $1 AND ae.agent_id = $2 AND ae.public_id = $3
             "#,
         )
@@ -230,7 +230,7 @@ impl Database {
                 INSERT INTO agent_channels (
                     agent_id, public_id, channel_type,
                     channel_config, channel_config_encrypted, auth, auth_encrypted,
-                    enabled, status, virtual_user_id, owner_principal_id,
+                    enabled, status, actor_id, owner_principal_id,
                     resolved_owner_user_id, hosted_host
                 )
                 SELECT $2, $3, $4, $5, $6, $7, $8, $9, $10,
@@ -250,7 +250,7 @@ impl Database {
             .bind(&input.auth_encrypted)
             .bind(input.enabled)
             .bind(&input.status)
-            .bind(input.virtual_user_id)
+            .bind(input.actor_id)
             .bind(input.owner_principal_id)
             .bind(input.resolved_owner_user_id)
             .bind(host.as_deref())

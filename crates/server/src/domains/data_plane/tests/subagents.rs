@@ -263,7 +263,7 @@ async fn a_child_of_another_agent_gets_its_own_pinned_sandbox() {
     );
     let secret = everruns_contracts::dataplane::sandbox_key_secret(
         "daytona",
-        pinned.spec.target.credential.virtual_user_id,
+        pinned.spec.target.credential.actor_id,
         pinned.spec.target.credential.connection_id,
     );
     assert_eq!(

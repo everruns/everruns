@@ -66,7 +66,7 @@ async fn session_list_lookup_count_is_independent_of_page_size() {
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: None,
         name: "list-agent".to_string(),
@@ -291,7 +291,7 @@ async fn session_list_batch_hydration_preserves_response_fields() {
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: None,
         name: "hydration-agent".to_string(),
@@ -383,7 +383,7 @@ async fn session_list_batch_hydration_preserves_response_fields() {
     .await
     .unwrap();
     db.pin_session(
-        db.default_virtual_user(
+        db.default_actor(
             DEFAULT_ORG_ID,
             crate::domains::organizations::record::ANONYMOUS_USER_ID,
         )
@@ -424,7 +424,7 @@ async fn session_list_batch_hydration_preserves_response_fields() {
             harness_id: Some(harness.id),
             agent_id: None,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: PrincipalId::from_seed(1),
             resolved_owner_user_id: None,
             title: Some("missing references".to_string()),
@@ -968,7 +968,7 @@ async fn starter_files_are_copied_into_new_sessions() {
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: None,
         name: "test-agent".to_string(),
@@ -1103,7 +1103,7 @@ async fn scoped_memories_are_auto_created_and_mounted_for_new_sessions() {
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: None,
         name: "scoped-memory-agent".to_string(),
@@ -1374,7 +1374,7 @@ async fn archived_dependencies_cannot_be_assigned_in_dev_mode() {
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: None,
         name: "test-agent".to_string(),

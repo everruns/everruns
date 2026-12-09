@@ -278,7 +278,7 @@ a move must be deployed together:
   history-`Exempt`, and the set command's `Debug` is redacted;
 - connection credentials (`worker_get_connection_token`, `worker_get_github_token`,
   `worker_get_sandbox_connection_token`, `worker_get_service_api_key_connection`,
-  `worker_get_connection_user`, `worker_get_virtual_user_connection_token`,
+  `worker_get_connection_user`, `worker_get_actor_connection_token`,
   `worker_get_connection_token_for_connection`) in `user_connections`, and
   the MCP grant pair (`worker_get_mcp_connection_token`,
   `worker_invalidate_mcp_connection`) in `mcp_servers`. They call the same

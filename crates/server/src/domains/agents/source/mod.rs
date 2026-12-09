@@ -25,7 +25,7 @@ use super::{AGENT_MANAGE, AGENT_VIEW, packages, queries};
 use crate::domains::common::*;
 use crate::storage::{AgentSourceRow, transaction};
 use chrono::{DateTime, Utc};
-use everruns_contracts::typed_id::{AgentId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId};
 use everruns_core::Caller;
 use everruns_core::agent_package::{AgentPackage, Format};
 use github::SourceLocation;
@@ -166,7 +166,7 @@ async fn binding(ctx: &Ctx, id: &str) -> Result<AgentSourceRow, CommandError> {
         .await?
         .ok_or_else(|| CommandError::not_found("Agent source"))
 }
-fn is_app_connection(connection: &crate::storage::VirtualUserConnectionRow) -> bool {
+fn is_app_connection(connection: &crate::storage::ActorConnectionRow) -> bool {
     matches!(
         connection.connection_type.as_str(),
         crate::github_apps::GITHUB_APP_CONNECTION_TYPE
@@ -236,14 +236,14 @@ async fn personal_access(ctx: &Ctx) -> Result<SourceAccess, CommandError> {
     })?;
     let identity = ctx
         .db
-        .default_virtual_user(ctx.org_id(), user)
+        .default_actor(ctx.org_id(), user)
         .await
         .map_err(|_| {
             CommandError::forbidden("Your account is not a member of this organization")
         })?;
     let connection = ctx
         .db
-        .get_virtual_user_connection(identity.id, "github")
+        .get_actor_connection(identity.id, "github")
         .await?
         .filter(|c| !is_app_connection(c) && c.installation_id.is_none())
         .ok_or_else(|| CommandError::bad_request("Connect your GitHub account first"))?;
@@ -279,7 +279,7 @@ async fn organization_access(ctx: &Ctx, repository: &str) -> Result<SourceAccess
         })?;
     Ok(SourceAccess {
         account: SourceAccountKind::Organization,
-        identity: link.virtual_user_id.uuid(),
+        identity: link.actor_id.uuid(),
         connection: link.id,
         installation: link.installation_id,
     })
@@ -318,14 +318,14 @@ async fn validate_connection(
         )
     };
     ctx.db
-        .get_virtual_user(ctx.org_id(), VirtualUserId::from_uuid(access.identity))
+        .get_actor(ctx.org_id(), ActorId::from_uuid(access.identity))
         .await?
         .filter(|v| v.status == "active")
         .ok_or_else(|| CommandError::bad_request("Source GitHub identity is unavailable"))?;
     let current = ctx
         .db
-        .get_virtual_user_connection_by_id(
-            VirtualUserId::from_uuid(access.identity),
+        .get_actor_connection_by_id(
+            ActorId::from_uuid(access.identity),
             access.connection,
             "github",
         )
@@ -346,7 +346,7 @@ async fn validate_connection(
     // A personal source reads only through the configuring person's own sign-in.
     if access.account == SourceAccountKind::Personal {
         let person = match configured_by.or(ctx.caller.user_id) {
-            Some(user) => ctx.db.default_virtual_user(ctx.org_id(), user).await.ok(),
+            Some(user) => ctx.db.default_actor(ctx.org_id(), user).await.ok(),
             None => None,
         };
         if person.is_none_or(|p| p.id.uuid() != access.identity) {

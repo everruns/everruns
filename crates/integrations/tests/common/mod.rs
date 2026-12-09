@@ -239,7 +239,7 @@ fn assert_test_sandbox_credential(credential: &SessionSandboxCredential) {
         credential.source,
         SessionSandboxCredentialSource::SessionUser
     );
-    assert_eq!(credential.virtual_user_id, Some(uuid::Uuid::nil()));
+    assert_eq!(credential.actor_id, Some(uuid::Uuid::nil()));
     assert_eq!(credential.connection_id, None);
 }
 

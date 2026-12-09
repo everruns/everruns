@@ -12,6 +12,7 @@ use super::queries as q;
 use super::types::{AgentTriggerRun, CreateAgentTriggerRequest, UpdateAgentTriggerRequest};
 use super::webhook;
 use crate::auth::audit;
+use crate::domains::actors::lifecycle::ensure_identity_for_agent;
 use crate::domains::agent_channels::invocation::{
     calculate_schedule_next_trigger, cron_min_interval_seconds, normalize_cron_expression,
 };
@@ -25,7 +26,6 @@ use crate::domains::messages::types::{CreateMessageRequest, InputMessage, Messag
 use crate::domains::messages::{CreateMessageContext, MessageService};
 use crate::domains::sessions::SessionService;
 use crate::domains::sessions::types::CreateSessionRequest;
-use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::execution_metadata;
 use crate::kernel_imports::Caller;
 use crate::records::AgentChannelId;
@@ -561,7 +561,7 @@ impl Command for CreateAgentTrigger {
                 execution_harness_id: None,
                 execution_owner_principal_id: None,
                 execution_resolved_owner_user_id: None,
-                execution_virtual_user_id: None,
+                execution_actor_id: None,
             })
             .await?;
 
@@ -1175,7 +1175,7 @@ pub(super) struct TriggerExecutionContext {
     pub(super) harness_id: everruns_contracts::typed_id::HarnessId,
     pub(super) owner_principal_id: everruns_contracts::typed_id::PrincipalId,
     resolved_owner_user_id: Option<Uuid>,
-    virtual_user_id: Option<everruns_contracts::typed_id::VirtualUserId>,
+    actor_id: Option<everruns_contracts::typed_id::ActorId>,
 }
 
 /// Resolve the execution context (harness, owner principal, identity) that
@@ -1192,7 +1192,7 @@ pub(super) async fn resolve_trigger_execution_context(
     agent: &AgentRow,
     trigger: &AgentTriggerRow,
 ) -> Result<TriggerExecutionContext, CommandError> {
-    let (virtual_user_id, owner) = ensure_identity_for_agent(db, org_id, agent).await?;
+    let (actor_id, owner) = ensure_identity_for_agent(db, org_id, agent).await?;
     let harness_id = match trigger.execution_harness_id {
         Some(harness_id) => harness_id,
         None if agent.harness_source == "organization_default" => db
@@ -1207,7 +1207,7 @@ pub(super) async fn resolve_trigger_execution_context(
         harness_id,
         owner_principal_id: owner.id,
         resolved_owner_user_id: owner.resolved_user_id,
-        virtual_user_id: Some(virtual_user_id),
+        actor_id: Some(actor_id),
     })
 }
 
@@ -1280,7 +1280,7 @@ pub(super) async fn find_or_create_trigger_session(
         harness_name: None,
         agent_id: Some(agent.id),
         agent_name: None,
-        virtual_user_id: execution_context.virtual_user_id,
+        actor_id: execution_context.actor_id,
         title: Some(title),
         goal: None,
         locale: None,

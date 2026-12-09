@@ -59,9 +59,15 @@ test("no-auth login reaches the application instead of a blank redirect loop", a
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     let json: unknown = { data: [], has_more: false, total: 0 };
-    if (path === "/api/v1/platform/sessions/platform-chat" || path === `/api/v1/platform/sessions/${session.id}`) {
+    if (
+      path === "/api/v1/platform/sessions/platform-chat" ||
+      path === `/api/v1/platform/sessions/${session.id}`
+    ) {
       json = session;
-    } else if (path === `/api/v1/platform/agents/${agent.id}` || path === "/api/v1/platform/agents/platform-chat") {
+    } else if (
+      path === `/api/v1/platform/agents/${agent.id}` ||
+      path === "/api/v1/platform/agents/platform-chat"
+    ) {
       json = agent;
     } else if (path === "/api/v1/platform/agents") {
       json = { data: [agent], has_more: false, total: 1 };

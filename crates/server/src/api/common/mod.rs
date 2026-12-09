@@ -989,7 +989,7 @@ impl ResourceUrlable for crate::domains::sessions::record::Session {
     }
 }
 
-impl ResourceUrlable for crate::domains::virtual_users::record::Actor {
+impl ResourceUrlable for crate::domains::actors::record::Actor {
     fn api_path() -> &'static str {
         "v1/platform/actors"
     }

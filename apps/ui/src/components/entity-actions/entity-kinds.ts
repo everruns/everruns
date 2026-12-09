@@ -16,7 +16,7 @@ export type EntityKind =
   | "model"
   | "mcp_server"
   | "plugin"
-  | "virtual_user"
+  | "actor"
   | "observer"
   | "eval"
   | "schedule";
@@ -32,7 +32,7 @@ const KIND_LABELS: Record<EntityKind, string> = {
   model: "model",
   mcp_server: "MCP server",
   plugin: "plugin",
-  virtual_user: "virtual user",
+  actor: "virtual user",
   observer: "observer",
   eval: "eval",
   schedule: "schedule",

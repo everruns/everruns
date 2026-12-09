@@ -20,7 +20,7 @@ impl Database {
                 agent.harness_id,
                 agent.status AS agent_status,
                 agent.exposures_suspended,
-                agent.virtual_user_id,
+                agent.actor_id,
                 -- No identity snapshot: the channel acts as its agent's
                 -- identity now (fixed for the agent's life), falling back to
                 -- the stored owner only before that identity's principal exists.
@@ -40,8 +40,8 @@ impl Database {
             JOIN agents AS agent ON agent.id = ae.agent_id
             LEFT JOIN principals AS identity_principal
                 ON identity_principal.org_id = agent.org_id
-               AND identity_principal.kind = 'virtual_user'
-               AND identity_principal.subject_id = agent.virtual_user_id
+               AND identity_principal.kind = 'actor'
+               AND identity_principal.subject_id = agent.actor_id
             WHERE ae.channel_type = 'discord'
               AND ae.enabled = true
             ORDER BY ae.created_at, ae.id

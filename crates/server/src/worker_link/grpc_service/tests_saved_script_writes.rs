@@ -151,7 +151,7 @@ async fn management_authorized_turn_saves_script_as_its_user() {
     let subject = f
         .service
         .db
-        .default_virtual_user(everruns_core::DEFAULT_ORG_ID, user)
+        .default_actor(everruns_core::DEFAULT_ORG_ID, user)
         .await
         .unwrap();
     let message = uuid::Uuid::now_v7();

@@ -64,7 +64,7 @@ async fn playground_is_available_without_opt_in_and_defaults_to_the_operator() {
         session.playground_user_id,
         Some(
             ctx.db
-                .default_virtual_user(ctx.org_id(), ctx.caller.user_id.unwrap())
+                .default_actor(ctx.org_id(), ctx.caller.user_id.unwrap())
                 .await
                 .unwrap()
                 .id
@@ -97,17 +97,14 @@ async fn another_subject_requires_admin_and_must_be_active_in_org() {
         other.id
     );
     assert!(
-        validate_subject(
-            &ctx,
-            Some(everruns_contracts::typed_id::VirtualUserId::new())
-        )
-        .await
-        .is_err()
+        validate_subject(&ctx, Some(everruns_contracts::typed_id::ActorId::new()))
+            .await
+            .is_err()
     );
     for (org_id, usage) in [(ctx.org_id(), "service"), (ctx.org_id() + 1, "end_user")] {
-        let id = everruns_contracts::typed_id::VirtualUserId::new();
+        let id = everruns_contracts::typed_id::ActorId::new();
         ctx.db
-            .create_virtual_user(crate::storage::CreateVirtualUserRow {
+            .create_actor(crate::storage::CreateActorRow {
                 org_id,
                 id,
                 usage: usage.into(),
@@ -121,10 +118,7 @@ async fn another_subject_requires_admin_and_must_be_active_in_org() {
             .unwrap();
         assert!(validate_subject(&ctx, Some(id)).await.is_err());
     }
-    ctx.db
-        .delete_virtual_user(ctx.org_id(), other.id)
-        .await
-        .unwrap();
+    ctx.db.delete_actor(ctx.org_id(), other.id).await.unwrap();
     assert!(validate_subject(&ctx, Some(other.id)).await.is_err());
 }
 
@@ -151,7 +145,7 @@ async fn playground_is_shared_and_subject_filter_is_server_side() {
     let page = ListSessions {
         filters: SessionFilterArgs {
             source: Some("playground".into()),
-            playground_user_id: Some(everruns_contracts::typed_id::VirtualUserId::new()),
+            playground_user_id: Some(everruns_contracts::typed_id::ActorId::new()),
             ..Default::default()
         },
         ..Default::default()
@@ -172,7 +166,7 @@ async fn shared_playground_cannot_use_the_personal_operator_harness() {
     req.source = Some(SessionSource::Chat);
     req.playground_user_id = Some(
         ctx.db
-            .default_virtual_user(ctx.org_id(), ctx.caller.user_id.unwrap())
+            .default_actor(ctx.org_id(), ctx.caller.user_id.unwrap())
             .await
             .unwrap()
             .id,

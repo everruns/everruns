@@ -66,7 +66,7 @@ import { settingsNavigationSections } from "@/lib/settings-navigation";
 export type SearchResultCategory =
   | "navigation"
   | "agent"
-  | "virtual_user"
+  | "actor"
   | "session"
   | "harness"
   | "skill"
@@ -135,7 +135,7 @@ const ID_PREFIX_MAP: Record<
     flag: "observers",
   },
   identity_: {
-    category: "virtual_user",
+    category: "actor",
     label: "Virtual User",
     path: "/virtual-users",
   },
@@ -590,7 +590,7 @@ export function useGlobalSearch(query: string) {
       if (matchesTokens(tokens, identity.name, identity.description, identity.id, "virtual user")) {
         results.push({
           id: `identity:${identity.id}`,
-          category: "virtual_user",
+          category: "actor",
           icon: VirtualUserIcon,
           title: identity.name,
           subtitle: `Virtual Users > ${identity.name}`,

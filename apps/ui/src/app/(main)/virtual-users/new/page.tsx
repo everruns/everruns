@@ -51,7 +51,7 @@ export default function NewVirtualUserPage() {
   const chatDraft = usePageFormDraft({
     schema: virtualUserCreateDraftSchema,
     values: { usage, name, description, locale, timezone },
-    entityType: "virtual_user",
+    entityType: "actor",
     label: ui("New virtual user"),
     baseline: "new",
     dirty: !!(name || description || locale || timezone || usage !== "service"),

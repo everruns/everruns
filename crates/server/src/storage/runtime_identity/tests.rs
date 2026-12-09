@@ -17,7 +17,7 @@ async fn wait_for_binding_inserts(pool: &sqlx::PgPool, count: i64) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let waiting: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND relation='virtual_user_bindings'::regclass AND mode='RowExclusiveLock' AND NOT granted",
+                "SELECT count(*) FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND relation='actor_bindings'::regclass AND mode='RowExclusiveLock' AND NOT granted",
             )
             .fetch_one(pool)
             .await
@@ -62,7 +62,7 @@ async fn identity_namespace_is_scoped_by_org_and_verified_realm() {
     assert_eq!(a.id, same.id);
     assert_ne!(a.id, realm.id);
     assert_ne!(a.id, tenant.id);
-    assert!(db.get_virtual_user(org, a.id).await.unwrap().is_none());
+    assert!(db.get_actor(org, a.id).await.unwrap().is_none());
     assert_eq!(a.usage, "end_user");
 }
 #[tokio::test]
@@ -84,7 +84,7 @@ async fn concurrent_first_use_has_one_binding_and_account() {
     }
     assert!(ids.iter().all(|id| *id == ids[0]));
     assert_eq!(
-        db.list_virtual_user_bindings(DEFAULT_ORG_ID, ids[0])
+        db.list_actor_bindings(DEFAULT_ORG_ID, ids[0])
             .await
             .unwrap()
             .len(),
@@ -118,14 +118,14 @@ async fn concurrent_default_first_use_has_one_binding_and_account() {
         // Hold both first-use requests at INSERT, after their absent-row reads.
         // This lock and the wait query are confined to this test's private DB.
         let mut blocker = everruns_durable::begin_transaction(pool).await.unwrap();
-        sqlx::query("LOCK TABLE virtual_user_bindings IN SHARE MODE")
+        sqlx::query("LOCK TABLE actor_bindings IN SHARE MODE")
             .execute(&mut *blocker)
             .await
             .unwrap();
         let tasks: Vec<_> = (0..2)
             .map(|_| {
                 let db = db.clone();
-                tokio::spawn(async move { db.default_virtual_user(DEFAULT_ORG_ID, human).await })
+                tokio::spawn(async move { db.default_actor(DEFAULT_ORG_ID, human).await })
             })
             .collect();
         wait_for_binding_inserts(pool, 2).await;
@@ -143,7 +143,7 @@ async fn concurrent_default_first_use_has_one_binding_and_account() {
         }
         assert_eq!(ids[0], ids[1]);
         let bindings = db
-            .list_virtual_user_bindings(DEFAULT_ORG_ID, ids[0])
+            .list_actor_bindings(DEFAULT_ORG_ID, ids[0])
             .await
             .unwrap();
         assert_eq!(bindings.len(), 1);
@@ -157,7 +157,7 @@ async fn first_use_rechecks_revocation_after_losing_binding_insert() {
     let mut input = identity(DEFAULT_ORG_ID, "issuer", "revoked-during-first-use");
     input.name = "Revoked while binding".into();
     let mut blocker = everruns_durable::begin_transaction(pool).await.unwrap();
-    sqlx::query("LOCK TABLE virtual_user_bindings IN SHARE MODE")
+    sqlx::query("LOCK TABLE actor_bindings IN SHARE MODE")
         .execute(&mut *blocker)
         .await
         .unwrap();
@@ -168,7 +168,7 @@ async fn first_use_rechecks_revocation_after_losing_binding_insert() {
     };
     wait_for_binding_inserts(pool, 1).await;
     // Another request bound and revoked the same account after our absent read.
-    let inserted = sqlx::query("INSERT INTO virtual_user_bindings(org_id,virtual_user_id,provider,realm,subject,status) SELECT org_id,id,$2,$3,$4,'revoked' FROM virtual_users WHERE org_id=$1 AND name=$5")
+    let inserted = sqlx::query("INSERT INTO actor_bindings(org_id,actor_id,provider,realm,subject,status) SELECT org_id,id,$2,$3,$4,'revoked' FROM actors WHERE org_id=$1 AND name=$5")
         .bind(input.org_id).bind(input.provider).bind(input.realm).bind(input.subject).bind(input.name)
         .execute(&mut *blocker).await.unwrap();
     assert_eq!(inserted.rows_affected(), 1);
@@ -186,22 +186,22 @@ async fn unlink_is_a_tombstone_and_cannot_reclaim_state() {
     let input = identity(DEFAULT_ORG_ID, "issuer", "alice");
     let user = db.resolve_runtime_identity(input.clone()).await.unwrap();
     let binding = db
-        .list_virtual_user_bindings(DEFAULT_ORG_ID, user.id)
+        .list_actor_bindings(DEFAULT_ORG_ID, user.id)
         .await
         .unwrap()[0]
         .id;
     assert!(
-        !db.revoke_virtual_user_binding(DEFAULT_ORG_ID, VirtualUserId::new(), binding)
+        !db.revoke_actor_binding(DEFAULT_ORG_ID, ActorId::new(), binding)
             .await
             .unwrap()
     );
     assert!(
-        db.revoke_virtual_user_binding(DEFAULT_ORG_ID, user.id, binding)
+        db.revoke_actor_binding(DEFAULT_ORG_ID, user.id, binding)
             .await
             .unwrap()
     );
     assert!(
-        db.list_virtual_user_bindings(DEFAULT_ORG_ID, user.id)
+        db.list_actor_bindings(DEFAULT_ORG_ID, user.id)
             .await
             .unwrap()
             .is_empty()
@@ -229,21 +229,18 @@ async fn console_default_requires_current_membership_and_cannot_be_unlinked() {
     db.add_organization_member(DEFAULT_ORG_ID, human, "member")
         .await
         .unwrap();
-    let user = db
-        .default_virtual_user(DEFAULT_ORG_ID, human)
-        .await
-        .unwrap();
+    let user = db.default_actor(DEFAULT_ORG_ID, human).await.unwrap();
     let binding = db
-        .list_virtual_user_bindings(DEFAULT_ORG_ID, user.id)
+        .list_actor_bindings(DEFAULT_ORG_ID, user.id)
         .await
         .unwrap()[0]
         .id;
     assert!(
-        !db.revoke_virtual_user_binding(DEFAULT_ORG_ID, user.id, binding)
+        !db.revoke_actor_binding(DEFAULT_ORG_ID, user.id, binding)
             .await
             .unwrap()
     );
-    assert!(db.default_virtual_user(999, human).await.is_err());
+    assert!(db.default_actor(999, human).await.is_err());
     let mut conflicting_identity = identity(DEFAULT_ORG_ID, "another-issuer", "manager");
     conflicting_identity.management_user_id = Some(human);
     assert!(
@@ -252,10 +249,7 @@ async fn console_default_requires_current_membership_and_cannot_be_unlinked() {
             .is_err()
     );
     assert_eq!(
-        db.default_virtual_user(DEFAULT_ORG_ID, human)
-            .await
-            .unwrap()
-            .id,
+        db.default_actor(DEFAULT_ORG_ID, human).await.unwrap().id,
         user.id
     );
 }
@@ -270,8 +264,8 @@ async fn connection_rotation_preserves_id_and_private_owner() {
         .resolve_runtime_identity(identity(DEFAULT_ORG_ID, "issuer", "bob"))
         .await
         .unwrap();
-    let input = CreateVirtualUserConnectionRow {
-        virtual_user_id: alice.id,
+    let input = CreateActorConnectionRow {
+        actor_id: alice.id,
         provider: "example".into(),
         connection_type: "api_key".into(),
         provider_user_id: None,
@@ -283,17 +277,14 @@ async fn connection_rotation_preserves_id_and_private_owner() {
         installation_id: None,
         provider_metadata: None,
     };
-    let first = db
-        .upsert_virtual_user_connection(input.clone())
-        .await
-        .unwrap();
+    let first = db.upsert_actor_connection(input.clone()).await.unwrap();
     let mut rotate = input;
     rotate.access_token_encrypted = Some(vec![2]);
-    let second = db.upsert_virtual_user_connection(rotate).await.unwrap();
+    let second = db.upsert_actor_connection(rotate).await.unwrap();
     assert_eq!(first.id, second.id);
     assert_eq!(first.created_at, second.created_at);
     assert!(
-        db.get_virtual_user_connection(bob.id, "example")
+        db.get_actor_connection(bob.id, "example")
             .await
             .unwrap()
             .is_none()
@@ -308,8 +299,8 @@ async fn stale_refresh_and_revocation_cannot_overwrite_reconnected_credentials()
         .await
         .unwrap();
     let row = db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: account.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: account.id,
             provider: "oauth-fixture".into(),
             connection_type: "oauth".into(),
             provider_user_id: None,
@@ -359,7 +350,7 @@ async fn stale_refresh_and_revocation_cannot_overwrite_reconnected_credentials()
             .unwrap()
     );
     let current = db
-        .get_virtual_user_connection(account.id, "oauth-fixture")
+        .get_actor_connection(account.id, "oauth-fixture")
         .await
         .unwrap()
         .unwrap();
@@ -372,7 +363,7 @@ async fn stale_refresh_and_revocation_cannot_overwrite_reconnected_credentials()
             .unwrap()
     );
     let marked = db
-        .get_virtual_user_connection(account.id, "oauth-fixture")
+        .get_actor_connection(account.id, "oauth-fixture")
         .await
         .unwrap()
         .unwrap();
@@ -458,8 +449,8 @@ async fn setup_state_enforces_its_server_expiry() {
 async fn a_continued_invocation_keeps_the_sessions_latest_identity() {
     let db = StorageBackend::test_database();
     let person = db.create_test_user(Uuid::now_v7()).await;
-    let subject = VirtualUserId::from_uuid(person);
-    db.create_virtual_user(CreateVirtualUserRow {
+    let subject = ActorId::from_uuid(person);
+    db.create_actor(CreateActorRow {
         org_id: DEFAULT_ORG_ID,
         id: subject,
         usage: "end_user".to_string(),

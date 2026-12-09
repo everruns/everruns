@@ -163,7 +163,7 @@ impl SessionSandboxContext for ToolContext {
         let Some(store) = &self.leased_resource_store else {
             return Ok(());
         };
-        let owner_user_id = match lease.credential.virtual_user_id {
+        let owner_user_id = match lease.credential.actor_id {
             Some(owner) => Some(owner),
             None => match &self.connection_resolver {
                 Some(resolver) => resolver

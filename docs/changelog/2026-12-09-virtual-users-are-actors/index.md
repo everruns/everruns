@@ -40,4 +40,11 @@ the old field names, but responses only use the new ones:
 }
 ```
 
+Enum values changed too: principal `kind`, credential `scope` and
+change-history `entity_kind` say `actor` where they said `virtual_user`, and
+the permissions are `org:actors:view`, `org:actors:manage` and
+`org:actors:dangerous`. `everruns sessions create` takes `--identity`.
+Self-hosted installs rename the database tables and stored values in one
+migration on upgrade.
+
 See [Concepts](/getting-started/concepts/#everruns-user-and-actor).

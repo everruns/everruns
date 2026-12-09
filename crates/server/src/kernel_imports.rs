@@ -26,7 +26,7 @@ pub(crate) use ::everruns_contracts::tool_types::ToolCall;
 pub(crate) use ::everruns_contracts::typed_id;
 #[cfg(test)]
 pub(crate) use ::everruns_contracts::typed_id::{
-    HarnessId, MessageId, ModelId, PrincipalId, SessionId, TurnId, VirtualUserId,
+    ActorId, HarnessId, MessageId, ModelId, PrincipalId, SessionId, TurnId,
 };
 pub(crate) use everruns_core::*;
 
@@ -47,6 +47,6 @@ pub(crate) mod contracts {
     };
 }
 
+pub(crate) use crate::domains::actors::record::{Actor, ActorStatus};
 pub(crate) use crate::domains::mcp_servers::record::{McpServer, McpServerStatus};
 pub(crate) use crate::domains::skills::record::{Skill, SkillSourceType, SkillStatus, SkillUsage};
-pub(crate) use crate::domains::virtual_users::record::{Actor, ActorStatus};

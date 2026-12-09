@@ -1,6 +1,6 @@
 //! AgentID consumer sign-in for Public Chat channels.
 //!
-//! A completed AgentID browser login becomes an end-user virtual user and the
+//! A completed AgentID browser login becomes an end-user actor and the
 //! existing short runtime session (the `runtime-auth` JWT). Decisions:
 //!
 //! - An AgentID agent never becomes a management user: no `users` row, no
@@ -335,11 +335,7 @@ async fn callback(State(state): State<AgUiState>, Query(query): Query<CallbackQu
     if user.status != "active" {
         return fail("unavailable");
     }
-    let binding = match state
-        .db
-        .list_virtual_user_bindings(login.org_id, user.id)
-        .await
-    {
+    let binding = match state.db.list_actor_bindings(login.org_id, user.id).await {
         Ok(bindings) => bindings.into_iter().find(|b| {
             b.provider == crate::api::channel_auth::AGENTID_PROVIDER
                 && b.realm == AGENTID_ISSUER

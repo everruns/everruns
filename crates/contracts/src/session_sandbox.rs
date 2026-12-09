@@ -160,13 +160,18 @@ pub struct SessionSandboxCredential {
     /// Identity scope from which the provider credential is resolved.
     #[cfg_attr(feature = "openapi", schema(example = "session_user"))]
     pub source: SessionSandboxCredentialSource,
-    /// Exact virtual-user owner for user, Agent, and organization grants.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Exact actor owner for user, Agent, and organization grants. Stored
+    /// templates and leases written before the actor rename say `virtual_user_id`.
+    #[serde(
+        default,
+        alias = "virtual_user_id",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[cfg_attr(
         feature = "openapi",
         schema(example = "00000000-0000-0000-0000-000000000001")
     )]
-    pub virtual_user_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
     /// Exact connection for organization grants, which may have several
     /// accounts for one provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]

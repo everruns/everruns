@@ -412,7 +412,7 @@ async fn create_voice_session(
         harness_name: None,
         agent_id: Some(agent_id),
         agent_name: None,
-        virtual_user_id: None,
+        actor_id: None,
         title: Some("Voice call".to_string()),
         goal: None,
         locale: None,

@@ -430,7 +430,7 @@ mod tests {
         let db = StorageBackend::test_database();
         for config in [
             serde_json::json!({"provider": "daytona", "credential": {
-                "source": "session_user", "virtual_user_id": uuid::Uuid::new_v4()
+                "source": "session_user", "actor_id": uuid::Uuid::new_v4()
             }}),
             serde_json::json!({"provider": "daytona", "credential": {
                 "source": "organization", "connection_id": uuid::Uuid::new_v4()

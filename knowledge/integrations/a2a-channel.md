@@ -624,7 +624,7 @@ channels emit:
   Everruns user
 - metadata: `source = "channel_a2a"`, `ingress_id`, `channel_id`,
   `channel_type = "a2a"`, `session_id`, `created_session`, and the channel
-  owner principal id; `virtual_user_id` is also present when the invocation
+  owner principal id; `actor_id` is also present when the invocation
   uses an explicit runtime account
 
 ## Lifecycle

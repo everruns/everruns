@@ -48,7 +48,7 @@ async fn github_setup(owner_kind: &str) -> (McpFixture, MockServer) {
         .create_github_app(crate::storage::CreateGitHubAppRow {
             id: Uuid::now_v7(),
             org_id: DEFAULT_ORG_ID,
-            virtual_user_id: fixture.identity_id,
+            actor_id: fixture.identity_id,
             app_id: 99,
             slug: "pr-bot".to_string(),
             name: "pr-bot".to_string(),
@@ -70,7 +70,7 @@ async fn github_setup(owner_kind: &str) -> (McpFixture, MockServer) {
             None,
         ),
         (
-            VirtualUserId::from_uuid(fixture.user_id),
+            ActorId::from_uuid(fixture.user_id),
             "oauth",
             None,
             Some(fixture.encryption.encrypt_string("gho_person").unwrap()),
@@ -78,8 +78,8 @@ async fn github_setup(owner_kind: &str) -> (McpFixture, MockServer) {
     ] {
         fixture
             .db
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: owner,
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: owner,
                 provider: "github".to_string(),
                 connection_type: connection_type.to_string(),
                 provider_user_id: None,
@@ -161,17 +161,17 @@ async fn each_identity_answers_only_for_itself_with_a_narrowed_token() {
 
 /// Expire the person's token and give it a refresh token.
 async fn expire_person_token(fixture: &McpFixture) {
-    let person = VirtualUserId::from_uuid(fixture.user_id);
+    let person = ActorId::from_uuid(fixture.user_id);
     let row = fixture
         .db
-        .get_virtual_user_connection(person, "github")
+        .get_actor_connection(person, "github")
         .await
         .unwrap()
         .unwrap();
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: person,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: person,
             provider: row.provider,
             connection_type: row.connection_type,
             provider_user_id: row.provider_user_id,
@@ -213,7 +213,7 @@ async fn an_expired_person_token_is_refreshed_and_a_refused_refresh_yields_none(
     );
     let row = fixture
         .db
-        .get_virtual_user_connection(VirtualUserId::from_uuid(fixture.user_id), "github")
+        .get_actor_connection(ActorId::from_uuid(fixture.user_id), "github")
         .await
         .unwrap()
         .unwrap();
@@ -363,8 +363,8 @@ async fn an_agent_app_installation_never_mints_with_the_shared_app() {
     let (fixture, github) = github_setup(ATTENDED).await;
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: VirtualUserId::from_uuid(fixture.user_id),
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: ActorId::from_uuid(fixture.user_id),
             provider: "github".to_string(),
             connection_type: "github_app".to_string(),
             provider_user_id: None,
@@ -416,8 +416,8 @@ async fn an_everruns_app_row_mints_with_the_shared_key_only() {
         .unwrap();
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: fixture.identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
             provider: "github".to_string(),
             connection_type: crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE.to_string(),
             provider_user_id: None,
@@ -480,7 +480,7 @@ async fn common_resource_revocation_blocks_the_next_native_github_mint() {
     };
     let row = fixture
         .db
-        .get_virtual_user_connection(fixture.identity_id, "github")
+        .get_actor_connection(fixture.identity_id, "github")
         .await
         .unwrap()
         .unwrap();

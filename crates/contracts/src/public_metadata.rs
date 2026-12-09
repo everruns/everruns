@@ -21,7 +21,7 @@ fn identity(value: &Value) -> Value {
             "type",
             "user_id",
             "principal_id",
-            "virtual_user_id",
+            "actor_id",
             "schedule_id",
             "trigger_id",
             "channel_id",

@@ -2,7 +2,7 @@ use super::test_harness::TestServer;
 use async_trait::async_trait;
 use axum::http::StatusCode;
 use everruns_contracts::CapabilityRef;
-use everruns_contracts::typed_id::{AgentId, PrincipalId, SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, PrincipalId, SessionId};
 use everruns_core::connection_services::UserConnectionResolver;
 use everruns_core::{
     Caller, DEFAULT_ORG_ID, EgressRequest, EgressResponse, EgressResult, EgressService,
@@ -12,10 +12,10 @@ use everruns_core::{
 use everruns_server::CapabilityService;
 use everruns_server::domains::mcp_servers::scoped_mcp::build_materialized_scoped_mcp_tool_definitions;
 use everruns_server::domains::mcp_servers::{McpServerService, McpServerSettings};
-use everruns_server::storage::CreateVirtualUserRow;
+use everruns_server::storage::CreateActorRow;
 use everruns_server::storage::{
-    CreateAgentRow, CreateMcpServerRow, CreatePrincipalRow, CreateSessionRow,
-    CreateUserConnectionRow, CreateUserRow, CreateVirtualUserConnectionRow, UpdateMcpServerTools,
+    CreateActorConnectionRow, CreateAgentRow, CreateMcpServerRow, CreatePrincipalRow,
+    CreateSessionRow, CreateUserConnectionRow, CreateUserRow, UpdateMcpServerTools,
 };
 use everruns_server::storage::{DbConnectionResolver, EncryptionService, StorageBackend};
 use serde_json::{Value, json};
@@ -98,7 +98,7 @@ struct CacheFixture {
     server_id: Uuid,
     provider: String,
     agent_id: Uuid,
-    identity_id: VirtualUserId,
+    identity_id: ActorId,
     user_a: Uuid,
     user_b: Uuid,
     session_a: SessionId,
@@ -179,8 +179,8 @@ impl CacheFixture {
             .unwrap()
             .id
             .uuid();
-        let identity_id = VirtualUserId::new();
-        db.create_virtual_user(CreateVirtualUserRow {
+        let identity_id = ActorId::new();
+        db.create_actor(CreateActorRow {
             id: identity_id,
             org_id: DEFAULT_ORG_ID,
             usage: "service".into(),
@@ -192,7 +192,7 @@ impl CacheFixture {
         })
         .await
         .unwrap();
-        db.set_virtual_user_id(DEFAULT_ORG_ID, agent_id.into(), identity_id)
+        db.set_actor_id(DEFAULT_ORG_ID, agent_id.into(), identity_id)
             .await
             .unwrap();
         let user_a = create_runtime_user(&db).await;
@@ -255,8 +255,8 @@ impl CacheFixture {
 
     async fn set_identity_token(&self, token: &str) {
         self.db
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: self.identity_id,
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: self.identity_id,
                 provider: self.provider.clone(),
                 connection_type: "oauth".to_string(),
                 provider_user_id: None,
@@ -295,14 +295,14 @@ impl CacheFixture {
 async fn create_persisted_session(
     db: &StorageBackend,
     agent_id: Uuid,
-    identity_id: VirtualUserId,
+    identity_id: ActorId,
     user_id: Uuid,
 ) -> SessionId {
     let principal_id = PrincipalId::new();
     db.create_principal(CreatePrincipalRow {
         id: principal_id,
         org_id: DEFAULT_ORG_ID,
-        kind: "virtual_user".to_string(),
+        kind: "actor".to_string(),
         subject_id: Some(user_id),
         parent_principal_id: None,
         resolved_user_id: None,
@@ -324,7 +324,7 @@ async fn create_persisted_session(
             harness_id: None,
             agent_id: Some(AgentId::from_uuid(agent_id)),
             agent_revision: None,
-            virtual_user_id: Some(identity_id),
+            actor_id: Some(identity_id),
             owner_principal_id: principal_id,
             resolved_owner_user_id: None,
             title: None,
@@ -352,7 +352,7 @@ async fn create_persisted_session(
         DEFAULT_ORG_ID,
         session,
         session.uuid(),
-        Some(VirtualUserId::from_uuid(user_id)),
+        Some(ActorId::from_uuid(user_id)),
         None,
         Some(agent_id),
     )
@@ -379,7 +379,7 @@ async fn create_runtime_user(db: &StorageBackend) -> Uuid {
     db.add_organization_member(DEFAULT_ORG_ID, user.id, "member")
         .await
         .unwrap();
-    db.default_virtual_user(DEFAULT_ORG_ID, user.id)
+    db.default_actor(DEFAULT_ORG_ID, user.id)
         .await
         .unwrap()
         .id
@@ -439,7 +439,7 @@ async fn persisted_grant_revoke_and_acts_as_transition_do_not_reuse_cache_entrie
     assert_eq!(fixture.egress.calls(), 1);
     fixture
         .db
-        .delete_virtual_user_connection(fixture.identity_id, &fixture.provider)
+        .delete_actor_connection(fixture.identity_id, &fixture.provider)
         .await
         .unwrap();
     let missing = fixture

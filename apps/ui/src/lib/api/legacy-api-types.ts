@@ -909,7 +909,7 @@ export interface InitialFile {
   is_readonly: boolean;
 }
 
-export type PrincipalKind = "user" | "virtual_user" | "system";
+export type PrincipalKind = "user" | "actor" | "system";
 
 export interface PrincipalSummary {
   id: string;
@@ -2543,7 +2543,7 @@ export function getToolCallsFromContent(content: ContentPart[]): Array<{
 // From legacy payment-types.ts; retained as UI compatibility over generated OpenAPI schemas.
 export type PaymentRail = "mpp_tempo" | "x402_base";
 
-export type PaymentOwnerType = "user" | "virtual_user" | "organization";
+export type PaymentOwnerType = "user" | "actor" | "organization";
 
 export type PaymentStatus = "active" | "disabled" | "pending" | "succeeded" | "failed" | "released";
 
@@ -2583,7 +2583,7 @@ export interface PaymentPolicy {
   id: string;
   organization_id: string;
   payment_account_id: string;
-  subject_type: "user" | "virtual_user" | "agent" | "app" | "session" | "org";
+  subject_type: "user" | "actor" | "agent" | "app" | "session" | "org";
   subject_id: string;
   allowed_capabilities: string[];
   allowed_hosts: string[];

@@ -3,6 +3,8 @@
 // This module contains all HTTP route handlers for the public API.
 // Each submodule handles a specific resource type with its own AppState.
 
+pub mod actor_connections;
+pub mod actors;
 pub mod agent_activity;
 pub mod agent_api;
 pub(crate) mod agent_api_auth;
@@ -116,8 +118,6 @@ pub mod user_mcp_servers;
 pub mod user_preferences;
 pub mod users;
 pub mod validation;
-pub mod virtual_user_connections;
-pub mod virtual_users;
 pub mod workspace_files;
 pub mod workspaces;
 

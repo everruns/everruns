@@ -2,7 +2,7 @@
 //
 // Spec: knowledge/integrations/user-mcp-servers.md (D1).
 //
-// A user server is an `mcp_servers` row owned by a virtual user. It is either
+// A user server is an `mcp_servers` row owned by an actor. It is either
 // added from the org catalog (it points at the preset and copies nothing, so
 // the preset's OAuth client and the person's existing grant are reused) or
 // custom (its own URL, and its own OAuth client registered on first connect).
@@ -200,7 +200,7 @@ fn is_unique_violation(error: &anyhow::Error) -> bool {
         .is_some_and(|e| e.is_unique_violation())
 }
 
-/// Lists, adds, changes and removes the servers one virtual user owns.
+/// Lists, adds, changes and removes the servers one actor owns.
 pub struct UserMcpServers<'a> {
     pub db: &'a StorageBackend,
     pub encryption: Option<&'a EncryptionService>,

@@ -24,7 +24,7 @@ pub struct AgentKeyRow {
     pub updated_at: DateTime<Utc>,
     /// The application identity this key speaks as on turns it starts
     /// without an end user (created with the key, archived on revoke).
-    pub virtual_user_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]

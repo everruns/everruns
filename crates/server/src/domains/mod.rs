@@ -5,6 +5,7 @@
 
 pub mod common;
 
+pub mod actors;
 pub mod agent_channels;
 pub mod agent_definitions;
 pub mod agent_scripts;
@@ -68,7 +69,6 @@ pub mod usage;
 pub mod user_connections;
 pub mod users;
 pub mod validation;
-pub mod virtual_users;
 pub mod workspaces;
 
 pub mod trace_exports;

@@ -43,7 +43,7 @@ use std::collections::HashSet;
 
 use everruns_contracts::dataplane::{self as dp, MCP_OAUTH, mcp_binding_secret};
 use everruns_contracts::dataplane_seal as seal;
-use everruns_contracts::typed_id::{AgentId, HarnessId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, HarnessId};
 use everruns_core::agent_package::{binding, sensitive_key};
 use everruns_core::mcp::oauth::TokenSet;
 use everruns_core::{McpServerActsAs, McpServerAuthMode, ScopedMcpServer, ScopedMcpServers};
@@ -64,7 +64,9 @@ use crate::storage::{DataPlaneGrant, DbConnectionResolver};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GrantSettings {
     pub connection_id: Uuid,
-    pub virtual_user_id: VirtualUserId,
+    /// Settings pushed before the actor rename say `virtual_user_id`.
+    #[serde(alias = "virtual_user_id")]
+    pub actor_id: ActorId,
     pub provider: String,
     pub config_hash: String,
 }
@@ -256,7 +258,7 @@ pub(super) async fn put_grant(
         kind: MCP_OAUTH.to_owned(),
         settings: serde_json::to_value(GrantSettings {
             connection_id: grant.connection_id,
-            virtual_user_id: grant.virtual_user_id,
+            actor_id: grant.actor_id,
             provider: grant.provider.clone(),
             config_hash: grant.config_hash.clone(),
         })?,
@@ -325,7 +327,7 @@ pub async fn refreshed(
     );
     let grant = DataPlaneGrant {
         connection_id: settings.connection_id,
-        virtual_user_id: settings.virtual_user_id,
+        actor_id: settings.actor_id,
         provider: settings.provider,
         config_hash: settings.config_hash,
         tokens,

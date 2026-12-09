@@ -293,7 +293,7 @@ async fn resolve_trigger_execution_context_keeps_migrated_harness_and_runs_as_th
             30,
         )),
         execution_resolved_owner_user_id: Some(uuid::Uuid::from_u128(40)),
-        execution_virtual_user_id: Some(everruns_contracts::typed_id::VirtualUserId::from_uuid(
+        execution_actor_id: Some(everruns_contracts::typed_id::ActorId::from_uuid(
             uuid::Uuid::from_u128(50),
         )),
         status: "active".to_string(),
@@ -312,8 +312,8 @@ async fn resolve_trigger_execution_context_keeps_migrated_harness_and_runs_as_th
         .unwrap();
 
     assert_eq!(context.harness_id, app_harness_id);
-    assert_eq!(context.virtual_user_id, Some(identity));
-    assert_eq!(agent.virtual_user_id, Some(identity));
+    assert_eq!(context.actor_id, Some(identity));
+    assert_eq!(agent.actor_id, Some(identity));
     assert_eq!(context.owner_principal_id, owner.id);
     assert_eq!(context.resolved_owner_user_id, owner.resolved_user_id);
 }
@@ -368,7 +368,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
             harness_id: Some(preserved_harness.id),
             agent_id: Some(agent.id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: owner.id,
             resolved_owner_user_id: owner.resolved_user_id,
             title: Some("preserved app trigger".to_string()),
@@ -1069,7 +1069,7 @@ async fn delivery_history_is_bounded_per_trigger() {
                 subject: None,
                 status: "dispatched".to_string(),
                 reason: None,
-                sender_virtual_user_id: None,
+                sender_actor_id: None,
                 sender_association: None,
             },
         )
@@ -1158,7 +1158,7 @@ async fn github_trigger_needs_the_identitys_app_and_routes_its_deliveries() {
         .create_github_app(CreateGitHubAppRow {
             id: uuid::Uuid::new_v4(),
             org_id: DEFAULT_ORG_ID,
-            virtual_user_id: identity_id,
+            actor_id: identity_id,
             app_id: 42,
             slug: "pr-summarizer".to_string(),
             name: "pr-summarizer".to_string(),
@@ -1221,7 +1221,7 @@ async fn github_trigger_needs_the_identitys_app_and_routes_its_deliveries() {
     // The delivery names the GitHub person who sent it, as an end user.
     let (sender_name, usage, association): (String, String, Option<String>) = sqlx::query_as(
         "SELECT v.name, v.usage, d.sender_association FROM agent_trigger_deliveries d
-         JOIN virtual_users v ON v.id = d.sender_virtual_user_id AND v.org_id = d.org_id
+         JOIN actors v ON v.id = d.sender_actor_id AND v.org_id = d.org_id
          WHERE d.event_id = 'd1'",
     )
     .fetch_one(db.pool())

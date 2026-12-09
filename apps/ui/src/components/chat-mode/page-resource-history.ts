@@ -12,7 +12,7 @@ const definitions = [
   ["harnesses", "harness", "Harness"],
   ["skills", "skill", "Skill"],
   ["capabilities/declarative", "capability", "Capability"],
-  ["virtual-users", "virtual_user", "Virtual User"],
+  ["virtual-users", "actor", "Virtual User"],
   ["observers", "observer", "Observer"],
   ["evals", "eval", "Eval"],
   ["models", "model", "Model"],

@@ -45,18 +45,18 @@ mod model_presets;
 pub use model_presets::rows::*;
 mod compaction_checkpoints;
 pub use compaction_checkpoints::rows::*;
-mod virtual_user_connections;
-pub use virtual_user_connections::github_everruns_app::EverrunsAppOrgLink;
-pub use virtual_user_connections::rows::*;
-mod virtual_users;
+mod actor_connections;
+pub use actor_connections::github_everruns_app::EverrunsAppOrgLink;
+pub use actor_connections::rows::*;
+mod actors;
+pub use actor_connections::OrganizationConnectionInUse;
+pub use actors::rows::*;
 pub use advisory_locks::ADVISORY_LOCK_WAIT;
 pub use agent_activity::{
     AGENT_ACTIVITY_HOURS, AgentActivityRows, AgentLoadRow, AgentRunBucketRow,
     AgentTriggerSummaryRow, CHANNEL_ACTIVITY_DAYS, ChannelAudienceRow, ChannelSessionBucketRow,
 };
 pub use budgets::BudgetSubjectLookup;
-pub use virtual_user_connections::OrganizationConnectionInUse;
-pub use virtual_users::rows::*;
 mod a2a_push_configs;
 mod advisory_locks;
 mod channel_host;
@@ -178,7 +178,7 @@ pub use user_mcp_servers::{
 pub use user_preferences::rows::*;
 mod users;
 pub use users::rows::*;
-mod virtual_user_preferences;
+mod actor_preferences;
 mod waiting_turn_resolutions;
 mod workspaces;
 pub use workspaces::rows::*;

@@ -14,7 +14,7 @@
 // toward the run's cap like grading does. A score is a statement about the
 // agent and simulator pair, so each result records the simulator's model.
 //
-// Decision: the simulator can play the user as a virtual user, so the agent
+// Decision: the simulator can play the user as an actor, so the agent
 // sees a real end-user identity, connections and memory scope, as
 // Playground's "send as" does.
 //
@@ -83,7 +83,7 @@ pub struct SimulatedUser {
         skip_serializing_if = "Option::is_none"
     )]
     #[schema(example = "identity_01933b5a000070008000000000000001")]
-    pub virtual_user_id: Option<String>,
+    pub actor_id: Option<String>,
 }
 
 impl SimulatedUser {
@@ -146,10 +146,8 @@ pub fn validate_simulated_user(user: &SimulatedUser) -> Result<(), String> {
             "simulated_user.model_id '{model}' is not a model id"
         ));
     }
-    if let Some(id) = &user.virtual_user_id
-        && id
-            .parse::<everruns_contracts::typed_id::VirtualUserId>()
-            .is_err()
+    if let Some(id) = &user.actor_id
+        && id.parse::<everruns_contracts::typed_id::ActorId>().is_err()
     {
         return Err(format!("simulated_user.actor_id '{id}' is not an actor id"));
     }
@@ -523,7 +521,7 @@ mod tests {
             done_when: None,
             max_turns: None,
             model_id: None,
-            virtual_user_id: None,
+            actor_id: None,
         }
     }
 
@@ -603,7 +601,7 @@ mod tests {
                 .contains("model_id")
         );
         let mut u = user();
-        u.virtual_user_id = Some("someone".to_string());
+        u.actor_id = Some("someone".to_string());
         assert!(
             validate_simulated_user(&u)
                 .unwrap_err()

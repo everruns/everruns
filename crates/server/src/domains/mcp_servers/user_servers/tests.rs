@@ -1,14 +1,14 @@
 use super::*;
+use crate::storage::CreateActorRow;
 use crate::storage::CreateUserConnectionRow;
-use crate::storage::CreateVirtualUserRow;
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use everruns_core::DEFAULT_ORG_ID;
 
 const TEST_KEY: &str = "kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 async fn person(db: &StorageBackend, name: &str) -> Uuid {
-    let id = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
+    let id = ActorId::new();
+    db.create_actor(CreateActorRow {
         org_id: DEFAULT_ORG_ID,
         id,
         usage: "end_user".to_string(),

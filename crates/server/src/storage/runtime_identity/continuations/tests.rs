@@ -10,7 +10,7 @@ struct Fixture {
     schedule: SessionScheduleRow,
     original: Uuid,
     person: Uuid,
-    subject: VirtualUserId,
+    subject: ActorId,
     responder: Uuid,
 }
 
@@ -21,11 +21,7 @@ impl Fixture {
         db.ensure_membership(person, DEFAULT_ORG_ID, "member")
             .await
             .unwrap();
-        let subject = db
-            .default_virtual_user(DEFAULT_ORG_ID, person)
-            .await
-            .unwrap()
-            .id;
+        let subject = db.default_actor(DEFAULT_ORG_ID, person).await.unwrap().id;
         let responder = db.create_test_agent(DEFAULT_ORG_ID, Uuid::now_v7()).await;
         let session = db.create_test_session().await;
         let original = Uuid::now_v7();
@@ -282,11 +278,7 @@ async fn a_retry_does_not_borrow_a_newer_persons_identity() {
     f.db.ensure_membership(other, DEFAULT_ORG_ID, "member")
         .await
         .unwrap();
-    let subject =
-        f.db.default_virtual_user(DEFAULT_ORG_ID, other)
-            .await
-            .unwrap()
-            .id;
+    let subject = f.db.default_actor(DEFAULT_ORG_ID, other).await.unwrap().id;
     f.db.record_runtime_invocation(
         DEFAULT_ORG_ID,
         f.schedule.session_id,
@@ -447,11 +439,7 @@ async fn a_retry_atomic_insert_rejects_an_intervening_identity_switch() {
     f.db.ensure_membership(other, DEFAULT_ORG_ID, "member")
         .await
         .unwrap();
-    let subject =
-        f.db.default_virtual_user(DEFAULT_ORG_ID, other)
-            .await
-            .unwrap()
-            .id;
+    let subject = f.db.default_actor(DEFAULT_ORG_ID, other).await.unwrap().id;
     f.db.record_runtime_invocation(
         DEFAULT_ORG_ID,
         f.schedule.session_id,

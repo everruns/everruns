@@ -559,7 +559,7 @@ mod tests {
                     CreateAgentChannelRow {
                         agent_id: agent_id.uuid(),
                         status: "live".into(),
-                        virtual_user_id: None,
+                        actor_id: None,
                         owner_principal_id: PrincipalId::from_seed(1).uuid(),
                         resolved_owner_user_id: None,
                         public_id: public_id.clone(),
@@ -626,7 +626,7 @@ mod tests {
                     harness_id: Some(harness_id),
                     agent_id: agent_id.or(owner_agent_id.map(AgentId::from_uuid)),
                     agent_revision: None,
-                    virtual_user_id: None,
+                    actor_id: None,
                     owner_principal_id: PrincipalId::from_seed(1),
                     resolved_owner_user_id: None,
                     title: Some("slack-actions-test".to_string()),

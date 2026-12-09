@@ -49,7 +49,7 @@ async fn reactor(state: &ChannelApiState, auth: &Authorized) -> Reactor {
         CallerIdentity::EndUser { user, .. } => {
             let name = state
                 .db
-                .get_virtual_user(auth.context.org_id, user.virtual_user_id)
+                .get_actor(auth.context.org_id, user.actor_id)
                 .await
                 .ok()
                 .flatten()

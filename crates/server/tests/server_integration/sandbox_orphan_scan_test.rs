@@ -181,11 +181,11 @@ fn listed(
     }
 }
 
-fn spec(connection_id: Uuid, virtual_user_id: Uuid) -> ResolvedSandboxSpec {
+fn spec(connection_id: Uuid, actor_id: Uuid) -> ResolvedSandboxSpec {
     let mut target = SandboxTargetSpec::managed("daytona");
     target.credential.source = SessionSandboxCredentialSource::Organization;
     target.credential.connection_id = Some(connection_id);
-    target.credential.virtual_user_id = Some(virtual_user_id);
+    target.credential.actor_id = Some(actor_id);
     ResolvedSandboxSpec {
         template_revision_id: None,
         target,
@@ -259,9 +259,9 @@ async fn orphans_are_stopped_then_deleted_and_tracked_sandboxes_are_kept() {
         })
         .await
         .expect("create account");
-    let virtual_user_id = connection.virtual_user_id.uuid();
+    let actor_id = connection.actor_id.uuid();
     backend
-        .pin_primary_sandbox(session.id, "build", &spec(connection.id, virtual_user_id))
+        .pin_primary_sandbox(session.id, "build", &spec(connection.id, actor_id))
         .await
         .expect("pin");
 
@@ -272,7 +272,7 @@ async fn orphans_are_stopped_then_deleted_and_tracked_sandboxes_are_kept() {
         .expect("accounts");
     assert!(
         accounts.iter().any(|a| a.connection_id == connection.id
-            && a.virtual_user_id == virtual_user_id
+            && a.actor_id == actor_id
             && a.org_id == DEFAULT_ORG_ID),
         "{accounts:?}"
     );

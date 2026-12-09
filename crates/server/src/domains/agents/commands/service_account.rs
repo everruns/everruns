@@ -2,24 +2,24 @@ use super::*;
 
 pub(super) async fn validate_service_account(
     ctx: &Ctx,
-    id: Option<everruns_contracts::typed_id::VirtualUserId>,
+    id: Option<everruns_contracts::typed_id::ActorId>,
 ) -> Result<(), CommandError> {
     if let Some(id) = id {
-        crate::domains::virtual_users::VIRTUAL_USER_MANAGE
+        crate::domains::actors::ACTOR_MANAGE
             .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
             .map_err(|_| {
                 CommandError::forbidden(
-                    "Service account binding requires virtual-user management permission",
+                    "Service account binding requires actor management permission",
                 )
             })?;
         let user = ctx
             .db
-            .get_virtual_user(ctx.org_id(), id)
+            .get_actor(ctx.org_id(), id)
             .await?
-            .ok_or_else(|| CommandError::not_found("Virtual user"))?;
+            .ok_or_else(|| CommandError::not_found("Actor"))?;
         if user.status != "active" || user.usage != "service" {
             return Err(CommandError::bad_request(
-                "Agent requires an active service virtual user",
+                "Agent requires an active service actor",
             ));
         }
         // One agent, one identity: an existing service account can become a

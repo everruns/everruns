@@ -7,7 +7,7 @@
 // permission itself instead of trusting the worker: the agent's resolved
 // `user_mcp` configuration must have `manage` on (and `allow_custom_urls` for a
 // server added by URL), and the person is the turn's verified initiating
-// virtual user, looked up from the input message. The operations are the same
+// actor, looked up from the input message. The operations are the same
 // self-service ones `/v1/actors/me/mcp-servers` runs, so the tools never
 // need, and never get, organization management authority.
 //
@@ -555,7 +555,7 @@ pub(crate) async fn sign_in_providers(
 }
 
 /// Sign-in for one server definition: as the person for `user` and
-/// `user_or_service`, otherwise as `agent` (its service virtual user).
+/// `user_or_service`, otherwise as `agent` (its service actor).
 async fn server_login(
     turn: &UserMcpManageTurn<'_>,
     person: Uuid,
@@ -567,15 +567,15 @@ async fn server_login(
     else {
         return Ok(McpLogin::NotNeeded);
     };
-    let connected = |identity: everruns_contracts::typed_id::VirtualUserId, provider: String| async move {
+    let connected = |identity: everruns_contracts::typed_id::ActorId, provider: String| async move {
         turn.db
-            .get_virtual_user_connection(identity, &provider)
+            .get_actor_connection(identity, &provider)
             .await
             .map(|row| row.is_some())
             .map_err(internal)
     };
     if server.acts_as.uses_user_grant() {
-        let person = everruns_contracts::typed_id::VirtualUserId::from_uuid(person);
+        let person = everruns_contracts::typed_id::ActorId::from_uuid(person);
         if connected(person, provider.clone()).await? {
             return Ok(McpLogin::AlreadyConnected);
         }
@@ -591,7 +591,7 @@ async fn server_login(
             "This server signs in as an agent, and no agent is answering.".into(),
         )
     })?;
-    if let Some(identity) = agent.service_virtual_user_id
+    if let Some(identity) = agent.service_actor_id
         && connected(identity, service_provider).await?
     {
         return Ok(McpLogin::AlreadyConnected);

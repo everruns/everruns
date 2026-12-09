@@ -36,7 +36,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use everruns_contracts::typed_id::{AgentId, ModelId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, ModelId};
 use everruns_core::host::HostComposition;
 use everruns_core::host::TurnBackend;
 use serde::{Deserialize, Serialize};
@@ -56,7 +56,7 @@ pub struct SessionFacetsQuery {
     pub side_chats_only: Option<bool>,
     /// Filter by the fixed Playground end-user identity.
     #[param(value_type = Option<String>)]
-    pub playground_user_id: Option<VirtualUserId>,
+    pub playground_user_id: Option<ActorId>,
     /// Return only archived sessions.
     #[serde(
         default,

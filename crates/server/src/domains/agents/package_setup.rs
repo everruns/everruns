@@ -126,18 +126,15 @@ async fn stage_inner(
 async fn ensure_identity(
     ctx: &Ctx,
     agent: &super::record::Agent,
-) -> Result<everruns_contracts::typed_id::VirtualUserId, CommandError> {
+) -> Result<everruns_contracts::typed_id::ActorId, CommandError> {
     let row = ctx
         .db
         .get_agent_by_public_id(ctx.org_id(), &agent.public_id.to_string())
         .await?
         .ok_or_else(|| CommandError::not_found("Agent"))?;
-    let (identity, _) = crate::domains::virtual_users::lifecycle::ensure_identity_for_agent(
-        &ctx.db,
-        ctx.org_id(),
-        &row,
-    )
-    .await?;
+    let (identity, _) =
+        crate::domains::actors::lifecycle::ensure_identity_for_agent(&ctx.db, ctx.org_id(), &row)
+            .await?;
     Ok(identity)
 }
 
@@ -271,7 +268,7 @@ impl Command for GetAgentSetup {
         let (agent, state, package) = stored(ctx, &self.agent_id).await?;
         let requirements = requirements(ctx, &agent, &state, &package, false).await?;
         Ok(
-            json!({"setup":package.manifest.setup,"answers":state["answers"],"revision":state["revision"],"completed":state["completed"],"started":state["started"],"provenance":state["provenance"],"requirements":requirements,"service_identity_id":agent.service_virtual_user_id}),
+            json!({"setup":package.manifest.setup,"answers":state["answers"],"revision":state["revision"],"completed":state["completed"],"started":state["started"],"provenance":state["provenance"],"requirements":requirements,"service_identity_id":agent.service_actor_id}),
         )
     }
 }

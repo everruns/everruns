@@ -298,15 +298,11 @@ pub fn mcp_binding_secret(binding: &str) -> String {
 /// connection). Ids, not secrets, so the name says whose key it is.
 pub fn sandbox_key_secret(
     provider: &str,
-    virtual_user_id: Option<uuid::Uuid>,
+    actor_id: Option<uuid::Uuid>,
     connection_id: Option<uuid::Uuid>,
 ) -> String {
     let id = |id: Option<uuid::Uuid>| id.map_or_else(|| "-".to_owned(), |id| id.to_string());
-    format!(
-        "sandbox:{provider}:{}:{}",
-        id(virtual_user_id),
-        id(connection_id)
-    )
+    format!("sandbox:{provider}:{}:{}", id(actor_id), id(connection_id))
 }
 
 /// The connection id of the model provider an agent's `model.provider`

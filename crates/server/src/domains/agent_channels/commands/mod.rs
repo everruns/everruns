@@ -1,11 +1,11 @@
 use super::redact_channel_for_response;
 use super::types::{CreateAgentChannelRequest, UpdateAgentChannelRequest};
 use super::validation::{merge_preserved_secret_fields, normalize_and_validate_channel_config};
+use crate::domains::actors::lifecycle::ensure_identity_for_agent;
 use crate::domains::agent_channels::ingress::{channel_liveness, row_to_ingress};
 use crate::domains::agent_channels::record::{AgentChannel, ChannelType};
 use crate::domains::agents::{AGENT_DANGEROUS, AGENT_MANAGE, AGENT_VIEW};
 use crate::domains::common::*;
-use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::records::AgentChannelId;
 use crate::storage::UpdateField;
 use crate::storage::{CreateAgentChannelRow, IngressChannelRow, UpdateAgentChannelRow};
@@ -341,7 +341,7 @@ impl Command for CreateAgentChannel {
                         "disabled"
                     }
                     .to_string(),
-                    virtual_user_id: Some(identity_id.uuid()),
+                    actor_id: Some(identity_id.uuid()),
                     owner_principal_id: owner.id.uuid(),
                     resolved_owner_user_id: owner.resolved_user_id,
                 },

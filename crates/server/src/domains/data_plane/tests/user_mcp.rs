@@ -39,7 +39,7 @@ async fn chat_turn(cp: &ControlPlane) -> (SessionId, uuid::Uuid) {
         .add_organization_member(ORG, person, "member")
         .await
         .unwrap();
-    let subject = cp.db.default_virtual_user(ORG, person).await.unwrap().id;
+    let subject = cp.db.default_actor(ORG, person).await.unwrap().id;
     let mut row = crate::storage::test_database::test_session_row(ORG);
     row.harness_id = Some(chat.harness_id);
     row.agent_id = Some(chat.id);

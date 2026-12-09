@@ -8,7 +8,7 @@ use super::Database;
 use crate::storage::CreateOrganizationConnectionRow;
 use crate::storage::UpdateOAuthConnectionTokens;
 use anyhow::Result;
-use everruns_contracts::typed_id::{AgentId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId};
 use everruns_server_macros::sql;
 
 #[derive(Debug, thiserror::Error)]
@@ -23,17 +23,17 @@ impl Database {
     /// Create or replace an identity connection for a provider.
     /// Uses ON CONFLICT to atomically upsert, avoiding data loss from a
     /// DELETE+INSERT race if the INSERT were to fail after the DELETE.
-    pub async fn upsert_virtual_user_connection(
+    pub async fn upsert_actor_connection(
         &self,
-        input: CreateVirtualUserConnectionRow,
-    ) -> Result<VirtualUserConnectionRow> {
-        let row = sqlx::query_as::<_, VirtualUserConnectionRow>(
+        input: CreateActorConnectionRow,
+    ) -> Result<ActorConnectionRow> {
+        let row = sqlx::query_as::<_, ActorConnectionRow>(
             sql!(r#"
-            INSERT INTO virtual_user_connections
-                (virtual_user_id, provider, connection_type, provider_user_id, provider_username,
+            INSERT INTO actor_connections
+                (actor_id, provider, connection_type, provider_user_id, provider_username,
                  access_token_encrypted, refresh_token_encrypted, scopes, expires_at, installation_id, provider_metadata)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            ON CONFLICT (virtual_user_id, provider) DO UPDATE SET
+            ON CONFLICT (actor_id, provider) DO UPDATE SET
                 connection_type = EXCLUDED.connection_type,
                 provider_user_id = EXCLUDED.provider_user_id,
                 provider_username = EXCLUDED.provider_username,
@@ -44,10 +44,10 @@ impl Database {
                 installation_id = EXCLUDED.installation_id,
                 provider_metadata = EXCLUDED.provider_metadata,
                 updated_at = NOW()
-            RETURNING {VirtualUserConnectionRow}
+            RETURNING {ActorConnectionRow}
             "#),
         )
-        .bind(input.virtual_user_id)
+        .bind(input.actor_id)
         .bind(&input.provider)
         .bind(&input.connection_type)
         .bind(&input.provider_user_id)
@@ -61,37 +61,37 @@ impl Database {
         .fetch_one(&self.pool)
         .await?;
 
-        sqlx::query("UPDATE leased_resources SET pending_connection_id=NULL,metadata=metadata-'connection_migration_pending' WHERE owner_user_id=$1 AND provider=$2").bind(row.virtual_user_id).bind(&row.provider).execute(&self.pool).await?;
+        sqlx::query("UPDATE leased_resources SET pending_connection_id=NULL,metadata=metadata-'connection_migration_pending' WHERE owner_user_id=$1 AND provider=$2").bind(row.actor_id).bind(&row.provider).execute(&self.pool).await?;
         Ok(row)
     }
 
-    pub async fn upsert_virtual_user_connection_for_active_agent(
+    pub async fn upsert_actor_connection_for_active_agent(
         &self,
         org_id: i64,
         agent_id: AgentId,
-        input: CreateVirtualUserConnectionRow,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        let row = sqlx::query_as::<_, VirtualUserConnectionRow>(
+        input: CreateActorConnectionRow,
+    ) -> Result<Option<ActorConnectionRow>> {
+        let row = sqlx::query_as::<_, ActorConnectionRow>(
             sql!(r#"
             WITH eligible AS (
-                SELECT a.virtual_user_id
+                SELECT a.actor_id
                 FROM agents AS a
-                JOIN virtual_users AS i ON i.id = a.virtual_user_id
+                JOIN actors AS i ON i.id = a.actor_id
                 WHERE a.org_id = $1
                   AND a.id = $2
                   AND a.status = 'active'
-                  AND a.virtual_user_id = $3
+                  AND a.actor_id = $3
                   AND i.org_id = $1
                   AND i.status = 'active'
                   AND i.usage = 'service'
                 FOR UPDATE OF a, i
             )
-            INSERT INTO virtual_user_connections
-                (virtual_user_id, provider, connection_type, provider_user_id, provider_username,
+            INSERT INTO actor_connections
+                (actor_id, provider, connection_type, provider_user_id, provider_username,
                  access_token_encrypted, refresh_token_encrypted, scopes, expires_at, installation_id, provider_metadata)
-            SELECT virtual_user_id, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
+            SELECT actor_id, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
             FROM eligible
-            ON CONFLICT (virtual_user_id, provider) DO UPDATE SET
+            ON CONFLICT (actor_id, provider) DO UPDATE SET
                 connection_type = EXCLUDED.connection_type,
                 provider_user_id = EXCLUDED.provider_user_id,
                 provider_username = EXCLUDED.provider_username,
@@ -102,12 +102,12 @@ impl Database {
                 installation_id = EXCLUDED.installation_id,
                 provider_metadata = EXCLUDED.provider_metadata,
                 updated_at = NOW()
-            RETURNING {VirtualUserConnectionRow}
+            RETURNING {ActorConnectionRow}
             "#),
         )
         .bind(org_id)
         .bind(agent_id)
-        .bind(input.virtual_user_id)
+        .bind(input.actor_id)
         .bind(&input.provider)
         .bind(&input.connection_type)
         .bind(&input.provider_user_id)
@@ -125,29 +125,29 @@ impl Database {
     }
 
     // THREAT[TM-TENANT-012]: the connection accessors and mutators below
-    // (`get_virtual_user_connection`, `list_virtual_user_connections`,
-    // `update_virtual_user_connection_oauth_tokens`,
-    // `delete_all_virtual_user_connections`,
-    // `delete_virtual_user_connection`, and
+    // (`get_actor_connection`, `list_actor_connections`,
+    // `update_actor_connection_oauth_tokens`,
+    // `delete_all_actor_connections`,
+    // `delete_actor_connection`, and
     // `invalidate_mcp_service_connection_if_access_token_matches`) are scoped
-    // only by `virtual_user_id` and return/mutate `access_token_encrypted` /
-    // `refresh_token_encrypted` (OAuth secrets). `virtual_user_connections`
+    // only by `actor_id` and return/mutate `access_token_encrypted` /
+    // `refresh_token_encrypted` (OAuth secrets). `actor_connections`
     // has no `org_id` column, so these methods cannot self-enforce tenant
     // isolation. Every caller MUST derive the identity or connection from an
     // org-scoped agent, identity, or session first. Do not call these with an
-    // `VirtualUserId` or connection id that was not org-validated.
+    // `ActorId` or connection id that was not org-validated.
 
     /// Get an identity's connection for a specific provider
-    pub async fn get_virtual_user_connection(
+    pub async fn get_actor_connection(
         &self,
-        identity_id: VirtualUserId,
+        identity_id: ActorId,
         provider: &str,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        let row = sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Option<ActorConnectionRow>> {
+        let row = sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
-            WHERE virtual_user_id = $1 AND provider = $2
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
+            WHERE actor_id = $1 AND provider = $2
             LIMIT 1
             "#
         ))
@@ -160,18 +160,18 @@ impl Database {
     }
 
     /// Resolve one exact connection after the caller has already selected and
-    /// tenant-validated its virtual-user owner.
-    pub async fn get_virtual_user_connection_by_id(
+    /// tenant-validated its actor owner.
+    pub async fn get_actor_connection_by_id(
         &self,
-        identity_id: VirtualUserId,
+        identity_id: ActorId,
         connection_id: uuid::Uuid,
         provider: &str,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        let row = sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Option<ActorConnectionRow>> {
+        let row = sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
-            WHERE virtual_user_id = $1 AND id = $2 AND provider = $3
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
+            WHERE actor_id = $1 AND id = $2 AND provider = $3
             LIMIT 1
             "#
         ))
@@ -184,40 +184,40 @@ impl Database {
     }
 
     /// Create an organization-owned account in the canonical encrypted
-    /// connection store. A dedicated hidden virtual user preserves the
+    /// connection store. A dedicated hidden actor preserves the
     /// existing one-account-per-provider invariant for ordinary identities.
     pub async fn create_organization_connection(
         &self,
         input: CreateOrganizationConnectionRow,
-    ) -> Result<VirtualUserConnectionRow> {
+    ) -> Result<ActorConnectionRow> {
         let mut tx = self.pool.begin().await?;
-        let virtual_user_id = VirtualUserId::from_uuid(uuid::Uuid::new_v4());
+        let actor_id = ActorId::from_uuid(uuid::Uuid::new_v4());
         let owner_name = if input.provider == "github" {
             format!("Everruns GitHub App: {}", input.name)
         } else {
             format!("Sandbox account: {}", input.name)
         };
         sqlx::query(
-            r#"INSERT INTO virtual_users
+            r#"INSERT INTO actors
                 (org_id, id, name, description, status, usage)
                VALUES ($1, $2, $3, 'Hidden owner for an organization connection', 'active', 'organization')"#,
         )
         .bind(input.org_id)
-        .bind(virtual_user_id)
+        .bind(actor_id)
         .bind(owner_name)
         .execute(&mut *tx)
         .await?;
-        let row = sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+        let row = sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            INSERT INTO virtual_user_connections
-                (virtual_user_id, provider, connection_type, access_token_encrypted,
+            INSERT INTO actor_connections
+                (actor_id, provider, connection_type, access_token_encrypted,
                  owner_scope, name, provider_username, provider_metadata,
                  provider_user_id, scopes, installation_id)
             VALUES ($1, $2, COALESCE($3, 'api_key'), $4, 'organization', $5, $6, $7, $8, $9, $10)
-            RETURNING {VirtualUserConnectionRow}
+            RETURNING {ActorConnectionRow}
         "#
         ))
-        .bind(virtual_user_id)
+        .bind(actor_id)
         .bind(input.provider)
         .bind(input.connection_type)
         .bind(input.access_token_encrypted)
@@ -241,13 +241,13 @@ impl Database {
     pub async fn list_organization_connections(
         &self,
         org_id: i64,
-    ) -> Result<Vec<VirtualUserConnectionRow>> {
-        Ok(sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Vec<ActorConnectionRow>> {
+        Ok(sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
-            WHERE virtual_user_id IN (
-                SELECT id FROM virtual_users WHERE org_id = $1 AND usage = 'organization'
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
+            WHERE actor_id IN (
+                SELECT id FROM actors WHERE org_id = $1 AND usage = 'organization'
             ) AND owner_scope = 'organization' AND provider <> 'github'
             ORDER BY lower(name), created_at
         "#
@@ -261,13 +261,13 @@ impl Database {
         &self,
         org_id: i64,
         connection_id: uuid::Uuid,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        Ok(sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Option<ActorConnectionRow>> {
+        Ok(sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
-            WHERE virtual_user_id IN (
-                SELECT id FROM virtual_users WHERE org_id = $1 AND usage = 'organization'
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
+            WHERE actor_id IN (
+                SELECT id FROM actors WHERE org_id = $1 AND usage = 'organization'
             ) AND owner_scope = 'organization' AND provider <> 'github' AND id = $2
             LIMIT 1
         "#
@@ -284,14 +284,14 @@ impl Database {
         org_id: i64,
         connection_id: uuid::Uuid,
         name: &str,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        Ok(sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Option<ActorConnectionRow>> {
+        Ok(sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            UPDATE virtual_user_connections c SET name = $3, updated_at = NOW()
-            WHERE c.virtual_user_id IN (
-                SELECT id FROM virtual_users WHERE org_id = $1 AND usage = 'organization'
+            UPDATE actor_connections c SET name = $3, updated_at = NOW()
+            WHERE c.actor_id IN (
+                SELECT id FROM actors WHERE org_id = $1 AND usage = 'organization'
             ) AND c.owner_scope = 'organization' AND c.provider <> 'github' AND c.id = $2
-            RETURNING {VirtualUserConnectionRow}
+            RETURNING {ActorConnectionRow}
         "#
         ))
         .bind(org_id)
@@ -309,16 +309,16 @@ impl Database {
         access_token_encrypted: &[u8],
         provider_username: Option<&str>,
         provider_metadata: Option<&serde_json::Value>,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        Ok(sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Option<ActorConnectionRow>> {
+        Ok(sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            UPDATE virtual_user_connections c
+            UPDATE actor_connections c
             SET name = $3, access_token_encrypted = $4, provider_username = $5,
                 provider_metadata = $6, updated_at = NOW()
-            WHERE c.virtual_user_id IN (
-                SELECT id FROM virtual_users WHERE org_id = $1 AND usage = 'organization'
+            WHERE c.actor_id IN (
+                SELECT id FROM actors WHERE org_id = $1 AND usage = 'organization'
             ) AND c.owner_scope = 'organization' AND c.provider <> 'github' AND c.id = $2
-            RETURNING {VirtualUserConnectionRow}
+            RETURNING {ActorConnectionRow}
         "#
         ))
         .bind(org_id)
@@ -337,9 +337,9 @@ impl Database {
         connection_id: uuid::Uuid,
     ) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
-        let owner: Option<(VirtualUserId,)> = sqlx::query_as(
-            r#"SELECT c.virtual_user_id FROM virtual_user_connections c
-               JOIN virtual_users v ON v.id = c.virtual_user_id
+        let owner: Option<(ActorId,)> = sqlx::query_as(
+            r#"SELECT c.actor_id FROM actor_connections c
+               JOIN actors v ON v.id = c.actor_id
                WHERE c.id = $1 AND v.org_id = $2 AND v.usage = 'organization'
                  AND c.owner_scope = 'organization' AND c.provider <> 'github' FOR UPDATE"#,
         )
@@ -380,11 +380,11 @@ impl Database {
         if referenced {
             return Err(OrganizationConnectionInUse.into());
         }
-        sqlx::query("DELETE FROM virtual_user_connections WHERE id = $1")
+        sqlx::query("DELETE FROM actor_connections WHERE id = $1")
             .bind(connection_id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM virtual_users WHERE id = $1")
+        sqlx::query("DELETE FROM actors WHERE id = $1")
             .bind(owner)
             .execute(&mut *tx)
             .await?;
@@ -392,16 +392,16 @@ impl Database {
         Ok(true)
     }
 
-    /// List all connections for an virtual user
-    pub async fn list_virtual_user_connections(
+    /// List all connections for an actor
+    pub async fn list_actor_connections(
         &self,
-        identity_id: VirtualUserId,
-    ) -> Result<Vec<VirtualUserConnectionRow>> {
-        let rows = sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+        identity_id: ActorId,
+    ) -> Result<Vec<ActorConnectionRow>> {
+        let rows = sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
-            WHERE virtual_user_id = $1
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
+            WHERE actor_id = $1
             ORDER BY provider ASC
             "#
         ))
@@ -412,20 +412,20 @@ impl Database {
         Ok(rows)
     }
 
-    pub async fn update_virtual_user_connection_oauth_tokens(
+    pub async fn update_actor_connection_oauth_tokens(
         &self,
         input: UpdateOAuthConnectionTokens,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        let row = sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Option<ActorConnectionRow>> {
+        let row = sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            UPDATE virtual_user_connections
+            UPDATE actor_connections
             SET access_token_encrypted = $2,
                 refresh_token_encrypted = $3,
                 expires_at = $4,
                 scopes = COALESCE($5, scopes),
                 updated_at = NOW()
             WHERE id = $1 AND connection_type = 'oauth'
-            RETURNING {VirtualUserConnectionRow}
+            RETURNING {ActorConnectionRow}
             "#
         ))
         .bind(input.connection_id)
@@ -438,11 +438,8 @@ impl Database {
         Ok(row)
     }
 
-    pub async fn delete_all_virtual_user_connections(
-        &self,
-        identity_id: VirtualUserId,
-    ) -> Result<u64> {
-        let result = sqlx::query("DELETE FROM virtual_user_connections WHERE virtual_user_id = $1")
+    pub async fn delete_all_actor_connections(&self, identity_id: ActorId) -> Result<u64> {
+        let result = sqlx::query("DELETE FROM actor_connections WHERE actor_id = $1")
             .bind(identity_id)
             .execute(&self.pool)
             .await?;
@@ -450,18 +447,17 @@ impl Database {
     }
 
     /// Delete an identity's connection for a specific provider
-    pub async fn delete_virtual_user_connection(
+    pub async fn delete_actor_connection(
         &self,
-        identity_id: VirtualUserId,
+        identity_id: ActorId,
         provider: &str,
     ) -> Result<bool> {
-        let result = sqlx::query(
-            "DELETE FROM virtual_user_connections WHERE virtual_user_id = $1 AND provider = $2",
-        )
-        .bind(identity_id)
-        .bind(provider)
-        .execute(&self.pool)
-        .await?;
+        let result =
+            sqlx::query("DELETE FROM actor_connections WHERE actor_id = $1 AND provider = $2")
+                .bind(identity_id)
+                .bind(provider)
+                .execute(&self.pool)
+                .await?;
 
         Ok(result.rows_affected() > 0)
     }
@@ -475,7 +471,7 @@ impl Database {
     #[allow(clippy::too_many_arguments)]
     pub async fn invalidate_mcp_service_connection_if_access_token_matches(
         &self,
-        identity_id: VirtualUserId,
+        identity_id: ActorId,
         provider: &str,
         expected_access_token_encrypted: &[u8],
         org_id: i64,
@@ -486,23 +482,23 @@ impl Database {
         let mut transaction = self.pool.begin().await?;
         let result = sqlx::query(if force_refresh {
             r#"
-            UPDATE virtual_user_connections
+            UPDATE actor_connections
             SET expires_at = now() - INTERVAL '1 second',
                 provider_metadata = COALESCE(provider_metadata, '{}'::jsonb)
                     || jsonb_build_object('rejected_at', now()),
                 updated_at = now()
-            WHERE virtual_user_id = $1
+            WHERE actor_id = $1
               AND provider = $2
               AND access_token_encrypted = $3
             "#
         } else {
             r#"
-            UPDATE virtual_user_connections
+            UPDATE actor_connections
             SET provider_metadata = COALESCE(provider_metadata, '{}'::jsonb)
                     || jsonb_build_object('reconnect_required',
                         jsonb_build_object('reason', 'rejected', 'at', now())),
                 updated_at = now()
-            WHERE virtual_user_id = $1
+            WHERE actor_id = $1
               AND provider = $2
               AND access_token_encrypted = $3
             "#
@@ -536,7 +532,7 @@ impl Database {
     /// actually pinned (`profile_snapshot.target.credential`), deleted ones
     /// included since those are what orphans come from. A pinned
     /// `connection_id` (organization accounts) names the row exactly;
-    /// otherwise the virtual user's connection for that provider is the one
+    /// otherwise the actor's connection for that provider is the one
     /// the Sandbox resolved. Targets with a custom `api_base` are left out:
     /// the scan only talks to each provider's default endpoint.
     pub async fn list_sandbox_orphan_scan_accounts(
@@ -547,20 +543,20 @@ impl Database {
             r#"
             WITH pinned AS (
                 SELECT DISTINCT s.org_id, s.provider,
-                       s.profile_snapshot #>> '{target,credential,virtual_user_id}' AS virtual_user_id,
+                       s.profile_snapshot #>> '{target,credential,actor_id}' AS actor_id,
                        s.profile_snapshot #>> '{target,credential,connection_id}' AS connection_id
                 FROM sandboxes s
                 WHERE s.provider = ANY($1)
                   AND s.profile_snapshot #>> '{target,kind}' = 'managed'
                   AND s.profile_snapshot #> '{target,options,api_base}' IS NULL
             )
-            SELECT DISTINCT p.org_id, c.provider, c.virtual_user_id, c.id AS connection_id
+            SELECT DISTINCT p.org_id, c.provider, c.actor_id, c.id AS connection_id
             FROM pinned p
-            JOIN virtual_users v
+            JOIN actors v
               ON v.org_id = p.org_id
-             AND v.id::text = p.virtual_user_id
-            JOIN virtual_user_connections c
-              ON c.virtual_user_id = v.id
+             AND v.id::text = p.actor_id
+            JOIN actor_connections c
+              ON c.actor_id = v.id
              AND c.provider = p.provider
              AND (p.connection_id IS NULL OR c.id::text = p.connection_id)
             WHERE c.access_token_encrypted IS NOT NULL

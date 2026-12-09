@@ -2,7 +2,7 @@
 //!
 //! Decision: these two traits are the whole seam the `user_mcp` capability's
 //! *manage* tools need, so the same tools run in every host. The hosted control
-//! plane stores entries as rows owned by a virtual user and prompts with the
+//! plane stores entries as rows owned by an actor and prompts with the
 //! in-chat Connect card; a terminal host keeps them in its settings file and
 //! prompts with a loopback callback and the browser. The shape mirrors yolop's
 //! `McpConfigStore` (list, upsert, remove, set enabled) on purpose.

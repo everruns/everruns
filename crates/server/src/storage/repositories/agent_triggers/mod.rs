@@ -10,7 +10,7 @@ use anyhow::Result;
 use everruns_server_macros::sql;
 use uuid::Uuid;
 
-const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_virtual_user_id, status, created_at, updated_at, archived_at, deleted_at, package_name";
+const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status, created_at, updated_at, archived_at, deleted_at, package_name";
 
 impl Database {
     // ============================================
@@ -23,7 +23,7 @@ impl Database {
     ) -> Result<AgentTriggerRow> {
         let row = sqlx::query_as::<_, AgentTriggerRow>(
             sql!(r#"
-            INSERT INTO agent_triggers (org_id, id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_virtual_user_id, status)
+            INSERT INTO agent_triggers (org_id, id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active')
             RETURNING {AgentTriggerRow}
             "#),
@@ -40,7 +40,7 @@ impl Database {
         .bind(input.execution_harness_id)
         .bind(input.execution_owner_principal_id)
         .bind(input.execution_resolved_owner_user_id)
-        .bind(input.execution_virtual_user_id)
+        .bind(input.execution_actor_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -217,7 +217,7 @@ impl Database {
     ) -> Result<Option<AgentTriggerDeliveryRow>> {
         let row = sqlx::query_as::<_, AgentTriggerDeliveryRow>(
             sql!(r#"
-            INSERT INTO agent_trigger_deliveries (org_id, trigger_id, source, event_id, event_type, subject, status, reason, requested_by, source_version, sender_virtual_user_id, sender_association)
+            INSERT INTO agent_trigger_deliveries (org_id, trigger_id, source, event_id, event_type, subject, status, reason, requested_by, source_version, sender_actor_id, sender_association)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11)
             ON CONFLICT (trigger_id, event_id)
                 WHERE event_id IS NOT NULL AND status IN ('dispatched', 'filtered')
@@ -234,7 +234,7 @@ impl Database {
         .bind(&input.status)
         .bind(&input.reason)
         .bind(input.requested_by)
-        .bind(input.sender_virtual_user_id)
+        .bind(input.sender_actor_id)
         .bind(&input.sender_association)
         .fetch_optional(&self.pool)
         .await?;

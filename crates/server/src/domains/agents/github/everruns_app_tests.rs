@@ -74,9 +74,9 @@ async fn an_agent_chooses_a_linked_installation_and_acts_as_the_everruns_app() {
     assert_eq!(after.repository_selection.as_deref(), Some("selected"));
     assert!(after.missing_permissions.is_empty());
 
-    let identity_id: VirtualUserId = after.identity_id.unwrap().parse().unwrap();
+    let identity_id: ActorId = after.identity_id.unwrap().parse().unwrap();
     let row = db
-        .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+        .get_actor_connection(identity_id, GITHUB_PROVIDER)
         .await
         .unwrap()
         .unwrap();
@@ -152,10 +152,7 @@ async fn choosing_needs_agent_and_identity_management() {
     let link_id = link(&db, DEFAULT_ORG_ID, INSTALLATION).await;
     let agent_id = seed_agent(&db).await;
 
-    for missing in [
-        Permission::OrgAgentsManage,
-        Permission::OrgVirtualUsersManage,
-    ] {
+    for missing in [Permission::OrgAgentsManage, Permission::OrgActorsManage] {
         let member = ctx_for(&db, &github, OrgRole::Member)
             .with_permission_resolver(Arc::new(Without(missing)));
         let err = choose(&member, &agent_id, link_id).await.unwrap_err();

@@ -228,12 +228,12 @@ async fn viewer_connection(
     let Some(user_id) = ctx.caller.user_id else {
         return Ok(UserMcpConnectionStatus::NotConnected);
     };
-    let Ok(viewer) = ctx.db.default_virtual_user(ctx.org_id(), user_id).await else {
+    let Ok(viewer) = ctx.db.default_actor(ctx.org_id(), user_id).await else {
         return Ok(UserMcpConnectionStatus::NotConnected);
     };
     let connected = ctx
         .db
-        .get_virtual_user_connection(viewer.id, &provider)
+        .get_actor_connection(viewer.id, &provider)
         .await
         .map_err(CommandError::internal)?
         .is_some();
@@ -285,7 +285,7 @@ impl Command for ListChatMcpServers {
         let viewer = match ctx.caller.user_id {
             Some(user) => ctx
                 .db
-                .default_virtual_user(ctx.org_id(), user)
+                .default_actor(ctx.org_id(), user)
                 .await
                 .ok()
                 .map(|user| user.id.uuid()),

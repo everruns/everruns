@@ -1,7 +1,7 @@
 //! Application participants and runtime rooms. Publisher revisions never change here.
 use super::Database;
 use chrono::{DateTime, Utc};
-use everruns_contracts::typed_id::{ApplicationId, RoomId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, ApplicationId, RoomId};
 use serde::Serialize;
 use sqlx::FromRow;
 use utoipa::ToSchema;
@@ -16,7 +16,7 @@ pub struct ApplicationParticipant {
     pub application_id: Uuid,
     /// Canonical runtime identity for this participant.
     #[serde(rename = "identity_id")]
-    pub virtual_user_id: Uuid,
+    pub actor_id: Uuid,
     /// Participant kind: person or agent.
     pub kind: String,
     /// Stable mention handle within this Application.
@@ -86,12 +86,12 @@ impl Database {
     pub async fn ensure_application_participant(
         &self,
         app: ApplicationId,
-        user: VirtualUserId,
+        user: ActorId,
         name: &str,
     ) -> anyhow::Result<ApplicationParticipant> {
         // An audience credential can establish only a person. Agent enrollment
         // is an independently authorized management operation.
-        Ok(sqlx::query_as("INSERT INTO application_participants(application_id,virtual_user_id,kind,handle,name) VALUES($1,$2,'person',$3,$4) ON CONFLICT(application_id,virtual_user_id) DO UPDATE SET name=EXCLUDED.name RETURNING *")
+        Ok(sqlx::query_as("INSERT INTO application_participants(application_id,actor_id,kind,handle,name) VALUES($1,$2,'person',$3,$4) ON CONFLICT(application_id,actor_id) DO UPDATE SET name=EXCLUDED.name RETURNING *")
             .bind(app.uuid()).bind(user.uuid()).bind(format!("u{}",user.uuid().simple())).bind(name)
             .fetch_one(&self.pool).await?)
     }
@@ -111,10 +111,10 @@ impl Database {
     pub async fn application_participant_for_user(
         &self,
         app: ApplicationId,
-        user: VirtualUserId,
+        user: ActorId,
     ) -> anyhow::Result<Option<ApplicationParticipant>> {
         Ok(sqlx::query_as(
-            "SELECT * FROM application_participants WHERE application_id=$1 AND virtual_user_id=$2",
+            "SELECT * FROM application_participants WHERE application_id=$1 AND actor_id=$2",
         )
         .bind(app.uuid())
         .bind(user.uuid())
@@ -161,9 +161,9 @@ impl Database {
         &self,
         app: ApplicationId,
         room: RoomId,
-        user: VirtualUserId,
+        user: ActorId,
     ) -> anyhow::Result<bool> {
-        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM application_rooms r JOIN rooms room ON room.id=r.room_id WHERE r.application_id=$1 AND r.room_id=$2 AND room.archived_at IS NULL AND (r.visibility='application' OR EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.virtual_user_id=$3 AND m.left_at IS NULL)) AND NOT EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.virtual_user_id=$3 AND m.left_at IS NOT NULL))")
+        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM application_rooms r JOIN rooms room ON room.id=r.room_id WHERE r.application_id=$1 AND r.room_id=$2 AND room.archived_at IS NULL AND (r.visibility='application' OR EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.actor_id=$3 AND m.left_at IS NULL)) AND NOT EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.actor_id=$3 AND m.left_at IS NOT NULL))")
             .bind(app.uuid()).bind(room.uuid()).bind(user.uuid()).fetch_one(&self.pool).await?)
     }
     /// Called inside the creation transaction to serialize quota and key checks.
@@ -201,11 +201,11 @@ impl Database {
     pub async fn application_visible_rooms(
         &self,
         app: ApplicationId,
-        user: VirtualUserId,
+        user: ActorId,
         after: Option<Uuid>,
         limit: i64,
     ) -> anyhow::Result<Vec<ApplicationRoom>> {
-        let rows: Vec<ApplicationRoom> = sqlx::query_as("SELECT r.* FROM application_rooms r JOIN rooms room ON room.id=r.room_id WHERE r.application_id=$1 AND room.archived_at IS NULL AND ($3::uuid IS NULL OR r.room_id>$3) AND (r.visibility='application' OR EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.virtual_user_id=$2 AND m.left_at IS NULL)) AND NOT EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.virtual_user_id=$2 AND m.left_at IS NOT NULL) ORDER BY r.room_id LIMIT $4")
+        let rows: Vec<ApplicationRoom> = sqlx::query_as("SELECT r.* FROM application_rooms r JOIN rooms room ON room.id=r.room_id WHERE r.application_id=$1 AND room.archived_at IS NULL AND ($3::uuid IS NULL OR r.room_id>$3) AND (r.visibility='application' OR EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.actor_id=$2 AND m.left_at IS NULL)) AND NOT EXISTS(SELECT 1 FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.room_id=r.room_id AND b.actor_id=$2 AND m.left_at IS NOT NULL) ORDER BY r.room_id LIMIT $4")
             .bind(app.uuid()).bind(user.uuid()).bind(after).bind(limit).fetch_all(&self.pool).await?;
         Ok(rows)
     }

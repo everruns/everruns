@@ -69,7 +69,7 @@ async fn token(server: &TestServer, app: &Value, subject: &str) -> String {
         .unwrap();
     let binding = server
         .db
-        .list_virtual_user_bindings(DEFAULT_ORG_ID, user.id)
+        .list_actor_bindings(DEFAULT_ORG_ID, user.id)
         .await
         .unwrap();
     everruns_server::auth::jwt::JwtService::new(everruns_server::auth::AuthConfig::default().jwt)
@@ -635,7 +635,7 @@ async fn application_oidc_exchange_isolated_identity_verified_email_and_no_self_
         .unwrap();
     let expected = server
         .db
-        .default_virtual_user(DEFAULT_ORG_ID, member.id)
+        .default_actor(DEFAULT_ORG_ID, member.id)
         .await
         .unwrap();
     let mut org_input = json!({"name":app["name"],"slug":app["slug"],"description":app["description"],"config":app["config"],"resources":app["resources"],"version":app["version"]});

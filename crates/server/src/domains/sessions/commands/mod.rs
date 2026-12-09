@@ -259,7 +259,7 @@ impl Command for CreateSession {
                 || !req.capabilities.is_empty()
                 || !req.tools.is_empty()
                 || !req.mcp_servers.is_empty()
-                || req.virtual_user_id.is_some()
+                || req.actor_id.is_some()
                 || req.sandbox.is_some())
         {
             return Err(CommandError::bad_request(
@@ -398,7 +398,7 @@ impl Command for AddSessionParticipant {
             match ctx.caller.user_id {
                 Some(user_id) => {
                     let principal = PrincipalService::new(ctx.db.clone())
-                        .ensure_default_virtual_user_principal(ctx.org_id(), user_id)
+                        .ensure_default_actor_principal(ctx.org_id(), user_id)
                         .await?;
                     let display_name = principal
                         .metadata

@@ -52,7 +52,7 @@ impl Database {
             JOIN mcp_servers s ON s.id = l.mcp_server_id AND s.org_id = l.org_id
             WHERE l.org_id = $1
               AND s.name = ANY($2)
-              AND s.owner_virtual_user_id IS NULL
+              AND s.owner_actor_id IS NULL
               AND s.status <> 'deleted'
               AND l.label IS NOT NULL
             "#,

@@ -115,7 +115,7 @@ pub struct ServerChannelScope {
     pub context: IngressContext,
     pub channel: IngressChannel,
     /// The identified end user the request runs as (an AG-UI or Public Chat
-    /// visitor's virtual-user principal). Their sessions are theirs, and
+    /// visitor's actor principal). Their sessions are theirs, and
     /// their turns resolve their grants. `None` runs as the channel's owner.
     pub runtime_owner: Option<PrincipalId>,
     /// The end user a turn runs as without owning the session (a PACT

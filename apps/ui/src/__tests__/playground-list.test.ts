@@ -69,7 +69,7 @@ test("starter initials come from the effective owner, not the virtual user", () 
     playgroundStarter(
       session({
         effective_owner: { id: "principal_human", kind: "user", metadata: { name: "Jana Kovac" } },
-        owner: { id: "principal_subject", kind: "virtual_user", metadata: { name: "Priya Shah" } },
+        owner: { id: "principal_subject", kind: "actor", metadata: { name: "Priya Shah" } },
       }),
     ),
   ).toEqual({ name: "Jana Kovac", initials: "JK" });

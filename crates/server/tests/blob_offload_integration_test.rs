@@ -165,7 +165,7 @@ async fn create_test_session(backend: &StorageBackend) -> everruns_contracts::ty
             harness_id: None,
             agent_id: Some(agent.id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id,
             resolved_owner_user_id: None,
             title: None,

@@ -347,7 +347,7 @@ async fn a_persons_lookup_records_the_turn_it_acts_for() {
             .unwrap(),
         Some(member)
     );
-    let subject = cp.db.default_virtual_user(ORG, member).await.unwrap().id;
+    let subject = cp.db.default_actor(ORG, member).await.unwrap().id;
     assert_eq!(
         cp.db.runtime_invocation_subject(v2, turn).await.unwrap(),
         Some(subject)

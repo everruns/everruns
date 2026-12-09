@@ -28,7 +28,7 @@ impl SessionService {
                     .await?;
                 // Populate is_pinned if user context available
                 if let Some(uid) = user_id {
-                    let runtime = self.db.default_virtual_user(caller.org_id, uid).await?;
+                    let runtime = self.db.default_actor(caller.org_id, uid).await?;
                     let pinned = self
                         .db
                         .list_pinned_session_ids(runtime.id.uuid(), caller.org_id)
@@ -238,7 +238,7 @@ impl SessionService {
 
         // Populate is_pinned if user context available
         if let Some(uid) = user_id {
-            let runtime = self.db.default_virtual_user(org_id, uid).await?;
+            let runtime = self.db.default_actor(org_id, uid).await?;
             let pinned_ids = self
                 .db
                 .list_pinned_session_ids(runtime.id.uuid(), org_id)
@@ -517,7 +517,7 @@ impl SessionService {
             }),
             agent_id: row.agent_id,
             agent_revision: row.agent_revision,
-            virtual_user_id: row.virtual_user_id,
+            actor_id: row.actor_id,
             playground_user_id: row.playground_user_id,
             owner_principal_id: row.owner_principal_id,
             resolved_owner_user_id: row.resolved_owner_user_id,

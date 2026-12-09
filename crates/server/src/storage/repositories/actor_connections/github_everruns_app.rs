@@ -3,39 +3,36 @@
 //
 // Decision: an org link is an organization connection (owner_scope
 // 'organization', provider 'github', connection_type 'everruns_app') carried by
-// its own hidden organization virtual user, like sandbox and search accounts.
+// its own hidden organization actor, like sandbox and search accounts.
 // An agent that chose the link holds a `github` row of the same type on its
-// service virtual user, with the same `installation_id`. Those agent rows are
+// service actor, with the same `installation_id`. Those agent rows are
 // found by installation id within the org, so unlinking (by an admin or by
 // GitHub's `installation.deleted`) removes them in the same transaction:
 // nothing keeps minting for an installation the org no longer links.
 
 use super::Database;
-use super::rows::VirtualUserConnectionRow;
+use super::rows::ActorConnectionRow;
 use crate::github_apps::{EVERRUNS_APP_CONNECTION_TYPE, GITHUB_PROVIDER};
 use anyhow::Result;
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use everruns_server_macros::sql;
 
 /// An org link found by installation id alone, for the unauthenticated webhook.
 #[derive(Debug, Clone)]
 pub struct EverrunsAppOrgLink {
     pub org_id: i64,
-    pub row: VirtualUserConnectionRow,
+    pub row: ActorConnectionRow,
 }
 
 impl Database {
     /// The org's linked shared-App installations, by account name.
-    pub async fn list_everruns_app_links(
-        &self,
-        org_id: i64,
-    ) -> Result<Vec<VirtualUserConnectionRow>> {
-        Ok(sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    pub async fn list_everruns_app_links(&self, org_id: i64) -> Result<Vec<ActorConnectionRow>> {
+        Ok(sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
-            WHERE virtual_user_id IN (
-                SELECT id FROM virtual_users WHERE org_id = $1 AND usage = 'organization'
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
+            WHERE actor_id IN (
+                SELECT id FROM actors WHERE org_id = $1 AND usage = 'organization'
             ) AND owner_scope = 'organization' AND provider = $2 AND connection_type = $3
             ORDER BY lower(name), created_at
         "#
@@ -52,13 +49,13 @@ impl Database {
         &self,
         org_id: i64,
         connection_id: uuid::Uuid,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
-        Ok(sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+    ) -> Result<Option<ActorConnectionRow>> {
+        Ok(sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
-            WHERE virtual_user_id IN (
-                SELECT id FROM virtual_users WHERE org_id = $1 AND usage = 'organization'
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
+            WHERE actor_id IN (
+                SELECT id FROM actors WHERE org_id = $1 AND usage = 'organization'
             ) AND owner_scope = 'organization' AND provider = $2 AND connection_type = $3
               AND id = $4
             LIMIT 1
@@ -79,10 +76,10 @@ impl Database {
         &self,
         installation_id: i64,
     ) -> Result<Option<EverrunsAppOrgLink>> {
-        let row = sqlx::query_as::<_, VirtualUserConnectionRow>(sql!(
+        let row = sqlx::query_as::<_, ActorConnectionRow>(sql!(
             r#"
-            SELECT {VirtualUserConnectionRow}
-            FROM virtual_user_connections
+            SELECT {ActorConnectionRow}
+            FROM actor_connections
             WHERE owner_scope = 'organization' AND provider = $1 AND installation_id = $2
             LIMIT 1
         "#
@@ -95,25 +92,25 @@ impl Database {
             return Ok(None);
         };
         let org_id: Option<i64> = sqlx::query_scalar(
-            "SELECT org_id FROM virtual_users WHERE id = $1 AND usage = 'organization'",
+            "SELECT org_id FROM actors WHERE id = $1 AND usage = 'organization'",
         )
-        .bind(row.virtual_user_id)
+        .bind(row.actor_id)
         .fetch_optional(&self.pool)
         .await?;
         Ok(org_id.map(|org_id| EverrunsAppOrgLink { org_id, row }))
     }
 
-    /// Service virtual users in the org whose `github` row chose the link for
+    /// Service actors in the org whose `github` row chose the link for
     /// `installation_id`: the agents a shared-App delivery may reach.
     pub async fn list_everruns_app_identities(
         &self,
         org_id: i64,
         installation_id: i64,
-    ) -> Result<Vec<VirtualUserId>> {
+    ) -> Result<Vec<ActorId>> {
         Ok(sqlx::query_scalar(
-            r#"SELECT c.virtual_user_id
-               FROM virtual_user_connections c
-               JOIN virtual_users v ON v.id = c.virtual_user_id
+            r#"SELECT c.actor_id
+               FROM actor_connections c
+               JOIN actors v ON v.id = c.actor_id
                WHERE v.org_id = $1 AND v.usage = 'service' AND v.status = 'active'
                  AND c.provider = $2 AND c.connection_type = $3 AND c.installation_id = $4"#,
         )
@@ -134,9 +131,9 @@ impl Database {
         connection_id: uuid::Uuid,
     ) -> Result<Option<u64>> {
         let mut tx = self.pool.begin().await?;
-        let link: Option<(VirtualUserId, Option<i64>)> = sqlx::query_as(
-            r#"SELECT c.virtual_user_id, c.installation_id FROM virtual_user_connections c
-               JOIN virtual_users v ON v.id = c.virtual_user_id
+        let link: Option<(ActorId, Option<i64>)> = sqlx::query_as(
+            r#"SELECT c.actor_id, c.installation_id FROM actor_connections c
+               JOIN actors v ON v.id = c.actor_id
                WHERE c.id = $1 AND v.org_id = $2 AND v.usage = 'organization'
                  AND c.owner_scope = 'organization' AND c.provider = $3
                  AND c.connection_type = $4
@@ -152,9 +149,9 @@ impl Database {
             return Ok(None);
         };
         let agents = sqlx::query(
-            r#"DELETE FROM virtual_user_connections c
-               USING virtual_users v
-               WHERE v.id = c.virtual_user_id AND v.org_id = $1 AND v.usage = 'service'
+            r#"DELETE FROM actor_connections c
+               USING actors v
+               WHERE v.id = c.actor_id AND v.org_id = $1 AND v.usage = 'service'
                  AND c.provider = $2 AND c.connection_type = $3 AND c.installation_id = $4"#,
         )
         .bind(org_id)
@@ -164,11 +161,11 @@ impl Database {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        sqlx::query("DELETE FROM virtual_user_connections WHERE id = $1")
+        sqlx::query("DELETE FROM actor_connections WHERE id = $1")
             .bind(connection_id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM virtual_users WHERE id = $1 AND usage = 'organization'")
+        sqlx::query("DELETE FROM actors WHERE id = $1 AND usage = 'organization'")
             .bind(owner)
             .execute(&mut *tx)
             .await?;
@@ -185,9 +182,9 @@ impl Database {
         scopes: Option<&str>,
     ) -> Result<u64> {
         Ok(sqlx::query(
-            r#"UPDATE virtual_user_connections c SET scopes = $4, updated_at = NOW()
-               FROM virtual_users v
-               WHERE v.id = c.virtual_user_id AND v.org_id = $1
+            r#"UPDATE actor_connections c SET scopes = $4, updated_at = NOW()
+               FROM actors v
+               WHERE v.id = c.actor_id AND v.org_id = $1
                  AND v.usage IN ('organization', 'service')
                  AND c.provider = $2 AND c.connection_type = $3 AND c.installation_id = $5"#,
         )

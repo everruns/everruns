@@ -11,12 +11,12 @@ tags:
 
 Status: implemented. Virtual users are organization scoped.
 The [identity design](virtual-users.md)
-owns the domain boundaries and migration rationale. The [HTTP handlers](../../crates/server/src/api/virtual_users.rs), [connection handlers](../../crates/server/src/api/virtual_user_connections.rs),
+owns the domain boundaries and migration rationale. The [HTTP handlers](../../crates/server/src/api/actors.rs), [connection handlers](../../crates/server/src/api/actor_connections.rs),
 and [generated OpenAPI](../../docs/api/openapi.json) own the exact request and response shapes.
 
 ## One resource, independent authorities
 
-`VirtualUser` is the canonical runtime account resource. Management clients and
+`Actor` is the canonical runtime account resource. Management clients and
 consumer clients use the same domain commands, connection service, and store.
 Different permissions expose different actions and safe projections.
 
@@ -102,7 +102,7 @@ Keep the existing Agent and Session resource families.
   approval/question-answer paths keep their resource identity. Runtime auth
   checks authorized endpoint/session access in addition to subject identity.
 - Creating a message resolves its initiator server-side from verified auth.
-  Ordinary callers do not choose `acting_virtual_user_id` or use arbitrary
+  Ordinary callers do not choose `acting_actor_id` or use arbitrary
   message metadata to select a credential owner. Authorized backend delegation
   must carry an explicit scoped grant for the claimed subject.
 - Responses/events attribute the initiating virtual user and selected acting

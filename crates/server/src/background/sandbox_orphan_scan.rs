@@ -347,7 +347,7 @@ pub async fn run_scan(
         let token = match resolver
             .get_connection_token_for_connection(
                 account.connection_id,
-                account.virtual_user_id,
+                account.actor_id,
                 &account.provider,
             )
             .await

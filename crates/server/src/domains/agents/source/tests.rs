@@ -1,6 +1,6 @@
 use super::test_support::*;
 use super::*;
-use crate::storage::CreateVirtualUserConnectionRow;
+use crate::storage::CreateActorConnectionRow;
 use std::sync::Arc;
 
 #[tokio::test]
@@ -247,7 +247,7 @@ async fn changed_preview_blocks_connect_and_revoked_connection_keeps_readonly() 
     connect(&ctx, &id).await;
     let row = binding(&ctx, &id).await.unwrap();
     ctx.db
-        .delete_virtual_user_connection(VirtualUserId::from_uuid(row.identity_id), "github")
+        .delete_actor_connection(ActorId::from_uuid(row.identity_id), "github")
         .await
         .unwrap();
     ctx.db
@@ -359,7 +359,7 @@ async fn background_failure_is_visible_and_does_not_unlock_definition() {
     connect(&ctx, &id).await;
     let row = binding(&ctx, &id).await.unwrap();
     ctx.db
-        .delete_virtual_user_connection(VirtualUserId::from_uuid(row.identity_id), "github")
+        .delete_actor_connection(ActorId::from_uuid(row.identity_id), "github")
         .await
         .unwrap();
     ctx.db
@@ -444,7 +444,7 @@ async fn source_owned_channels_are_readonly_but_publication_binding_remains_loca
     assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
     // The runtime service identity is a destination binding, not a portable
     // authored field: echoing it back is a local no-op on a source-owned agent.
-    let identity = agent(&ctx, &id).await.unwrap().service_virtual_user_id;
+    let identity = agent(&ctx, &id).await.unwrap().service_actor_id;
     run(
         &ctx,
         "update_agent",
@@ -513,13 +513,11 @@ async fn replacing_installation_on_the_same_connection_requires_explicit_rebindi
     connect(&ctx, &id).await;
     let row = binding(&ctx, &id).await.unwrap();
     // The same link row now names another installation.
-    sqlx::query(
-        "UPDATE virtual_user_connections SET installation_id = installation_id + 1 WHERE id = $1",
-    )
-    .bind(row.connection_id)
-    .execute(ctx.db.pool())
-    .await
-    .unwrap();
+    sqlx::query("UPDATE actor_connections SET installation_id = installation_id + 1 WHERE id = $1")
+        .bind(row.connection_id)
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
     ctx.db
         .request_agent_source_sync(ctx.org_id(), row.agent_id)
         .await
@@ -592,15 +590,11 @@ async fn person_with_github(ctx: &Ctx) -> (Ctx, Uuid) {
         .add_organization_member(ctx.org_id(), user.id, "member")
         .await
         .unwrap();
-    let person = ctx
-        .db
-        .default_virtual_user(ctx.org_id(), user.id)
-        .await
-        .unwrap();
+    let person = ctx.db.default_actor(ctx.org_id(), user.id).await.unwrap();
     let connection = ctx
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: person.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: person.id,
             provider: "github".into(),
             connection_type: "oauth".into(),
             provider_user_id: Some("7".into()),
@@ -633,7 +627,7 @@ async fn source_sync_reads_through_the_org_link_not_the_agent_identity() {
     let status = connect(&ctx, &id).await;
     assert_eq!(status.github_account, "organization");
     let row = binding(&ctx, &id).await.unwrap();
-    let agent_identity = agent(&ctx, &id).await.unwrap().service_virtual_user_id;
+    let agent_identity = agent(&ctx, &id).await.unwrap().service_actor_id;
     assert_ne!(Some(row.identity_id), agent_identity.map(|v| v.uuid()));
     assert_eq!(row.installation_id, Some(42));
 }
@@ -672,7 +666,7 @@ async fn personal_source_uses_the_configuring_persons_sign_in() {
 
     // The person disconnects GitHub: the source pauses rather than borrowing
     // the org link or the Agent's identity.
-    sqlx::query("DELETE FROM virtual_user_connections WHERE id = $1")
+    sqlx::query("DELETE FROM actor_connections WHERE id = $1")
         .bind(connection)
         .execute(ctx.db.pool())
         .await

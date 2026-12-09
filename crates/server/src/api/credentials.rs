@@ -61,7 +61,7 @@ fn context(
     Ok(ctx)
 }
 
-#[utoipa::path(get,path="/v1/platform/credential-bindings",params(("scope"=String,Query,description="session, agent, virtual_user, organization"),("owner_id"=Option<String>,Query,description="Owner ID, or me for the current actor"),("usage"=String,Query,description="user or service")),responses((status=200,description="Write-only credential metadata",body=Vec<domain::ManagedCredential>)),tag="credentials")]
+#[utoipa::path(get,path="/v1/platform/credential-bindings",params(("scope"=String,Query,description="session, agent, actor, organization"),("owner_id"=Option<String>,Query,description="Owner ID, or me for the current actor"),("usage"=String,Query,description="user or service")),responses((status=200,description="Write-only credential metadata",body=Vec<domain::ManagedCredential>)),tag="credentials")]
 pub async fn list(
     org: ResolvedOrg,
     State(state): State<ApiState>,

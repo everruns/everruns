@@ -3,12 +3,12 @@
 // Storage row types are re-exported from `crate::storage` so domain code
 // has a single import path.
 
-use crate::domains::virtual_users::record::ActorStatus;
+use crate::domains::actors::record::ActorStatus;
 use crate::storage::UpdateField;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 
-pub use crate::storage::{CreateVirtualUserRow, UpdateVirtualUser, VirtualUserRow};
+pub use crate::storage::{ActorRow, CreateActorRow, UpdateActor};
 
 /// Create an organization-scoped runtime account.
 #[derive(Debug, Clone, Deserialize, ToSchema, serde::Serialize)]
@@ -16,7 +16,7 @@ pub struct CreateActorRequest {
     #[serde(default)]
     /// Runtime purpose; service accounts may be attached to agents.
     #[schema(example = "end_user")]
-    pub usage: crate::domains::virtual_users::record::ActorUsage,
+    pub usage: crate::domains::actors::record::ActorUsage,
     #[schema(example = "Ops Bot")]
     /// Human-readable name. Safe to render in user-facing messages.
     pub name: String,
@@ -63,7 +63,7 @@ pub struct UpdateActorRequest {
 
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 pub struct ListActorsQuery {
-    pub usage: Option<crate::domains::virtual_users::record::ActorUsage>,
+    pub usage: Option<crate::domains::actors::record::ActorUsage>,
     pub search: Option<String>,
     pub include_archived: Option<bool>,
     /// Zero-based page offset.
@@ -77,7 +77,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn update_virtual_user_request_defaults_to_unchanged() {
+    fn update_actor_request_defaults_to_unchanged() {
         let req: UpdateActorRequest = serde_json::from_str("{}").unwrap();
         assert_eq!(req.description, UpdateField::Unchanged);
         assert_eq!(req.avatar_url, UpdateField::Unchanged);
@@ -86,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn update_virtual_user_request_supports_clear() {
+    fn update_actor_request_supports_clear() {
         let req: UpdateActorRequest =
             serde_json::from_str(r#"{"description":null,"locale":null}"#).unwrap();
         assert_eq!(req.description, UpdateField::Clear);

@@ -221,7 +221,7 @@ impl ChannelSessionPort for ServerChannelPort {
                 CreateSessionRequest {
                     agent_id: context.agent_id,
                     harness_id: Some(context.harness_id),
-                    virtual_user_id: context.virtual_user_id,
+                    actor_id: context.actor_id,
                     title: Some(request.title),
                     tags: [
                         format!("ingress:{}", context.public_id),
@@ -290,7 +290,7 @@ impl ChannelSessionPort for ServerChannelPort {
         let mut event_metadata = execution_metadata::channel_message_metadata(
             context.public_id,
             context.owner_principal_id,
-            context.virtual_user_id,
+            context.actor_id,
         );
         if let (Some(thread_key), Some(actor)) =
             (participant_thread_key, message.external_actor.clone())
@@ -322,9 +322,9 @@ impl ChannelSessionPort for ServerChannelPort {
                 .db
                 .get_principal(context.org_id, principal)
                 .await?
-                .filter(|p| p.kind == "virtual_user" && p.status == "active")
+                .filter(|p| p.kind == "actor" && p.status == "active")
                 .and_then(|p| p.subject_id)
-                .map(everruns_contracts::typed_id::VirtualUserId::from_uuid),
+                .map(everruns_contracts::typed_id::ActorId::from_uuid),
             _ => None,
         };
         if uses_roles
