@@ -73,8 +73,12 @@ The exact tenant is checked against the manifest entry. Pagination can narrow th
 original range and types but cannot widen them. Any live fleet member sharing the
 store can serve the immutable manifest after the original shard retires. It does
 not require a current session, current organization placement, or current source
-incarnation. A missing or corrupt manifest/pack retries; it never falls back to
-mutable history or a legacy segment-cover lookup.
+incarnation. A definitive object-store `NotFound` for the manifest is a semantic
+miss, so a forged digest receives a bounded refusal rather than exhausting the
+gateway's storage retry deadline. Transient manifest access failures, corrupt
+manifests and missing referenced packs/indexes/payloads remain errors eligible for
+retry. None of these paths falls back to mutable history or a legacy segment-cover
+lookup.
 
 Permanent custody pins protect every manifest's packs before the next archived
 snapshot and beyond transport acknowledgement. Collection needs a separate explicit
@@ -109,7 +113,10 @@ the same-entry event/restore race. Store tests cover original-branch reads after
 sequence reuse, wrong tenant and feed identity, missing-pack failure without
 fallback, manifest corruption, permanent GC pins, bounded pagination and a valid
 seventeen-MiB event and a single pointer spanning multiple index pages. HTTP envelope tests distinguish the row bound from exact body
-length. The control-plane companion tests its own custody admission and reader.
+length. A real-node gateway HTTP regression distinguishes a prompt unknown-digest
+refusal from a transient manifest failure that retries to the original event; a
+missing referenced pack remains unavailable. The control-plane companion tests its
+own custody admission and reader.
 
 ## Bounded CPU and indexed range seeks
 

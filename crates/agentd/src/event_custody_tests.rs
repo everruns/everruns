@@ -87,6 +87,125 @@ async fn exact_original_feed_authority_reads_after_session_and_incarnation_are_g
     assert!(read(&store, "org-a", id, &wrong).await.unwrap().is_none());
 }
 
+// Exercise the actual gateway retry loop, not just the read result or envelope.
+#[tokio::test]
+async fn gateway_refuses_unknown_manifest_promptly_and_retries_transient_manifest_failure() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt as _;
+
+    let id = SessionId::new();
+    let original = event(id, 1, "original custody");
+    let original_id = original.id.to_string();
+    let (store, id, query, seg) = fixture(vec![original]).await;
+    store
+        .put_segment(id, &[event(id, 1, "different current branch")], 10)
+        .await
+        .unwrap();
+    let (store, faults) = store.with_test_faults("get:event-custody/:503:1").unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let data = tempfile::tempdir().unwrap();
+    let node = crate::node::Node::start(
+        crate::node::NodeConfig {
+            shard: 0,
+            node_id: 1,
+            members: BTreeMap::from([(1, addr.clone())]),
+            data_dir: data.path().to_path_buf(),
+            store: store.clone(),
+            memory_budget: 1 << 30,
+            memory_limit: 0,
+            raft_port_offset: 0,
+            unload_idle: None,
+            max_turns_per_node: 64,
+            pressure_turns: 1024,
+            snapshot_every: 100_000,
+            keep_log: 256,
+            executors: Default::default(),
+            control_plane: None,
+            services: Default::default(),
+        },
+        Arc::new(crate::StandardHost::new()),
+    )
+    .await
+    .unwrap();
+    // No bootstrap or live session: immutable authority is independent of both.
+    let served = crate::api::router(node.clone());
+    let mut servers = tokio::task::JoinSet::new();
+    servers.spawn(async move { axum::serve(listener, served).await.unwrap() });
+    let topology = tempfile::tempdir().unwrap();
+    let path = topology.path().join("topology.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&crate::cluster::Topology {
+            directory_shard: 0,
+            shards: BTreeMap::from([(0, BTreeMap::from([(1, addr)]))]),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let gateway = crate::gateway::Gateway::new(crate::cluster::TopologySource { path });
+    gateway.set_link_token(Some("custody-test-link".into()));
+    let app = crate::gateway_dp::router(gateway);
+    let request = |digest: &str| {
+        Request::builder()
+            .uri(format!(
+                "/dp/v1/orgs/org-a/sessions/{id}/feed-events?feed_source=shard-1\
+                 &feed_incarnation=2&feed_index=20&feed_ordinal=3&history_branch=9\
+                 &custody_sha256={digest}&from=1&to=1&types=input.message&paged=1"
+            ))
+            .header("authorization", "Bearer custody-test-link")
+            .body(Body::empty())
+            .unwrap()
+    };
+    // A genuine 503 must still retry and read the exact original branch.
+    let response = tokio::time::timeout(
+        Duration::from_secs(2),
+        app.clone()
+            .oneshot(request(query.custody_sha256.as_deref().unwrap())),
+    )
+    .await
+    .expect("transient manifest failure must recover through gateway retry")
+    .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(faults.remaining(), 0);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(page["events"][0]["id"], original_id);
+
+    let response = tokio::time::timeout(
+        Duration::from_secs(2),
+        app.oneshot(request(&"f".repeat(64))),
+    )
+    .await
+    .expect("unknown manifest must return a refusal before gateway retry deadline")
+    .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    // A manifest that exists but lost its pack is still a storage error.
+    store
+        .inner
+        .delete(&store.pack_key(seg.pack.unwrap()))
+        .await
+        .unwrap();
+    let response = crate::deleted_history::page(
+        axum::extract::State(node),
+        axum::extract::Path(id.to_string()),
+        axum::extract::Query(FeedQuery {
+            org: Some("org-a".into()),
+            ..query
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(response.0, StatusCode::SERVICE_UNAVAILABLE);
+}
+
 #[tokio::test]
 async fn missing_escrow_pack_never_uses_the_current_history_cover_fallback() {
     let id = SessionId::new();
