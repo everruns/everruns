@@ -16,6 +16,12 @@ time, leadership moves, and no turn is lost (75k verifier point U13).
 3. A node that exits with 75 is started again from its disk, as
    Kubernetes does. A node whose resident set passes its limit is killed
    and counted, as the kernel would (`shard_soak.py` does the same).
+The optional stall scenario exercises the separate existing 95% + 30-second
+Emergency restart path for the lowest driven candidate. It ramps that candidate
+alone, waits for the node's real pending announcement below 98%, then SIGSTOPs it.
+Only then does the peer ramp to 98.3%, staying there for at least 65 seconds
+before SIGCONT. The direct 98% scenario remains unchanged without --stall-s.
+
 4. When the load is done, `agentd-drive check` with the ledger: each
    message completed once, sequences dense.
 
@@ -52,7 +58,7 @@ p.add_argument("--warm-s", type=int, default=20, help="load before the pressure 
 # limit first. Real growth near the limit is slower: from 95% a shard
 # starts no turns.
 p.add_argument("--step-share", type=float, default=0.0025, help="ballast added per step, share of the limit")
-p.add_argument("--stall-s", type=int, default=0, help="SIGSTOP an announced pressure candidate; require another candidate to wait >=65s")
+p.add_argument("--stall-s", type=int, default=0, help="SIGSTOP the lowest Emergency candidate; require another at 98.3% for at least 65 seconds")
 p.add_argument("--out", help="fresh private fleet directory (default: existing .shard behavior)")
 p.add_argument("--base-port", type=int, default=7100)
 p.add_argument("--max-s", type=int, default=900, help="give up waiting for both restarts after this")
@@ -66,10 +72,15 @@ if a.out:
     fleet.TOPO = os.path.join(fleet.STATE, "topology.json")
     fleet.EXTRA = os.path.join(fleet.STATE, "extra.json")
 if a.stall_s:
-    from memory_restart_stall import StallGuard, announced_candidate
-    def interrupted(signum, _frame):
-        raise SystemExit(f"memory restart proof interrupted by signal {signum}")
-    signal.signal(signal.SIGTERM, interrupted)
+    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, live_leader
+
+
+def interrupted(signum, _frame):
+    raise SystemExit(f"memory restart proof interrupted by signal {signum}")
+
+
+signal.signal(signal.SIGTERM, interrupted)
+signal.signal(signal.SIGINT, interrupted)
 if not os.path.exists("/proc/self/status"):
     sys.exit("needs Linux (/proc): run it in a container on other systems")
 
@@ -234,10 +245,13 @@ def run():
         step = max(1, int(a.limit_mb * a.step_share))
         deadline = time.time() + a.max_s
         stall = None
+        phase_started = time.monotonic()
+        emergency_observed = None
         try:
             while time.time() < deadline:
                 t = round(time.time() - t0, 1)
-                lead = fleet.leader(0)
+                lead = (live_leader(NODES, stall.target, stats)
+                        if stall and stall.active else fleet.leader(0))
                 if lead is not None:
                     leader = lead
                     led_at[lead] = t
@@ -287,20 +301,29 @@ def run():
                         pressing.discard(n)
                         fleet.start(0, n)
                         continue
-                    if a.stall_s and stall is None and n in pressing and share >= 0.983 and not down:
-                        # RSS belongs to n: another driven node may still be below
-                        # restart pressure. Capture n's actual announced intent before
-                        # stopping it, inside the product's three-second grace period.
+                    if a.stall_s and stall is None and n == min(driven) and share >= 0.95 and not down:
+                        # Separate existing restart paths: normal runs still use 98%;
+                        # the stall uses 95% plus the product's 30-second timer, leaving
+                        # catch-up headroom after SIGCONT. Peers ramp only once paused.
                         try:
                             with urllib.request.urlopen(f"http://{fleet.addr(0, n)}/shard/pressure", timeout=0.5) as response:
                                 announcement = json.load(response)
                         except Exception:
                             announcement = None
-                        if announced_candidate(n, driven, share, 0.983, announcement):
-                            stall = StallGuard(a.stall_s, {node: pid_of(node) for node in NODES}, n, driven, 0.983, announcement, share)
+                        if announcement and announcement.get("rss", 0) >= announcement.get("limit", 1) * 0.95:
+                            if emergency_observed is None:
+                                emergency_observed = time.monotonic()
+                        if announced_candidate(n, driven, share, 0.95, announcement, "emergency_30s"):
+                            now = time.monotonic()
+                            phase = {"phase_seconds": now - phase_started,
+                                     "since_first_emergency_observation_seconds": now - emergency_observed if emergency_observed is not None else None,
+                                     "timer_authority": "node pending below 98%", "target": min(driven)}
+                            stall = StallGuard(a.stall_s, {node: pid_of(node) for node in NODES}, n, driven, 0.983, announcement, share,
+                                               candidate_threshold=0.95, due_path="emergency_30s", phase=phase)
                             stall.pause()
-                            print(f"t={t}: SIGSTOP owned announced candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
-                    if n in pressing and share < 0.983 and not (stall and stall.active and n == stall.target):
+                            print(f"t={t}: SIGSTOP owned Emergency-timer candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
+                    threshold = ballast_threshold(n, driven, stall is not None) if a.stall_s else 0.983
+                    if n in pressing and share < threshold and not (stall and stall.active and n == stall.target):
                         ballast[n] += step
                         with open(os.path.join(ballast_dir, str(pid)), "w") as f:
                             f.write(str(ballast[n]))
@@ -340,6 +363,7 @@ def run():
         handed_over = bool(handed) and any(
             row["leader"] not in (None, handed[0]["node"]) for row in timeline if row["t"] >= handed[0]["t"])
         res = {
+            "scenario": "emergency-stall" if a.stall_s else "threshold-98",
             "protocol_version": protocol["protocol_version"],
             "protocol_before_load": protocol["replicas"],
             "protocol_after_restarts": fleet.protocol_reports(protocol["protocol_version"]),

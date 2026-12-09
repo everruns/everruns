@@ -206,6 +206,29 @@ jobs:
             ${{ runner.temp }}/agentd-raft-process-faults/data/*/wal/write-fault-fired.json
           retention-days: 7
 
+      - name: Prove both restarts at 98% pressure
+        if: matrix.mode == 'file'
+        timeout-minutes: 12
+        run: |
+          timeout --signal=TERM --kill-after=20s 660s \
+            python3 scripts/agentd/prove_memory_restart.py \
+              --sessions 100 --turns 3 --think 0.2 --limit-mb 512 \
+              --warm-s 5 --max-s 600 --base-port 19400 \
+              --out "$RUNNER_TEMP/agentd-memory-restart-98"
+
+      - name: Retain direct 98% restart evidence
+        if: always() && matrix.mode == 'file'
+        uses: actions/upload-artifact@v7
+        with:
+          name: agentd-memory-restart-98
+          path: |
+            ${{ runner.temp }}/agentd-memory-restart-98/memory_restart.json
+            ${{ runner.temp }}/agentd-memory-restart-98/drive.log
+            ${{ runner.temp }}/agentd-memory-restart-98/logs/
+          retention-days: 7
+
+      # Distinct existing 95% + 30-second Emergency path; the normal 98% proof above
+      # remains mandatory and keeps its own artifact and full success gates.
       - name: Prove a stalled memory candidate cannot restart its peers
         if: matrix.mode == 'file'
         timeout-minutes: 12

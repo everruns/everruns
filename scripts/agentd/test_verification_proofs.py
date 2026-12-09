@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Policy/control regressions for the executable compatibility/fault proofs."""
 import importlib.util
+import ast
 import io
 import json
 import urllib.error
@@ -190,6 +191,96 @@ class MemoryRestartStallControls(unittest.TestCase):
         with self.assertRaises(ValueError):
             stall_guard.StallGuard(64, {1: 101, 2: 102, 3: 103}, 3, (3, 1), 0.983,
                                   self.reading(), 504 / 512)
+
+
+class EmergencyStallPhaseControls(unittest.TestCase):
+    def test_peer_ballast_waits_until_lowest_candidate_is_actually_paused(self):
+        driven = (3, 1)
+        self.assertEqual(stall_guard.ballast_threshold(1, driven, False), 0.95)
+        self.assertEqual(stall_guard.ballast_threshold(3, driven, False), 0.0)
+        self.assertEqual(stall_guard.ballast_threshold(1, driven, True), 0.0)
+        self.assertEqual(stall_guard.ballast_threshold(3, driven, True), 0.983)
+
+    def test_emergency_path_requires_real_pending_below_direct98_and_lowest_node(self):
+        reading = MemoryRestartStallControls.reading(rss=487 << 20)
+        self.assertTrue(stall_guard.announced_candidate(1, (3, 1), 487 / 512, 0.95,
+                                                       reading, "emergency_30s"))
+        for node, changes in [(1, {"pending": False}), (1, {"rss": 504 << 20}),
+                              (1, {"rss": 486 << 20}), (3, {})]:
+            with self.subTest(node=node, changes=changes):
+                self.assertFalse(stall_guard.announced_candidate(node, (3, 1), 487 / 512, 0.95,
+                                                                dict(reading, **changes), "emergency_30s"))
+        # Merely lowering the threshold must not reinterpret a normal 98% case.
+        self.assertFalse(stall_guard.announced_candidate(1, (3, 1), 487 / 512, 0.95, reading))
+
+    def test_live_leader_omits_stopped_lowest_pid_to_preserve_peer_ramp_budget(self):
+        calls = []
+        def read(node):
+            calls.append(node)
+            return {"leader": 3}
+        self.assertEqual(stall_guard.live_leader((1, 2, 3), 1, read), 3)
+        self.assertEqual(calls, [2])
+
+    def test_both_scenarios_register_term_and_int_unconditionally_for_owned_cleanup(self):
+        source = ast.parse((HERE / "prove_memory_restart.py").read_text())
+        registrations = []
+        for statement in source.body:
+            if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+                continue
+            call = statement.value
+            if (isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name)
+                    and call.func.value.id == "signal" and call.func.attr == "signal"):
+                registrations.append(call)
+        # Top-level registration is shared by the normal and stalled paths.
+        self.assertEqual({call.args[0].attr for call in registrations}, {"SIGTERM", "SIGINT"})
+        self.assertTrue(all(isinstance(call.args[1], ast.Name)
+                            and call.args[1].id == "interrupted" for call in registrations))
+        handler = next(statement for statement in source.body
+                       if isinstance(statement, ast.FunctionDef) and statement.name == "interrupted")
+        namespace = {}
+        exec(compile(ast.Module(body=[handler], type_ignores=[]), "<owned-cleanup-handler>", "exec"), namespace)
+        for signal_name in ("SIGTERM", "SIGINT"):
+            with self.subTest(signal=signal_name), self.assertRaisesRegex(SystemExit, "interrupted by signal"):
+                namespace["interrupted"](signal_name, None)
+
+    def test_ci_keeps_separate_normal98_and_emergency_stall_commands_and_artifacts(self):
+        workflow = (HERE.parents[1] / ".github/workflows/agentd-drill.yml").read_text()
+        normal = workflow.split("- name: Prove both restarts at 98% pressure", 1)[1].split("- name:", 1)[0]
+        stalled = workflow.split("- name: Prove a stalled memory candidate cannot restart its peers", 1)[1].split("- name:", 1)[0]
+        for command in (normal, stalled):
+            self.assertIn("--sessions 100 --turns 3 --think 0.2 --limit-mb 512", command)
+            self.assertIn("--warm-s 5 --max-s 600", command)
+        self.assertNotIn("--stall-s", normal)
+        self.assertIn("--stall-s 65", stalled)
+        self.assertIn('"$RUNNER_TEMP/agentd-memory-restart-98"', normal)
+        self.assertIn('"$RUNNER_TEMP/agentd-stalled-memory-restart"', stalled)
+        self.assertLess(workflow.index(normal), workflow.index(stalled))
+        self.assertIn("name: agentd-memory-restart-98", workflow)
+        self.assertIn("name: agentd-stalled-memory-restart", workflow)
+        self.assertIn("timeout-minutes: 75", workflow)
+
+    def test_emergency_evidence_preserves_real_reading_and_65_second_peer_barrier(self):
+        reading = MemoryRestartStallControls.reading(rss=487 << 20)
+        with patch.object(stall_guard, "identity", return_value="owned"), \
+             patch.object(stall_guard.atexit, "register"), patch.object(stall_guard.os, "kill"), \
+             patch.object(stall_guard, "stopped", return_value=True), \
+             patch.object(stall_guard, "resident_bytes", return_value=500 << 20), \
+             patch.object(stall_guard.time, "monotonic", side_effect=[0, 64.9, 65, 65]):
+            guard = stall_guard.StallGuard(65, {1: 101, 2: 102, 3: 103}, 1, (3, 1), 0.983,
+                                          reading, 487 / 512, candidate_threshold=0.95,
+                                          due_path="emergency_30s", phase={"timer_authority": "node pending below 98%"})
+            guard.active = True
+            guard.started = 0
+            guard.poll({1: (101, None), 2: (102, None), 3: (103, None)}, {1: 487 / 512, 3: 504 / 512})
+            guard.poll({1: (101, None), 2: (102, None), 3: (103, None)}, {1: 487 / 512, 3: 504 / 512})
+            self.assertTrue(guard.active)
+            guard.poll({1: (101, None), 2: (102, None), 3: (103, None)}, {1: 487 / 512, 3: 504 / 512})
+            self.assertFalse(guard.active)
+            report = guard.report()
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["other_candidate_pressured_seconds"], 65)
+            self.assertEqual(report["due_path"], "emergency_30s")
+            self.assertEqual(report["resume_observation"], {"pid": 101, "process_identity": "owned", "rss_bytes": 500 << 20})
 
 
 if __name__ == "__main__":
