@@ -161,7 +161,7 @@ function RunSetup() {
   const ui = useUiTranslations();
   const { session, agent, agentId } = useSessionContext();
   const { data: harness } = useHarness(session?.harness_id ?? "");
-  const { data: identity } = useVirtualUser(session?.virtual_user_id ?? undefined);
+  const { data: identity } = useVirtualUser(session?.identity_id ?? undefined);
   if (!session) return null;
 
   const parts: React.ReactNode[] = [];
@@ -189,12 +189,12 @@ function RunSetup() {
   parts.push(
     <span key="identity">
       {ui("Identity")}{" "}
-      {session.virtual_user_id ? (
+      {session.identity_id ? (
         <Link
-          href={`/virtual-users/${session.virtual_user_id}`}
+          href={`/virtual-users/${session.identity_id}`}
           className="text-foreground hover:underline"
         >
-          {identity ? getDisplayName(identity, displayLocale) : session.virtual_user_id}
+          {identity ? getDisplayName(identity, displayLocale) : session.identity_id}
         </Link>
       ) : (
         <span className="text-foreground">

@@ -74,9 +74,14 @@ pub struct SimulatedUser {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(example = "model_01933b5a00007000800000000000022c")]
     pub model_id: Option<String>,
-    /// Virtual user the simulator speaks as, so the agent sees that end
+    /// Actor the simulator speaks as, so the agent sees that end
     /// user's identity, connections and memory.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "actor_id",
+        alias = "virtual_user_id",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[schema(example = "identity_01933b5a000070008000000000000001")]
     pub virtual_user_id: Option<String>,
 }
@@ -146,9 +151,7 @@ pub fn validate_simulated_user(user: &SimulatedUser) -> Result<(), String> {
             .parse::<everruns_contracts::typed_id::VirtualUserId>()
             .is_err()
     {
-        return Err(format!(
-            "simulated_user.virtual_user_id '{id}' is not a virtual user id"
-        ));
+        return Err(format!("simulated_user.actor_id '{id}' is not an actor id"));
     }
     Ok(())
 }
@@ -604,7 +607,7 @@ mod tests {
         assert!(
             validate_simulated_user(&u)
                 .unwrap_err()
-                .contains("virtual_user_id")
+                .contains("actor_id")
         );
     }
 

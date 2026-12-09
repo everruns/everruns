@@ -60,7 +60,7 @@ async fn permanent_chat_is_durable_and_cannot_be_removed_or_reassigned() {
     for patch in [
         json!({"title":"Renamed"}),
         json!({"tags":[]}),
-        json!({"virtual_user_id":null}),
+        json!({"identity_id":null}),
     ] {
         assert!(
             service

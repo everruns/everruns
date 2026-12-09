@@ -177,7 +177,7 @@ pub(super) fn normalize_oauth_mode(mode: Option<&str>) -> Result<String, (Status
     }
 }
 
-#[utoipa::path(summary = "Start provider setup bound to the authorized virtual user.", get, path = "/v1/platform/actors/{identity_id}/connections/{provider}/authorize", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 303, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
+#[utoipa::path(summary = "Start provider setup bound to the authorized actor.", get, path = "/v1/platform/actors/{identity_id}/connections/{provider}/authorize", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 303, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub(crate) async fn authorize_target_connection(
     State(state): State<AppState>,
     account: crate::auth::runtime::RuntimeAccount,

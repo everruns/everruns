@@ -33,7 +33,7 @@ export interface Session {
   agent_id: string | null;
   /** Revision of the agent's history this session started on. */
   agent_revision?: number | null;
-  virtual_user_id?: string | null;
+  identity_id?: string | null;
   /** Fixed end-user subject for an organisation-shared Playground conversation. */
   playground_user_id?: string | null;
   owner_principal_id: string;

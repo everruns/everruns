@@ -416,8 +416,12 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(example = 4)]
     pub agent_revision: Option<i64>,
-    /// Optional resident virtual user for unattended/background execution.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Optional resident identity for unattended/background execution.
+    #[serde(
+        rename = "identity_id",
+        alias = "virtual_user_id",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[schema(value_type = Option<String>, example = "identity_01933b5a00007000800000000000001")]
     pub virtual_user_id: Option<VirtualUserId>,
     /// Fixed end-user identity for a Playground conversation; independent of the resident service.

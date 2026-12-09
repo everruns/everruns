@@ -559,7 +559,7 @@ async fn application_oidc_exchange_isolated_identity_verified_email_and_no_self_
     .await
     .assert_success()
     .json();
-    assert_eq!(first["virtual_user_id"], again["virtual_user_id"]);
+    assert_eq!(first["actor_id"], again["actor_id"]);
     call(
         &server,
         Method::POST,
@@ -610,7 +610,7 @@ async fn application_oidc_exchange_isolated_identity_verified_email_and_no_self_
     .assert_success()
     .json();
     assert_ne!(
-        first["virtual_user_id"], second["virtual_user_id"],
+        first["actor_id"], second["actor_id"],
         "external audiences have separate private identity and memory"
     );
     let member = server
@@ -658,7 +658,7 @@ async fn application_oidc_exchange_isolated_identity_verified_email_and_no_self_
     .assert_success()
     .json();
     assert_eq!(
-        shared["virtual_user_id"],
+        shared["actor_id"],
         expected.id.to_string(),
         "organization mode reuses the member's account"
     );

@@ -200,7 +200,7 @@ async fn mint_identity(
         .generate_runtime_token(context.org_id, user.id, endpoint, binding.id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(
-        serde_json::json!({"access_token":token,"token_type":"Bearer","expires_in":900,"virtual_user_id":user.id}),
+        serde_json::json!({"access_token":token,"token_type":"Bearer","expires_in":900,"actor_id":user.id}),
     ))
 }
 

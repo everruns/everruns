@@ -248,7 +248,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   } = useAgentStatsBreakdown(activeTab === "stats" ? agentId : undefined, statsPeriod);
   const { data: mcpAttachments } = useAgentMcpAttachments(agentId);
   const { data: credentials } = useAgentCredentials(agentId);
-  const { data: serviceAccount } = useVirtualUser(agent?.service_virtual_user_id || undefined);
+  const { data: serviceAccount } = useVirtualUser(agent?.identity_id || undefined);
   const { data: latestHealth } = useLatestHealthCheckRun(agentId);
   const {
     data: channels,
@@ -616,9 +616,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     {
       id: "service",
       label: ui("Service account"),
-      summary: agent.service_virtual_user_id
-        ? (serviceAccount?.name ?? ui("Assigned"))
-        : ui("On first use"),
+      summary: agent.identity_id ? (serviceAccount?.name ?? ui("Assigned")) : ui("On first use"),
     },
     {
       id: "files",

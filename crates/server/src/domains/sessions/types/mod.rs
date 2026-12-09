@@ -197,8 +197,13 @@ pub struct UpdateSessionRequest {
     #[serde(default)]
     #[schema(example = "Summarize the incident and list remediations")]
     pub goal: Option<String>,
-    /// Optional resident virtual user used for unattended/background execution.
-    #[serde(default, with = "crate::domains::change_history::update_field")]
+    /// Optional resident identity used for unattended/background execution.
+    #[serde(
+        default,
+        rename = "identity_id",
+        alias = "virtual_user_id",
+        with = "crate::domains::change_history::update_field"
+    )]
     #[schema(
         value_type = Option<String>,
         example = "identity_01933b5a00007000800000000000001",

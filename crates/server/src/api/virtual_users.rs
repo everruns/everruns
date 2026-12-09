@@ -52,19 +52,14 @@ pub fn routes(state: ApiState) -> Router {
                 .put(set_preference)
                 .delete(delete_preference),
         )
-        .route(
-            "/v1/platform/actors",
-            post(create_virtual_user).get(list_virtual_users),
-        )
+        .route("/v1/platform/actors", post(create_actor).get(list_actors))
         .route(
             "/v1/platform/actors/{identity_id}",
-            get(get_virtual_user)
-                .patch(update_virtual_user)
-                .delete(delete_virtual_user),
+            get(get_actor).patch(update_actor).delete(delete_actor),
         )
         .route(
             "/v1/platform/actors/{identity_id}/delete",
-            post(destroy_virtual_user),
+            post(destroy_actor),
         )
         .merge(super::user_mcp_servers::routes())
         .merge(runtime_routes(state.auth.clone()))
@@ -77,7 +72,7 @@ fn runtime_routes(auth: AuthState) -> Router<ApiState> {
     Router::new()
         .route(
             "/v1/actors/{identity_id}",
-            get(get_virtual_user).patch(update_me_by_id),
+            get(get_actor).patch(update_me_by_id),
         )
         .route("/v1/actors/{identity_id}/bindings", get(list_bindings))
         .route(
@@ -149,7 +144,7 @@ pub async fn virtual_user_config(
 }
 
 #[utoipa::path(summary = "Create actor.", post, path = "/v1/platform/actors",  request_body = CreateActorRequest, responses((status = 201, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
-pub async fn create_virtual_user(
+pub async fn create_actor(
     org: ResolvedOrg,
     State(state): State<ApiState>,
     Json(req): Json<CreateActorRequest>,
@@ -161,7 +156,7 @@ pub async fn create_virtual_user(
 }
 
 #[utoipa::path(summary = "List actors.", get, path = "/v1/platform/actors", params(ListActorsQuery), responses((status = 200, description = "Success", body = PaginatedResponse<Actor>), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
-pub async fn list_virtual_users(
+pub async fn list_actors(
     org: ResolvedOrg,
     State(state): State<ApiState>,
     Query(query): Query<ListActorsQuery>,
@@ -184,7 +179,7 @@ pub async fn list_virtual_users(
 }
 
 #[utoipa::path(summary = "Get actor.", get, path = "/v1/platform/actors/{identity_id}", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
-pub async fn get_virtual_user(
+pub async fn get_actor(
     account: RuntimeAccount,
     State(state): State<ApiState>,
     Path(identity_id): Path<String>,
@@ -202,7 +197,7 @@ pub async fn get_virtual_user(
 }
 
 #[utoipa::path(summary = "Update actor.", patch, path = "/v1/platform/actors/{identity_id}", params(("identity_id" = String, Path)), request_body = UpdateActorRequest, responses((status = 200, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
-pub async fn update_virtual_user(
+pub async fn update_actor(
     account: RuntimeAccount,
     State(state): State<ApiState>,
     Path(identity_id): Path<String>,
@@ -228,7 +223,7 @@ pub async fn update_virtual_user(
 }
 
 #[utoipa::path(summary = "Delete actor.", delete, path = "/v1/platform/actors/{identity_id}", params(("identity_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
-pub async fn delete_virtual_user(
+pub async fn delete_actor(
     org: ResolvedOrg,
     State(state): State<ApiState>,
     Path(identity_id): Path<String>,
@@ -240,7 +235,7 @@ pub async fn delete_virtual_user(
 }
 
 #[utoipa::path(summary = "Destroy actor.", post, path = "/v1/platform/actors/{identity_id}/delete", params(("identity_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
-pub async fn destroy_virtual_user(
+pub async fn destroy_actor(
     org: ResolvedOrg,
     State(state): State<ApiState>,
     Path(identity_id): Path<String>,

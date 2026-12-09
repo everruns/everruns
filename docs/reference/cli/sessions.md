@@ -449,11 +449,11 @@ everruns sessions update [OPTIONS] [SESSION]
 |---|---|
 | `--session <SESSION_ID>` | Session's prefixed public identifier. |
 | `--goal <GOAL>` | Updated session objective. |
+| `--identity-id <IDENTITY_ID>` | Optional resident identity used for unattended/background execution. |
 | `--locale <LOCALE>` | Session locale (BCP 47, e.g. |
 | `--model-id <MODEL_ID>` | Model for this session's turns. |
 | `--tags <TAGS>` | Tags for organizing and filtering sessions. Comma-separated or a JSON array of strings. Repeatable. |
 | `--title <TITLE>` | Human-readable title for the session. |
-| `--virtual-user-id <VIRTUAL_USER_ID>` | Optional resident virtual user used for unattended/background execution. |
 
 Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
 

@@ -34,11 +34,11 @@ pub struct CreateSessionRequest {
     #[serde(default)]
     #[schema(example = "support")]
     pub agent_name: Option<String>,
-    /// Optional resident virtual user used for unattended/background execution.
-    #[serde(default)]
+    /// Optional resident identity used for unattended/background execution.
+    #[serde(default, rename = "identity_id", alias = "virtual_user_id")]
     #[schema(value_type = Option<String>, example = "identity_01933b5a00007000800000000000001")]
     pub virtual_user_id: Option<VirtualUserId>,
-    /// Fixed Playground end user. Defaults to the caller's linked virtual user. Only valid with source=playground.
+    /// Fixed Playground end user. Defaults to the caller's linked actor. Only valid with source=playground.
     #[serde(default)]
     #[schema(value_type = Option<String>)]
     pub playground_user_id: Option<VirtualUserId>,

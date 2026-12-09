@@ -1265,7 +1265,7 @@ async fn test_delete_entities_referenced_only_by_session_succeeds() {
             json!({
                 "harness_id": harness.id,
                 "agent_id": agent["id"],
-                "virtual_user_id": identity["id"],
+                "identity_id": identity["id"],
                 "title": "Session-only references"
             }),
         )

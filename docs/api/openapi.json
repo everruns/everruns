@@ -5933,7 +5933,7 @@
           "actors"
         ],
         "summary": "List actors",
-        "operationId": "list_virtual_users",
+        "operationId": "list_actors",
         "parameters": [
           {
             "name": "usage",
@@ -6031,7 +6031,7 @@
           "actors"
         ],
         "summary": "Create actor",
-        "operationId": "create_virtual_user",
+        "operationId": "create_actor",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6074,7 +6074,7 @@
           "actors"
         ],
         "summary": "Get actor",
-        "operationId": "get_virtual_user",
+        "operationId": "get_actor",
         "parameters": [
           {
             "name": "identity_id",
@@ -6115,7 +6115,7 @@
           "actors"
         ],
         "summary": "Delete actor",
-        "operationId": "delete_virtual_user",
+        "operationId": "delete_actor",
         "parameters": [
           {
             "name": "identity_id",
@@ -6149,7 +6149,7 @@
           "actors"
         ],
         "summary": "Update actor",
-        "operationId": "update_virtual_user",
+        "operationId": "update_actor",
         "parameters": [
           {
             "name": "identity_id",
@@ -6444,7 +6444,7 @@
         "tags": [
           "actors"
         ],
-        "summary": "Start provider setup bound to the authorized virtual user",
+        "summary": "Start provider setup bound to the authorized actor",
         "operationId": "authorize_target_connection",
         "parameters": [
           {
@@ -6599,7 +6599,7 @@
           "actors"
         ],
         "summary": "Destroy actor",
-        "operationId": "destroy_virtual_user",
+        "operationId": "destroy_actor",
         "parameters": [
           {
             "name": "identity_id",
@@ -6640,7 +6640,7 @@
           {
             "name": "identity_id",
             "in": "path",
-            "description": "`me` or a virtual user id",
+            "description": "`me` or an actor id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6683,7 +6683,7 @@
           {
             "name": "identity_id",
             "in": "path",
-            "description": "`me` or a virtual user id",
+            "description": "`me` or an actor id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6743,7 +6743,7 @@
           {
             "name": "identity_id",
             "in": "path",
-            "description": "`me` or a virtual user id",
+            "description": "`me` or an actor id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6796,7 +6796,7 @@
           {
             "name": "identity_id",
             "in": "path",
-            "description": "`me` or a virtual user id",
+            "description": "`me` or an actor id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6843,7 +6843,7 @@
           {
             "name": "identity_id",
             "in": "path",
-            "description": "`me` or a virtual user id",
+            "description": "`me` or an actor id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6915,7 +6915,7 @@
           {
             "name": "identity_id",
             "in": "path",
-            "description": "`me` or a virtual user id",
+            "description": "`me` or an actor id",
             "required": true,
             "schema": {
               "type": "string"
@@ -6974,7 +6974,7 @@
           {
             "name": "identity_id",
             "in": "path",
-            "description": "`me` or a virtual user id",
+            "description": "`me` or an actor id",
             "required": true,
             "schema": {
               "type": "string"
@@ -15441,7 +15441,7 @@
           {
             "name": "owner_id",
             "in": "query",
-            "description": "Owner ID, or me for the current virtual user",
+            "description": "Owner ID, or me for the current actor",
             "required": false,
             "schema": {
               "type": "string"
@@ -41961,6 +41961,13 @@
             "description": "External identifier (agent_<32-hex>). Shown as \"id\" in API.\nClient-supplied or auto-generated.",
             "example": "agent_01933b5a000070008000000000000001"
           },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent's own identity: the org-scoped service account used when a tool acts as the agent."
+          },
           "initial_files": {
             "type": "array",
             "items": {
@@ -42077,13 +42084,6 @@
                 "type": "null"
               }
             ]
-          },
-          "service_virtual_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Org-scoped service account used when a tool acts as the agent."
           },
           "short_description": {
             "type": [
@@ -45119,7 +45119,7 @@
         "required": [
           "id",
           "application_id",
-          "virtual_user_id",
+          "identity_id",
           "kind",
           "handle",
           "name",
@@ -45165,6 +45165,11 @@
             "format": "uuid",
             "description": "Stable resource identifier."
           },
+          "identity_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Canonical runtime identity for this participant."
+          },
           "kind": {
             "type": "string",
             "description": "Participant kind: person or agent."
@@ -45172,11 +45177,6 @@
           "name": {
             "type": "string",
             "description": "Human-readable display name."
-          },
-          "virtual_user_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Canonical runtime identity for this participant."
           }
         }
       },
@@ -50198,6 +50198,13 @@
             "description": "Client-supplied agent ID (format: agent_{32-hex}).\nIf not provided, one is auto-generated.",
             "example": "agent_01933b5a00007000800000000000001"
           },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent's own identity (service account)."
+          },
           "initial_files": {
             "type": "array",
             "items": {
@@ -50306,12 +50313,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "service_virtual_user_id": {
-            "type": [
-              "string",
-              "null"
             ]
           },
           "short_description": {
@@ -52207,6 +52208,14 @@
               "url_elicitation": true
             }
           },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional resident identity used for unattended/background execution.",
+            "example": "identity_01933b5a00007000800000000000001"
+          },
           "initial_files": {
             "type": "array",
             "items": {
@@ -52273,7 +52282,7 @@
               "string",
               "null"
             ],
-            "description": "Fixed Playground end user. Defaults to the caller's linked virtual user. Only valid with source=playground."
+            "description": "Fixed Playground end user. Defaults to the caller's linked actor. Only valid with source=playground."
           },
           "sandbox": {
             "oneOf": [
@@ -52345,14 +52354,6 @@
                 "type": "client_side"
               }
             ]
-          },
-          "virtual_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional resident virtual user used for unattended/background execution.",
-            "example": "identity_01933b5a00007000800000000000001"
           }
         }
       },
@@ -60927,6 +60928,13 @@
                   "description": "External identifier (agent_<32-hex>). Shown as \"id\" in API.\nClient-supplied or auto-generated.",
                   "example": "agent_01933b5a000070008000000000000001"
                 },
+                "identity_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The agent's own identity: the org-scoped service account used when a tool acts as the agent."
+                },
                 "initial_files": {
                   "type": "array",
                   "items": {
@@ -61043,13 +61051,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "service_virtual_user_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Org-scoped service account used when a tool acts as the agent."
                 },
                 "short_description": {
                   "type": [
@@ -72379,6 +72380,14 @@
                   "description": "Unique identifier for the session (format: session_{32-hex}).",
                   "example": "session_01933b5a00007000800000000000001"
                 },
+                "identity_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Optional resident identity for unattended/background execution.",
+                  "example": "identity_01933b5a00007000800000000000001"
+                },
                 "initial_files": {
                   "type": "array",
                   "items": {
@@ -72613,14 +72622,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "virtual_user_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Optional resident virtual user for unattended/background execution.",
-                  "example": "identity_01933b5a00007000800000000000001"
                 },
                 "workspace_id": {
                   "type": "string",
@@ -73227,6 +73228,14 @@
                       "description": "Unique identifier for the session (format: session_{32-hex}).",
                       "example": "session_01933b5a00007000800000000000001"
                     },
+                    "identity_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Optional resident identity for unattended/background execution.",
+                      "example": "identity_01933b5a00007000800000000000001"
+                    },
                     "initial_files": {
                       "type": "array",
                       "items": {
@@ -73461,14 +73470,6 @@
                           "type": "null"
                         }
                       ]
-                    },
-                    "virtual_user_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "Optional resident virtual user for unattended/background execution.",
-                      "example": "identity_01933b5a00007000800000000000001"
                     },
                     "workspace_id": {
                       "type": "string",
@@ -82051,6 +82052,14 @@
             "description": "Unique identifier for the session (format: session_{32-hex}).",
             "example": "session_01933b5a00007000800000000000001"
           },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional resident identity for unattended/background execution.",
+            "example": "identity_01933b5a00007000800000000000001"
+          },
           "initial_files": {
             "type": "array",
             "items": {
@@ -82285,14 +82294,6 @@
                 "type": "null"
               }
             ]
-          },
-          "virtual_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional resident virtual user for unattended/background execution.",
-            "example": "identity_01933b5a00007000800000000000001"
           },
           "workspace_id": {
             "type": "string",
@@ -84284,6 +84285,14 @@
           "goal"
         ],
         "properties": {
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Actor the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
+            "example": "identity_01933b5a000070008000000000000001"
+          },
           "done_when": {
             "type": [
               "string",
@@ -84320,14 +84329,6 @@
             "type": "string",
             "description": "Who the user is, what they know and how they write.",
             "example": "Small shop owner charged twice for the Pro plan. Writes short messages. Gives the order number ORD-48213 only when asked."
-          },
-          "virtual_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Virtual user the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
-            "example": "identity_01933b5a000070008000000000000001"
           }
         }
       },
@@ -89769,6 +89770,13 @@
             "description": "Addressable harness name. Alternative to `harness_id`; omit to leave unchanged.",
             "example": "conversation"
           },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent's own identity (service account)."
+          },
           "initial_files": {
             "type": [
               "array",
@@ -89885,12 +89893,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "service_virtual_user_id": {
-            "type": [
-              "string",
-              "null"
             ]
           },
           "short_description": {
@@ -91683,6 +91685,14 @@
             "description": "Updated session objective.",
             "example": "Summarize the incident and list remediations"
           },
+          "identity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional resident identity used for unattended/background execution.",
+            "example": "identity_01933b5a00007000800000000000001"
+          },
           "locale": {
             "type": [
               "string",
@@ -91719,14 +91729,6 @@
             ],
             "description": "Human-readable title for the session.",
             "example": "Updated session title"
-          },
-          "virtual_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional resident virtual user used for unattended/background execution.",
-            "example": "identity_01933b5a00007000800000000000001"
           }
         }
       },
@@ -92870,6 +92872,13 @@
                 "description": "External identifier (agent_<32-hex>). Shown as \"id\" in API.\nClient-supplied or auto-generated.",
                 "example": "agent_01933b5a000070008000000000000001"
               },
+              "identity_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The agent's own identity: the org-scoped service account used when a tool acts as the agent."
+              },
               "initial_files": {
                 "type": "array",
                 "items": {
@@ -92986,13 +92995,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "service_virtual_user_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Org-scoped service account used when a tool acts as the agent."
               },
               "short_description": {
                 "type": [
@@ -94828,6 +94830,14 @@
                 "description": "Unique identifier for the session (format: session_{32-hex}).",
                 "example": "session_01933b5a00007000800000000000001"
               },
+              "identity_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional resident identity for unattended/background execution.",
+                "example": "identity_01933b5a00007000800000000000001"
+              },
               "initial_files": {
                 "type": "array",
                 "items": {
@@ -95062,14 +95072,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "virtual_user_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Optional resident virtual user for unattended/background execution.",
-                "example": "identity_01933b5a00007000800000000000001"
               },
               "workspace_id": {
                 "type": "string",
