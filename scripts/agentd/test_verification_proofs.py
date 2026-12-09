@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Policy/control regressions for the executable compatibility/fault proofs."""
 import importlib.util
+import argparse
 import ast
 import io
 import json
@@ -194,6 +195,32 @@ class MemoryRestartStallControls(unittest.TestCase):
 
 
 class EmergencyStallPhaseControls(unittest.TestCase):
+    def test_memory_runner_real_parser_constructs_and_renders_help_without_starting_a_fleet(self):
+        source = ast.parse((HERE / "prove_memory_restart.py").read_text())
+        # Execute only the actual parser construction/argument declarations.
+        # Python 3.14 validates help at add_argument; format_help also catches
+        # invalid %-format strings on earlier Python versions, without a fleet.
+        declarations = []
+        for statement in source.body:
+            if (isinstance(statement, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == "p"
+                            for target in statement.targets)):
+                declarations.append(statement)
+            elif (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call)
+                  and isinstance(statement.value.func, ast.Attribute)
+                  and isinstance(statement.value.func.value, ast.Name)
+                  and statement.value.func.value.id == "p"
+                  and statement.value.func.attr == "add_argument"):
+                declarations.append(statement)
+        namespace = {"argparse": argparse, "__doc__": ast.get_docstring(source)}
+        exec(compile(ast.Module(body=declarations, type_ignores=[]),
+                     "<memory-runner-parser>", "exec"), namespace)
+        parser = namespace["p"]
+        rendered = parser.format_help()
+        self.assertIn("98.3%", rendered)
+        self.assertNotIn("98.3%%", rendered)
+        self.assertEqual(parser.parse_args(["--stall-s", "65"]).stall_s, 65)
+
     def test_recovery_before_new_exits_is_independent_of_replica_id_order(self):
         for previous, exiting in ((3, 1), (1, 3)):
             with self.subTest(previous=previous, exiting=exiting):

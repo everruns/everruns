@@ -59,7 +59,7 @@ p.add_argument("--warm-s", type=int, default=20, help="load before the pressure 
 # limit first. Real growth near the limit is slower: from 95% a shard
 # starts no turns.
 p.add_argument("--step-share", type=float, default=0.0025, help="ballast added per step, share of the limit")
-p.add_argument("--stall-s", type=int, default=0, help="SIGSTOP the lowest Emergency candidate; require another at 98.3% for at least 65 seconds")
+p.add_argument("--stall-s", type=int, default=0, help="SIGSTOP the lowest Emergency candidate; require another at 98.3%% for at least 65 seconds")
 p.add_argument("--out", help="fresh private fleet directory (default: existing .shard behavior)")
 p.add_argument("--base-port", type=int, default=7100)
 p.add_argument("--max-s", type=int, default=900, help="give up waiting for both restarts after this")
