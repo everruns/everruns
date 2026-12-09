@@ -104,14 +104,14 @@ test("searches Talk as and counterparts with keyboard, paging, and stable select
   ).toBeVisible();
   await dryRun.check();
   await expect(page.getByRole("button", { name: "Start test run", exact: true })).toBeVisible();
-  const talk = page.getByRole("combobox", { name: "Talk as virtual user", exact: true });
+  const talk = page.getByRole("combobox", { name: "Talk as actor", exact: true });
   await expect(talk).toHaveText("Alice Rivers");
   await talk.focus();
   await page.keyboard.press("Enter");
-  const search = page.getByRole("combobox", { name: "Search virtual users", exact: true });
+  const search = page.getByRole("combobox", { name: "Search actors", exact: true });
   await expect(search).toBeFocused();
   await expect(page.getByRole("option", { name: "Archived Person (archived)" })).toBeDisabled();
-  await page.getByRole("button", { name: "Load more virtual users" }).click();
+  await page.getByRole("button", { name: "Load more actors" }).click();
   await expect(page.getByRole("option", { name: "Zara Quinn" })).toBeVisible();
   await search.fill("nobody");
   // Chat's page tools can add their own status notice to the page, so match by text.
@@ -127,8 +127,8 @@ test("searches Talk as and counterparts with keyboard, paging, and stable select
   await expect(search).toHaveValue("");
   await search.fill("fail");
   await expect(
-    page.getByRole("alert").filter({ hasText: "Could not load virtual users" }),
-  ).toHaveText("Could not load virtual users. Try searching again.", { timeout: 15000 });
+    page.getByRole("alert").filter({ hasText: "Could not load actors" }),
+  ).toHaveText("Could not load actors. Try searching again.", { timeout: 15000 });
   await search.press("Escape");
   await expect(talk).toHaveText("Zara Quinn");
   await talk.click();
@@ -155,6 +155,6 @@ test("searches Talk as and counterparts with keyboard, paging, and stable select
   await expect(talk).toBeDisabled();
   await expect(talk).toHaveText("Alice Rivers");
   await expect(
-    page.getByText("The agent and virtual user stay fixed for this chat."),
+    page.getByText("The agent and actor stay fixed for this chat."),
   ).toBeVisible();
 });
