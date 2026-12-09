@@ -313,32 +313,6 @@ fn read_fleet_token(path: &std::path::Path) -> anyhow::Result<String> {
     Ok(token)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn private_serve_token_is_stable_and_rejects_unsafe_files() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-        let data = tempfile::tempdir().unwrap();
-        let token = serve_fleet_token(data.path()).unwrap();
-        assert_eq!(serve_fleet_token(data.path()).unwrap(), token);
-        let path = data.path().join("fleet.token");
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(serve_fleet_token(data.path()).is_err());
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let other = tempfile::tempdir().unwrap();
-        symlink(&path, other.path().join("fleet.token")).unwrap();
-        assert!(serve_fleet_token(other.path()).is_err());
-        std::fs::write(&path, "partial").unwrap();
-        assert!(serve_fleet_token(data.path()).is_err());
-    }
-}
-
 async fn operator_gateway(
     topology: Option<PathBuf>,
     data: Option<PathBuf>,
@@ -364,4 +338,30 @@ async fn operator_gateway(
     gateway.set_link_token(Some(token));
     gateway.refresh_registry().await;
     Ok(gateway)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_serve_token_is_stable_and_rejects_unsafe_files() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let data = tempfile::tempdir().unwrap();
+        let token = serve_fleet_token(data.path()).unwrap();
+        assert_eq!(serve_fleet_token(data.path()).unwrap(), token);
+        let path = data.path().join("fleet.token");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(serve_fleet_token(data.path()).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        symlink(&path, other.path().join("fleet.token")).unwrap();
+        assert!(serve_fleet_token(other.path()).is_err());
+        std::fs::write(&path, "partial").unwrap();
+        assert!(serve_fleet_token(data.path()).is_err());
+    }
 }
