@@ -496,6 +496,12 @@ label retain distinct report/counter keys. Producer upload tests reconstruct the
 unchanged original Health array across fixed part boundaries. Detail-query tests
 keep plane selectors and registered rename aliases exact.
 
+The monitoring [browser test](../../../apps/ui/e2e/monitoring-shards.spec.ts)
+keeps opaque feed identities distinct when two planes share a displayed shard
+label, including the missing-label fallback. Its mocked API and light/dark
+screenshots qualify UI selection and rendering; the existing Playwright report
+retains those attachments. They do not qualify backend or fleet behavior.
+
 Run these with the repository's standard server/agentd test commands. Draft SQL
 preparation/proofs and rustfmt parsing are not substitutes for running the Rust
 regressions and integration checks after merging their companion patches.
