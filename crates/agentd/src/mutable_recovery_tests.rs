@@ -362,6 +362,7 @@ fn protocol_four_bootstrap_fences_only_projection_and_preserves_turn_admission()
     assert!(matches!(
         state.apply(
             Command::Claim {
+                injected_runtime: false,
                 session: id,
                 holder: "engine".into(),
                 node: 1,

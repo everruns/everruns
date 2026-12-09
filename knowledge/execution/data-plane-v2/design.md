@@ -1566,7 +1566,13 @@ A v2 org's sessions now run on its data plane end to end: the console and
 the CLI keep one URL, the control plane keeps every session's record, and
 the shards run the turns. Decisions (approved 2026-11-12):
 
-- **The edge is a mode of the shard binary** (`serve edge`, `crates/agentd/src/edge.rs`).
+- **The Everruns platform edge is a separate binary** (`everruns-edge`,
+  `crates/edge/src/router.rs`), owned outside generic agentd. It depends one-way
+  on the generic gateway/token/file-service API and never on the server crate.
+  Credential exchange and legacy Platform command translation live here.
+  `agentd edge` only execs a fixed sibling binary for migration; it contains no
+  platform routing or credential fallback. Release images and local startup
+  package both binaries; standalone `agentd serve` uses its native install API.
   The proxy in front sends `/v1/sessions` and below to it. The edge sends
   a session's record calls (get, list, create, title, archive, and what
   the record answers: resolved model, participants, slash commands, run
@@ -1604,7 +1610,7 @@ the shards run the turns. Decisions (approved 2026-11-12):
   `POST /v1/commands/{name}`; the edge turns a v2 session's chat commands
   (send and list messages, list events, cancel, tool results) into the
   `/v1` call they name and answers in the command's envelope
-  (`crates/agentd/src/edge_commands.rs`). A send keeps its idempotency: the
+  (`crates/edge/src/commands.rs`). A send keeps its idempotency: the
   message id comes from the command's key.
 - **The console's own Chat runs on the data plane** in a v2 org since
   parity Phase B (below); until then it stayed on the control plane.
@@ -2478,25 +2484,21 @@ own Chat now runs on a v2 org's data plane like any agent, and is in its
 catalog. Its page tools are tools the browser runs: a package declares
 them and the Framework binds nothing for them, so the turn parks on the
 call until the console answers through the session's tool results. The
-person's own MCP servers (`user_mcp`) stay in the control plane, theirs
-across every chat: the manage tools' store is one host call
-(`user_mcp_store`), and a turn a person sent asks once for their servers
-(`user_mcp_servers`), resolved into what an executor runs (a catalog
-server's address, a key as a literal header, a sign-in kept as its OAuth
-provider whose token is `mcp_connection_token` per use). Both act as the
-person the session's shard recorded for the turn, never as one the
-executor names. The servers join the turn through the runtime's
-`TurnMcpServers` hook, never the session record, so a record written back
-cannot keep a person's key; a turn nobody sent (a channel message, a
-schedule run) never asks. "Add to this chat only" waits for session MCP
-records on shards (step 9). The Chat's model is the one the org set when
-its definition was last published; a change reaches new chats with the
-next republish, within the ten-minute sweep (`crates/agentd/src/user_mcp.rs`,
-`crates/server/src/domains/data_plane/user_mcp.rs`).
-The person's per-turn grants are owned by the active turn hook. A weak
-session lookup lets MCP credential requests find them while that activation
-is live; ending it drops the grants. Starting another session cannot clear
-grants for any active turn.
+person's own MCP records stay in the control plane, shared across their chats.
+The signed personal-MCP service runs the existing management tools with canonical
+attachment and permission checks. Operator-owned per-turn discovery returns
+resolved servers and headers or typed per-use OAuth grants; the exact admitted
+input fixes their acting person. Neither a package nor discovery reply chooses a
+credential authority. A turn nobody sent carries no personal actor.
+
+Discovery joins the runtime's `TurnMcpServers` hook, never the session record.
+Session-scoped MCP attachments remain their own pushed records. Weak activation
+lookups keep live grants available to credentials without retaining them after
+the turn ends; starting another session cannot clear them. See
+`crates/agentd/src/turn_mcp.rs`, `crates/server/src/injected/user_mcp_chat.rs` and
+[injected capabilities](../injected-capabilities.md) for current composition and
+protocol-5 rollout. The Chat's model is the one the org set when its definition
+was last published; changes arrive on republish.
 
 The shard reports a missing personal MCP grant with the provider and user
 subject, leaving the Console setup route to the control plane. A missing

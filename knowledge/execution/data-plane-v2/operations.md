@@ -253,6 +253,42 @@ They take the same URL and API key as `agentd push`, repeated session labels,
 and print only the agent's text. A failed or timed-out turn remains visible
 as a command error; the client does not retry a message with a new id.
 
+## Operator-declared turn MCP discovery
+
+`agentd executor` and `agentd serve` accept `--turn-mcp NAME=URL` (or
+`AGENTD_TURN_MCP`). `--credential-mcp NAME=URL` (or
+`AGENTD_CREDENTIAL_MCP`) independently selects a typed external credential
+service. Both flags accept only a capability name and HTTP(S) URL without URL
+credentials, query or fragment. The named discovery service implements the neutral
+[`turn_mcp_servers` contract](../../../crates/contracts/src/runtime/mcp_discovery.rs)
+and verifies agentd's published session-token JWKS and issuer. For the control
+plane implementation, use `turn_mcp` as the name and its versioned
+`/injected/turn_mcp/mcp` endpoint. Roll the controller first, then configure the
+executor or standalone install; process restart applies the change. No Raft
+protocol version or stored session needs to change.
+
+For example, an executor linked to a controller rooted at `https://cp.example/api`
+uses `--turn-mcp turn_mcp=https://cp.example/api/v1/injected/turn_mcp/mcp`.
+A custom trusted service can use its own name and public HTTP(S) endpoint;
+for example, pair it with
+`--credential-mcp vault=https://vault.example/credentials/mcp`. The credential
+service implements the fixed `credential` tool and closed typed operations in
+[the protocol](../../../crates/contracts/src/runtime/capabilities/injected.rs).
+Its JWT capability name is the configured name, so each service verifies its
+own authority. Its request arguments cannot override the service URL or identity.
+The hook flag never trusts a private origin by itself; only the existing
+operator-configured controller-origin policy allows private controller traffic.
+An authenticated standalone install signs with its persistent data-plane key.
+Raw in-node execution currently has no org-material signer; use an executor or
+`serve` for this hook.
+
+Discovery has a ten-second deadline and bounded context and reply sizes. A
+refusal yields no discovered servers for that turn and is not retried on every
+step. With an explicit hook, authentication, timeout or parsing failures do not
+switch to the legacy controller adapter. Remove the hook setting and restart to
+select legacy discovery deliberately. Returned credentials must be resolved
+headers or per-use grants, and stay in the activation only.
+
 ## Mutable projection recovery
 
 A shard or session PIT restore creates a new opaque branch. Its resource and

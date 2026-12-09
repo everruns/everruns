@@ -407,6 +407,10 @@ pub struct ScopedMcpServer {
     /// is accepted as an alias, matching common `mcpServers` config files.
     #[serde(default, alias = "timeout", skip_serializing_if = "Option::is_none")]
     pub tool_timeout_ms: Option<u64>,
+    /// Controller-owned injected servers may retain native model tool names.
+    /// Every call still routes to its exact namespaced MCP operation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub native_tool_names: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -464,6 +468,8 @@ struct ScopedMcpServerWire {
     tool_labels: HashMap<String, McpToolLabel>,
     #[serde(default, alias = "timeout", skip_serializing_if = "Option::is_none")]
     tool_timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    native_tool_names: bool,
 }
 
 impl TryFrom<ScopedMcpServerWire> for ScopedMcpServer {
@@ -484,6 +490,11 @@ impl TryFrom<ScopedMcpServerWire> for ScopedMcpServer {
             );
         }
         validate_mcp_tool_timeout_ms(wire.tool_timeout_ms)?;
+        if wire.native_tool_names && wire.auth_mode != McpServerAuthMode::SessionToken {
+            return Err(
+                "native MCP tool names require a controller-owned session-token server".into(),
+            );
+        }
         Ok(Self {
             capability_context: None,
             description: wire.description,
@@ -506,6 +517,7 @@ impl TryFrom<ScopedMcpServerWire> for ScopedMcpServer {
             deferred: wire.deferred,
             tool_labels: wire.tool_labels,
             tool_timeout_ms: wire.tool_timeout_ms,
+            native_tool_names: wire.native_tool_names,
         })
     }
 }
@@ -531,6 +543,7 @@ impl From<ScopedMcpServer> for ScopedMcpServerWire {
             deferred: server.deferred,
             tool_labels: server.tool_labels,
             tool_timeout_ms: server.tool_timeout_ms,
+            native_tool_names: server.native_tool_names,
         }
     }
 }
@@ -557,6 +570,7 @@ impl Default for ScopedMcpServer {
             deferred: false,
             tool_labels: HashMap::new(),
             tool_timeout_ms: None,
+            native_tool_names: false,
         }
     }
 }
@@ -1414,3 +1428,20 @@ pub fn classify_mcp_execute_error(message: &str) -> McpExecuteError {
 #[cfg(test)]
 #[path = "mcp_server_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod native_name_tests {
+    use super::*;
+    #[test]
+    fn native_names_require_controller_session_authentication() {
+        for mode in ["none", "api_key", "bearer"] {
+            assert!(serde_json::from_value::<ScopedMcpServer>(serde_json::json!({"url":"https://example.test/mcp","auth_mode":mode,"native_tool_names":true})).is_err());
+        }
+        let server:ScopedMcpServer=serde_json::from_value(serde_json::json!({"url":"https://example.test/mcp","auth_mode":"session_token","native_tool_names":true})).unwrap();
+        assert!(
+            serde_json::from_value::<ScopedMcpServer>(serde_json::to_value(server).unwrap())
+                .unwrap()
+                .native_tool_names
+        );
+    }
+}

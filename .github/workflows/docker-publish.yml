@@ -181,10 +181,11 @@ jobs:
           case "$GROUP" in
             server) bins=(everruns-server everruns-egress-proxy reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
             worker) bins=(everruns-worker); pkg=everruns-worker ;;
-            shard) bins=(agentd); pkg=everruns-agentd ;;
+            shard) bins=(agentd agentd-hosted everruns-edge); pkg=everruns-agentd ;;
             *) echo "unknown binary group: $GROUP" >&2; exit 1 ;;
           esac
           args=(-p "$pkg")
+          [ "$GROUP" != shard ] || args+=(-p everruns-edge -p everruns-agentd-hosted)
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
           # Shipped server binaries carry all-in-one mode (links agentd).
           if [ "$pkg" = everruns-server ]; then
@@ -396,7 +397,7 @@ jobs:
               arm64) target=aarch64-unknown-linux-gnu; musl=aarch64-unknown-linux-musl ;;
             esac
             # agentd: the single binary `agentd serve` runs a whole install from.
-            for bin in everruns-server everruns-worker agentd everruns-sandbox-guest; do
+            for bin in everruns-server everruns-worker agentd agentd-hosted everruns-edge everruns-sandbox-guest; do
               triple="$target"
               # The Dev Container Feature downloads this one by its musl name.
               [ "$bin" = everruns-sandbox-guest ] && triple="$musl"

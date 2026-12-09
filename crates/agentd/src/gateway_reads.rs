@@ -168,17 +168,19 @@ pub async fn read(
         }
         // Parts of the session's model-call prompts (`prompt_parts.rs`),
         // read from the object store by the shard that holds the session.
-        "prompt-parts" => {
+        "prompt-parts" | "retained-state" => {
             let gw = gateway.clone();
+            let route = read.to_owned();
             let query = query.unwrap_or_default().to_owned();
             gateway
                 .with_shard(session, |shard| {
                     let gw = gw.clone();
                     let query = query.clone();
+                    let route = route.clone();
                     async move {
                         gw.call::<crate::api::Lookup<Value>>(
                             shard,
-                            &format!("/shard/sessions/{session}/prompt-parts?{query}"),
+                            &format!("/shard/sessions/{session}/{route}?{query}"),
                             None,
                         )
                         .await

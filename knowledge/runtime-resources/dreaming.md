@@ -43,7 +43,24 @@ Worker includes Dreaming and its child harnesses inherit it. Agents and harnesse
 
 In-memory Engine state lasts for the process. SQLite hosting persists maintenance
 and rediscovers due work through its supervisor. Platform workers share encrypted
-PostgreSQL state through internal-only commands. Embedded `/dream` commands kick local maintenance; the server queues work for its worker dispatcher. Durable hosts still need persistent wakeups. In-process review commands use
+PostgreSQL state through internal-only commands. Data-plane sessions use a
+control-plane-owned external stream consumer: committed successful turns wake a
+durable cursor, bounded evidence comes from the session's canonical log, and the
+portable runner uses encrypted PostgreSQL state, current Memory authorization,
+shared scope reservations and CP provider policy. Its wake and retry work is
+bounded independently of config/feed ingestion. Task state and payload-free
+activity observations go through the generic session APIs, preserving cancellation
+and visibility on the session's shard.
+
+Protocol 5 transfers maintenance ownership. The ratchet fences old executor
+writes before the external owner reads retained opaque rows. Import receipts
+precede revision-checked retirement on the shard; shared Memory reservations merge
+once instead of resetting on migration. Old snapshot/WAL decoding remains lossless,
+while agentd contains no maintenance runner or store adapter. New sessions and
+old definitions are projected through the operator-owned capability catalog, so
+native execution is replaced without making capability names part of agentd.
+
+Embedded `/dream` commands kick local maintenance; the server queues work for its worker dispatcher. Durable hosts still need persistent wakeups. In-process review commands use
 the same live Memory filesystem routing as remote workers, including directory
 creation and artifact reads; workspace snapshots are not authoritative Memory.
 Custom/DO hosts must provide a

@@ -57,11 +57,13 @@ pub const QUARANTINE_PRESENT: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub struct Dispatch {
     pulls: Mutex<HashMap<ExecutorId, Pull>>,
+    runtime_executors: Mutex<runtime::RuntimeExecutors>,
     waiting: Mutex<Waiting>,
     /// The executor that last got each session.
     last: Mutex<HashMap<SessionId, ExecutorId>>,
     /// Sessions whose next claim is quarantined ([`mark`](Self::mark)).
     quarantined: Mutex<HashSet<SessionId>>,
+    runtime_required: Mutex<HashSet<SessionId>>,
     /// When a quarantine executor last pulled.
     quarantine_seen: Mutex<Option<Instant>>,
     next_token: std::sync::atomic::AtomicU64,
@@ -77,6 +79,7 @@ struct Pull {
     token: u64,
     credits: usize,
     quarantine: bool,
+    injected_runtime: bool,
     offered: Vec<SessionId>,
     notify: Arc<Notify>,
 }
@@ -93,6 +96,16 @@ impl Dispatch {
     /// same executor replaces an older one (whose waiter then finds it
     /// gone and returns what it was offered, if anything).
     pub fn register(&self, executor: ExecutorId, credits: usize, quarantine: bool) -> Ticket {
+        self.register_runtime(executor, credits, quarantine, false)
+    }
+
+    pub fn register_runtime(
+        &self,
+        executor: ExecutorId,
+        credits: usize,
+        quarantine: bool,
+        injected_runtime: bool,
+    ) -> Ticket {
         if quarantine {
             self.quarantine_seen();
         }
@@ -106,6 +119,7 @@ impl Dispatch {
                 token,
                 credits,
                 quarantine,
+                injected_runtime,
                 offered: Vec::new(),
                 notify: notify.clone(),
             },
@@ -121,6 +135,15 @@ impl Dispatch {
             executor,
             token,
             notify,
+        }
+    }
+
+    pub fn require_runtime(&self, session: SessionId, required: bool) {
+        let mut required_sessions = self.runtime_required.lock();
+        if required {
+            required_sessions.insert(session);
+        } else {
+            required_sessions.remove(&session);
         }
     }
 
@@ -203,7 +226,12 @@ impl Dispatch {
     /// while there is one. `None`: no credit is free for it.
     pub fn offer(&self, session: SessionId) -> Option<ExecutorId> {
         let wants = self.wants(&session);
-        let fits = |p: &Pull| p.credits > 0 && wants.is_none_or(|q| p.quarantine == q);
+        let required = self.runtime_required.lock().contains(&session);
+        let fits = |p: &Pull| {
+            p.credits > 0
+                && wants.is_none_or(|q| p.quarantine == q)
+                && (!required || p.injected_runtime)
+        };
         let mut pulls = self.pulls.lock();
         // A quarantined turn's last executor is the one it killed.
         let last = (wants == Some(false))
@@ -318,6 +346,7 @@ impl Dispatch {
     pub fn retain(&self, here: impl Fn(&SessionId) -> bool) {
         self.last.lock().retain(|session, _| here(session));
         self.quarantined.lock().retain(|session| here(session));
+        self.runtime_required.lock().retain(|session| here(session));
         let mut waiting = self.waiting.lock();
         waiting.order.retain(|session| here(session));
         let order: HashSet<SessionId> = waiting.order.iter().copied().collect();
@@ -487,3 +516,38 @@ mod tests {
         assert_eq!(dispatch.waiting(10), vec![c], "kept its place");
     }
 }
+
+#[cfg(test)]
+mod runtime_tests {
+    use super::*;
+    #[test]
+    fn migrated_sessions_never_go_to_legacy_executor_even_with_affinity() {
+        let d = Dispatch::default();
+        let session = SessionId::new();
+        let old = d.register(1, 2, false);
+        assert_eq!(d.offer(session), Some(1));
+        d.take(&old);
+        let old = d.register(1, 2, false);
+        let new = d.register_runtime(2, 1, false, true);
+        d.require_runtime(session, true);
+        assert_eq!(d.offer(session), Some(2));
+        assert!(d.take(&old).is_empty());
+        assert_eq!(d.take(&new), vec![session]);
+        let old = d.register(1, 2, false);
+        assert_eq!(d.offer(session), None);
+        d.require_runtime(session, false);
+        assert_eq!(d.offer(session), Some(1));
+        d.take(&old);
+    }
+    #[test]
+    fn old_executor_pull_wire_is_explicitly_unsupported() {
+        let old: crate::remote::PullRequest =
+            serde_json::from_value(serde_json::json!({"executor":1,"credits":4,"wait_ms":1}))
+                .unwrap();
+        assert!(!old.injected_runtime);
+        assert_eq!(old.capacity, 0);
+    }
+}
+
+#[path = "dispatch_runtime.rs"]
+mod runtime;

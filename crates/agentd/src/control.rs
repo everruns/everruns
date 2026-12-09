@@ -58,6 +58,9 @@ pub struct OrgConfig {
     pub connections: BTreeMap<String, Connection>,
     #[serde(default)]
     pub policy: TenantPolicy,
+    /// Controller-owned runtime choices, decoded before protocol-5 emission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_policy: Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>,
     /// Set by `OrgEnable`: the org's data key, wrapped with the data
     /// plane's key. Executors unwrap it to unseal the org's secrets.
     #[serde(default)]
@@ -283,6 +286,7 @@ impl Orgs {
             config.agents.clear();
             config.connections.clear();
             config.policy = TenantPolicy::default();
+            config.runtime_policy = None;
             let refreshed: Vec<SealedSecret> = update
                 .changes
                 .iter()
@@ -334,12 +338,16 @@ impl Orgs {
                         .insert(connection.connection_id.clone(), connection);
                 }
                 ConfigChange::Policy(policy) => config.policy = policy,
+                ConfigChange::RuntimePolicy(policy) => config.runtime_policy = Some(policy),
                 ConfigChange::Removal { of, id } => match of.as_str() {
                     "agent" => {
                         config.agents.remove(&id);
                     }
                     "secret" => {
                         config.secrets.remove(&id);
+                    }
+                    "policy" if id == "runtime" => {
+                        config.runtime_policy = None;
                     }
                     "connection" => {
                         config.connections.remove(&id);
@@ -526,6 +534,19 @@ pub fn config(
     update: &ConfigUpdate,
     now_ms: i64,
 ) -> crate::state::Response {
+    // Known authority data must never be skipped as an unknown future kind,
+    // including direct proposals that bypass the HTTP config handler.
+    if update.changes.iter().any(|change| {
+        change.get("kind").and_then(serde_json::Value::as_str) == Some("RuntimePolicy")
+            && !matches!(
+                ConfigChange::parse(change),
+                Some(ConfigChange::RuntimePolicy(_))
+            )
+    }) {
+        return crate::state::Response::Rejected {
+            reason: "invalid typed runtime policy".into(),
+        };
+    }
     let ack = orgs.apply(org, update);
     if let ConfigAck::Ok { applied_version } = ack {
         let record = Record::ConfigApplied {
@@ -848,6 +869,51 @@ mod tests {
             base_version: base,
             changes,
         }
+    }
+
+    #[test]
+    fn malformed_runtime_policy_is_rejected_without_mutating_config_or_feed() {
+        let mut orgs = Orgs::default();
+        let mut feed = Feed::default();
+        let malformed = update(1, 1, 0, vec![json!({"kind":"RuntimePolicy","egress":true})]);
+        assert!(matches!(
+            config(&mut orgs, &mut feed, 1, "o", &malformed, 0),
+            crate::state::Response::Rejected { .. }
+        ));
+        assert!(orgs.orgs.is_empty());
+        assert!(feed.records.is_empty());
+    }
+
+    #[test]
+    fn typed_runtime_policy_replaces_revoked_grants_and_removed_people() {
+        let mut orgs = Orgs::default();
+        let mut policy = everruns_contracts::runtime::runtime_policy::RuntimePolicy::default();
+        policy.egress.open = true;
+        policy
+            .personal_approval
+            .insert("owner".into(), Default::default());
+        let first = ConfigChange::RuntimePolicy(policy).to_value();
+        assert!(matches!(
+            orgs.apply("o", &update(1, 1, 0, vec![first])),
+            ConfigAck::Ok { .. }
+        ));
+        assert!(orgs.orgs["o"].runtime_policy.as_ref().unwrap().egress.open);
+        let revoked = ConfigChange::RuntimePolicy(Default::default()).to_value();
+        orgs.apply("o", &update(1, 2, 1, vec![revoked]));
+        let stored = orgs.orgs["o"].runtime_policy.as_ref().unwrap();
+        assert!(!stored.egress.open);
+        assert!(stored.personal_approval.is_empty());
+        let snapshot = serde_json::to_vec(&orgs).unwrap();
+        let restored: Orgs = serde_json::from_slice(&snapshot).unwrap();
+        assert_eq!(
+            restored.orgs["o"].runtime_policy,
+            orgs.orgs["o"].runtime_policy
+        );
+        orgs.apply("o", &update(1, 3, 0, vec![]));
+        assert!(
+            orgs.orgs["o"].runtime_policy.is_none(),
+            "full snapshots cannot retain omitted grants"
+        );
     }
 
     #[test]

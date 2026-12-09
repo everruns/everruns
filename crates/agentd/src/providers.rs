@@ -66,6 +66,29 @@ impl SettingsExt for Settings {
 /// What the machine running a turn knows about orgs.
 #[async_trait::async_trait]
 pub trait OrgMaterial: Send + Sync {
+    /// Operator-declared per-turn MCP discovery, independent of a platform catalog.
+    fn turn_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        None
+    }
+    /// Operator-declared credential capability; no fallback when configured.
+    fn credential_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        None
+    }
+    /// Operator-owned named service roots used by declared capability hooks.
+    fn service_roots(&self) -> std::collections::BTreeMap<String, String> {
+        Default::default()
+    }
+    /// An operator-selected delegation service. Session declarations cannot select it.
+    fn runtime_authority_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        None
+    }
+    /// Typed tenant runtime policy from the replicated directory.
+    async fn runtime_policy(
+        &self,
+        _org: &str,
+    ) -> anyhow::Result<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>> {
+        Ok(None)
+    }
     /// The org a session belongs to.
     fn tenant(&self, session: SessionId) -> Option<String>;
     /// Immutable labels of a session, for a declared capability's signed
@@ -150,7 +173,7 @@ pub trait OrgMaterial: Send + Sync {
         None
     }
     /// The URL of the control plane's server `name`
-    /// (`injected::CONTROLLER_SERVERS`) that `session`'s create brought;
+    /// declared by the operator for `session`;
     /// `None` without one, or for a session not known here.
     fn controller_url(&self, session: SessionId, name: &str) -> Option<String> {
         let _ = (session, name);

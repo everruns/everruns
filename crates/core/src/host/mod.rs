@@ -21,6 +21,7 @@ mod async_results;
 mod attachment_files;
 pub mod attachment_zip;
 pub mod native_async;
+pub mod virtual_files;
 
 mod backends;
 mod background_call;

@@ -98,8 +98,16 @@ async fn capabilities(State(gateway): State<Arc<Gateway>>) -> Json<crate::dp::Li
             .features
             .extend(crate::install_stream::control_capabilities(&gateway).features);
     }
+    if runtime_ready::fleet(&gateway).await {
+        capabilities
+            .features
+            .insert(crate::dp::INJECTED_RUNTIME_SERVICES.into());
+    }
     Json(capabilities)
 }
+
+#[path = "runtime_ready.rs"]
+mod runtime_ready;
 
 /// The directory shard's reads, and `/dp/v1` org admin, on a node.
 pub fn shard_router(node: Arc<Node>) -> Router {
@@ -126,6 +134,10 @@ pub fn shard_router(node: Arc<Node>) -> Router {
         .route(
             "/shard/orgs/{org}/data-key",
             get(shard_data_key).post(shard_data_key),
+        )
+        .route(
+            "/shard/orgs/{org}/runtime-policy",
+            get(shard_runtime_policy).post(shard_runtime_policy),
         )
         .route(
             "/shard/orgs/{org}/connections/{connection}",
@@ -191,6 +203,16 @@ async fn config(
             StatusCode::BAD_REQUEST,
             "the path's epoch and version must match the body's".into(),
         ));
+    }
+    for change in update.changes.iter().filter(|change| {
+        change.get("kind").and_then(serde_json::Value::as_str) == Some("RuntimePolicy")
+    }) {
+        let _: crate::dp::ConfigChange = serde_json::from_value(change.clone()).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "invalid typed runtime policy".into(),
+            )
+        })?;
     }
     let directory = gateway.directory_shard()?;
     let command = Command::Config {
@@ -302,7 +324,10 @@ async fn prepared(
     // The session's own starter files, then its capabilities' inline files
     // (`capability_files.rs`), both written only where absent.
     let mut initial_files = body.initial_files.clone();
-    initial_files.extend(crate::capability_files::starter_files(&package));
+    initial_files.extend(crate::capability_files::starter_files(
+        &package,
+        &gateway.capability_registry(),
+    ));
     Ok((package, initial_files))
 }
 
@@ -1403,4 +1428,21 @@ mod session_definition_tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(message.starts_with("definition: "), "{message}");
     }
+}
+
+/// Whole typed runtime policy; never decoded from a connection identifier.
+async fn shard_runtime_policy(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+) -> Result<Json<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>>, ApiError> {
+    leader_only(&node)?;
+    Ok(Json(
+        node.shared
+            .state
+            .read()
+            .orgs
+            .orgs
+            .get(&org)
+            .and_then(|config| config.runtime_policy.clone()),
+    ))
 }

@@ -34,7 +34,7 @@ mod health;
 
 use anyhow::{Context, Result};
 use axum::{Json, Router, routing::get};
-use everruns_core::{ErrorReporter, EventListener, NoopErrorReporter, SharedErrorReporter};
+use everruns_core::{ErrorReporter, EventListener, SharedErrorReporter};
 use everruns_durable::{PostgresWorkflowEventStore, WorkflowEventStore};
 use sqlx::PgPool;
 use std::future::Future;
@@ -1310,13 +1310,7 @@ impl ServerAppBuilder {
         // =====================================================================
         // Phase 7: Background tasks
         // =====================================================================
-        let error_reporter: SharedErrorReporter = self
-            .error_reporter
-            .clone()
-            .unwrap_or_else(|| Arc::new(NoopErrorReporter));
-        if self.error_reporter.is_some() {
-            tracing::info!("Embedder error reporter installed");
-        }
+        let error_reporter = background::error_reporter(self.error_reporter.clone());
 
         let server_context = ServerContext {
             db: db.clone(),
@@ -1358,6 +1352,11 @@ impl ServerAppBuilder {
             channels: channel_recovery.clone(),
         };
         let worker_jobs = background::job_adapters(&worker_link, &budget_service, &durable_store);
+        background::spawn_data_plane_dreaming(
+            &mut supervisor,
+            worker_link.clone(),
+            budget_service.clone(),
+        );
         if !self.config.dev_mode {
             background::spawn_grpc_server(
                 &mut supervisor,

@@ -19,10 +19,16 @@ You can use `agentd` in two ways:
   charge of who can do what, and `agentd` enforces the concurrency and spend
   limits your app sets.
 - **Inside the Everruns Platform**, where the Platform's API server, database,
-  and web UI run on top of `agentd` as its execution layer.
+  and web UI use the same runtime through `agentd-hosted`. This companion adds
+  Everruns integrations and product assets; the control plane serves hosted
+  capabilities and credentials over signed MCP services. Platform routing runs
+  in the separate `everruns-edge` executable.
 
-One binary (`agentd`) and one container image (`ghcr.io/everruns/agentd`) run
-every role, from a single local process to a multi-cell cluster.
+For standalone deployments, one binary (`agentd`) and one container image
+(`ghcr.io/everruns/agentd`) run every role, from a single local process to a
+multi-cell cluster. Your application can supply its own MCP services and
+capability catalog; the generic runtime contains no Platform catalog or
+embedded Platform documentation.
 
 ## Where to start
 
