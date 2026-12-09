@@ -375,11 +375,11 @@ impl Pressure {
     }
 
     /// A fresh peer reading that rules this node's restart out: the peer is
-    /// restarting, catching up, or announced a restart with a lower id.
+    /// unobserved, restarting, catching up, or pending with a lower id.
     fn peer_holds_restart(&self, me: NodeId, now: Instant) -> bool {
         self.peer_flags.lock().iter().any(|(id, (r, at))| {
             now.saturating_duration_since(*at) < PEER_STALE
-                && (r.restarting || r.behind || (r.pending && *id < me))
+                && (r.rss == 0 || r.restarting || r.behind || (r.pending && *id < me))
         })
     }
 
@@ -392,6 +392,7 @@ impl Pressure {
             .filter(|(id, (r, at))| {
                 **id != me
                     && now.saturating_duration_since(*at) < PEER_STALE
+                    && r.rss > 0
                     && !r.restarting
                     && !r.behind
             })
@@ -1202,6 +1203,7 @@ mod tests {
         let p = Pressure::new(1000);
         let now = Instant::now();
         let reading = |restarting, behind| Reading {
+            rss: 100,
             restarting,
             behind,
             ..Pressure::new(1000).own()
@@ -1217,6 +1219,34 @@ mod tests {
             None,
             "readings gone stale"
         );
+    }
+
+    #[test]
+    fn a_legacy_zero_rss_reading_cannot_authorize_restart_or_handoff() {
+        let candidate = Pressure::new(1000);
+        let now = Instant::now();
+        candidate.record_own(985);
+        let unobserved = Reading {
+            limit: 1000,
+            ..Default::default()
+        };
+        // An older producer can expose zero RSS before its first loop update,
+        // with behind defaulting false. The caller must still fail closed.
+        candidate.peer_flags.lock().insert(2, (unobserved, now));
+        assert!(!candidate.restart_due_at(true, 1, now));
+        assert!(!candidate.restart_due_at(true, 1, now + ANNOUNCE));
+        assert_eq!(candidate.successor(1, now + ANNOUNCE), None);
+
+        let observed = Reading {
+            rss: 100,
+            ..unobserved
+        };
+        candidate
+            .peer_flags
+            .lock()
+            .insert(2, (observed, now + ANNOUNCE));
+        assert_eq!(candidate.successor(1, now + ANNOUNCE), Some(2));
+        assert!(candidate.restart_due_at(true, 1, now + ANNOUNCE));
     }
 
     #[test]
