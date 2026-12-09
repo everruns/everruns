@@ -121,8 +121,8 @@ async fn github_backed_preset_row(fixture: &McpFixture, url: &str) -> String {
 async fn agent_github_connection(fixture: &McpFixture) {
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: fixture.identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
             provider: "github".to_string(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,
@@ -212,8 +212,8 @@ async fn trigger_on_a_connection_backed_preset_without_the_connection_resolves_n
     let provider = github_backed_preset_row(&fixture, "https://api.githubcopilot.com/mcp/").await;
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: fixture.identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
             provider: provider.clone(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,

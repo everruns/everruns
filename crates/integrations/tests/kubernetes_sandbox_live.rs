@@ -59,7 +59,7 @@ async fn a_real_pod_runs_commands_keeps_files_across_pause_and_cleans_up() {
         provider: "kubernetes".into(),
         credential: SessionSandboxCredential {
             source: SessionSandboxCredentialSource::Platform,
-            virtual_user_id: None,
+            actor_id: None,
             connection_id: None,
         },
         provider_config: json!({"network": {"mode": "blocked"}}),

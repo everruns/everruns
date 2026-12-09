@@ -1,6 +1,6 @@
 use crate::domains::common::{Ctx, dispatch, *};
-use crate::storage::{CreateSessionRow, CreateVirtualUserRow, StorageBackend};
-use everruns_contracts::typed_id::{AgentId, PrincipalId, SessionId, VirtualUserId};
+use crate::storage::{CreateActorRow, CreateSessionRow, StorageBackend};
+use everruns_contracts::typed_id::{ActorId, AgentId, PrincipalId, SessionId};
 use everruns_core::organization::OrgRole;
 use everruns_core::{Caller, DEFAULT_ORG_ID};
 use serde_json::{Value, json};
@@ -37,9 +37,9 @@ async fn run(ctx: &Ctx, name: &str, params: Value) -> Result<Value, CommandError
         .map(|json| serde_json::from_str(&json).unwrap())
 }
 
-async fn actor(db: &Arc<StorageBackend>, name: &str) -> VirtualUserId {
-    let id = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
+async fn actor(db: &Arc<StorageBackend>, name: &str) -> ActorId {
+    let id = ActorId::new();
+    db.create_actor(CreateActorRow {
         usage: "end_user".to_string(),
         org_id: DEFAULT_ORG_ID,
         id,
@@ -56,13 +56,13 @@ async fn actor(db: &Arc<StorageBackend>, name: &str) -> VirtualUserId {
 
 async fn bind(
     db: &Arc<StorageBackend>,
-    actor: VirtualUserId,
+    actor: ActorId,
     provider: &str,
     realm: &str,
     subject: &str,
 ) {
     sqlx::query(
-        "INSERT INTO virtual_user_bindings (org_id, virtual_user_id, provider, realm, subject) \
+        "INSERT INTO actor_bindings (org_id, actor_id, provider, realm, subject) \
          VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(DEFAULT_ORG_ID)
@@ -117,10 +117,10 @@ async fn session(db: &Arc<StorageBackend>, agent: Option<AgentId>) -> SessionId 
     .id
 }
 
-async fn speak(db: &Arc<StorageBackend>, session: SessionId, speaker: VirtualUserId) -> Uuid {
+async fn speak(db: &Arc<StorageBackend>, session: SessionId, speaker: ActorId) -> Uuid {
     let message = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO runtime_invocations (input_message_id, org_id, session_id, virtual_user_id) \
+        "INSERT INTO runtime_invocations (input_message_id, org_id, session_id, actor_id) \
          VALUES ($1, $2, $3, $4)",
     )
     .bind(message)

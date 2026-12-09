@@ -109,17 +109,17 @@ fn test_create_session_request_rejects_client_side_mcp_tool_name() {
 // here over the `EVERRUNS_REJECT_NON_CLIENT_SIDE_TOOLS` env var.
 
 #[test]
-fn test_update_session_request_clears_virtual_user_when_null() {
+fn test_update_session_request_clears_actor_when_null() {
     let json = r#"{"identity_id":null}"#;
     let req: UpdateSessionRequest = serde_json::from_str(json).unwrap();
-    assert_eq!(req.virtual_user_id, UpdateField::Clear);
+    assert_eq!(req.actor_id, UpdateField::Clear);
 }
 
 #[test]
-fn test_update_session_request_sets_virtual_user_when_present() {
-    let json = r#"{"virtual_user_id":"identity_550e8400e29b41d4a716446655440000"}"#;
+fn test_update_session_request_sets_actor_when_present() {
+    let json = r#"{"identity_id":"identity_550e8400e29b41d4a716446655440000"}"#;
     let req: UpdateSessionRequest = serde_json::from_str(json).unwrap();
-    assert!(matches!(req.virtual_user_id, UpdateField::Set(_)));
+    assert!(matches!(req.actor_id, UpdateField::Set(_)));
 }
 
 #[tokio::test]

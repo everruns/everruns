@@ -57,7 +57,7 @@ pub async fn list_agent_mcp_attachments(
 #[utoipa::path(
     delete,
     path = "/v1/platform/agents/{agent_id}/mcp-attachments/{name}/connection",
-    description = "Revokes the current caller's user connection or the virtual user's shared service connection for an effective MCP attachment. The attachment configuration remains unchanged.",
+    description = "Revokes the current caller's user connection or the actor's shared service connection for an effective MCP attachment. The attachment configuration remains unchanged.",
     params(
         ("agent_id" = String, Path, description = "Agent ID (prefixed) or name"),
         ("name" = String, Path, description = "Effective MCP attachment name"),

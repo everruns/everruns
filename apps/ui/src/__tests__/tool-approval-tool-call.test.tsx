@@ -119,7 +119,7 @@ it("shows credential destination and owner with only exact-request consent", asy
               credentials: [
                 {
                   name: "MAIL_TOKEN",
-                  scope: "virtual_user",
+                  scope: "actor",
                   owner_label: "Alice",
                   binding: { url: "https://mail.example/api", auth: { type: "bearer" } },
                   replacing: true,

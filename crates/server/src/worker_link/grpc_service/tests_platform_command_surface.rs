@@ -45,7 +45,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
             trigger_id: None,
             harness_id: None,
             agent_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             agent_revision: None,
             owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(2),
             resolved_owner_user_id: Some(user.id),
@@ -72,7 +72,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
 
     let subject = service
         .db
-        .default_virtual_user(session.org_id, user.id)
+        .default_actor(session.org_id, user.id)
         .await
         .unwrap();
     service
@@ -127,7 +127,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
             trigger_id: None,
             harness_id: None,
             agent_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             agent_revision: None,
             owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(2),
             resolved_owner_user_id: Some(user.id),
@@ -188,7 +188,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
             trigger_id: None,
             harness_id: None,
             agent_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             agent_revision: None,
             owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(3),
             resolved_owner_user_id: Some(user.id),

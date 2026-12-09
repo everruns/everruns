@@ -4,13 +4,13 @@
 use super::*;
 use crate::domains::mcp_servers::user_servers::UserMcpServers;
 
-/// The fixture's member and the default end-user virtual user a console
+/// The fixture's member and the default end-user actor a console
 /// sign-in resolves to.
 async fn person_fixture() -> (AppState, ResolvedOrg, Uuid, Uuid) {
     let (state, org, server_id, _, user_id) = identity_oauth_fixture(true).await;
     let person = state
         .db
-        .default_virtual_user(org.org_id, user_id)
+        .default_actor(org.org_id, user_id)
         .await
         .unwrap()
         .id
@@ -95,7 +95,7 @@ async fn a_personal_connect_lists_the_catalog_server_once() {
     let (state, org, server_id, person) = person_fixture().await;
 
     connect(&state, &org, person, server_id, None).await;
-    connect(&state, &org, person, server_id, Some("virtual_user")).await;
+    connect(&state, &org, person, server_id, Some("actor")).await;
 
     let listed = servers(&state, &org, person).list().await.unwrap();
     assert_eq!(listed.len(), 1, "{listed:?}");

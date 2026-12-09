@@ -8,7 +8,7 @@
 // and explicit servers: an agent server with the same name always wins.
 //
 // It is empty unless the agent has the `user_mcp` capability with `use` on,
-// the turn has a verified initiating person (an end-user virtual user recorded
+// the turn has a verified initiating person (an end-user actor recorded
 // for the input message), and no other person takes part in the session.
 // Every failure degrades to an empty layer: the person's servers are an
 // addition to the turn and must never break it.

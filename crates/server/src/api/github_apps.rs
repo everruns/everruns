@@ -45,8 +45,8 @@ use crate::github_apps::{
     AppCredentials, EVERRUNS_APP_CONNECTION_TYPE, GITHUB_APP_CONNECTION_TYPE, GITHUB_PROVIDER,
     GitHubAppContext, SetupState, install_url,
 };
-use crate::kernel_imports::{Caller, contracts::typed_id::VirtualUserId};
-use crate::storage::CreateVirtualUserConnectionRow;
+use crate::kernel_imports::{Caller, contracts::typed_id::ActorId};
+use crate::storage::CreateActorConnectionRow;
 use crate::storage::{CreateGitHubAppRow, GitHubAppRow};
 use crate::storage::{EncryptionService, StorageBackend};
 
@@ -61,7 +61,7 @@ pub struct AppState {
 impl AppState {
     /// Shares the identity-connections state: "Connect GitHub" is one more way
     /// to create an identity connection.
-    pub fn from_connections(state: &super::virtual_user_connections::AppState) -> Self {
+    pub fn from_connections(state: &super::actor_connections::AppState) -> Self {
         Self {
             db: state.db.clone(),
             encryption: state.encryption.clone(),
@@ -153,8 +153,8 @@ async fn resolve_identity(
     state: &AppState,
     org: &ResolvedOrg,
     raw_id: &str,
-) -> Result<(VirtualUserId, String), ApiError> {
-    let identity_id = crate::domains::virtual_users::connection_target(
+) -> Result<(ActorId, String), ApiError> {
+    let identity_id = crate::domains::actors::connection_target(
         &state.db,
         state.auth.permission_resolver.as_ref(),
         &Caller::from(org),
@@ -164,14 +164,14 @@ async fn resolve_identity(
     .map_err(ApiError::from)?;
     let identity = state
         .db
-        .get_virtual_user(org.org_id, identity_id)
+        .get_actor(org.org_id, identity_id)
         .await
         .map_err(|e| internal("Failed to get agent identity", e))?
-        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Virtual user not found"))?;
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Actor not found"))?;
     if identity.usage != "service" {
         return Err(error(
             StatusCode::BAD_REQUEST,
-            "Agent GitHub Apps require a service virtual user",
+            "Agent GitHub Apps require a service actor",
         ));
     }
     Ok((identity_id, identity.name))
@@ -233,7 +233,7 @@ async fn list_repositories(
     let not_connected = || error(StatusCode::NOT_FOUND, "GitHub is not connected");
     let connection = state
         .db
-        .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+        .get_actor_connection(identity_id, GITHUB_PROVIDER)
         .await
         .map_err(|e| internal("Failed to look up GitHub connection", e))?
         .ok_or_else(not_connected)?;
@@ -360,12 +360,12 @@ async fn finish_manifest(
     setup: &SetupState,
     code: Option<&str>,
 ) -> Result<String, &'static str> {
-    let identity_id = VirtualUserId::from_uuid(setup.virtual_user_id);
+    let identity_id = ActorId::from_uuid(setup.actor_id);
     // The identity may have been deleted, or have finished another connect
     // flow, since the state was minted.
     if state
         .db
-        .get_virtual_user(setup.org_id, identity_id)
+        .get_actor(setup.org_id, identity_id)
         .await
         .map_err(|_| "identity lookup failed")?
         .is_none_or(|user| user.status != "active" || user.usage != "service")
@@ -377,7 +377,7 @@ async fn finish_manifest(
         crate::auth::caller_resolution::caller_for_user(&state.db, setup.org_id, setup.user_id)
             .await
             .map_err(|_| "setup actor no longer authorized")?;
-    crate::domains::virtual_users::connection_target(
+    crate::domains::actors::connection_target(
         &state.db,
         state.auth.permission_resolver.as_ref(),
         &caller,
@@ -416,7 +416,7 @@ async fn finish_manifest(
     let row = CreateGitHubAppRow {
         id: setup.app_row_id,
         org_id: setup.org_id,
-        virtual_user_id: identity_id,
+        actor_id: identity_id,
         app_id: app.id,
         slug: app.slug.clone(),
         name: app.name,
@@ -478,7 +478,7 @@ async fn finish_setup(
         .ok_or("unknown app")?;
     let user = state
         .db
-        .get_virtual_user(app.org_id, app.virtual_user_id)
+        .get_actor(app.org_id, app.actor_id)
         .await
         .map_err(|_| "identity lookup failed")?
         .ok_or("identity no longer exists")?;
@@ -500,8 +500,8 @@ async fn finish_setup(
 
     state
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: app.virtual_user_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: app.actor_id,
             provider: GITHUB_PROVIDER.to_string(),
             connection_type: GITHUB_APP_CONNECTION_TYPE.to_string(),
             provider_user_id: Some(installation.account.id.to_string()),
@@ -630,7 +630,7 @@ mod tests {
 
     use super::*;
     use crate::kernel_imports::DEFAULT_ORG_ID;
-    use crate::storage::CreateVirtualUserRow;
+    use crate::storage::CreateActorRow;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -642,9 +642,9 @@ mod tests {
         .unwrap()
     }
 
-    async fn state(github: &MockServer) -> (AppState, VirtualUserId) {
+    async fn state(github: &MockServer) -> (AppState, ActorId) {
         let db = Arc::new(StorageBackend::test_database());
-        let identity_id = VirtualUserId::from_seed(21);
+        let identity_id = ActorId::from_seed(21);
         let actor_id = Uuid::from_u128(22);
         db.create_user_with_id(
             actor_id,
@@ -666,7 +666,7 @@ mod tests {
             .await
             .unwrap();
 
-        db.create_virtual_user(CreateVirtualUserRow {
+        db.create_actor(CreateActorRow {
             org_id: DEFAULT_ORG_ID,
             id: identity_id,
             usage: "service".to_string(),
@@ -702,7 +702,7 @@ mod tests {
         (state, identity_id)
     }
 
-    fn setup_for(identity_id: VirtualUserId, app_row_id: Uuid) -> SetupState {
+    fn setup_for(identity_id: ActorId, app_row_id: Uuid) -> SetupState {
         SetupState::new(
             DEFAULT_ORG_ID,
             identity_id.uuid(),
@@ -751,7 +751,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(app.app_id, 555);
-        assert_eq!(app.virtual_user_id, identity_id);
+        assert_eq!(app.actor_id, identity_id);
         assert_eq!(app.owner_login.as_deref(), Some("acme"));
         // Secrets never land in plaintext.
         assert!(!String::from_utf8_lossy(&app.private_key_encrypted).contains("PRIVATE KEY"));
@@ -822,7 +822,7 @@ mod tests {
                 .is_err()
         );
 
-        let stranger = setup_for(VirtualUserId::from_seed(99), Uuid::now_v7());
+        let stranger = setup_for(ActorId::from_seed(99), Uuid::now_v7());
         assert_eq!(
             finish_manifest(&state, &encryption, &stranger, Some("abc123")).await,
             Err("identity no longer exists")
@@ -892,7 +892,7 @@ mod tests {
         assert!(
             state
                 .db
-                .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+                .get_actor_connection(identity_id, GITHUB_PROVIDER)
                 .await
                 .unwrap()
                 .is_none()
@@ -901,7 +901,7 @@ mod tests {
         finish_setup(&state, row_id, Some(4242)).await.unwrap();
         let connection = state
             .db
-            .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+            .get_actor_connection(identity_id, GITHUB_PROVIDER)
             .await
             .unwrap()
             .unwrap();

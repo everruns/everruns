@@ -198,7 +198,7 @@ pub(crate) async fn consumer_token(
         .unwrap();
     let bindings = server
         .db
-        .list_virtual_user_bindings(everruns_core::DEFAULT_ORG_ID, user.id)
+        .list_actor_bindings(everruns_core::DEFAULT_ORG_ID, user.id)
         .await
         .unwrap();
     everruns_server::auth::jwt::JwtService::new(everruns_server::auth::AuthConfig::default().jwt)

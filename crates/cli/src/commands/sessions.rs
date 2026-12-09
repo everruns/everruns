@@ -35,9 +35,9 @@ pub enum SessionsCommand {
         #[arg(long)]
         model: Option<String>,
 
-        /// Resident virtual user ID for unattended/background execution
-        #[arg(long = "virtual-user")]
-        virtual_user: Option<String>,
+        /// Resident identity ID for unattended/background execution
+        #[arg(long = "identity")]
+        actor: Option<String>,
 
         /// Session-level system prompt override
         #[arg(long = "system-prompt")]
@@ -151,7 +151,7 @@ pub async fn run(
             title,
             locale,
             model,
-            virtual_user,
+            actor,
             system_prompt,
             tags,
             capabilities,
@@ -174,7 +174,7 @@ pub async fn run(
                 title,
                 locale,
                 model,
-                virtual_user,
+                actor,
                 system_prompt,
                 tags,
                 capabilities,
@@ -209,7 +209,7 @@ async fn create(
     title: Option<String>,
     locale: Option<String>,
     model_id: Option<String>,
-    virtual_user_id: Option<String>,
+    actor_id: Option<String>,
     system_prompt: Option<String>,
     tags: Vec<String>,
     raw_capabilities: Vec<String>,
@@ -232,7 +232,7 @@ async fn create(
         title,
         locale,
         model_id,
-        virtual_user_id,
+        actor_id,
         system_prompt,
         tags,
         raw_capabilities,
@@ -370,7 +370,7 @@ struct CreateSessionArgs {
     title: Option<String>,
     locale: Option<String>,
     model_id: Option<String>,
-    virtual_user_id: Option<String>,
+    actor_id: Option<String>,
     system_prompt: Option<String>,
     tags: Vec<String>,
     raw_capabilities: Vec<String>,
@@ -400,7 +400,7 @@ fn build_create_session_body(args: CreateSessionArgs) -> Result<serde_json::Valu
             body.insert("agent_name".to_string(), serde_json::json!(a));
         }
     }
-    insert_opt_string(&mut body, "identity_id", args.virtual_user_id);
+    insert_opt_string(&mut body, "identity_id", args.actor_id);
     insert_opt_string(&mut body, "title", args.title);
     insert_opt_string(&mut body, "locale", args.locale);
     insert_opt_string(&mut body, "model_id", args.model_id);
@@ -1233,7 +1233,7 @@ mod tests {
             title: Some("Debug".into()),
             locale: Some("uk-UA".into()),
             model_id: Some("model_abc".into()),
-            virtual_user_id: Some("identity_abc".into()),
+            actor_id: Some("identity_abc".into()),
             system_prompt: Some("Be concise".into()),
             tags: vec!["bug".into()],
             raw_capabilities: vec!["web_fetch={\"timeout\":10}".into()],
@@ -1273,7 +1273,7 @@ mod tests {
             title: None,
             locale: None,
             model_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             system_prompt: None,
             tags: vec![r#"["company", "ci"]"#.into()],
             raw_capabilities: vec![],
@@ -1295,7 +1295,7 @@ mod tests {
             title: None,
             locale: None,
             model_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             system_prompt: None,
             tags: vec![],
             raw_capabilities: vec![],
@@ -1323,7 +1323,7 @@ mod tests {
             title: None,
             locale: None,
             model_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             system_prompt: None,
             tags: vec![],
             raw_capabilities: vec![],
@@ -1343,7 +1343,7 @@ mod tests {
             title: None,
             locale: None,
             model_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             system_prompt: None,
             tags: vec![],
             raw_capabilities: vec![],
@@ -1366,7 +1366,7 @@ mod tests {
             title: None,
             locale: None,
             model_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             system_prompt: None,
             tags: vec![],
             raw_capabilities: vec![],

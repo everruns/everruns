@@ -19,7 +19,7 @@
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use super::{DbConnectionResolver, McpRefreshGrant, OAuthScope, Result, VirtualUserConnectionRow};
+use super::{ActorConnectionRow, DbConnectionResolver, McpRefreshGrant, OAuthScope, Result};
 
 /// `provider_metadata` key of the mark on a grant that needs sign-in again.
 pub const RECONNECT_REQUIRED: &str = "reconnect_required";
@@ -62,7 +62,7 @@ pub enum GrantHealth {
 }
 
 /// The mark on a grant that needs sign-in again: its reason and time.
-pub fn reconnect_mark(row: &VirtualUserConnectionRow) -> Option<(String, Option<DateTime<Utc>>)> {
+pub fn reconnect_mark(row: &ActorConnectionRow) -> Option<(String, Option<DateTime<Utc>>)> {
     let mark = row.provider_metadata.as_ref()?.get(RECONNECT_REQUIRED)?;
     let reason = mark
         .get("reason")
@@ -79,7 +79,7 @@ pub fn reconnect_mark(row: &VirtualUserConnectionRow) -> Option<(String, Option<
 
 /// Whether a server rejected the grant's access token within
 /// [`REJECTION_WINDOW`] of `now`.
-pub(super) fn rejected_recently(row: &VirtualUserConnectionRow, now: DateTime<Utc>) -> bool {
+pub(super) fn rejected_recently(row: &ActorConnectionRow, now: DateTime<Utc>) -> bool {
     row.provider_metadata
         .as_ref()
         .and_then(|m| m.get(REJECTED_AT))
@@ -95,7 +95,7 @@ impl DbConnectionResolver {
         &self,
         org_id: i64,
         server_id: Uuid,
-        row: &VirtualUserConnectionRow,
+        row: &ActorConnectionRow,
     ) -> Result<GrantHealth> {
         if let Some((reason, since)) = reconnect_mark(row) {
             return Ok(GrantHealth::NeedsSignIn { reason, since });
@@ -128,7 +128,7 @@ impl DbConnectionResolver {
         &self,
         scope: OAuthScope,
         server_id: Uuid,
-        row: &VirtualUserConnectionRow,
+        row: &ActorConnectionRow,
     ) -> Result<Option<&'static str>> {
         let Some(encrypted) = row.refresh_token_encrypted.as_deref() else {
             return Ok(Some(reason::NO_REFRESH_TOKEN));
@@ -148,7 +148,7 @@ impl DbConnectionResolver {
     /// since it was read. Best effort: a failed write only logs.
     pub(super) async fn mark_reconnect_required(
         &self,
-        row: &VirtualUserConnectionRow,
+        row: &ActorConnectionRow,
         reason: &'static str,
     ) {
         let Some(expected) = row.access_token_encrypted.as_deref() else {

@@ -20,7 +20,7 @@ fn error(e: sqlx::Error) -> CommandError {
 pub struct CredentialOwnerInput {
     /// Ownership and lifetime scope within the current organization.
     pub scope: ResourceScope,
-    /// Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope.
+    /// Agent or session ID, or actor ID (`me` by default); omit for organization scope.
     pub owner_id: Option<String>,
     /// Required invocation identity; agent and organization owners require service usage.
     pub usage: CredentialUsage,
@@ -34,7 +34,7 @@ pub async fn owner(ctx: &Ctx, input: &CredentialOwnerInput) -> Result<AccessReco
         scope: access::wire(input.scope),
         owner_agent_id: None,
         owner_session_id: None,
-        owner_virtual_user_id: None,
+        owner_actor_id: None,
         subject_id: None,
         usage: access::wire(input.usage),
         revision: 1,
@@ -68,8 +68,8 @@ pub async fn owner(ctx: &Ctx, input: &CredentialOwnerInput) -> Result<AccessReco
                 .ok_or_else(|| CommandError::not_found("Agent"))?;
             r.owner_agent_id = Some(agent.id.uuid());
         }
-        ResourceScope::VirtualUser => {
-            let id = crate::domains::virtual_users::connection_target(
+        ResourceScope::Actor => {
+            let id = crate::domains::actors::connection_target(
                 &ctx.db,
                 ctx.permission_resolver.as_ref(),
                 &ctx.caller,
@@ -78,15 +78,15 @@ pub async fn owner(ctx: &Ctx, input: &CredentialOwnerInput) -> Result<AccessReco
             .await?;
             let v = ctx
                 .db
-                .get_virtual_user(ctx.org_id(), id)
+                .get_actor(ctx.org_id(), id)
                 .await?
-                .ok_or_else(|| CommandError::not_found("Virtual user"))?;
+                .ok_or_else(|| CommandError::not_found("Actor"))?;
             if (input.usage == CredentialUsage::User) != (v.usage == "end_user") {
                 return Err(CommandError::bad_request(
-                    "Credential usage does not match the virtual user",
+                    "Credential usage does not match the actor",
                 ));
             }
-            r.owner_virtual_user_id = Some(id.uuid());
+            r.owner_actor_id = Some(id.uuid());
         }
         ResourceScope::Session => {
             let id: SessionId = input
@@ -101,7 +101,7 @@ pub async fn owner(ctx: &Ctx, input: &CredentialOwnerInput) -> Result<AccessReco
                 .ok_or_else(|| CommandError::not_found("Session"))?;
             r.owner_session_id = Some(id.uuid());
             if input.usage == CredentialUsage::User {
-                let v = crate::domains::virtual_users::connection_target(
+                let v = crate::domains::actors::connection_target(
                     &ctx.db,
                     ctx.permission_resolver.as_ref(),
                     &ctx.caller,
@@ -160,9 +160,7 @@ pub async fn list(
     let r = owner(ctx, input).await?;
     let key = owner_key(
         input.scope,
-        r.owner_agent_id
-            .or(r.owner_session_id)
-            .or(r.owner_virtual_user_id),
+        r.owner_agent_id.or(r.owner_session_id).or(r.owner_actor_id),
         r.subject_id,
         input.usage,
         ctx.org_id(),
@@ -283,7 +281,7 @@ pub async fn create(ctx: &Ctx, input: CreateScopedCredential) -> Result<Uuid, Co
     if let Some(source) = &input.source {
         let source_record = access::record(ctx, source.connection_id).await?;
         access::require_manage(ctx, &source_record).await?;
-        let kind:Option<String>=sqlx::query_scalar("SELECT connection_type FROM virtual_user_connections WHERE id=$1 AND org_id=$2 AND provider='github'")
+        let kind:Option<String>=sqlx::query_scalar("SELECT connection_type FROM actor_connections WHERE id=$1 AND org_id=$2 AND provider='github'")
         .bind(source.connection_id)
         .bind(ctx.org_id())
         .fetch_optional(ctx.db.pool()).await
@@ -319,7 +317,7 @@ pub async fn create(ctx: &Ctx, input: CreateScopedCredential) -> Result<Uuid, Co
         .map_err(error)?;
     sqlx::query(
             r#"
-            INSERT INTO resource_access(id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_virtual_user_id,subject_id,usage)
+            INSERT INTO resource_access(id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_actor_id,subject_id,usage)
             VALUES($1,$2,'credential_binding',$3,$4,$5,$6,$7,$8)
             "#,
         )
@@ -328,7 +326,7 @@ pub async fn create(ctx: &Ctx, input: CreateScopedCredential) -> Result<Uuid, Co
         .bind(&r.scope)
         .bind(r.owner_agent_id)
         .bind(r.owner_session_id)
-        .bind(r.owner_virtual_user_id)
+        .bind(r.owner_actor_id)
         .bind(r.subject_id)
         .bind(&r.usage)
         .execute(&mut *tx).await
@@ -483,7 +481,7 @@ pub struct GrantCredential {
     pub constraints: Option<ResourceConstraints>,
     /// Consumer scope; organization grants explicitly opt eligible service agents in.
     pub consumer_scope: ResourceScope,
-    /// Consumer agent, session, or virtual-user ID; omit for organization scope.
+    /// Consumer agent, session, or actor ID; omit for organization scope.
     pub consumer_id: Option<String>,
     /// Invocation identity that must match at every use.
     pub usage: CredentialUsage,
@@ -524,7 +522,7 @@ pub async fn grant(ctx: &Ctx, id: Uuid, input: GrantCredential) -> Result<Uuid, 
     }
     if input.constraints.is_some() {
         let provider: Option<String> =
-            sqlx::query_scalar("SELECT provider FROM virtual_user_connections WHERE id=$1")
+            sqlx::query_scalar("SELECT provider FROM actor_connections WHERE id=$1")
                 .bind(id)
                 .fetch_optional(ctx.db.pool())
                 .await
@@ -563,7 +561,7 @@ pub async fn grant(ctx: &Ctx, id: Uuid, input: GrantCredential) -> Result<Uuid, 
     let grant = Uuid::now_v7();
     sqlx::query(
             r#"
-            INSERT INTO resource_grants(id,org_id,resource_id,consumer_scope,consumer_agent_id,consumer_session_id,consumer_virtual_user_id,usage,authorizer_user_id,expires_at,consumer_subject_id,constraints)
+            INSERT INTO resource_grants(id,org_id,resource_id,consumer_scope,consumer_agent_id,consumer_session_id,consumer_actor_id,usage,authorizer_user_id,expires_at,consumer_subject_id,constraints)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
             "#,
         )
@@ -573,7 +571,7 @@ pub async fn grant(ctx: &Ctx, id: Uuid, input: GrantCredential) -> Result<Uuid, 
         .bind(consumer.scope)
         .bind(consumer.owner_agent_id)
         .bind(consumer.owner_session_id)
-        .bind(consumer.owner_virtual_user_id)
+        .bind(consumer.owner_actor_id)
         .bind(access::wire(input.usage))
         .bind(ctx.caller.user_id)
         .bind(input.expires_at)
@@ -612,11 +610,11 @@ pub async fn grants(ctx: &Ctx, id: Uuid) -> Result<Vec<ManagedResourceGrant>, Co
     access::require_manage(ctx, &r).await?;
     let rows:Vec<Value>=sqlx::query_scalar(
             r#"
-            SELECT jsonb_build_object('id',g.id,'consumer_scope',consumer_scope,'consumer_id',coalesce(consumer_agent_id,consumer_session_id,consumer_virtual_user_id),'consumer_label',coalesce(a.name,v.name,s.title,'All service agents'),'usage',g.usage,'expires_at',g.expires_at,'constraints',g.constraints) FROM resource_grants g
+            SELECT jsonb_build_object('id',g.id,'consumer_scope',consumer_scope,'consumer_id',coalesce(consumer_agent_id,consumer_session_id,consumer_actor_id),'consumer_label',coalesce(a.name,v.name,s.title,'All service agents'),'usage',g.usage,'expires_at',g.expires_at,'constraints',g.constraints) FROM resource_grants g
             LEFT
             JOIN agents a ON a.id=g.consumer_agent_id AND a.org_id=g.org_id
             LEFT
-            JOIN virtual_users v ON v.id=g.consumer_virtual_user_id AND v.org_id=g.org_id
+            JOIN actors v ON v.id=g.consumer_actor_id AND v.org_id=g.org_id
             LEFT
             JOIN sessions s ON s.id=g.consumer_session_id AND s.org_id=g.org_id
             WHERE g.org_id=$1 AND resource_id=$2 AND g.revoked_at IS NULL

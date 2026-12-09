@@ -138,7 +138,7 @@ impl Slack {
                     auth_encrypted: None,
                     enabled: true,
                     status: "live".into(),
-                    virtual_user_id: None,
+                    actor_id: None,
                     owner_principal_id: PrincipalId::from_seed(1).uuid(),
                     resolved_owner_user_id: None,
                 },

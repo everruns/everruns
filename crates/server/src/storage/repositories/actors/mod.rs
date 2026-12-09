@@ -6,17 +6,17 @@ use rows::*;
 use super::Database;
 use super::build_search_sql;
 use anyhow::Result;
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 
 impl Database {
     // ============================================
     // Virtual User CRUD
     // ============================================
 
-    pub async fn create_virtual_user(&self, input: CreateVirtualUserRow) -> Result<VirtualUserRow> {
-        let row = sqlx::query_as::<_, VirtualUserRow>(
+    pub async fn create_actor(&self, input: CreateActorRow) -> Result<ActorRow> {
+        let row = sqlx::query_as::<_, ActorRow>(
             r#"
-            INSERT INTO virtual_users (org_id, id, name, description, avatar_url, locale, timezone, status, usage)
+            INSERT INTO actors (org_id, id, name, description, avatar_url, locale, timezone, status, usage)
             VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8)
             ON CONFLICT DO NOTHING
             RETURNING id, org_id, usage, name, description, avatar_url, locale, timezone, status, created_at, updated_at, archived_at, deleted_at
@@ -41,34 +41,29 @@ impl Database {
         match row {
             Some(row) => Ok(row),
             None => self
-                .get_virtual_user(input.org_id, input.id)
+                .get_actor(input.org_id, input.id)
                 .await?
-                .ok_or_else(|| anyhow::anyhow!("virtual user id already exists in another org")),
+                .ok_or_else(|| anyhow::anyhow!("actor id already exists in another org")),
         }
     }
 
-    /// Look up the owning org for a virtual user by its public id.
-    pub async fn get_virtual_user_organization_id(&self, public_id: &str) -> Result<Option<i64>> {
-        let Ok(id) = public_id.parse::<VirtualUserId>() else {
+    /// Look up the owning org for an actor by its public id.
+    pub async fn get_actor_organization_id(&self, public_id: &str) -> Result<Option<i64>> {
+        let Ok(id) = public_id.parse::<ActorId>() else {
             return Ok(None);
         };
-        let row: Option<(i64,)> =
-            sqlx::query_as("SELECT org_id FROM virtual_users WHERE id = $1 LIMIT 1")
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await?;
+        let row: Option<(i64,)> = sqlx::query_as("SELECT org_id FROM actors WHERE id = $1 LIMIT 1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(row.map(|(org_id,)| org_id))
     }
 
-    pub async fn get_virtual_user(
-        &self,
-        org_id: i64,
-        id: VirtualUserId,
-    ) -> Result<Option<VirtualUserRow>> {
-        let row = sqlx::query_as::<_, VirtualUserRow>(
+    pub async fn get_actor(&self, org_id: i64, id: ActorId) -> Result<Option<ActorRow>> {
+        let row = sqlx::query_as::<_, ActorRow>(
             r#"
             SELECT id, org_id, usage, name, description, avatar_url, locale, timezone, status, created_at, updated_at, archived_at, deleted_at
-            FROM virtual_users
+            FROM actors
             WHERE org_id = $1 AND id = $2
             "#,
         )
@@ -80,14 +75,14 @@ impl Database {
         Ok(row)
     }
 
-    pub async fn list_virtual_users(
+    pub async fn list_actors(
         &self,
         org_id: i64,
         search: Option<&str>,
         include_archived: bool,
         usage: Option<&str>,
         pagination: crate::common_dto::Pagination,
-    ) -> Result<(Vec<VirtualUserRow>, u32)> {
+    ) -> Result<(Vec<ActorRow>, u32)> {
         let (search_sql, patterns) =
             build_search_sql(search, "LOWER(name || ' ' || COALESCE(description, ''))", 3);
         let status_sql = if include_archived {
@@ -98,7 +93,7 @@ impl Database {
         let predicate = format!(
             "org_id=$1 AND usage NOT IN ('organization','application') AND COALESCE(usage=$2, usage='end_user'){status_sql}{search_sql}"
         );
-        let count_sql = format!("SELECT count(*) FROM virtual_users WHERE {predicate}");
+        let count_sql = format!("SELECT count(*) FROM actors WHERE {predicate}");
         let mut count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(count_sql.as_str()))
             .bind(org_id)
             .bind(usage);
@@ -108,10 +103,10 @@ impl Database {
         let total = count.fetch_one(&self.pool).await? as u32;
         let limit_index = 3 + patterns.len();
         let sql = format!(
-            "SELECT * FROM virtual_users WHERE {predicate} ORDER BY created_at DESC,id DESC LIMIT ${limit_index} OFFSET ${}",
+            "SELECT * FROM actors WHERE {predicate} ORDER BY created_at DESC,id DESC LIMIT ${limit_index} OFFSET ${}",
             limit_index + 1
         );
-        let mut query = sqlx::query_as::<_, VirtualUserRow>(sqlx::AssertSqlSafe(sql.as_str()))
+        let mut query = sqlx::query_as::<_, ActorRow>(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(org_id)
             .bind(usage);
         for pattern in &patterns {
@@ -125,15 +120,15 @@ impl Database {
         Ok((rows, total))
     }
 
-    pub async fn update_virtual_user(
+    pub async fn update_actor(
         &self,
         org_id: i64,
-        id: VirtualUserId,
-        input: UpdateVirtualUser,
-    ) -> Result<Option<VirtualUserRow>> {
-        let row = sqlx::query_as::<_, VirtualUserRow>(
+        id: ActorId,
+        input: UpdateActor,
+    ) -> Result<Option<ActorRow>> {
+        let row = sqlx::query_as::<_, ActorRow>(
             r#"
-            UPDATE virtual_users
+            UPDATE actors
             SET
                 name = COALESCE($3, name),
                 description = CASE WHEN $4 THEN $5 ELSE description END,
@@ -164,10 +159,10 @@ impl Database {
         Ok(row)
     }
 
-    pub async fn delete_virtual_user(&self, org_id: i64, id: VirtualUserId) -> Result<bool> {
+    pub async fn delete_actor(&self, org_id: i64, id: ActorId) -> Result<bool> {
         let result = sqlx::query(
             r#"
-            UPDATE virtual_users
+            UPDATE actors
             SET status = 'archived', archived_at = COALESCE(archived_at, NOW()), updated_at = NOW()
             WHERE org_id = $1 AND id = $2 AND status = 'active'
             "#,
@@ -180,10 +175,10 @@ impl Database {
         Ok(result.rows_affected() > 0)
     }
 
-    pub async fn destroy_virtual_user(&self, org_id: i64, id: VirtualUserId) -> Result<bool> {
+    pub async fn destroy_actor(&self, org_id: i64, id: ActorId) -> Result<bool> {
         let result = sqlx::query(
             r#"
-            UPDATE virtual_users
+            UPDATE actors
             SET status = 'deleted', deleted_at = COALESCE(deleted_at, NOW()), updated_at = NOW()
             WHERE org_id = $1 AND id = $2 AND status = 'archived'
             "#,

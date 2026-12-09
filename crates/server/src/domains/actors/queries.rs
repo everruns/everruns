@@ -3,10 +3,10 @@
 // No policy checks, no input validation. Pure data access + mapping.
 
 use crate::domains::users::row_to_principal;
-use crate::kernel_imports::{Actor, ActorStatus, contracts::typed_id::VirtualUserId};
+use crate::kernel_imports::{Actor, ActorStatus, contracts::typed_id::ActorId};
 use crate::storage::StorageBackend;
 
-use super::types::VirtualUserRow;
+use super::types::ActorRow;
 
 // ============================================================================
 // Row mapping
@@ -15,10 +15,10 @@ use super::types::VirtualUserRow;
 pub async fn row_to_identity(
     db: &StorageBackend,
     org_id: i64,
-    row: VirtualUserRow,
+    row: ActorRow,
 ) -> anyhow::Result<Actor> {
     let principal = db
-        .get_principal_by_subject(org_id, "virtual_user", row.id.uuid())
+        .get_principal_by_subject(org_id, "actor", row.id.uuid())
         .await?
         .map(row_to_principal);
     let effective_owner = match principal.as_ref().and_then(|p| p.resolved_user_id) {
@@ -32,7 +32,7 @@ pub async fn row_to_identity(
     Ok(Actor {
         id: row.id,
         organization_id: everruns_core::org_public_id_from_internal(org_id),
-        usage: crate::domains::virtual_users::record::ActorUsage::try_from(row.usage.as_str())
+        usage: crate::domains::actors::record::ActorUsage::try_from(row.usage.as_str())
             .map_err(anyhow::Error::msg)?,
         name: row.name,
         description: row.description,
@@ -57,9 +57,9 @@ pub async fn row_to_identity(
 pub async fn get_by_id(
     db: &StorageBackend,
     org_id: i64,
-    id: VirtualUserId,
+    id: ActorId,
 ) -> anyhow::Result<Option<Actor>> {
-    match db.get_virtual_user(org_id, id).await?.filter(|row| {
+    match db.get_actor(org_id, id).await?.filter(|row| {
         row.status != "deleted" && row.usage != "organization" && row.usage != "application"
     }) {
         Some(row) => Ok(Some(row_to_identity(db, org_id, row).await?)),

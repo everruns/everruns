@@ -42,7 +42,7 @@ async fn create_session_with_owner(
         harness_id: None,
         agent_id,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: PrincipalId::from_seed(1),
         resolved_owner_user_id,
         title: Some("Agent subject budget test session".into()),

@@ -226,6 +226,9 @@ everruns_core::permissions	module
 everruns_core::permissions::Caller	struct
 everruns_core::permissions::DefaultPermissionResolver	struct
 everruns_core::permissions::Permission	enum
+everruns_core::permissions::Permission::OrgActorsDangerous	variant
+everruns_core::permissions::Permission::OrgActorsManage	variant
+everruns_core::permissions::Permission::OrgActorsView	variant
 everruns_core::permissions::Permission::OrgAgentsDangerous	variant
 everruns_core::permissions::Permission::OrgAgentsManage	variant
 everruns_core::permissions::Permission::OrgApiKeysManage	variant
@@ -253,9 +256,6 @@ everruns_core::permissions::Permission::OrgSettingsView	variant
 everruns_core::permissions::Permission::OrgSkillsDangerous	variant
 everruns_core::permissions::Permission::OrgSkillsManage	variant
 everruns_core::permissions::Permission::OrgSkillsView	variant
-everruns_core::permissions::Permission::OrgVirtualUsersDangerous	variant
-everruns_core::permissions::Permission::OrgVirtualUsersManage	variant
-everruns_core::permissions::Permission::OrgVirtualUsersView	variant
 everruns_core::permissions::PermissionResolver	trait
 everruns_core::permissions::Policy	struct
 everruns_core::permissions::PolicyConfigResponse	type_alias

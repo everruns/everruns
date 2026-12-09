@@ -1,7 +1,7 @@
 // Role set and role assignment commands (console, API, CLI, MCP).
 //
 // Decision: managing roles from outside a conversation is an org
-// administration act, gated like managing virtual users. Inside a
+// administration act, gated like managing actors. Inside a
 // conversation the `roles` capability changes roles as the turn's person,
 // under the set's own `can_assign` grants (`worker.rs`).
 
@@ -9,7 +9,7 @@ use super::store::{self, ChangedBy, Holder, SetWrite};
 use super::types::{HeldRoleView, RoleHolderView, RoleHoldersView, RoleSet, RoleSetInput};
 use super::{ROLE_MANAGE, ROLE_VIEW};
 use crate::domains::common::*;
-use everruns_contracts::typed_id::{RoleSetId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, RoleSetId};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -18,7 +18,7 @@ fn parse_set_id(raw: &str) -> Result<RoleSetId, CommandError> {
         .map_err(|e| CommandError::bad_request(format!("Invalid role set ID: {e}")))
 }
 
-fn parse_user_id(raw: &str) -> Result<VirtualUserId, CommandError> {
+fn parse_user_id(raw: &str) -> Result<ActorId, CommandError> {
     raw.parse()
         .map_err(|e| CommandError::bad_request(format!("Invalid identity ID: {e}")))
 }
@@ -154,7 +154,7 @@ impl Command for ListRoleHolders {
                     .filter(|a| a.role_id == role.id)
                     .filter_map(|a| match (a.actor_id, a.agent_id) {
                         (Some(actor), _) => Some(RoleHolderView {
-                            id: VirtualUserId::from_uuid(actor).to_string(),
+                            id: ActorId::from_uuid(actor).to_string(),
                             name: a.holder_name.clone(),
                             kind: "actor".into(),
                         }),

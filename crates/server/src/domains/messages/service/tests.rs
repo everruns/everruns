@@ -89,7 +89,7 @@ async fn create_test_session(db: &StorageBackend, org_id: i64) -> crate::storage
         trigger_id: None,
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(org_id as u128),
         resolved_owner_user_id: None,
         title: None,
@@ -511,7 +511,7 @@ async fn create_message_rejoins_user_who_left_session() {
         .await
         .unwrap();
     let principal = PrincipalService::new(db.clone())
-        .ensure_default_virtual_user_principal(1, user.id)
+        .ensure_default_actor_principal(1, user.id)
         .await
         .unwrap();
     let session = create_test_session(&db, 1).await;
@@ -528,11 +528,11 @@ async fn create_message_rejoins_user_who_left_session() {
         })
         .await
         .unwrap();
-    let runtime_user = db.default_virtual_user(1, user.id).await.unwrap();
-    db.update_virtual_user(
+    let runtime_user = db.default_actor(1, user.id).await.unwrap();
+    db.update_actor(
         1,
         runtime_user.id,
-        crate::storage::UpdateVirtualUser {
+        crate::storage::UpdateActor {
             name: Some("Returning runtime user".into()),
             ..Default::default()
         },

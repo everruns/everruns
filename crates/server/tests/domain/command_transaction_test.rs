@@ -194,7 +194,7 @@ async fn a_failed_history_write_rolls_the_change_back() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    let created: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM virtual_users WHERE name = $1")
+    let created: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM actors WHERE name = $1")
         .bind(&name)
         .fetch_one(&server.pool)
         .await

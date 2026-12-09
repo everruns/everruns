@@ -21,11 +21,11 @@ use everruns_server::api::common::Pagination;
 use everruns_server::setup::org_init;
 use everruns_server::storage::UpdateField;
 use everruns_server::storage::{
-    CreateAgentCapabilityRow, CreateAgentHealthCheckRunRow, CreateAgentRow,
-    CreateDeclarativeCapabilityRow, CreateEvalRow, CreateEventRow, CreateHarnessRow,
-    CreateImageRow, CreateMcpServerRow, CreateModelRow, CreateOrganizationRow, CreatePrincipalRow,
-    CreateProviderRow, CreateSessionFileRow, CreateSessionRow, CreateSessionScheduleRow,
-    CreateUserRow, CreateVirtualUserConnectionRow, Database, SessionListFilters, StorageBackend,
+    CreateActorConnectionRow, CreateAgentCapabilityRow, CreateAgentHealthCheckRunRow,
+    CreateAgentRow, CreateDeclarativeCapabilityRow, CreateEvalRow, CreateEventRow,
+    CreateHarnessRow, CreateImageRow, CreateMcpServerRow, CreateModelRow, CreateOrganizationRow,
+    CreatePrincipalRow, CreateProviderRow, CreateSessionFileRow, CreateSessionRow,
+    CreateSessionScheduleRow, CreateUserRow, Database, SessionListFilters, StorageBackend,
     UpdateAgent, UpdateAgentHealthCheckRunRow, UpdateDeclarativeCapability, UpdateEvalRow,
     UpdateMcpServer, UpdateModel, UpdateOrganization, UpdateOrganizationSettings, UpdateProvider,
     UpdateSession, UpdateSessionFile, UpdateSessionScheduleRow,

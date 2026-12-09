@@ -4,13 +4,9 @@
 use crate::api::state::ApiState;
 use crate::auth::runtime::RuntimeAccount;
 use crate::auth::{AuthState, ResolvedOrg};
-use crate::domains::virtual_users::record::Actor;
-use crate::domains::virtual_users::types::{
-    CreateActorRequest, ListActorsQuery, UpdateActorRequest,
-};
-use crate::domains::virtual_users::{
-    VIRTUAL_USER_DANGEROUS, VIRTUAL_USER_MANAGE, VIRTUAL_USER_VIEW,
-};
+use crate::domains::actors::record::Actor;
+use crate::domains::actors::types::{CreateActorRequest, ListActorsQuery, UpdateActorRequest};
+use crate::domains::actors::{ACTOR_DANGEROUS, ACTOR_MANAGE, ACTOR_VIEW};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -26,9 +22,9 @@ use crate::domains::common::Command;
 
 pub fn routes(state: ApiState) -> Router {
     Router::new()
-        .command::<crate::domains::virtual_users::self_profile::GetOwnActorProfile>()
-        .command::<crate::domains::virtual_users::self_profile::UpdateOwnActorProfile>()
-        .route("/v1/platform/actors/config", get(virtual_user_config))
+        .command::<crate::domains::actors::self_profile::GetOwnActorProfile>()
+        .command::<crate::domains::actors::self_profile::UpdateOwnActorProfile>()
+        .route("/v1/platform/actors/config", get(actor_config))
         .route("/v1/actors/me", get(get_me).patch(update_me))
         .route(
             "/v1/platform/actors/{identity_id}/sessions",
@@ -126,7 +122,7 @@ pub(crate) async fn require_self(
         .await
 }
 
-pub async fn virtual_user_config(
+pub async fn actor_config(
     State(auth): State<AuthState>,
     org: ResolvedOrg,
 ) -> Json<ResourceConfigResponse> {
@@ -134,11 +130,7 @@ pub async fn virtual_user_config(
     let policies = evaluate_policies_with(
         auth.permission_resolver.as_ref(),
         &caller,
-        &[
-            &VIRTUAL_USER_VIEW,
-            &VIRTUAL_USER_MANAGE,
-            &VIRTUAL_USER_DANGEROUS,
-        ],
+        &[&ACTOR_VIEW, &ACTOR_MANAGE, &ACTOR_DANGEROUS],
     );
     Json(ResourceConfigResponse { policies })
 }
@@ -151,7 +143,7 @@ pub async fn create_actor(
 ) -> Result<(StatusCode, Json<Actor>), (StatusCode, Json<ErrorResponse>)> {
     state
         .dispatcher(&org)
-        .run_created(crate::domains::virtual_users::CreateActor(req))
+        .run_created(crate::domains::actors::CreateActor(req))
         .await
 }
 
@@ -161,7 +153,7 @@ pub async fn list_actors(
     State(state): State<ApiState>,
     Query(query): Query<ListActorsQuery>,
 ) -> Result<Json<PaginatedResponse<Actor>>, (StatusCode, Json<ErrorResponse>)> {
-    let result = crate::domains::virtual_users::ListActors {
+    let result = crate::domains::actors::ListActors {
         usage: query.usage,
         search: query.search,
         include_archived: query.include_archived.unwrap_or(false),
@@ -192,7 +184,7 @@ pub async fn get_actor(
     })?;
     state
         .dispatcher(org)
-        .run(crate::domains::virtual_users::GetActor { id: identity_id })
+        .run(crate::domains::actors::GetActor { id: identity_id })
         .await
 }
 
@@ -215,7 +207,7 @@ pub async fn update_actor(
     let org = account.management.as_ref().unwrap();
     state
         .dispatcher(org)
-        .run(crate::domains::virtual_users::UpdateActorCmd {
+        .run(crate::domains::actors::UpdateActorCmd {
             id: identity_id,
             req,
         })
@@ -230,7 +222,7 @@ pub async fn delete_actor(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     state
         .dispatcher(&org)
-        .run_no_content(crate::domains::virtual_users::DeleteActor { id: identity_id })
+        .run_no_content(crate::domains::actors::DeleteActor { id: identity_id })
         .await
 }
 
@@ -242,7 +234,7 @@ pub async fn destroy_actor(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     state
         .dispatcher(&org)
-        .run_no_content(crate::domains::virtual_users::DestroyActor { id: identity_id })
+        .run_no_content(crate::domains::actors::DestroyActor { id: identity_id })
         .await
 }
 
@@ -250,7 +242,7 @@ pub(crate) async fn authorized_profile(
     state: &ApiState,
     org: &RuntimeAccount,
     raw: &str,
-) -> Result<everruns_contracts::typed_id::VirtualUserId, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<everruns_contracts::typed_id::ActorId, (StatusCode, Json<ErrorResponse>)> {
     if org.permits_self(raw) {
         return Ok(org.id);
     }
@@ -260,7 +252,7 @@ pub(crate) async fn authorized_profile(
     let id = raw.parse().map_err(|_| {
         ErrorResponse::new("Invalid actor ID").into_response(StatusCode::BAD_REQUEST)
     })?;
-    VIRTUAL_USER_MANAGE
+    ACTOR_MANAGE
         .evaluate_with(
             state.auth.permission_resolver.as_ref(),
             &Caller::from(management),
@@ -270,7 +262,7 @@ pub(crate) async fn authorized_profile(
         })?;
     state
         .db
-        .get_virtual_user(org.org_id, id)
+        .get_actor(org.org_id, id)
         .await
         .map_err(|_| {
             ErrorResponse::new("Runtime account unavailable")
@@ -287,7 +279,7 @@ async fn get_me(
     State(state): State<ApiState>,
 ) -> Result<Json<Actor>, (StatusCode, Json<ErrorResponse>)> {
     let id = org.id;
-    crate::domains::virtual_users::queries::get_by_id(&state.db, org.org_id, id)
+    crate::domains::actors::queries::get_by_id(&state.db, org.org_id, id)
         .await
         .map_err(|_| {
             ErrorResponse::new("Runtime account unavailable")
@@ -307,7 +299,7 @@ async fn update_me(
         return state
             .dispatcher(management)
             .run(
-                crate::domains::virtual_users::self_profile::UpdateOwnActorProfile {
+                crate::domains::actors::self_profile::UpdateOwnActorProfile {
                     id: id.to_string(),
                     req,
                 },
@@ -335,7 +327,7 @@ async fn update_me(
         &ctx,
         &crate::domains::change_history::mutation_guard::Key::new(
             &ctx,
-            crate::domains::change_history::EntityKind::VirtualUser,
+            crate::domains::change_history::EntityKind::Actor,
             &id.to_string(),
         ),
     )
@@ -354,21 +346,21 @@ async fn update_me(
     req.status = None;
     // The self shortcut shares profile validation and storage, with explicit self authority.
     if let crate::storage::UpdateField::Set(ref value) = req.locale {
-        crate::domains::virtual_users::queries::validate_locale(value).map_err(|_| {
+        crate::domains::actors::queries::validate_locale(value).map_err(|_| {
             ErrorResponse::new("Invalid locale").into_response(StatusCode::BAD_REQUEST)
         })?;
     }
     if let crate::storage::UpdateField::Set(ref value) = req.timezone {
-        crate::domains::virtual_users::queries::validate_timezone(value).map_err(|_| {
+        crate::domains::actors::queries::validate_timezone(value).map_err(|_| {
             ErrorResponse::new("Invalid timezone").into_response(StatusCode::BAD_REQUEST)
         })?;
     }
     state
         .db
-        .update_virtual_user(
+        .update_actor(
             org.org_id,
             id,
-            crate::storage::UpdateVirtualUser {
+            crate::storage::UpdateActor {
                 name: req.name,
                 description: req.description,
                 avatar_url: req.avatar_url,
@@ -393,7 +385,7 @@ async fn list_bindings(
     let id = authorized_profile(&state, &org, &raw).await?;
     let bindings = state
         .db
-        .list_virtual_user_bindings(org.org_id, id)
+        .list_actor_bindings(org.org_id, id)
         .await
         .map_err(|_| {
             ErrorResponse::new("Bindings unavailable")
@@ -410,7 +402,7 @@ async fn list_preferences(
     let id = authorized_profile(&state, &org, &raw).await?;
     let rows = state
         .db
-        .list_virtual_user_preferences(id, 100)
+        .list_actor_preferences(id, 100)
         .await
         .map_err(|_| {
             ErrorResponse::new("Preferences unavailable")
@@ -427,14 +419,10 @@ async fn get_preference(
     Path((raw, key)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let id = authorized_profile(&state, &org, &raw).await?;
-    let row = state
-        .db
-        .get_virtual_user_preference(id, &key)
-        .await
-        .map_err(|_| {
-            ErrorResponse::new("Preferences unavailable")
-                .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-        })?;
+    let row = state.db.get_actor_preference(id, &key).await.map_err(|_| {
+        ErrorResponse::new("Preferences unavailable")
+            .into_response(StatusCode::INTERNAL_SERVER_ERROR)
+    })?;
     row.map(|r| Json(preference_response(r))).ok_or_else(|| {
         ErrorResponse::new("Preference not found").into_response(StatusCode::NOT_FOUND)
     })
@@ -454,7 +442,7 @@ async fn set_preference(
     .map_err(|status| ErrorResponse::new("Invalid preference").into_response(status))?;
     let row = state
         .db
-        .set_virtual_user_preference(
+        .set_actor_preference(
             id,
             &key,
             &serde_json::to_string(&body.value).unwrap_or_default(),
@@ -476,7 +464,7 @@ async fn delete_preference(
     let id = authorized_profile(&state, &org, &raw).await?;
     state
         .db
-        .delete_virtual_user_preference(id, &key)
+        .delete_actor_preference(id, &key)
         .await
         .map_err(|_| {
             ErrorResponse::new("Preferences unavailable")
@@ -494,7 +482,7 @@ async fn revoke_binding(
     let id = authorized_profile(&state, &org, &raw).await?;
     if state
         .db
-        .revoke_virtual_user_binding(org.org_id, id, binding)
+        .revoke_actor_binding(org.org_id, id, binding)
         .await
         .map_err(|_| {
             ErrorResponse::new("Binding unavailable")
@@ -509,7 +497,7 @@ async fn revoke_binding(
         )
     }
 }
-fn preference_response(row: crate::storage::VirtualUserPreferenceRow) -> serde_json::Value {
+fn preference_response(row: crate::storage::ActorPreferenceRow) -> serde_json::Value {
     serde_json::json!({"key":row.key,"value":serde_json::from_str::<serde_json::Value>(&row.value).unwrap_or(serde_json::Value::Null),"created_at":row.created_at,"updated_at":row.updated_at})
 }
 
@@ -522,7 +510,7 @@ async fn list_sessions(
     let id = authorized_profile(&state, &org, &raw).await?;
     let sessions = state
         .db
-        .list_virtual_user_sessions(org.org_id, id)
+        .list_actor_sessions(org.org_id, id)
         .await
         .map_err(|_| {
             ErrorResponse::new("Sessions unavailable")

@@ -3,7 +3,7 @@
 // Spec: knowledge/integrations/user-mcp-servers.md (D4). A preset may name a
 // connection provider (`service_connection_provider`); an attachment acting as
 // `service`, or `user_or_service` falling back to the agent, then uses that
-// connection on the agent's service virtual user instead of an MCP OAuth grant.
+// connection on the agent's service actor instead of an MCP OAuth grant.
 // For GitHub that is the agent's own GitHub App installation, so an agent with
 // a GitHub App needs no second GitHub login for the GitHub MCP server.
 //

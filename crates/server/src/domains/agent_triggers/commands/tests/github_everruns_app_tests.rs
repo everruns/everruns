@@ -3,10 +3,10 @@
 // the installation the agent chose.
 
 use super::*;
+use crate::domains::actors::lifecycle::ensure_identity_for_agent;
 use crate::domains::agent_triggers::github::{GitHubDeliveryRecipients, dispatch_github_delivery};
-use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::github_apps::{EVERRUNS_APP_CONNECTION_TYPE, GITHUB_PROVIDER};
-use crate::storage::{CreateOrganizationConnectionRow, CreateVirtualUserConnectionRow};
+use crate::storage::{CreateActorConnectionRow, CreateOrganizationConnectionRow};
 
 const CHOSEN: i64 = 9300;
 const OTHER: i64 = 9301;
@@ -36,8 +36,8 @@ async fn shared_app_deliveries_reach_agents_that_chose_the_installation() {
     let (identity_id, _) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
         .await
         .unwrap();
-    db.upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-        virtual_user_id: identity_id,
+    db.upsert_actor_connection(CreateActorConnectionRow {
+        actor_id: identity_id,
         provider: GITHUB_PROVIDER.to_string(),
         connection_type: EVERRUNS_APP_CONNECTION_TYPE.to_string(),
         provider_user_id: None,

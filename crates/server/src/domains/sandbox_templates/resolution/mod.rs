@@ -301,10 +301,8 @@ fn validate_credential_binding(
     target: &crate::domains::sandbox_templates::record::SandboxTargetSpec,
 ) -> Result<(), String> {
     let credential = &target.credential;
-    if credential.virtual_user_id.is_some() {
-        return Err(
-            "credential.virtual_user_id is resolved only when the Session starts".to_string(),
-        );
+    if credential.actor_id.is_some() {
+        return Err("credential.actor_id is resolved only when the Session starts".to_string());
     }
     if target.kind != SandboxTargetKind::Managed {
         if credential != &Default::default() {

@@ -70,7 +70,8 @@ test("keeps screenshot-heavy Events readable with bounded browser layout", async
         created_at: "2026-10-26T00:00:00Z",
         updated_at: "2026-10-26T00:00:00Z",
       };
-    else if (path === `/api/v1/platform/sessions/${SESSION}/resolved-model`) json = { model_id: null };
+    else if (path === `/api/v1/platform/sessions/${SESSION}/resolved-model`)
+      json = { model_id: null };
     else if (path === `/api/v1/platform/sessions/${SESSION}/events`)
       json = { data: events, has_more: false, total: events.length };
     else if (path === `/api/v1/platform/orgs/${ORG}`)

@@ -63,7 +63,7 @@ async fn target(
         .caller
         .end_user_id()
         .ok_or_else(not_found)?
-        .virtual_user_id
+        .actor_id
         .uuid();
     let agent = AgentId::from_uuid(auth.context.agent_internal_id);
     let session = if let Some(session) = query.session {

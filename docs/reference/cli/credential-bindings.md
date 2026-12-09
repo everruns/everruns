@@ -30,8 +30,8 @@ everruns credential-bindings create [OPTIONS] --label <label> --scope <scope> --
 | `--label <LABEL>` | Required. Human-readable label, between 1 and 128 bytes. |
 | `--mcp <MCP>` |  |
 | `--name <NAME>` | HTTP reference name; required for HTTP bindings. |
-| `--owner-id <OWNER_ID>` | Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope. |
-| `--scope <SCOPE>` | Required. Ownership or consumer scope. One of `session`, `agent`, `virtual_user`, `organization`. |
+| `--owner-id <OWNER_ID>` | Agent or session ID, or actor ID (`me` by default); omit for organization scope. |
+| `--scope <SCOPE>` | Required. Ownership or consumer scope. One of `session`, `agent`, `actor`, `organization`. |
 | `--source <SOURCE>` |  |
 | `--usage <USAGE>` | Required. Invocation identity under which a credential may be used; identities never fall back to each ... One of `user`, `service`. |
 
@@ -41,7 +41,7 @@ Example:
 
 ```bash
 # Declare personal mailbox access without putting a value in the command
-everruns credential-bindings create --scope virtual_user --owner-id me --usage user --name MAIL_TOKEN --label 'Mailbox API' --binding '{"url":"https://mail.example/api","auth":{"type":"bearer"}}'
+everruns credential-bindings create --scope actor --owner-id me --usage user --name MAIL_TOKEN --label 'Mailbox API' --binding '{"url":"https://mail.example/api","auth":{"type":"bearer"}}'
 ```
 
 ## credential-bindings list
@@ -54,8 +54,8 @@ everruns credential-bindings list [OPTIONS] --scope <scope> --usage <usage>
 
 | Flag | Description |
 |---|---|
-| `--owner-id <OWNER_ID>` | Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope. |
-| `--scope <SCOPE>` | Required. Ownership or consumer scope. One of `session`, `agent`, `virtual_user`, `organization`. |
+| `--owner-id <OWNER_ID>` | Agent or session ID, or actor ID (`me` by default); omit for organization scope. |
+| `--scope <SCOPE>` | Required. Ownership or consumer scope. One of `session`, `agent`, `actor`, `organization`. |
 | `--usage <USAGE>` | Required. Invocation identity under which a credential may be used; identities never fall back to each ... One of `user`, `service`. |
 
 Output: a JSON array. Read the items with jq '.[]'.

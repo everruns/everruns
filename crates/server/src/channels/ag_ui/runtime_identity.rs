@@ -137,7 +137,7 @@ pub(crate) async fn resolve_ingress_identity(
     provider: &str,
     realm: &str,
     subject: &str,
-) -> Result<everruns_contracts::typed_id::VirtualUserId, Response> {
+) -> Result<everruns_contracts::typed_id::ActorId, Response> {
     let user = state
         .db
         .resolve_runtime_identity(crate::storage::runtime_identity::VerifiedRuntimeIdentity {
@@ -164,7 +164,7 @@ pub(crate) async fn runtime_channel_account(
 ) -> Result<
     Option<(
         crate::auth::runtime::RuntimeAccount,
-        crate::storage::runtime_identity::VirtualUserBindingRow,
+        crate::storage::runtime_identity::ActorBindingRow,
     )>,
     Response,
 > {
@@ -194,7 +194,7 @@ pub(crate) async fn runtime_channel_account(
         .map_err(|_| unauthorized())?;
     let binding = state
         .db
-        .list_virtual_user_bindings(account.org_id, account.id)
+        .list_actor_bindings(account.org_id, account.id)
         .await
         .map_err(internal_error)?
         .into_iter()

@@ -97,11 +97,7 @@ pub async fn pinned(
             tracing::warn!(%session, %provider, "no account for the session's sandbox; its key is not sealed");
             return Ok(Some(serde_json::to_value(capability_for_sandbox(spec))?));
         };
-        let secret = sandbox_key_secret(
-            &provider,
-            credential.virtual_user_id,
-            credential.connection_id,
-        );
+        let secret = sandbox_key_secret(&provider, credential.actor_id, credential.connection_id);
         if providers::sealed_key(cp, org_id, &secret).await?.as_deref() != Some(key.as_bytes()) {
             put_secret(cp, org_id, &secret, key.as_bytes()).await?;
         }

@@ -430,7 +430,7 @@ impl EventService {
             let servers = serde_json::from_value::<ScopedMcpServers>(agent.mcp_servers)
                 .context("invalid agent MCP server configuration")?;
             effective = merge_scoped_mcp_servers(&effective, &servers);
-            agent_identity = agent.virtual_user_id;
+            agent_identity = agent.actor_id;
         }
         let mut servers = serde_json::from_value::<ScopedMcpServers>(session.mcp_servers.clone())
             .context("invalid session MCP server configuration")?;
@@ -461,22 +461,22 @@ impl EventService {
             return Ok(());
         }
         // The service grant belongs to the agent's identity (the connection
-        // resolver reads `agents.virtual_user_id`), so that identity is the
-        // actor. Sessions a person starts carry no resident virtual user;
+        // resolver reads `agents.actor_id`), so that identity is the
+        // actor. Sessions a person starts carry no resident actor;
         // requiring one dropped the events of calls that had already run.
         // An agent's identity exists from creation, its principal only once
         // something used it (first service grant or unattended run). Until
         // then the call ends in `connection_required`: nothing acted as the
         // service, so the event records no actor (EVE-1251).
-        let acting = match (agent_identity, session.virtual_user_id) {
+        let acting = match (agent_identity, session.actor_id) {
             (Some(identity_id), _) => self
                 .db
-                .get_principal_by_subject(session.org_id, "virtual_user", identity_id.uuid())
+                .get_principal_by_subject(session.org_id, "actor", identity_id.uuid())
                 .await
                 .context("failed to load acting principal for service MCP event")?,
             (None, Some(identity_id)) => Some(
                 self.db
-                    .get_principal_by_subject(session.org_id, "virtual_user", identity_id.uuid())
+                    .get_principal_by_subject(session.org_id, "actor", identity_id.uuid())
                     .await
                     .context("failed to load acting principal for service MCP event")?
                     .context("acting principal missing for service MCP event")?,
@@ -1010,7 +1010,7 @@ mod tests {
     use crate::live_updates::event_delivery::EventDelivery;
     use crate::storage::StorageBackend;
     use crate::storage::{CreatePrincipalRow, CreateSessionParticipantRow, CreateSessionRow};
-    use everruns_contracts::typed_id::{AgentId, HarnessId, PrincipalId, VirtualUserId};
+    use everruns_contracts::typed_id::{ActorId, AgentId, HarnessId, PrincipalId};
     use everruns_core::events::{
         EventContext, InputMessageData, OutputMessageCompletedData, ToolCompletedData,
     };
@@ -1067,7 +1067,7 @@ mod tests {
             harness_id: Some(HarnessId::from_uuid(Uuid::nil())),
             agent_id: Some(agent_id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: PrincipalId::from_seed(1),
             resolved_owner_user_id: None,
             title: None,
@@ -1089,11 +1089,11 @@ mod tests {
             budget_root_session_id: None,
         }
     }
-    fn service_session_input(identity_id: Option<VirtualUserId>) -> CreateSessionRow {
+    fn service_session_input(identity_id: Option<ActorId>) -> CreateSessionRow {
         let mut input = test_session_input(AgentId::new());
         input.agent_id = None;
         input.harness_id = None;
-        input.virtual_user_id = identity_id;
+        input.actor_id = identity_id;
         input.mcp_servers = serde_json::json!({
             "linear": {
                 "use": "catalog:linear",
@@ -1286,11 +1286,11 @@ mod tests {
     async fn service_mcp_event_preserves_initiator_and_overrides_acting_principal() {
         let db = Arc::new(StorageBackend::test_database());
         let event_service = EventService::new(db.clone(), EventDelivery::in_memory());
-        let identity_id = db.create_test_virtual_user(DEFAULT_ORG_ID).await;
+        let identity_id = db.create_test_actor(DEFAULT_ORG_ID).await;
         db.create_principal(CreatePrincipalRow {
             id: PrincipalId::new(),
             org_id: DEFAULT_ORG_ID,
-            kind: "virtual_user".to_string(),
+            kind: "actor".to_string(),
             subject_id: Some(identity_id.uuid()),
             parent_principal_id: None,
             resolved_user_id: None,
@@ -1337,7 +1337,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_ne!(acting_principal_id, wrong_actor);
-        assert_eq!(acting.kind, "virtual_user");
+        assert_eq!(acting.kind, "actor");
         assert_eq!(acting.subject_id, Some(identity_id.uuid()));
     }
 
@@ -1345,11 +1345,11 @@ mod tests {
     async fn service_mcp_event_acts_as_agent_identity_in_person_started_session() {
         let db = Arc::new(StorageBackend::test_database());
         let event_service = EventService::new(db.clone(), EventDelivery::in_memory());
-        let identity_id = db.create_test_virtual_user(DEFAULT_ORG_ID).await;
+        let identity_id = db.create_test_actor(DEFAULT_ORG_ID).await;
         db.create_principal(CreatePrincipalRow {
             id: PrincipalId::new(),
             org_id: DEFAULT_ORG_ID,
-            kind: "virtual_user".to_string(),
+            kind: "actor".to_string(),
             subject_id: Some(identity_id.uuid()),
             parent_principal_id: None,
             resolved_user_id: None,
@@ -1360,13 +1360,13 @@ mod tests {
         let agent_id = db
             .create_test_agent(DEFAULT_ORG_ID, uuid::Uuid::now_v7())
             .await;
-        sqlx::query("UPDATE agents SET virtual_user_id = $1 WHERE id = $2")
+        sqlx::query("UPDATE agents SET actor_id = $1 WHERE id = $2")
             .bind(identity_id.uuid())
             .bind(agent_id)
             .execute(db.database().pool())
             .await
             .unwrap();
-        // A chat or API run a person starts has no resident virtual user.
+        // A chat or API run a person starts has no resident actor.
         let mut input = service_session_input(None);
         input.agent_id = Some(AgentId::from_uuid(agent_id));
         let session = db.create_session(input).await.unwrap();
@@ -1432,7 +1432,7 @@ mod tests {
         let event_service = EventService::new(db.clone(), EventDelivery::in_memory());
         let session = db
             .create_session(service_session_input(Some(
-                db.create_test_virtual_user(DEFAULT_ORG_ID).await,
+                db.create_test_actor(DEFAULT_ORG_ID).await,
             )))
             .await
             .unwrap();
@@ -1455,7 +1455,7 @@ mod tests {
     async fn service_mcp_event_rejects_principal_lookup_failure() {
         let db = Arc::new(StorageBackend::test_database());
         let event_service = EventService::new(db.clone(), EventDelivery::in_memory());
-        let identity_id = db.create_test_virtual_user(DEFAULT_ORG_ID).await;
+        let identity_id = db.create_test_actor(DEFAULT_ORG_ID).await;
         let session = db
             .create_session(service_session_input(Some(identity_id)))
             .await
@@ -1480,7 +1480,7 @@ mod tests {
         let event_service = EventService::new(db.clone(), EventDelivery::in_memory());
         let session = db
             .create_session(service_session_input(Some(
-                db.create_test_virtual_user(DEFAULT_ORG_ID).await,
+                db.create_test_actor(DEFAULT_ORG_ID).await,
             )))
             .await
             .unwrap();

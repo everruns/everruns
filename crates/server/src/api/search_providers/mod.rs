@@ -37,7 +37,7 @@ use uuid::Uuid;
 use super::common::ErrorResponse;
 use crate::auth::ResolvedOrg;
 
-pub type AppState = super::virtual_user_connections::AppState;
+pub type AppState = super::actor_connections::AppState;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
 
@@ -205,7 +205,7 @@ async fn org_settings(
     org_id: i64,
 ) -> Result<
     (
-        Vec<crate::storage::VirtualUserConnectionRow>,
+        Vec<crate::storage::ActorConnectionRow>,
         WebSearchOrgSettings,
     ),
     ApiError,
@@ -498,7 +498,7 @@ pub async fn preview_search_plan(
 
 async fn run_test(
     state: &AppState,
-    rows: &[crate::storage::VirtualUserConnectionRow],
+    rows: &[crate::storage::ActorConnectionRow],
     test: SearchTestQuery,
 ) -> Result<SearchTestOutcome, ApiError> {
     let query = test.query.trim();

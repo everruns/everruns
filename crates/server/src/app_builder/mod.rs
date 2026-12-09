@@ -766,7 +766,7 @@ impl ServerAppBuilder {
         .with_org_rate_limiter(org_rate_limiter.clone())
         .with_slack_provisioner(slack_provisioner.clone())
         .with_provider_services(providers_state.provider_services());
-        let virtual_user_connections_state = api::virtual_user_connections::AppState::new(
+        let actor_connections_state = api::actor_connections::AppState::new(
             db.clone(),
             encryption.clone(),
             auth_state.clone(),
@@ -1094,13 +1094,11 @@ impl ServerAppBuilder {
                 encryption: encryption.clone(),
                 verifier: self.channel_auth_verifier.clone().unwrap_or_default(),
             }))
-            .merge(api::virtual_users::routes(api_state.clone()))
+            .merge(api::actors::routes(api_state.clone()))
             .merge(api::organization_connections::routes(
-                virtual_user_connections_state.clone(),
+                actor_connections_state.clone(),
             ))
-            .merge(api::virtual_user_connections::routes(
-                virtual_user_connections_state,
-            ))
+            .merge(api::actor_connections::routes(actor_connections_state))
             .merge(api::agent_channels::routes(agent_triggers_state.clone()))
             .merge(api::external_agents::routes(agent_triggers_state.clone()))
             .merge(api::agent_triggers::routes(agent_triggers_state))

@@ -1,6 +1,6 @@
 //! Playground is a shared session, with an immutable end-user test subject.
 use crate::domains::common::{CommandError, Ctx};
-use everruns_contracts::typed_id::{PrincipalId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, PrincipalId};
 use everruns_core::{Permission, Policy, Rule};
 
 const IMPERSONATE: Policy = Policy {
@@ -12,12 +12,12 @@ const IMPERSONATE: Policy = Policy {
 
 pub async fn validate_subject(
     ctx: &Ctx,
-    requested: Option<VirtualUserId>,
-) -> Result<VirtualUserId, CommandError> {
+    requested: Option<ActorId>,
+) -> Result<ActorId, CommandError> {
     let user = ctx.caller.user_id.ok_or_else(|| {
         CommandError::forbidden("Playground requires a signed-in organisation member")
     })?;
-    let own = ctx.db.default_virtual_user(ctx.org_id(), user).await?;
+    let own = ctx.db.default_actor(ctx.org_id(), user).await?;
     let id = requested.unwrap_or(own.id);
     // THREAT[TM-AUTHZ-021]: Only authorised operators may select another active in-org subject.
     if id != own.id {
@@ -27,18 +27,18 @@ pub async fn validate_subject(
     }
     let subject = ctx
         .db
-        .get_virtual_user(ctx.org_id(), id)
+        .get_actor(ctx.org_id(), id)
         .await?
-        .ok_or_else(|| CommandError::not_found("Virtual user"))?;
+        .ok_or_else(|| CommandError::not_found("Actor"))?;
     if subject.status != "active" || subject.usage != "end_user" {
         return Err(CommandError::bad_request(
-            "Playground requires an active end-user virtual user",
+            "Playground requires an active end-user actor",
         ));
     }
     Ok(id)
 }
 
-pub async fn subject_principal(ctx: &Ctx, id: VirtualUserId) -> Result<PrincipalId, CommandError> {
+pub async fn subject_principal(ctx: &Ctx, id: ActorId) -> Result<PrincipalId, CommandError> {
     validate_subject(ctx, Some(id)).await?;
     // A simulated subject has no management authority. Do not attach the operator's
     // user lineage to it; existing subject principals retain their verified lineage.
@@ -47,7 +47,7 @@ pub async fn subject_principal(ctx: &Ctx, id: VirtualUserId) -> Result<Principal
         .ensure_system_principal(ctx.org_id(), "playground")
         .await?;
     Ok(service
-        .ensure_virtual_user_principal(ctx.org_id(), id, parent.id)
+        .ensure_actor_principal(ctx.org_id(), id, parent.id)
         .await?
         .id)
 }

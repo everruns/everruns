@@ -176,7 +176,7 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
             execution_harness_id: Some(preview.id),
             execution_owner_principal_id: Some(owner),
             execution_resolved_owner_user_id: None,
-            execution_virtual_user_id: None,
+            execution_actor_id: None,
         })
         .await
         .unwrap();

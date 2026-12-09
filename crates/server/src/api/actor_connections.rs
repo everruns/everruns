@@ -7,8 +7,8 @@
 
 use crate::auth::AuthState;
 use crate::auth::runtime::RuntimeAccount;
-use crate::kernel_imports::contracts::typed_id::VirtualUserId;
-use crate::storage::CreateVirtualUserConnectionRow;
+use crate::kernel_imports::contracts::typed_id::ActorId;
+use crate::storage::CreateActorConnectionRow;
 use crate::storage::{EncryptionService, StorageBackend};
 use axum::{
     Json, Router,
@@ -108,7 +108,7 @@ fn runtime_routes(auth: AuthState) -> Router<AppState> {
         )
         .route_layer(axum::middleware::from_fn_with_state(
             auth,
-            super::virtual_users::require_self,
+            super::actors::require_self,
         ))
 }
 
@@ -121,7 +121,7 @@ async fn resolve_identity(
     state: &AppState,
     org: &RuntimeAccount,
     raw_id: &str,
-) -> Result<VirtualUserId, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<ActorId, (StatusCode, Json<ErrorResponse>)> {
     org.connection_target(&state.db, state.auth.permission_resolver.as_ref(), raw_id)
         .await
         .map_err(Into::into)
@@ -142,7 +142,7 @@ pub async fn list_connections(
 
     let rows = state
         .db
-        .list_virtual_user_connections(identity_id)
+        .list_actor_connections(identity_id)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "Failed to list identity connections");
@@ -230,8 +230,8 @@ pub async fn create_api_key_connection(
 
     let row = state
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: identity_id,
             provider: provider_id,
             connection_type: "api_key".to_string(),
             provider_user_id: None,
@@ -273,7 +273,7 @@ pub async fn delete_connection(
 
     let deleted = state
         .db
-        .delete_virtual_user_connection(identity_id, &provider)
+        .delete_actor_connection(identity_id, &provider)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "Failed to delete identity connection");
@@ -300,7 +300,7 @@ pub async fn verify_connection(
 
     let row = state
         .db
-        .get_virtual_user_connection(identity_id, &provider_id)
+        .get_actor_connection(identity_id, &provider_id)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "Failed to look up connection for verify");

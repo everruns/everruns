@@ -24,7 +24,7 @@ import { Search, CornerDownLeft, ArrowUp, ArrowDown } from "lucide-react";
 const CATEGORY_LABELS: Record<SearchResultCategory, string> = {
   navigation: "Pages",
   agent: "Agents",
-  virtual_user: "Actors",
+  actor: "Actors",
   session: "Sessions",
   harness: "Harnesses",
   skill: "Skills",
@@ -44,7 +44,7 @@ const CATEGORY_ORDER: SearchResultCategory[] = [
   "navigation",
   "organization",
   "agent",
-  "virtual_user",
+  "actor",
   "session",
   "harness",
   "skill",

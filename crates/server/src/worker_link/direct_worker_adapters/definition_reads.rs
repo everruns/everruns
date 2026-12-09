@@ -56,10 +56,10 @@ impl DirectWorkerAdapters {
                     .map_err(|e| store_error(e.to_string()))?,
                 None => None,
             };
-            if let Some(id) = profile.or(r.virtual_user_id)
+            if let Some(id) = profile.or(r.actor_id)
                 && let Some(profile) = self
                     .db
-                    .get_virtual_user(org_id, id)
+                    .get_actor(org_id, id)
                     .await
                     .map_err(|e| store_error(e.to_string()))?
             {
@@ -96,7 +96,7 @@ impl DirectWorkerAdapters {
                 harness_id: r.harness_id.unwrap_or_else(|| HarnessId::from_seed(1)),
                 agent_id: r.agent_id,
                 agent_revision: r.agent_revision,
-                virtual_user_id: r.virtual_user_id,
+                actor_id: r.actor_id,
                 playground_user_id: r.playground_user_id,
                 owner_principal_id: r.owner_principal_id,
                 resolved_owner_user_id: r.resolved_owner_user_id,
@@ -232,7 +232,7 @@ impl DirectWorkerAdapters {
     pub(super) fn row_to_agent(r: AgentRow, capabilities: Vec<AgentCapabilityConfig>) -> Agent {
         Agent {
             avatar: None,
-            service_virtual_user_id: None,
+            service_actor_id: None,
             intro_markdown: None,
             short_description: None,
             starters: Vec::new(),

@@ -272,7 +272,7 @@ async fn create_agent_and_session(
             harness_id: Some(harness_id),
             agent_id: Some(agent.id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: PrincipalId::from_seed(1),
             resolved_owner_user_id: Some(db.create_test_user(Uuid::now_v7()).await),
             title: None,

@@ -54,9 +54,9 @@ Evidence and implementation entry points:
   [principal service](../../crates/server/src/domains/users/principal.rs).
   External principal identity currently hashes `source:actor_id`; provider realm
   metadata is not part of that key.
-- [Agent identity](../../crates/server/src/domains/virtual_users/record.rs), its
+- [Agent identity](../../crates/server/src/domains/actors/record.rs), its
   [current contract](agent-identities.md), and
-  [identity connections](../../crates/server/src/api/virtual_user_connections.rs).
+  [identity connections](../../crates/server/src/api/actor_connections.rs).
   API-key connections exist, and MCP service OAuth also writes identity grants
   through the [OAuth handlers](../../crates/server/src/api/user_connections/mod.rs).
 - [User connections](../integrations/user-connections.md) are private
@@ -94,7 +94,7 @@ The source distinctions above govern this proposal.
 ```mermaid
 flowchart LR
     E[Everruns user] -->|management authority| C[Control plane]
-    E -->|verified self binding| V[VirtualUser]
+    E -->|verified self binding| V[Actor]
     X[External consumer identity] -->|verified provider binding| V
     A[Agent behavior] -->|service binding| V
     V --> G[Connections and runtime preferences]
@@ -102,7 +102,7 @@ flowchart LR
     V -. future .-> M[Private user memory]
 ```
 
-VirtualUser denotes one entity type, not one shared account. Alice, Bob, and an
+Actor denotes one entity type, not one shared account. Alice, Bob, and an
 agent's service account are separate instances with separate grants.
 
 ### Everruns user: management account
@@ -118,7 +118,7 @@ administrator, or billing owner does not authorize execution with their grants.
 
 ### Virtual user: one runtime aggregate
 
-Refactor AgentIdentity into VirtualUser. Reuse its org scope, lifecycle,
+Refactor AgentIdentity into Actor. Reuse its org scope, lifecycle,
 presentation/defaults, principal integration, and connector machinery. Virtual
 users can exist without an Everruns account, an Agent, or a chat session.
 
@@ -159,12 +159,17 @@ prefix). The API (`/v1/platform/actors`, `/v1/actors/me`), commands
 (`create_actor` ...), CLI (`everruns actors`) and schema types (`Actor`,
 `ActorUsage`) carry the name, and so do API fields: an agent's and a session's
 identity is `identity_id`, a person in runtime-auth and eval simulation is
-`actor_id`. Requests still accept the old field names through serde aliases;
-internal protocol payloads (sandbox credentials, execution metadata) keep
-`virtual_user_id` because old and new pods exchange them during a rollout.
-Still to rename: stored values (`virtual_user` principal kind, resource scope
-and change-history kind; they are also the database form, so they need a
-two-step change), the tables, and the console page (mockups first). The actors list
+`actor_id`. The database followed (owner chose "everything", 2026-12-09):
+tables `actors`, `actor_connections`, `actor_bindings`, `actor_preferences`,
+every `*actor_id` column, and the stored value `actor` for principal kind,
+resource scope, connection owner scope, payment owner/subject type and
+change-history kind. Permissions are `org:actors:*`, policies `actor.*`, the
+runtime token audience `everruns-actor`. Readers still accept the old spelling
+where old data or in-flight tokens carry it: serde aliases on request fields,
+`PrincipalKind`, `ResourceScope`, `EntityKind`, sandbox credentials and grant
+settings; event metadata `type = 'virtual_user'`; OAuth `mode=virtual_user`;
+the `everruns-virtual-user` audience. The console page keeps `/virtual-users`
+until its redesign. The actors list
 shows end users only; agent identities need `usage=service`, and application
 and organization identities are never listed.
 
@@ -395,7 +400,7 @@ a Memory tab until the separate memory work defines its behavior.
 
 ## Memory boundary
 
-Future user memory attaches to VirtualUser, not the management account, an
+Future user memory attaches to Actor, not the management account, an
 Agent persona, or a provider ID. No new memory capability, extraction, UI, or
 automatic sharing is in this work.
 
@@ -432,7 +437,7 @@ the main visible migration tradeoff, not a database renaming detail.
 Deliver small slices with a defined removal point; temporary schema expansion
 is acceptable, permanently independent runtime identities are not.
 
-1. **Identity foundation:** Generalize AgentIdentity into VirtualUser and add
+1. **Identity foundation:** Generalize AgentIdentity into Actor and add
    verified self/provider bindings. Retain management authentication. Backfill
    existing service identities and external principals, preserving references.
    Create defaults idempotently for existing console users. Switch runtime
@@ -501,7 +506,7 @@ the identity boundaries, replacement strategy, and observable success bars.
 ## Cutover implementation
 
 The canonical model is implemented in [virtual-user storage](../../crates/server/src/storage/runtime_identity/mod.rs),
-[resource commands](../../crates/server/src/domains/virtual_users/commands.rs),
+[resource commands](../../crates/server/src/domains/actors/commands.rs),
 [runtime authority](../../crates/server/src/auth/runtime.rs), and
 [connection selection](../../crates/server/src/storage/connection_resolver/mod.rs).
 The [API contract](../runtime-resources/virtual-users-api.md) links the exact route and schema owners.

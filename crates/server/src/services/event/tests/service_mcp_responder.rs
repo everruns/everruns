@@ -7,12 +7,12 @@ use everruns_contracts::typed_id::MessageId;
 async fn agent_with_identity(
     db: &StorageBackend,
     mcp_servers: serde_json::Value,
-) -> (Uuid, VirtualUserId) {
-    let identity_id = db.create_test_virtual_user(DEFAULT_ORG_ID).await;
+) -> (Uuid, ActorId) {
+    let identity_id = db.create_test_actor(DEFAULT_ORG_ID).await;
     db.create_principal(CreatePrincipalRow {
         id: PrincipalId::new(),
         org_id: DEFAULT_ORG_ID,
-        kind: "virtual_user".to_string(),
+        kind: "actor".to_string(),
         subject_id: Some(identity_id.uuid()),
         parent_principal_id: None,
         resolved_user_id: None,
@@ -21,7 +21,7 @@ async fn agent_with_identity(
     .await
     .unwrap();
     let agent_id = db.create_test_agent(DEFAULT_ORG_ID, Uuid::now_v7()).await;
-    sqlx::query("UPDATE agents SET virtual_user_id = $1, mcp_servers = $2 WHERE id = $3")
+    sqlx::query("UPDATE agents SET actor_id = $1, mcp_servers = $2 WHERE id = $3")
         .bind(identity_id.uuid())
         .bind(mcp_servers)
         .bind(agent_id)

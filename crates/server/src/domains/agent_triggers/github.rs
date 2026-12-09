@@ -41,7 +41,7 @@ use crate::storage::AgentRow;
 use crate::storage::AgentTriggerRow;
 use crate::storage::GitHubAppRow;
 use crate::storage::StorageBackend;
-use everruns_contracts::typed_id::{AgentId, TriggerId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, TriggerId};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -79,7 +79,7 @@ pub(super) async fn create_config(
     req: &CreateAgentTriggerRequest,
     target: Option<super::record::ScheduleTriggerTarget>,
 ) -> Result<Value, CommandError> {
-    let identity_id = agent.virtual_user_id.ok_or_else(connect_first)?;
+    let identity_id = agent.actor_id.ok_or_else(connect_first)?;
     // The agent's own App, or a shared Everruns App link it chose: either has
     // a webhook that delivers events to this trigger.
     let has_app = ctx
@@ -89,7 +89,7 @@ pub(super) async fn create_config(
         .is_some();
     let chose_everruns_app = || async {
         ctx.db
-            .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+            .get_actor_connection(identity_id, GITHUB_PROVIDER)
             .await
             .map(|row| row.is_some_and(|row| row.connection_type == EVERRUNS_APP_CONNECTION_TYPE))
     };
@@ -278,7 +278,7 @@ pub(super) fn subscribes(config: &GitHubTriggerConfig, event: &str, action: Opti
 }
 
 /// Who one verified delivery may reach: the agents in one org whose service
-/// virtual user acts through the App that received it.
+/// actor acts through the App that received it.
 ///
 /// Decision: an agent App's webhook reaches the one identity that created the
 /// App; the shared Everruns App's webhook reaches every agent in the linking
@@ -290,8 +290,8 @@ pub struct GitHubDeliveryRecipients {
     /// The receiving App's bot (`<slug>[bot]`); its own events are dropped so
     /// an agent's comment never wakes it again. `None` when unknown.
     pub bot_login: Option<String>,
-    /// Service virtual users whose agents' GitHub triggers are candidates.
-    pub identities: Vec<VirtualUserId>,
+    /// Service actors whose agents' GitHub triggers are candidates.
+    pub identities: Vec<ActorId>,
     /// The shared App installation an org link received this delivery for;
     /// it wakes Agent source bindings that read through that link.
     pub org_link_installation: Option<i64>,
@@ -303,7 +303,7 @@ impl GitHubDeliveryRecipients {
         Self {
             org_id: app.org_id,
             bot_login: Some(format!("{}[bot]", app.slug)),
-            identities: vec![app.virtual_user_id],
+            identities: vec![app.actor_id],
             org_link_installation: None,
         }
     }
@@ -407,7 +407,7 @@ pub async fn dispatch_github_delivery(
             .filter(|agent| agent.status == "active" && !agent.exposures_suspended)
             .filter(|agent| {
                 agent
-                    .virtual_user_id
+                    .actor_id
                     .is_some_and(|id| recipients.identities.contains(&id))
             })
         else {
@@ -579,7 +579,7 @@ async fn sender(
         .inspect_err(|error| tracing::warn!(%error, "could not record the GitHub sender"))
         .ok()?;
     Some(events::TriggerSender {
-        virtual_user_id: user.id,
+        actor_id: user.id,
         association: everruns_core::triggers_github::author_association(payload),
     })
 }

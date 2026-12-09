@@ -38,7 +38,7 @@ pub fn base_session_row(org_id: i64) -> CreateSessionRow {
         harness_id: None,
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: PrincipalId::new(),
         resolved_owner_user_id: None,
         title: None,

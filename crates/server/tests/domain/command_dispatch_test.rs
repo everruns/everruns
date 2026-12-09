@@ -20,10 +20,10 @@ fn unique(prefix: &str) -> String {
 }
 
 #[tokio::test]
-async fn connection_command_matches_console_virtual_user_connections() {
+async fn connection_command_matches_console_actor_connections() {
     use everruns_core::DEFAULT_ORG_ID;
     use everruns_server::domains::organizations::record::ANONYMOUS_USER_ID;
-    use everruns_server::storage::CreateVirtualUserConnectionRow;
+    use everruns_server::storage::CreateActorConnectionRow;
 
     let server = TestServer::in_memory().await;
     // Resolve through the console before seeding the same runtime account.
@@ -33,14 +33,14 @@ async fn connection_command_matches_console_virtual_user_connections() {
         .assert_status(StatusCode::OK);
     let runtime_user = server
         .db
-        .default_virtual_user(DEFAULT_ORG_ID, ANONYMOUS_USER_ID)
+        .default_actor(DEFAULT_ORG_ID, ANONYMOUS_USER_ID)
         .await
         .expect("default runtime account");
     assert_ne!(runtime_user.id.uuid(), ANONYMOUS_USER_ID);
     server
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: runtime_user.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: runtime_user.id,
             provider: "github".to_string(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,

@@ -277,7 +277,7 @@ async fn agent_trigger_binds_schedule_and_invokes_shared_session() {
         .expect("get agent")
         .expect("agent exists");
     let identity_id = agent_row
-        .virtual_user_id
+        .actor_id
         .expect("agent linked to a lazily-created identity on first fire");
     let owner = server
         .db
@@ -286,11 +286,11 @@ async fn agent_trigger_binds_schedule_and_invokes_shared_session() {
         .expect("get owner principal")
         .expect("owner principal exists");
     assert_eq!(
-        owner.kind, "virtual_user",
+        owner.kind, "actor",
         "trigger session is owned by the agent's identity principal"
     );
     assert_eq!(
-        session.virtual_user_id,
+        session.actor_id,
         Some(identity_id),
         "session records the agent's identity"
     );
@@ -303,7 +303,7 @@ async fn agent_trigger_binds_schedule_and_invokes_shared_session() {
         .expect("get agent")
         .expect("agent exists");
     assert_eq!(
-        agent_after_second.virtual_user_id,
+        agent_after_second.actor_id,
         Some(identity_id),
         "shared-mode reuse keeps the same identity (no re-link)"
     );

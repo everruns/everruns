@@ -299,7 +299,7 @@ async fn identity_oauth_callback_stores_only_an_identity_grant() {
         .await
         .unwrap()
         .unwrap()
-        .virtual_user_id
+        .actor_id
         .unwrap();
 
     let _ = connection_oauth_callback(
@@ -320,7 +320,7 @@ async fn identity_oauth_callback_stores_only_an_identity_grant() {
 
     let grant = state
         .db
-        .get_virtual_user_connection(identity_id, &provider)
+        .get_actor_connection(identity_id, &provider)
         .await
         .unwrap()
         .unwrap();
@@ -416,12 +416,12 @@ async fn identity_oauth_permission_denial_leaves_identity_unconnected() {
         .await
         .unwrap()
         .unwrap()
-        .virtual_user_id
+        .actor_id
         .expect("identity created with the agent");
     assert!(
         state
             .db
-            .list_virtual_user_connections(identity)
+            .list_actor_connections(identity)
             .await
             .unwrap()
             .is_empty()
@@ -445,12 +445,12 @@ async fn identity_oauth_discovery_failure_leaves_identity_unconnected() {
         .await
         .unwrap()
         .unwrap()
-        .virtual_user_id
+        .actor_id
         .expect("identity created with the agent");
     assert!(
         state
             .db
-            .list_virtual_user_connections(identity)
+            .list_actor_connections(identity)
             .await
             .unwrap()
             .is_empty()
@@ -556,12 +556,12 @@ async fn identity_oauth_missing_registration_leaves_identity_unconnected() {
         .await
         .unwrap()
         .unwrap()
-        .virtual_user_id
+        .actor_id
         .expect("identity created with the agent");
     assert!(
         state
             .db
-            .list_virtual_user_connections(identity)
+            .list_actor_connections(identity)
             .await
             .unwrap()
             .is_empty()
@@ -575,8 +575,8 @@ async fn identity_oauth_callback_rejects_mismatched_state_without_grant() {
     let (jar, _) = begin_identity_oauth(state.clone(), org.clone(), server_id, agent_id)
         .await
         .unwrap();
-    let identity_id: VirtualUserId = pending_state(&jar, &provider)
-        .virtual_user_id
+    let identity_id: ActorId = pending_state(&jar, &provider)
+        .actor_id
         .as_deref()
         .unwrap()
         .parse()
@@ -603,7 +603,7 @@ async fn identity_oauth_callback_rejects_mismatched_state_without_grant() {
     assert!(
         state
             .db
-            .get_virtual_user_connection(identity_id, &provider)
+            .get_actor_connection(identity_id, &provider)
             .await
             .unwrap()
             .is_none()
@@ -618,7 +618,7 @@ async fn identity_oauth_callback_rejects_archived_server_without_grant() {
         .await
         .unwrap();
     let pending = pending_state(&jar, &provider);
-    let identity_id: VirtualUserId = pending.virtual_user_id.as_deref().unwrap().parse().unwrap();
+    let identity_id: ActorId = pending.actor_id.as_deref().unwrap().parse().unwrap();
     state
         .db
         .update_mcp_server(
@@ -652,7 +652,7 @@ async fn identity_oauth_callback_rejects_archived_server_without_grant() {
     assert!(
         state
             .db
-            .get_virtual_user_connection(identity_id, &provider)
+            .get_actor_connection(identity_id, &provider)
             .await
             .unwrap()
             .is_none()
@@ -667,7 +667,7 @@ async fn identity_oauth_callback_rechecks_permission_before_writing_grant() {
         .await
         .unwrap();
     let pending = pending_state(&jar, &provider);
-    let identity_id: VirtualUserId = pending.virtual_user_id.as_deref().unwrap().parse().unwrap();
+    let identity_id: ActorId = pending.actor_id.as_deref().unwrap().parse().unwrap();
     state.auth.permission_resolver = Arc::new(DenyAllResolver);
 
     let error = connection_oauth_callback(
@@ -690,7 +690,7 @@ async fn identity_oauth_callback_rechecks_permission_before_writing_grant() {
     assert!(
         state
             .db
-            .get_virtual_user_connection(identity_id, &provider)
+            .get_actor_connection(identity_id, &provider)
             .await
             .unwrap()
             .is_none()
@@ -706,7 +706,7 @@ async fn identity_oauth_callback_rejects_deleted_authorized_agent_without_grant(
         .unwrap();
     let pending = pending_state(&jar, &provider);
     let agent_id: AgentId = pending.agent_id.as_deref().unwrap().parse().unwrap();
-    let identity_id: VirtualUserId = pending.virtual_user_id.as_deref().unwrap().parse().unwrap();
+    let identity_id: ActorId = pending.actor_id.as_deref().unwrap().parse().unwrap();
     state.db.delete_agent(org.org_id, agent_id).await.unwrap();
 
     let error = connection_oauth_callback(
@@ -729,7 +729,7 @@ async fn identity_oauth_callback_rejects_deleted_authorized_agent_without_grant(
     assert!(
         state
             .db
-            .get_virtual_user_connection(identity_id, &provider)
+            .get_actor_connection(identity_id, &provider)
             .await
             .unwrap()
             .is_none()
@@ -750,10 +750,10 @@ fn github_setup_validates_the_canonical_pending_state() {
         runtime_credential: None,
         provider: "github".into(),
         return_to: "/settings/connections".into(),
-        mode: "virtual_user".into(),
+        mode: "actor".into(),
         session_id: None,
         agent_id: None,
-        virtual_user_id: Some(VirtualUserId::new().to_string()),
+        actor_id: Some(ActorId::new().to_string()),
         popup: false,
         code_verifier: String::new(),
         github_installation_id: None,
@@ -765,7 +765,7 @@ fn github_setup_validates_the_canonical_pending_state() {
     ));
     let validated =
         validate_pending_oauth_state(&jar, "github", Some("unguessable-state")).unwrap();
-    assert_eq!(validated.virtual_user_id, pending.virtual_user_id);
+    assert_eq!(validated.actor_id, pending.actor_id);
     assert_eq!(validated.management_user_id, pending.management_user_id);
     for query in [
         None,
@@ -1025,7 +1025,7 @@ mod github_installation_ownership {
             .to_string()
     }
 
-    /// A member of the default org, and their own virtual user.
+    /// A member of the default org, and their own actor.
     async fn person(state: &AppState) -> (ResolvedOrg, Uuid) {
         let user_id = state.db.create_test_user(Uuid::now_v7()).await;
         state
@@ -1035,7 +1035,7 @@ mod github_installation_ownership {
             .unwrap();
         let target = state
             .db
-            .default_virtual_user(everruns_core::DEFAULT_ORG_ID, user_id)
+            .default_actor(everruns_core::DEFAULT_ORG_ID, user_id)
             .await
             .unwrap()
             .id
@@ -1153,7 +1153,7 @@ mod github_installation_ownership {
     /// Step 3b: a setup state from the older install flow cannot put an
     /// installation on a person's own connection, and an agent never signs in.
     #[tokio::test]
-    async fn no_installation_lands_on_a_virtual_users_own_connection() {
+    async fn no_installation_lands_on_a_actors_own_connection() {
         let github = MockServer::start().await;
         mock_github(&github).await;
         let state = github_state(&github).await;
@@ -1257,7 +1257,7 @@ async fn user_mcp_server_oauth_writes_only_the_owners_grant() {
     let (state, org, _, agent_id, user_id) = identity_oauth_fixture(true).await;
     let owner = state
         .db
-        .default_virtual_user(org.org_id, user_id)
+        .default_actor(org.org_id, user_id)
         .await
         .unwrap()
         .id
@@ -1323,16 +1323,16 @@ async fn user_mcp_server_oauth_is_hidden_from_other_people() {
     let (state, org, _, _, user_id) = identity_oauth_fixture(true).await;
     let owner = state
         .db
-        .default_virtual_user(org.org_id, user_id)
+        .default_actor(org.org_id, user_id)
         .await
         .unwrap()
         .id
         .uuid();
     let server_id = owned_oauth_server(&state, owner).await;
     let provider = mcp_oauth_provider_id_for_uuid(server_id);
-    let someone_else = crate::storage::CreateVirtualUserRow {
+    let someone_else = crate::storage::CreateActorRow {
         org_id: org.org_id,
-        id: VirtualUserId::new(),
+        id: ActorId::new(),
         usage: "end_user".to_string(),
         name: "Mallory".to_string(),
         description: None,
@@ -1340,13 +1340,7 @@ async fn user_mcp_server_oauth_is_hidden_from_other_people() {
         locale: None,
         timezone: None,
     };
-    let mallory = state
-        .db
-        .create_virtual_user(someone_else)
-        .await
-        .unwrap()
-        .id
-        .uuid();
+    let mallory = state.db.create_actor(someone_else).await.unwrap().id.uuid();
 
     let error = begin_user_oauth(&state, &org, mallory, server_id, "user")
         .await
@@ -1359,7 +1353,7 @@ async fn user_mcp_server_oauth_is_hidden_from_other_people() {
         .await
         .unwrap();
     let mut pending = pending_state(&jar, &provider);
-    pending.virtual_user_id = Some(VirtualUserId::from_uuid(mallory).to_string());
+    pending.actor_id = Some(ActorId::from_uuid(mallory).to_string());
     let forged = jar.add(Cookie::new(
         oauth_state_cookie_name(&provider),
         URL_SAFE_NO_PAD.encode(serde_json::to_vec(&pending).unwrap()),

@@ -209,8 +209,8 @@ pub(crate) fn emit_channel_invocation_audit_event(
             "channel_owner_principal_id",
             ingress.owner_principal_id.to_string(),
         );
-    if let Some(virtual_user_id) = ingress.virtual_user_id {
-        event = event.detail("virtual_user_id", virtual_user_id.to_string());
+    if let Some(actor_id) = ingress.actor_id {
+        event = event.detail("actor_id", actor_id.to_string());
     }
     audit::emit_event(db, event.build());
 }
@@ -300,7 +300,7 @@ async fn find_or_create_invocation_session(
                 harness_name: None,
                 agent_id: ingress.agent_id,
                 agent_name: None,
-                virtual_user_id: ingress.virtual_user_id,
+                actor_id: ingress.actor_id,
                 title: Some(title),
                 goal: None,
                 locale: None,
@@ -370,7 +370,7 @@ async fn dispatch_invocation_message(
         event_metadata: Some(execution_metadata::channel_message_metadata(
             ingress.public_id,
             ingress.owner_principal_id,
-            ingress.virtual_user_id,
+            ingress.actor_id,
         )),
         request_id,
     };

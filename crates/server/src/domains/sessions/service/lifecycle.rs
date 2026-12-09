@@ -26,7 +26,7 @@ impl SessionService {
     ) -> Result<Option<Session>> {
         if req.title.is_some()
             || req.tags.is_some()
-            || !matches!(req.virtual_user_id, UpdateField::Unchanged)
+            || !matches!(req.actor_id, UpdateField::Unchanged)
         {
             self.ensure_mutable_thread(caller, id).await?;
         }
@@ -47,22 +47,22 @@ impl SessionService {
             self.validate_model_id(caller.org_id, Some(model_id))
                 .await?;
         }
-        let virtual_user_id = match req.virtual_user_id {
+        let actor_id = match req.actor_id {
             UpdateField::Set(identity_id) => {
                 let identity = self
                     .db
-                    .get_virtual_user(caller.org_id, identity_id)
+                    .get_actor(caller.org_id, identity_id)
                     .await?
                     .ok_or_else(|| ResourceNotFoundError::new("Agent identity"))?;
                 if identity.status != "active" {
-                    anyhow::bail!("Archived or deleted virtual users cannot be assigned");
+                    anyhow::bail!("Archived or deleted actors cannot be assigned");
                 }
                 UpdateField::Set(identity.id)
             }
             UpdateField::Clear => UpdateField::Clear,
             UpdateField::Unchanged => UpdateField::Unchanged,
         };
-        let existing = if !matches!(virtual_user_id, UpdateField::Unchanged) {
+        let existing = if !matches!(actor_id, UpdateField::Unchanged) {
             Some(
                 self.db
                     .get_session(caller.org_id, SessionId::from_uuid(id))
@@ -72,7 +72,7 @@ impl SessionService {
         } else {
             None
         };
-        let (owner_principal_id, resolved_owner_user_id) = match virtual_user_id {
+        let (owner_principal_id, resolved_owner_user_id) = match actor_id {
             UpdateField::Set(identity_id) => {
                 let owner = self
                     .principal_service
@@ -147,7 +147,7 @@ impl SessionService {
         let input = UpdateSession {
             title: req.title,
             goal: req.goal,
-            virtual_user_id,
+            actor_id,
             owner_principal_id,
             resolved_owner_user_id,
             locale: req.locale,
@@ -252,7 +252,7 @@ impl SessionService {
         self.db
             .pin_session(
                 self.db
-                    .default_virtual_user(caller.org_id, user_id)
+                    .default_actor(caller.org_id, user_id)
                     .await?
                     .id
                     .uuid(),
@@ -289,7 +289,7 @@ impl SessionService {
         self.db
             .unpin_session(
                 self.db
-                    .default_virtual_user(caller.org_id, user_id)
+                    .default_actor(caller.org_id, user_id)
                     .await?
                     .id
                     .uuid(),

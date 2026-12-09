@@ -4,7 +4,7 @@
 // Decision: an org admin links shared App installations to the org
 // (Settings > Organization, `api::user_connections::github_org`); an agent then
 // chooses one of them on its GitHub card. The choice is a `github` row on the
-// agent's service virtual user with `connection_type = everruns_app`, the
+// agent's service actor with `connection_type = everruns_app`, the
 // link's `installation_id`, and `provider_metadata.org_connection_id` naming
 // the link. Tokens mint with the deployment's shared key (`GitHubIdentityKind`).
 //
@@ -14,12 +14,12 @@
 // nothing ever falls back to the shared App on its own.
 //
 // Decision: writing the choice needs both agent management and identity
-// management (the agent's GitHub identity lives on its service virtual user),
+// management (the agent's GitHub identity lives on its service actor),
 // and the link must belong to the caller's org.
 
 use super::*;
 use crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE;
-use crate::storage::{CreateVirtualUserConnectionRow, VirtualUserConnectionRow};
+use crate::storage::{ActorConnectionRow, CreateActorConnectionRow};
 use everruns_core::{Permission, Policy, Rule};
 
 /// Manage which GitHub identity an agent acts as.
@@ -27,7 +27,7 @@ pub const AGENT_GITHUB_IDENTITY_MANAGE: Policy = Policy {
     id: "agent.github_identity.manage",
     rules: &[
         Rule::UserHasPermission(Permission::OrgAgentsManage),
-        Rule::UserHasPermission(Permission::OrgVirtualUsersManage),
+        Rule::UserHasPermission(Permission::OrgActorsManage),
     ],
 };
 
@@ -45,7 +45,7 @@ pub struct EverrunsAppInstallation {
 }
 
 impl EverrunsAppInstallation {
-    pub(crate) fn from_link(row: &VirtualUserConnectionRow) -> Self {
+    pub(crate) fn from_link(row: &ActorConnectionRow) -> Self {
         let metadata = |key: &str| {
             row.provider_metadata
                 .as_ref()
@@ -161,11 +161,11 @@ impl Command for UseAgentEverrunsApp {
             metadata["repository_selection"] = selection.clone().into();
         }
         ctx.db
-            .upsert_virtual_user_connection_for_active_agent(
+            .upsert_actor_connection_for_active_agent(
                 org_id,
                 agent.id,
-                CreateVirtualUserConnectionRow {
-                    virtual_user_id: identity_id,
+                CreateActorConnectionRow {
+                    actor_id: identity_id,
                     provider: GITHUB_PROVIDER.to_string(),
                     connection_type: EVERRUNS_APP_CONNECTION_TYPE.to_string(),
                     provider_user_id: link.provider_user_id.clone(),

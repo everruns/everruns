@@ -15,8 +15,7 @@ use serde::{Deserialize, Serialize};
 use everruns_contracts::CapabilityRef as AgentCapabilityConfig;
 use everruns_contracts::tool_types::ToolDefinition;
 use everruns_contracts::typed_id::{
-    AgentId, HarnessId, ModelId, PrincipalId, SessionId, SessionParticipantId, VirtualUserId,
-    WorkspaceId,
+    ActorId, AgentId, HarnessId, ModelId, PrincipalId, SessionId, SessionParticipantId, WorkspaceId,
 };
 use everruns_core::events::TokenUsage;
 use everruns_core::mcp_server::{ScopedMcpServers, scoped_mcp_servers_is_empty};
@@ -423,11 +422,11 @@ pub struct Session {
         skip_serializing_if = "Option::is_none"
     )]
     #[schema(value_type = Option<String>, example = "identity_01933b5a00007000800000000000001")]
-    pub virtual_user_id: Option<VirtualUserId>,
+    pub actor_id: Option<ActorId>,
     /// Fixed end-user identity for a Playground conversation; independent of the resident service.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
-    pub playground_user_id: Option<VirtualUserId>,
+    pub playground_user_id: Option<ActorId>,
     /// Owning principal for this session.
     #[schema(value_type = String, example = "principal_01933b5a000070008000000000000001")]
     pub owner_principal_id: PrincipalId,
@@ -661,7 +660,7 @@ impl Session {
             harness_id: execution.harness_id,
             agent_id: execution.agent_id,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             playground_user_id: None,
             owner_principal_id,
             resolved_owner_user_id: None,

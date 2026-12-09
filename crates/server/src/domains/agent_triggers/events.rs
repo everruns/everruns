@@ -75,7 +75,7 @@ pub struct TriggerEvent {
 #[derive(Debug, Clone)]
 pub struct TriggerSender {
     /// Their end-user identity in the org.
-    pub virtual_user_id: everruns_contracts::typed_id::VirtualUserId,
+    pub actor_id: everruns_contracts::typed_id::ActorId,
     /// Their relationship to what the event is about (GitHub's
     /// `author_association`), when the source states it.
     pub association: Option<String>,
@@ -188,7 +188,7 @@ pub async fn dispatch_trigger_event(
             subject: event.subject.clone(),
             status: status.as_str().to_string(),
             reason,
-            sender_virtual_user_id: event.sender.as_ref().map(|s| s.virtual_user_id.uuid()),
+            sender_actor_id: event.sender.as_ref().map(|s| s.actor_id.uuid()),
             sender_association: event.sender.as_ref().and_then(|s| s.association.clone()),
         };
 

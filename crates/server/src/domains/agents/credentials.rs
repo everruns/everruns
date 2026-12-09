@@ -21,10 +21,8 @@ pub(crate) async fn revoke_agent_grants(
     ctx: &Ctx,
     row: &crate::storage::AgentRow,
 ) -> Result<(), CommandError> {
-    if let Some(identity_id) = row.virtual_user_id {
-        ctx.db
-            .delete_all_virtual_user_connections(identity_id)
-            .await?;
+    if let Some(identity_id) = row.actor_id {
+        ctx.db.delete_all_actor_connections(identity_id).await?;
     }
     Ok(())
 }
@@ -450,9 +448,9 @@ pub async fn resolve_runtime_server_secret_bindings(
             r#"SELECT EXISTS (
                 SELECT 1 FROM runtime_invocations i
                 JOIN sessions s ON s.id=i.session_id AND s.org_id=i.org_id
-                LEFT JOIN virtual_users v ON v.id=i.virtual_user_id AND v.org_id=i.org_id
+                LEFT JOIN actors v ON v.id=i.actor_id AND v.org_id=i.org_id
                 WHERE i.org_id=$1 AND i.session_id=$2 AND i.input_message_id=$3
-                  AND (i.virtual_user_id IS NULL OR v.usage='application')
+                  AND (i.actor_id IS NULL OR v.usage='application')
             )"#,
         )
         .bind(org_id)

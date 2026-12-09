@@ -27,13 +27,13 @@ use super::rules::{
     self, LimitHit, LoopLimits, SessionScope, WakeCandidate, WakeContext, WakeDecision, WakeMode,
 };
 use super::types::RoomWake;
+use crate::domains::actors::lifecycle::ensure_identity_for_agent;
 use crate::domains::common::CommandError;
 use crate::domains::messages::types::{CreateMessageRequest, InputMessage, MessageRole};
 use crate::domains::messages::{CreateMessageContext, MessageService};
 use crate::domains::sessions::SessionService;
 use crate::domains::sessions::record::SessionSource;
 use crate::domains::sessions::types::CreateSessionRequest;
-use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::kernel_imports::Caller;
 use crate::kernel_imports::contracts::typed_id::SessionId;
 use crate::services::relevance::{self, RelevanceChecker, RelevanceQuestion};
@@ -440,7 +440,7 @@ async fn wake_one(
         .await?
         .filter(|agent| agent.status == "active" && !agent.exposures_suspended)
         .ok_or_else(|| anyhow::anyhow!("agent is not active"))?;
-    let (virtual_user_id, owner) = ensure_identity_for_agent(db, room.org_id, &agent).await?;
+    let (actor_id, owner) = ensure_identity_for_agent(db, room.org_id, &agent).await?;
     let harness_id = if agent.harness_source == "organization_default" {
         db.get_organization_settings(room.org_id)
             .await?
@@ -468,7 +468,7 @@ async fn wake_one(
                     owner.id,
                     owner.resolved_user_id,
                     SessionSource::Room,
-                    session_request(view, member, &agent, message, harness_id, virtual_user_id),
+                    session_request(view, member, &agent, message, harness_id, actor_id),
                 )
                 .await?;
             let binding = db
@@ -564,7 +564,7 @@ fn session_request(
     agent: &AgentRow,
     message: &RoomMessageRow,
     harness_id: crate::kernel_imports::contracts::typed_id::HarnessId,
-    virtual_user_id: crate::kernel_imports::contracts::typed_id::VirtualUserId,
+    actor_id: crate::kernel_imports::contracts::typed_id::ActorId,
 ) -> CreateSessionRequest {
     let room = &view.room;
     let title = match SessionScope::parse(&member.session_scope) {
@@ -582,7 +582,7 @@ fn session_request(
         harness_name: None,
         agent_id: Some(agent.id),
         agent_name: None,
-        virtual_user_id: Some(virtual_user_id),
+        actor_id: Some(actor_id),
         title: Some(title),
         goal: None,
         locale: None,

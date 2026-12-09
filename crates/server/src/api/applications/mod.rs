@@ -233,11 +233,11 @@ pub(crate) async fn exchange_identity(
         }
         let member = member.ok_or(StatusCode::FORBIDDEN)?;
         let user = db
-            .default_virtual_user(org, member.id)
+            .default_actor(org, member.id)
             .await
             .map_err(|_| StatusCode::FORBIDDEN)?;
         let binding = db
-            .list_virtual_user_bindings(org, user.id)
+            .list_actor_bindings(org, user.id)
             .await
             .map_err(internal)?
             .into_iter()
@@ -259,7 +259,7 @@ pub(crate) async fn exchange_identity(
             .await
             .map_err(|_| StatusCode::UNAUTHORIZED)?;
         let binding = db
-            .list_virtual_user_bindings(org, user.id)
+            .list_actor_bindings(org, user.id)
             .await
             .map_err(internal)?
             .into_iter()
@@ -337,11 +337,11 @@ pub(crate) async fn account(
         if !config.collaboration.external_agents {
             return Err(StatusCode::UNAUTHORIZED);
         }
-        let user: everruns_contracts::typed_id::VirtualUserId = participant.virtual_user_id.into();
+        let user: everruns_contracts::typed_id::ActorId = participant.actor_id.into();
         state
             .rooms
             .db
-            .get_virtual_user(org, user)
+            .get_actor(org, user)
             .await
             .map_err(internal)?
             .filter(|u| u.status == "active" && u.usage == "end_user")
@@ -349,7 +349,7 @@ pub(crate) async fn account(
         let binding_live = state
             .rooms
             .db
-            .list_virtual_user_bindings(org, user)
+            .list_actor_bindings(org, user)
             .await
             .map_err(internal)?
             .iter()
@@ -378,7 +378,7 @@ pub(crate) async fn account(
     let user = state
         .rooms
         .db
-        .get_virtual_user(account.org_id, account.id)
+        .get_actor(account.org_id, account.id)
         .await
         .map_err(internal)?
         .ok_or(StatusCode::UNAUTHORIZED)?;

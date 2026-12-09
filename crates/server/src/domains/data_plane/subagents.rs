@@ -140,7 +140,7 @@ pub async fn record(
                 },
                 harness_id: Some(harness_id),
                 agent_id,
-                virtual_user_id: parent_row.virtual_user_id,
+                actor_id: parent_row.actor_id,
                 playground_user_id: parent_row.playground_user_id,
                 owner_principal_id: parent_row.owner_principal_id,
                 resolved_owner_user_id: parent_row.resolved_owner_user_id,

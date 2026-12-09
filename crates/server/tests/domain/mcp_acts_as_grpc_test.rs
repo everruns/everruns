@@ -6,14 +6,14 @@ use std::time::Duration;
 use chrono::Utc;
 use everruns_contracts::{
     ToolCall, ToolResult,
-    typed_id::{AgentId, HarnessId, PrincipalId, SessionId, VirtualUserId},
+    typed_id::{ActorId, AgentId, HarnessId, PrincipalId, SessionId},
 };
 use everruns_core::host::{HostComposition, RuntimeHostAdapter};
 use everruns_core::{DEFAULT_ORG_ID, McpServerActsAs};
-use everruns_server::storage::CreateVirtualUserRow;
+use everruns_server::storage::CreateActorRow;
 use everruns_server::storage::{
-    CreateAgentRow, CreateMcpServerRow, CreatePrincipalRow, CreateSessionRow,
-    CreateUserConnectionRow, CreateUserRow, CreateVirtualUserConnectionRow,
+    CreateActorConnectionRow, CreateAgentRow, CreateMcpServerRow, CreatePrincipalRow,
+    CreateSessionRow, CreateUserConnectionRow, CreateUserRow,
 };
 use everruns_server::storage::{EncryptionService, StorageBackend, UpsertMcpServiceToolCache};
 use everruns_server::worker_link::grpc_service::WorkerServiceImpl;
@@ -36,9 +36,9 @@ struct ActsAsArrangement {
     provider: String,
     harness_id: HarnessId,
     agent_id: AgentId,
-    identity_id: VirtualUserId,
+    identity_id: ActorId,
     user_id: Uuid,
-    runtime_user_id: VirtualUserId,
+    runtime_user_id: ActorId,
     user_principal_id: PrincipalId,
     identity_principal_id: PrincipalId,
 }
@@ -112,11 +112,7 @@ impl ActsAsArrangement {
         db.add_organization_member(DEFAULT_ORG_ID, user_id, "member")
             .await
             .unwrap();
-        let runtime_user_id = db
-            .default_virtual_user(DEFAULT_ORG_ID, user_id)
-            .await
-            .unwrap()
-            .id;
+        let runtime_user_id = db.default_actor(DEFAULT_ORG_ID, user_id).await.unwrap().id;
         let user_principal_id = PrincipalId::new();
         db.create_principal(CreatePrincipalRow {
             id: user_principal_id,
@@ -129,8 +125,8 @@ impl ActsAsArrangement {
         })
         .await
         .unwrap();
-        let identity_id = VirtualUserId::new();
-        db.create_virtual_user(CreateVirtualUserRow {
+        let identity_id = ActorId::new();
+        db.create_actor(CreateActorRow {
             usage: "service".to_string(),
             org_id: DEFAULT_ORG_ID,
             id: identity_id,
@@ -146,7 +142,7 @@ impl ActsAsArrangement {
         db.create_principal(CreatePrincipalRow {
             id: identity_principal_id,
             org_id: DEFAULT_ORG_ID,
-            kind: "virtual_user".to_string(),
+            kind: "actor".to_string(),
             subject_id: Some(identity_id.uuid()),
             parent_principal_id: Some(user_principal_id),
             resolved_user_id: Some(user_id),
@@ -187,7 +183,7 @@ impl ActsAsArrangement {
             .await
             .unwrap();
         assert!(
-            db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, identity_id)
+            db.set_actor_id(DEFAULT_ORG_ID, agent.id, identity_id)
                 .await
                 .unwrap()
         );
@@ -239,8 +235,8 @@ impl ActsAsArrangement {
 
     async fn identity_grant(&self, token: &str) {
         self.db
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: self.identity_id,
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: self.identity_id,
                 provider: self.provider.clone(),
                 connection_type: "oauth".to_string(),
                 provider_user_id: None,
@@ -293,8 +289,8 @@ impl ActsAsArrangement {
         self.mock
             .seed_oauth_grant(access_token, refresh_token, Some(self.mock.mcp_url()));
         self.db
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: self.identity_id,
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: self.identity_id,
                 provider: self.provider.clone(),
                 connection_type: "oauth".to_string(),
                 provider_user_id: None,
@@ -338,7 +334,7 @@ impl ActsAsArrangement {
                 harness_id: Some(self.harness_id),
                 agent_id: Some(self.agent_id),
                 agent_revision: None,
-                virtual_user_id: Some(self.identity_id),
+                actor_id: Some(self.identity_id),
                 owner_principal_id,
                 resolved_owner_user_id: Some(self.user_id),
                 title: None,
@@ -601,7 +597,7 @@ async fn remote_service_revocation_evicts_the_grant_and_cache_before_the_next_ca
     // so the MCP sheet and Health can say why the tools are gone.
     let marked = fixture
         .db
-        .get_virtual_user_connection(fixture.identity_id, &fixture.provider)
+        .get_actor_connection(fixture.identity_id, &fixture.provider)
         .await
         .unwrap()
         .expect("refused grant is retained");
@@ -687,7 +683,7 @@ async fn late_old_token_rejection_preserves_a_reauthorized_grant_and_cache() {
     assert!(rejected.await.unwrap().is_err());
     let current = fixture
         .db
-        .get_virtual_user_connection(fixture.identity_id, &fixture.provider)
+        .get_actor_connection(fixture.identity_id, &fixture.provider)
         .await
         .unwrap()
         .expect("reauthorized grant must survive the stale rejection");

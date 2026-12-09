@@ -222,10 +222,10 @@ pub(crate) async fn check(
                     everruns_contracts::typed_id::AgentId::from_uuid(agent.internal_id),
                 )
                 .await?
-            && let Some(identity) = row.virtual_user_id
+            && let Some(identity) = row.actor_id
         {
             ctx.db
-                .get_virtual_user_connection(identity, provider)
+                .get_actor_connection(identity, provider)
                 .await?
                 .is_some()
         } else {
@@ -244,11 +244,11 @@ pub(crate) async fn check(
                     everruns_contracts::typed_id::AgentId::from_uuid(agent.internal_id),
                 )
                 .await?
-            && let Some(identity) = row.virtual_user_id
+            && let Some(identity) = row.actor_id
         {
             met = ctx
                 .db
-                .get_virtual_user_connection(identity, crate::github_apps::GITHUB_PROVIDER)
+                .get_actor_connection(identity, crate::github_apps::GITHUB_PROVIDER)
                 .await?
                 .is_some_and(|c| {
                     let app = c.connection_type == crate::github_apps::GITHUB_APP_CONNECTION_TYPE

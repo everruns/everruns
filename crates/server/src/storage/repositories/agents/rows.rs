@@ -1,7 +1,7 @@
 // Agent and agent capability rows (configuration for the agentic loop).
 
 use crate::domains::agents::record::{Agent, AgentStatus};
-use crate::kernel_imports::contracts::typed_id::{AgentId, HarnessId, ModelId, VirtualUserId};
+use crate::kernel_imports::contracts::typed_id::{ActorId, AgentId, HarnessId, ModelId};
 use chrono::{DateTime, Utc};
 use everruns_core::completion_check::CompletionCheck;
 use everruns_core::conversation::Communication;
@@ -46,11 +46,11 @@ pub struct AgentRow {
     pub harness_source: String,
     /// Lazily-created identity principal subject for this agent (EVE-758).
     /// NULL until the agent first acts unattended (e.g. an agent trigger fire),
-    /// at which point an `virtual_users` row is created and linked so the
+    /// at which point an `actors` row is created and linked so the
     /// agent owns its unattended sessions as itself. Storage-only: intentionally
     /// not surfaced on the public `crate::domains::agents::record::Agent` API.
     #[sqlx(default)]
-    pub virtual_user_id: Option<VirtualUserId>,
+    pub actor_id: Option<ActorId>,
     #[sqlx(default)]
     pub forked_from_agent_id: Option<AgentId>,
     #[sqlx(default)]
@@ -209,7 +209,7 @@ impl CreateAgentRow {
 #[derive(Debug, Clone, Default)]
 pub struct UpdateAgent {
     pub localizations: Option<everruns_contracts::runtime::localization::EntityLocalizations>,
-    pub virtual_user_id: Option<Option<VirtualUserId>>,
+    pub actor_id: Option<Option<ActorId>>,
     pub name: Option<String>,
     pub display_name: Option<String>,
     pub description: Option<String>,
@@ -306,7 +306,7 @@ pub fn row_to_agent(row: AgentRow, capabilities: Vec<everruns_contracts::Capabil
 
     Agent {
         localizations: row.localizations.clone(),
-        service_virtual_user_id: row.virtual_user_id,
+        service_actor_id: row.actor_id,
         public_id,
         internal_id: row.id.uuid(),
         name: row.name,

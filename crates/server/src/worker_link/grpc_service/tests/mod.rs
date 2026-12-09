@@ -589,7 +589,7 @@ async fn authorize_session_creation_is_owner_scoped_and_returns_budget_root() {
             trigger_id: None,
             harness_id: None,
             agent_id: None,
-            virtual_user_id: None,
+            actor_id: None,
             agent_revision: None,
             owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
             resolved_owner_user_id: Some(user.id),
@@ -616,7 +616,7 @@ async fn authorize_session_creation_is_owner_scoped_and_returns_budget_root() {
 
     let subject = service
         .db
-        .default_virtual_user(session.org_id, user.id)
+        .default_actor(session.org_id, user.id)
         .await
         .unwrap();
     service
@@ -719,7 +719,7 @@ async fn test_subagent_and_handoff_tools_complete_over_grpc_platform_adapter() {
 
     let subject = service
         .db
-        .default_virtual_user(everruns_core::DEFAULT_ORG_ID, user.id)
+        .default_actor(everruns_core::DEFAULT_ORG_ID, user.id)
         .await
         .unwrap();
     service

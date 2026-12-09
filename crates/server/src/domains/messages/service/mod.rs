@@ -16,8 +16,8 @@ use crate::domains::users::PrincipalService;
 use crate::errors::{BadRequestError, ConflictError, ResourceNotFoundError};
 use crate::execution_metadata;
 use crate::services::EventService;
+use crate::storage::ActorRow;
 use crate::storage::StorageBackend;
-use crate::storage::VirtualUserRow;
 use crate::storage::runtime_identity::InvocationRows;
 use crate::storage::{
     AgentRow, CreateSessionParticipantRow, ReserveActiveTurnSlotResult, SessionRow,
@@ -133,18 +133,18 @@ impl MessageService {
         org_id: i64,
         session_id: SessionId,
         user_id: Uuid,
-        default_subject: Option<&VirtualUserRow>,
+        default_subject: Option<&ActorRow>,
     ) -> Result<(PrincipalId, SessionParticipantId)> {
         let principals = PrincipalService::new(self.db.clone());
         let principal = match default_subject {
             Some(row) => {
                 principals
-                    .ensure_default_virtual_user_principal_for(org_id, user_id, row)
+                    .ensure_default_actor_principal_for(org_id, user_id, row)
                     .await?
             }
             None => {
                 principals
-                    .ensure_default_virtual_user_principal(org_id, user_id)
+                    .ensure_default_actor_principal(org_id, user_id)
                     .await?
             }
         };
@@ -290,7 +290,7 @@ impl MessageService {
             && ctx.runtime_subject_principal_id.is_none()
             && crate::domains::roles::steer::uses_roles(&self.db, agent).await?
         {
-            let speaker = self.db.default_virtual_user(ctx.org_id, user).await?.id;
+            let speaker = self.db.default_actor(ctx.org_id, user).await?.id;
             crate::domains::roles::steer::check(&self.db, ctx.org_id, agent, Some(speaker)).await?;
         }
 
@@ -373,11 +373,11 @@ impl MessageService {
         let now = Utc::now();
         let session_id = SessionId::from_uuid(ctx.session_id);
         let message_id_typed = MessageId::from_uuid(message_id);
-        // `default_virtual_user` is 4 round trips; resolve it once and hand
+        // `default_actor` is 4 round trips; resolve it once and hand
         // the row to the invocation check and the participant upsert.
         let default_subject = match (ctx.runtime_subject_principal_id, &ctx.event_metadata) {
             (None, None) => match ctx.user_id {
-                Some(id) => Some((id, self.db.default_virtual_user(ctx.org_id, id).await?)),
+                Some(id) => Some((id, self.db.default_actor(ctx.org_id, id).await?)),
                 None => None,
             },
             _ => None,
@@ -388,11 +388,11 @@ impl MessageService {
                 .get_principal(ctx.org_id, principal_id)
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("Runtime principal not found"))?;
-            if p.kind != "virtual_user" || p.status != "active" {
+            if p.kind != "actor" || p.status != "active" {
                 anyhow::bail!("Invalid runtime principal");
             }
             p.subject_id
-                .map(everruns_contracts::typed_id::VirtualUserId::from_uuid)
+                .map(everruns_contracts::typed_id::ActorId::from_uuid)
         } else if ctx.event_metadata.is_none() {
             default_subject.as_ref().map(|(_, row)| row.id)
         } else {
@@ -508,11 +508,7 @@ impl MessageService {
         };
         let mut event_metadata = if let Some(principal_id) = ctx.runtime_subject_principal_id {
             let display_name = match runtime_subject {
-                Some(id) => self
-                    .db
-                    .get_virtual_user(ctx.org_id, id)
-                    .await?
-                    .map(|v| v.name),
+                Some(id) => self.db.get_actor(ctx.org_id, id).await?.map(|v| v.name),
                 None => None,
             };
             self.db
@@ -528,7 +524,7 @@ impl MessageService {
                 })
                 .await?;
             Some(
-                serde_json::json!({"type":"virtual_user","principal_id":principal_id,"virtual_user_id":runtime_subject,"source":ctx.event_metadata}),
+                serde_json::json!({"type":"actor","principal_id":principal_id,"actor_id":runtime_subject,"source":ctx.event_metadata}),
             )
         } else if let Some(metadata) = ctx.event_metadata.clone() {
             Some(metadata)

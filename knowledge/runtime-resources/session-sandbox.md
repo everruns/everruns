@@ -129,7 +129,7 @@ and [provider status sync tests](../../crates/server/src/background/sandbox_stat
 
 ### Connection ownership
 
-All scopes use `virtual_user_connections`; there is no second secret system.
+All scopes use `actor_connections`; there is no second secret system.
 The product exposes the same connector catalog and validation forms at three
 ownership levels:
 

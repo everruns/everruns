@@ -21,6 +21,8 @@ fn identity(value: &Value) -> Value {
             "type",
             "user_id",
             "principal_id",
+            "actor_id",
+            // Events written before the actor rename.
             "virtual_user_id",
             "schedule_id",
             "trigger_id",

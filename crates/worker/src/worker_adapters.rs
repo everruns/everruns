@@ -623,7 +623,7 @@ pub trait WorkerAdapters: Send + Sync + Clone + 'static {
     /// Get `org_id`'s user connection resolver for lazy token lookup.
     ///
     /// Its lookups run as that org's internal commands, so the server refuses
-    /// a session or virtual user outside it. The leased-resource sweeper takes
+    /// a session or actor outside it. The leased-resource sweeper takes
     /// each claim's org and asks for that org's resolver.
     fn connection_resolver(
         &self,

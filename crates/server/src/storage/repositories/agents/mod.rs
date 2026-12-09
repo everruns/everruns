@@ -6,8 +6,8 @@ use rows::*;
 use super::Database;
 use super::build_search_sql;
 use anyhow::Result;
+use everruns_contracts::typed_id::ActorId;
 use everruns_contracts::typed_id::AgentId;
-use everruns_contracts::typed_id::VirtualUserId;
 use everruns_server_macros::sql;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -30,7 +30,7 @@ impl Database {
         org_id: i64,
         user_id: Uuid,
     ) -> Result<Option<everruns_contracts::typed_id::SessionId>> {
-        let id: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM sessions WHERE org_id = $1 AND deleted_at IS NULL AND tags @> ARRAY['platform-chat-starter']::text[] AND owner_principal_id IN (SELECT p.id FROM principals p JOIN virtual_user_bindings b ON b.org_id = p.org_id AND b.virtual_user_id = p.subject_id WHERE p.kind = 'virtual_user' AND b.management_user_id = $2) LIMIT 1")
+        let id: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM sessions WHERE org_id = $1 AND deleted_at IS NULL AND tags @> ARRAY['platform-chat-starter']::text[] AND owner_principal_id IN (SELECT p.id FROM principals p JOIN actor_bindings b ON b.org_id = p.org_id AND b.actor_id = p.subject_id WHERE p.kind = 'actor' AND b.management_user_id = $2) LIMIT 1")
             .bind(org_id).bind(user_id).fetch_optional(&self.pool).await?;
         Ok(id.map(|(id,)| everruns_contracts::typed_id::SessionId::from_uuid(id)))
     }
@@ -294,7 +294,7 @@ impl Database {
         let limit_idx = param_idx + 1;
         let offset_idx = param_idx + 2;
         let sql = format!(
-            r#"SELECT id, public_id, org_id, name, display_name, localizations, description, intro_markdown, short_description, starters, system_prompt, default_model_id, model_role, model_preset, harness_id, harness_source, virtual_user_id, forked_from_agent_id, root_agent_id, owner_agent_id, tags, status, exposures_suspended, is_built_in, created_at, updated_at, archived_at, deleted_at, initial_files, tools, mcp_servers, network_access, max_iterations, parallel_tool_calls, max_output_tokens, communication, completion_check, environments, avatar_id,
+            r#"SELECT id, public_id, org_id, name, display_name, localizations, description, intro_markdown, short_description, starters, system_prompt, default_model_id, model_role, model_preset, harness_id, harness_source, actor_id, forked_from_agent_id, root_agent_id, owner_agent_id, tags, status, exposures_suspended, is_built_in, created_at, updated_at, archived_at, deleted_at, initial_files, tools, mcp_servers, network_access, max_iterations, parallel_tool_calls, max_output_tokens, communication, completion_check, environments, avatar_id,
                        total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd
                 FROM agents
                 WHERE org_id = $1{status_sql}{search_sql}
@@ -455,7 +455,7 @@ impl Database {
                 forked_from_agent_id = COALESCE($18, forked_from_agent_id),
                 root_agent_id = COALESCE($19, root_agent_id),
                 parallel_tool_calls = CASE WHEN $20 THEN $21 ELSE parallel_tool_calls END,
-                virtual_user_id=CASE WHEN $29 THEN $30 ELSE virtual_user_id END,
+                actor_id=CASE WHEN $29 THEN $30 ELSE actor_id END,
                 environments = CASE WHEN $31 THEN $32 ELSE environments END,
                 communication = COALESCE($33, communication),
                 max_output_tokens = CASE WHEN $34 THEN $35 ELSE max_output_tokens END,
@@ -494,8 +494,8 @@ impl Database {
         .bind(input.short_description.clone().flatten())
         .bind(&input.starters)
         .bind(input.exposures_suspended)
-        .bind(input.virtual_user_id.is_some())
-        .bind(input.virtual_user_id.flatten())
+        .bind(input.actor_id.is_some())
+        .bind(input.actor_id.flatten())
         .bind(input.environments.is_some())
         .bind(input.environments.flatten())
         .bind(input.communication.map(|c| c.as_str()))
@@ -514,45 +514,36 @@ impl Database {
     /// that identity is unused (`agent_identity_immutable`) and the account is
     /// no other agent's; otherwise the update fails. Returns `false` when the
     /// agent already has this identity.
-    pub async fn set_virtual_user_id(
-        &self,
-        org_id: i64,
-        id: AgentId,
-        virtual_user_id: VirtualUserId,
-    ) -> Result<bool> {
+    pub async fn set_actor_id(&self, org_id: i64, id: AgentId, actor_id: ActorId) -> Result<bool> {
         let result = sqlx::query(
             r#"
             UPDATE agents
-            SET virtual_user_id = $3, updated_at = NOW()
-            WHERE org_id = $1 AND id = $2 AND virtual_user_id IS DISTINCT FROM $3
+            SET actor_id = $3, updated_at = NOW()
+            WHERE org_id = $1 AND id = $2 AND actor_id IS DISTINCT FROM $3
             "#,
         )
         .bind(org_id)
         .bind(id.uuid())
-        .bind(virtual_user_id)
+        .bind(actor_id)
         .execute(&self.pool)
         .await?;
 
         Ok(result.rows_affected() > 0)
     }
 
-    pub async fn has_agent_with_identity(
-        &self,
-        org_id: i64,
-        virtual_user_id: VirtualUserId,
-    ) -> Result<bool> {
+    pub async fn has_agent_with_identity(&self, org_id: i64, actor_id: ActorId) -> Result<bool> {
         let exists: Option<(i32,)> = sqlx::query_as(
             r#"
             SELECT 1
             FROM agents
             WHERE org_id = $1
-              AND virtual_user_id = $2
+              AND actor_id = $2
               AND status != 'deleted'
             LIMIT 1
             "#,
         )
         .bind(org_id)
-        .bind(virtual_user_id)
+        .bind(actor_id)
         .fetch_optional(&self.pool)
         .await?;
 
@@ -563,19 +554,19 @@ impl Database {
     pub async fn list_agents_with_identity(
         &self,
         org_id: i64,
-        virtual_user_id: VirtualUserId,
+        actor_id: ActorId,
     ) -> Result<Vec<AgentRow>> {
         Ok(sqlx::query_as::<_, AgentRow>(sql!(
             r#"
             SELECT {AgentRow}
             FROM agents
             WHERE org_id = $1
-              AND virtual_user_id = $2
+              AND actor_id = $2
               AND status != 'deleted'
             "#
         ))
         .bind(org_id)
-        .bind(virtual_user_id)
+        .bind(actor_id)
         .fetch_all(&self.pool)
         .await?)
     }

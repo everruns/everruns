@@ -65,7 +65,7 @@ fn create_request(harness_id: HarnessId) -> CreateSessionRequest {
         harness_name: None,
         agent_id: None,
         agent_name: None,
-        virtual_user_id: None,
+        actor_id: None,
         title: Some("Test Session".to_string()),
         goal: None,
         locale: None,

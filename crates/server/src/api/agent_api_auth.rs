@@ -24,7 +24,7 @@
 // THREAT[TM-AGENTKEY-007]: end-user assertion spoofing.
 
 use axum::http::HeaderMap;
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 
 use super::channel_auth::{
     ChannelAuthError, ChannelAuthVerifier, LegacyChannelAuth, extract_bearer,
@@ -299,18 +299,15 @@ async fn org_member(
     if !user.is_member_of(context.org_id) {
         return Ok(Err(ApiAuthError::Unauthorized));
     }
-    let account = checks
-        .db
-        .default_virtual_user(context.org_id, user.id)
-        .await?;
+    let account = checks.db.default_actor(context.org_id, user.id).await?;
     if account.status != "active" {
         return Ok(Err(ApiAuthError::Unauthorized));
     }
     let principal = crate::domains::users::PrincipalService::new(checks.db.clone())
-        .ensure_default_virtual_user_principal_for(context.org_id, user.id, &account)
+        .ensure_default_actor_principal_for(context.org_id, user.id, &account)
         .await?;
     Ok(Ok(EndUser {
-        virtual_user_id: account.id,
+        actor_id: account.id,
         principal_id: principal.id,
     }))
 }
@@ -318,9 +315,9 @@ async fn org_member(
 async fn runtime_user(
     db: &Arc<StorageBackend>,
     org_id: i64,
-    id: VirtualUserId,
+    id: ActorId,
 ) -> anyhow::Result<Option<EndUser>> {
-    let Some(user) = db.get_virtual_user(org_id, id).await? else {
+    let Some(user) = db.get_actor(org_id, id).await? else {
         return Ok(None);
     };
     end_user_principal(db, org_id, user.id, &user.status).await

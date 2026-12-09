@@ -7,16 +7,16 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use everruns_contracts::roles::{RoleHolder, RoleSummary, TurnAuthority};
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::types::{RoleDefinition, RoleRule};
 
-/// Who holds roles: a person (an actor, today a virtual user) or an agent.
+/// Who holds roles: a person (an actor, today an actor) or an agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Holder {
-    Actor(VirtualUserId),
+    Actor(ActorId),
     Agent(Uuid),
 }
 
@@ -307,7 +307,7 @@ pub async fn held_roles(
         "SELECT r.id, r.name, r.can_steer, r.assignable_roles, 'assigned' AS source \
            FROM roles r \
            JOIN role_assignments a ON a.role_id = r.id AND a.revoked_at IS NULL \
-           LEFT JOIN virtual_users v ON v.id = a.actor_id \
+           LEFT JOIN actors v ON v.id = a.actor_id \
            LEFT JOIN agents g ON g.id = a.agent_id \
           WHERE r.org_id = $1 AND r.role_set_id = $2 AND r.archived_at IS NULL \
             AND ((a.actor_id = $3 AND v.org_id = r.org_id AND v.status = 'active') \
@@ -316,10 +316,10 @@ pub async fn held_roles(
          SELECT r.id, r.name, r.can_steer, r.assignable_roles, 'rule:' || rr.provider || '/' || rr.realm \
            FROM roles r \
            JOIN role_rules rr ON rr.role_id = r.id AND rr.archived_at IS NULL \
-           JOIN virtual_user_bindings b ON b.org_id = r.org_id AND b.provider = rr.provider \
+           JOIN actor_bindings b ON b.org_id = r.org_id AND b.provider = rr.provider \
                 AND b.realm = rr.realm AND b.status = 'active' \
-           JOIN virtual_users v ON v.id = b.virtual_user_id AND v.status = 'active' \
-          WHERE r.org_id = $1 AND r.role_set_id = $2 AND r.archived_at IS NULL AND b.virtual_user_id = $3",
+           JOIN actors v ON v.id = b.actor_id AND v.status = 'active' \
+          WHERE r.org_id = $1 AND r.role_set_id = $2 AND r.archived_at IS NULL AND b.actor_id = $3",
     )
     .bind(org_id)
     .bind(set_id)
@@ -344,7 +344,7 @@ pub async fn assignments(pool: &PgPool, org_id: i64, set_id: Uuid) -> Result<Vec
                 COALESCE(v.name, g.display_name, g.name, '') AS holder_name \
            FROM role_assignments a \
            JOIN roles r ON r.id = a.role_id \
-           LEFT JOIN virtual_users v ON v.id = a.actor_id \
+           LEFT JOIN actors v ON v.id = a.actor_id \
            LEFT JOIN agents g ON g.id = a.agent_id \
           WHERE r.org_id = $1 AND r.role_set_id = $2 AND r.archived_at IS NULL AND a.revoked_at IS NULL \
           ORDER BY a.created_at",
@@ -388,7 +388,7 @@ pub async fn held_everywhere(
 #[derive(Debug, Clone, Copy)]
 pub enum ChangedBy {
     User(Uuid),
-    Actor(VirtualUserId),
+    Actor(ActorId),
     /// The agent itself, for a turn nobody started (a schedule).
     Agent,
 }
@@ -489,17 +489,17 @@ pub async fn role_by_name(pool: &PgPool, set_id: Uuid, name: &str) -> Result<Opt
     .await?)
 }
 
-/// The active virtual user with an active binding for `provider` and
+/// The active actor with an active binding for `provider` and
 /// `subject` (any realm) in the org.
 pub async fn user_by_binding(
     pool: &PgPool,
     org_id: i64,
     provider: &str,
     subject: &str,
-) -> Result<Option<VirtualUserId>> {
+) -> Result<Option<ActorId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT b.virtual_user_id FROM virtual_user_bindings b \
-           JOIN virtual_users v ON v.id = b.virtual_user_id AND v.status = 'active' \
+        "SELECT DISTINCT b.actor_id FROM actor_bindings b \
+           JOIN actors v ON v.id = b.actor_id AND v.status = 'active' \
           WHERE b.org_id = $1 AND b.provider = $2 AND b.subject = $3 AND b.status = 'active' LIMIT 2",
     )
     .bind(org_id)
@@ -510,19 +510,19 @@ pub async fn user_by_binding(
     // Two realms with the same subject cannot be told apart: name the
     // identity instead.
     Ok(match ids.as_slice() {
-        [one] => Some(VirtualUserId::from_uuid(*one)),
+        [one] => Some(ActorId::from_uuid(*one)),
         _ => None,
     })
 }
 
-/// An active virtual user of the org, with its name.
+/// An active actor of the org, with its name.
 pub async fn active_user(
     pool: &PgPool,
     org_id: i64,
-    user: VirtualUserId,
+    user: ActorId,
 ) -> Result<Option<(String, String)>> {
     Ok(sqlx::query_as(
-        "SELECT name, usage FROM virtual_users WHERE org_id = $1 AND id = $2 AND status = 'active'",
+        "SELECT name, usage FROM actors WHERE org_id = $1 AND id = $2 AND status = 'active'",
     )
     .bind(org_id)
     .bind(user.uuid())
@@ -637,7 +637,7 @@ pub async fn summaries(pool: &PgPool, org_id: i64, set: &RoleSetRow) -> Result<V
                 .filter(|a| a.role_id == row.id)
                 .map(|a| RoleHolder {
                     user: match (a.actor_id, a.agent_id) {
-                        (Some(actor), _) => VirtualUserId::from_uuid(actor).to_string(),
+                        (Some(actor), _) => ActorId::from_uuid(actor).to_string(),
                         (_, Some(agent)) => {
                             everruns_contracts::typed_id::AgentId::from_uuid(agent).to_string()
                         }
@@ -671,7 +671,7 @@ pub async fn turn_actor(
 ) -> Result<Option<Holder>> {
     if let Some(message) = input_message {
         let speaker: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-            "SELECT virtual_user_id, management_user_id FROM runtime_invocations \
+            "SELECT actor_id, management_user_id FROM runtime_invocations \
              WHERE org_id = $1 AND session_id = $2 AND input_message_id = $3",
         )
         .bind(org_id)
@@ -681,7 +681,7 @@ pub async fn turn_actor(
         .await?;
         match speaker {
             Some((Some(user), _)) => {
-                return Ok(Some(Holder::Actor(VirtualUserId::from_uuid(user))));
+                return Ok(Some(Holder::Actor(ActorId::from_uuid(user))));
             }
             // Someone spoke without an identity: they hold nothing, and do
             // not borrow the agent's roles.

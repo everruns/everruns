@@ -128,12 +128,12 @@ test.describe("channel budget refusal", () => {
       `WITH seeded AS (
          INSERT INTO agent_channels (
            id, agent_id, public_id, channel_type,
-           channel_config, enabled, status, virtual_user_id, owner_principal_id,
+           channel_config, enabled, status, actor_id, owner_principal_id,
            resolved_owner_user_id
          )
          SELECT
            :'channel_uuid'::uuid, agent_id, :'channel_id', 'schedule',
-           :'channel_config'::jsonb, true, 'live', virtual_user_id, owner_principal_id,
+           :'channel_config'::jsonb, true, 'live', actor_id, owner_principal_id,
            resolved_owner_user_id
          FROM agent_channels
          WHERE public_id = :'bootstrap_channel_id'

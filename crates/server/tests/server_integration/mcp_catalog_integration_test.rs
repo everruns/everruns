@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use everruns_server::setup::org_init;
 use everruns_server::storage::{
-    CreateAgentRow, CreateMcpServerRow, CreateOrganizationRow, CreateUserRow,
-    CreateVirtualUserConnectionRow, Database, StorageBackend, UpdateMcpServer,
+    CreateActorConnectionRow, CreateAgentRow, CreateMcpServerRow, CreateOrganizationRow,
+    CreateUserRow, Database, StorageBackend, UpdateMcpServer,
 };
 use test_harness::get_database_url;
 
@@ -392,11 +392,11 @@ async fn user_mcp_connections_are_user_and_org_scoped_and_include_tombstones() {
         .await
         .unwrap();
     let current_runtime = backend
-        .default_virtual_user(TEST_ORG_ID, current_user.id)
+        .default_actor(TEST_ORG_ID, current_user.id)
         .await
         .unwrap();
     let other_runtime = backend
-        .default_virtual_user(TEST_ORG_ID, other_user.id)
+        .default_actor(TEST_ORG_ID, other_user.id)
         .await
         .unwrap();
 
@@ -457,15 +457,15 @@ async fn user_mcp_connections_are_user_and_org_scoped_and_include_tombstones() {
         .await
         .expect("create other org server");
 
-    let insert_connection = |virtual_user_id: everruns_contracts::typed_id::VirtualUserId,
+    let insert_connection = |actor_id: everruns_contracts::typed_id::ActorId,
                              server_id: everruns_contracts::typed_id::McpServerId,
                              username: &str| {
         let backend = &backend;
         let username = username.to_string();
         async move {
             backend
-                .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                    virtual_user_id,
+                .upsert_actor_connection(CreateActorConnectionRow {
+                    actor_id,
                     provider: everruns_core::mcp_oauth_provider_id_for_uuid(server_id.uuid()),
                     connection_type: "oauth".to_string(),
                     provider_user_id: None,
@@ -521,13 +521,13 @@ async fn user_mcp_connections_are_user_and_org_scoped_and_include_tombstones() {
 
     assert!(
         backend
-            .delete_virtual_user_connection(current_runtime.id, &active_connection.provider)
+            .delete_actor_connection(current_runtime.id, &active_connection.provider)
             .await
             .expect("delete current user connection")
     );
     assert!(
         !backend
-            .delete_virtual_user_connection(current_runtime.id, &active_connection.provider)
+            .delete_actor_connection(current_runtime.id, &active_connection.provider)
             .await
             .expect("repeat current user connection deletion")
     );

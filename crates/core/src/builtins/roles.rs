@@ -2,7 +2,7 @@
 // do, under one of the org's role sets.
 //
 // Decisions (user, 2026-12-08; knowledge/runtime-resources/roles.md):
-// - Roles belong to virtual users and never touch org membership. The agent
+// - Roles belong to actors and never touch org membership. The agent
 //   names one role set; which tools need which role is per agent, here, so
 //   two agents can use the same set differently.
 // - The person is the turn's own: the speaker whose message started it, or the

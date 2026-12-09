@@ -872,21 +872,21 @@ impl UserConnectionResolver for ShardConnections {
     async fn get_connection_token_for_connection(
         &self,
         connection_id: Uuid,
-        virtual_user_id: Uuid,
+        actor_id: Uuid,
         provider: &str,
     ) -> Result<Option<String>> {
         self.keys
-            .get_connection_token_for_connection(connection_id, virtual_user_id, provider)
+            .get_connection_token_for_connection(connection_id, actor_id, provider)
             .await
     }
 
     async fn get_connection_token_for_user(
         &self,
-        virtual_user_id: Uuid,
+        actor_id: Uuid,
         provider: &str,
     ) -> Result<Option<String>> {
         self.keys
-            .get_connection_token_for_user(virtual_user_id, provider)
+            .get_connection_token_for_user(actor_id, provider)
             .await
     }
 

@@ -6,7 +6,7 @@
 // messages a person sends are gated; platform notices, schedules and an
 // agent's own sessions are the agent's work, not someone steering it.
 
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use uuid::Uuid;
 
 use super::store::{self, Holder};
@@ -27,7 +27,7 @@ pub async fn refusal(
     db: &StorageBackend,
     org_id: i64,
     agent_id: Uuid,
-    speaker: Option<VirtualUserId>,
+    speaker: Option<ActorId>,
 ) -> anyhow::Result<Option<String>> {
     let pool = db.pool();
     let Some(role_set) = store::agent_role_set(pool, agent_id).await? else {
@@ -48,7 +48,7 @@ pub async fn check(
     db: &StorageBackend,
     org_id: i64,
     agent_id: Uuid,
-    speaker: Option<VirtualUserId>,
+    speaker: Option<ActorId>,
 ) -> anyhow::Result<()> {
     match refusal(db, org_id, agent_id, speaker).await? {
         None => Ok(()),

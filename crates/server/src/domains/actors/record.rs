@@ -8,7 +8,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use everruns_core::principal::PrincipalSummary;
 
 use utoipa::ToSchema;
@@ -82,7 +82,7 @@ pub struct Actor {
     /// External identifier (identity_<32-hex>). Shown as `id` in API.
     #[serde(rename = "id")]
     #[schema(value_type = String, example = "identity_01933b5a000070008000000000000001")]
-    pub id: VirtualUserId,
+    pub id: ActorId,
     /// Organization that owns the runtime account.
     #[schema(example = "org_example")]
     pub organization_id: String,

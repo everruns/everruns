@@ -33,7 +33,7 @@ async fn userless_session_binds_session_user_template_to_sole_org_account() {
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
         id: None,
         name: "pr-reviewer".to_string(),
         display_name: None,
@@ -108,10 +108,7 @@ async fn userless_session_binds_session_user_template_to_sole_org_account() {
         SessionSandboxCredentialSource::Organization
     );
     assert_eq!(credential.connection_id, Some(sole.id));
-    assert_eq!(
-        credential.virtual_user_id,
-        Some(sole.virtual_user_id.uuid())
-    );
+    assert_eq!(credential.actor_id, Some(sole.actor_id.uuid()));
 
     db.create_organization_connection(account("Second"))
         .await

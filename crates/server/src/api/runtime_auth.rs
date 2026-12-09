@@ -185,7 +185,7 @@ async fn mint_identity(
     }
     let bindings = state
         .db
-        .list_virtual_user_bindings(context.org_id, user.id)
+        .list_actor_bindings(context.org_id, user.id)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let binding = bindings

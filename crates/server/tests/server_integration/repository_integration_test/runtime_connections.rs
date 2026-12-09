@@ -18,14 +18,8 @@ async fn test_session_connection_resolution_never_borrows_owner_or_other_user() 
         .await
         .expect("Failed to add other user to org");
 
-    let owner_runtime = backend
-        .default_virtual_user(TEST_ORG_ID, owner.id)
-        .await
-        .unwrap();
-    let other_runtime = backend
-        .default_virtual_user(TEST_ORG_ID, other.id)
-        .await
-        .unwrap();
+    let owner_runtime = backend.default_actor(TEST_ORG_ID, owner.id).await.unwrap();
+    let other_runtime = backend.default_actor(TEST_ORG_ID, other.id).await.unwrap();
 
     let owner_principal_id = create_test_user_principal(&backend, TEST_ORG_ID, owner.id).await;
     let session = backend
@@ -43,7 +37,7 @@ async fn test_session_connection_resolution_never_borrows_owner_or_other_user() 
             harness_id: None,
             agent_id: None,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id,
             resolved_owner_user_id: Some(owner.id),
             title: Some(format!("connection-owner-scope-{}", Uuid::now_v7())),
@@ -68,8 +62,8 @@ async fn test_session_connection_resolution_never_borrows_owner_or_other_user() 
         .expect("Failed to create session");
 
     backend
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: other_runtime.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: other_runtime.id,
             provider: "gitlab".to_string(),
             connection_type: "oauth".to_string(),
             provider_user_id: Some("other-gitlab".to_string()),
@@ -84,8 +78,8 @@ async fn test_session_connection_resolution_never_borrows_owner_or_other_user() 
         .await
         .expect("Failed to insert other user's OAuth connection");
     backend
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: other_runtime.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: other_runtime.id,
             provider: "github".to_string(),
             connection_type: "oauth".to_string(),
             provider_user_id: Some("other-github".to_string()),
@@ -130,8 +124,8 @@ async fn test_session_connection_resolution_never_borrows_owner_or_other_user() 
     );
 
     backend
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: owner_runtime.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: owner_runtime.id,
             provider: "gitlab".to_string(),
             connection_type: "oauth".to_string(),
             provider_user_id: Some("owner-gitlab".to_string()),
@@ -146,8 +140,8 @@ async fn test_session_connection_resolution_never_borrows_owner_or_other_user() 
         .await
         .expect("Failed to insert owner OAuth connection");
     backend
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: owner_runtime.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: owner_runtime.id,
             provider: "github".to_string(),
             connection_type: "oauth".to_string(),
             provider_user_id: Some("owner-github".to_string()),

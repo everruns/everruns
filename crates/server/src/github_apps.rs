@@ -434,7 +434,7 @@ pub fn install_url(web_url: &str, slug: &str, state: &str) -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SetupState {
     pub org_id: i64,
-    pub virtual_user_id: Uuid,
+    pub actor_id: Uuid,
     pub user_id: Uuid,
     /// Row id the created App is stored under.
     pub app_row_id: Uuid,
@@ -447,14 +447,14 @@ pub struct SetupState {
 impl SetupState {
     pub fn new(
         org_id: i64,
-        virtual_user_id: Uuid,
+        actor_id: Uuid,
         user_id: Uuid,
         app_row_id: Uuid,
         return_to: Option<String>,
     ) -> Self {
         Self {
             org_id,
-            virtual_user_id,
+            actor_id,
             user_id,
             app_row_id,
             return_to: return_to.filter(|path| is_safe_return_path(path)),

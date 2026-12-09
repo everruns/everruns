@@ -1,9 +1,9 @@
 //! AgentID consumer sign-in storage: in-flight sign-in state and the per-owner
-//! agent cap. An AgentID subject only ever becomes an end-user virtual user;
+//! agent cap. An AgentID subject only ever becomes an end-user actor;
 //! nothing here touches `users`, personal access tokens or the email linker.
 //! See knowledge/integrations/agentid.md.
 use super::runtime_identity::VerifiedRuntimeIdentity;
-use super::{StorageBackend, VirtualUserRow};
+use super::{ActorRow, StorageBackend};
 use crate::domains::agent_channels::record::AGENTID_ISSUER;
 use crate::domains::agent_channels::record::AGENTID_PROVIDER;
 use anyhow::{Result, bail};
@@ -35,7 +35,7 @@ pub struct AgentIdAgent {
 
 #[derive(Debug)]
 pub enum AgentIdSignIn {
-    SignedIn(Box<VirtualUserRow>),
+    SignedIn(Box<ActorRow>),
     /// The owner already has the org's cap of active agents.
     OwnerCapReached,
 }
@@ -100,7 +100,7 @@ impl StorageBackend {
         Ok(())
     }
 
-    /// Resolve the end-user virtual user for a verified AgentID agent, keyed by
+    /// Resolve the end-user actor for a verified AgentID agent, keyed by
     /// its `sub`. A returning agent always gets its account back; a new one is
     /// created only while its owner is under the org's cap of active agents.
     pub async fn agentid_sign_in(&self, org_id: i64, agent: AgentIdAgent) -> Result<AgentIdSignIn> {
@@ -116,11 +116,11 @@ impl StorageBackend {
             .bind(org_id)
             .execute(&mut *lock)
             .await?;
-        let known: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM virtual_user_bindings WHERE org_id=$1 AND provider=$2 AND realm=$3 AND subject=$4)")
+        let known: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM actor_bindings WHERE org_id=$1 AND provider=$2 AND realm=$3 AND subject=$4)")
             .bind(org_id).bind(AGENTID_PROVIDER).bind(AGENTID_ISSUER).bind(&agent.subject)
             .fetch_one(db.pool()).await?;
         if !known {
-            let active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agentid_agent_owners o JOIN virtual_users v ON v.org_id=o.org_id AND v.id=o.virtual_user_id WHERE o.org_id=$1 AND o.owner_sub=$2 AND v.status='active'")
+            let active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agentid_agent_owners o JOIN actors v ON v.org_id=o.org_id AND v.id=o.actor_id WHERE o.org_id=$1 AND o.owner_sub=$2 AND v.status='active'")
                 .bind(org_id).bind(&agent.owner_sub).fetch_one(db.pool()).await?;
             if active >= i64::from(self.agentid_agents_per_owner(org_id).await?) {
                 return Ok(AgentIdSignIn::OwnerCapReached);
@@ -138,7 +138,7 @@ impl StorageBackend {
                 management_user_id: None,
             })
             .await?;
-        sqlx::query("INSERT INTO agentid_agent_owners(org_id,virtual_user_id,owner_sub,owner_email) VALUES($1,$2,$3,$4) ON CONFLICT(org_id,virtual_user_id) DO UPDATE SET owner_sub=EXCLUDED.owner_sub, owner_email=EXCLUDED.owner_email, updated_at=NOW()")
+        sqlx::query("INSERT INTO agentid_agent_owners(org_id,actor_id,owner_sub,owner_email) VALUES($1,$2,$3,$4) ON CONFLICT(org_id,actor_id) DO UPDATE SET owner_sub=EXCLUDED.owner_sub, owner_email=EXCLUDED.owner_email, updated_at=NOW()")
             .bind(org_id).bind(user.id).bind(&agent.owner_sub).bind(&agent.owner_email)
             .execute(db.pool()).await?;
         everruns_durable::commit_transaction(lock).await?;

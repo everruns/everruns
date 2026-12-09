@@ -272,7 +272,7 @@ async fn record_turn(
         None => None,
         Some(user) => {
             let user = uuid::Uuid::parse_str(user)?;
-            Some((user, ctx.db.default_virtual_user(org_id, user).await?))
+            Some((user, ctx.db.default_actor(org_id, user).await?))
         }
     };
     ctx.db

@@ -1,15 +1,15 @@
-// Virtual user (agent identity) and organization connection rows.
+// Actor (agent identity) and organization connection rows.
 
-use crate::kernel_imports::contracts::typed_id::VirtualUserId;
+use crate::kernel_imports::contracts::typed_id::ActorId;
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
 /// Agent identity connection row from database
 #[derive(Debug, Clone, FromRow, everruns_server_macros::Columns)]
-pub struct VirtualUserConnectionRow {
+pub struct ActorConnectionRow {
     pub id: Uuid,
-    pub virtual_user_id: VirtualUserId,
+    pub actor_id: ActorId,
     pub provider: String,
     pub owner_scope: String,
     pub name: Option<String>,
@@ -27,10 +27,10 @@ pub struct VirtualUserConnectionRow {
     pub updated_at: DateTime<Utc>,
 }
 
-/// Input for creating an virtual user connection
+/// Input for creating an actor connection
 #[derive(Debug, Clone)]
-pub struct CreateVirtualUserConnectionRow {
-    pub virtual_user_id: VirtualUserId,
+pub struct CreateActorConnectionRow {
+    pub actor_id: ActorId,
     pub provider: String,
     pub connection_type: String,
     pub provider_user_id: Option<String>,
@@ -67,6 +67,6 @@ pub struct CreateOrganizationConnectionRow {
 pub struct SandboxOrphanScanAccount {
     pub org_id: i64,
     pub provider: String,
-    pub virtual_user_id: Uuid,
+    pub actor_id: Uuid,
     pub connection_id: Uuid,
 }

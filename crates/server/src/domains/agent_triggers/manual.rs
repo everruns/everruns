@@ -431,7 +431,7 @@ async fn pull_request_event(
                 )
             })?,
     };
-    let identity = agent.virtual_user_id.ok_or_else(|| {
+    let identity = agent.actor_id.ok_or_else(|| {
         CommandError::bad_request(
             "The agent has no GitHub connection. Connect GitHub on the agent first",
         )

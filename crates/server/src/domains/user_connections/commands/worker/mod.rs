@@ -4,8 +4,8 @@
 //! service API keys, leased-resource cleanup) reaches these through
 //! `ExecuteCommand` (gRPC workers) and `dispatch` (the in-process worker), so
 //! one implementation serves both. They used to be bespoke RPCs that took a
-//! session or a virtual user alone; as internal commands they run as the
-//! worker's org, confirm the session or virtual user belongs to it, and answer
+//! session or an actor alone; as internal commands they run as the
+//! worker's org, confirm the session or actor belongs to it, and answer
 //! `NotFound` otherwise. Resolution itself is the server's resolver, unchanged:
 //! the same decryption, GitHub App minting and OAuth refresh (with its
 //! single-flight lock and write-back of the refreshed grant).
@@ -16,11 +16,11 @@
 //! The MCP grant lookups, which also re-validate the attachment, live with the
 //! MCP domain (`mcp_servers::commands::worker`).
 
+use crate::domains::actors::ACTOR_VIEW;
 use crate::domains::common::*;
 use crate::domains::session_storage::queries::{parse_owned_session_id, verify_session_ownership};
 use crate::domains::sessions::SESSION_VIEW;
-use crate::domains::virtual_users::VIRTUAL_USER_VIEW;
-use crate::kernel_imports::contracts::typed_id::{SessionId, VirtualUserId};
+use crate::kernel_imports::contracts::typed_id::{ActorId, SessionId};
 use everruns_contracts::session_sandbox::SessionSandboxCredential;
 use everruns_core::connection_services::UserConnectionResolver;
 use serde::{Deserialize, Serialize};
@@ -257,7 +257,7 @@ pub struct WorkerGetConnectionUser {
 #[command(
     name = "worker_get_connection_user",
     category = "connections",
-    description = "Internal: the virtual user whose connection a session would use for a provider; null when none.",
+    description = "Internal: the actor whose connection a session would use for a provider; null when none.",
     method = "GET",
     path = "/internal/sessions/{session_id}/connections/{provider}/user",
     policy = SESSION_VIEW
@@ -275,39 +275,39 @@ impl Command for WorkerGetConnectionUser {
     }
 }
 
-/// The virtual user, after confirming it belongs to the caller's org.
-async fn owned_virtual_user(ctx: &Ctx, id: Uuid) -> Result<(), CommandError> {
+/// The actor, after confirming it belongs to the caller's org.
+async fn owned_actor(ctx: &Ctx, id: Uuid) -> Result<(), CommandError> {
     ctx.db
-        .get_virtual_user(ctx.org_id(), VirtualUserId::from_uuid(id))
+        .get_actor(ctx.org_id(), ActorId::from_uuid(id))
         .await
         .map_err(CommandError::internal)?
-        .ok_or_else(|| CommandError::not_found("Virtual user"))?;
+        .ok_or_else(|| CommandError::not_found("Actor"))?;
     Ok(())
 }
 
 #[derive(Debug, Deserialize, ToSchema, Serialize)]
-pub struct WorkerGetVirtualUserConnectionToken {
-    /// The virtual user that owns the connection (a leased resource's owner).
-    pub virtual_user_id: Uuid,
+pub struct WorkerGetActorConnectionToken {
+    /// The actor that owns the connection (a leased resource's owner).
+    pub actor_id: Uuid,
     /// Connection provider.
     pub provider: String,
 }
 
 #[command(
-    name = "worker_get_virtual_user_connection_token",
+    name = "worker_get_actor_connection_token",
     category = "connections",
-    description = "Internal: cleanup lookup of a virtual user's connection token for a provider; null when not connected.",
+    description = "Internal: cleanup lookup of an actor's connection token for a provider; null when not connected.",
     method = "GET",
-    path = "/internal/virtual_users/{virtual_user_id}/connections/{provider}/token",
-    policy = VIRTUAL_USER_VIEW
+    path = "/internal/actors/{actor_id}/connections/{provider}/token",
+    policy = ACTOR_VIEW
 )]
-impl Command for WorkerGetVirtualUserConnectionToken {
+impl Command for WorkerGetActorConnectionToken {
     type Output = Option<String>;
 
     async fn execute(self, ctx: &Ctx) -> Result<Option<String>, CommandError> {
-        owned_virtual_user(ctx, self.virtual_user_id).await?;
+        owned_actor(ctx, self.actor_id).await?;
         resolver(ctx)?
-            .get_connection_token_for_user(self.virtual_user_id, &self.provider)
+            .get_connection_token_for_user(self.actor_id, &self.provider)
             .await
             .map_err(lookup_failed("Failed to resolve connection token for user"))
     }
@@ -315,8 +315,8 @@ impl Command for WorkerGetVirtualUserConnectionToken {
 
 #[derive(Debug, Deserialize, ToSchema, Serialize)]
 pub struct WorkerGetConnectionTokenForConnection {
-    /// The virtual user that owns the connection.
-    pub virtual_user_id: Uuid,
+    /// The actor that owns the connection.
+    pub actor_id: Uuid,
     /// The exact connection a leased resource was created with.
     pub connection_id: Uuid,
     /// Connection provider.
@@ -328,20 +328,16 @@ pub struct WorkerGetConnectionTokenForConnection {
     category = "connections",
     description = "Internal: cleanup lookup of one exact connection's token; null when it is gone.",
     method = "GET",
-    path = "/internal/virtual_users/{virtual_user_id}/connections/{provider}/{connection_id}/token",
-    policy = VIRTUAL_USER_VIEW
+    path = "/internal/actors/{actor_id}/connections/{provider}/{connection_id}/token",
+    policy = ACTOR_VIEW
 )]
 impl Command for WorkerGetConnectionTokenForConnection {
     type Output = Option<String>;
 
     async fn execute(self, ctx: &Ctx) -> Result<Option<String>, CommandError> {
-        owned_virtual_user(ctx, self.virtual_user_id).await?;
+        owned_actor(ctx, self.actor_id).await?;
         resolver(ctx)?
-            .get_connection_token_for_connection(
-                self.connection_id,
-                self.virtual_user_id,
-                &self.provider,
-            )
+            .get_connection_token_for_connection(self.connection_id, self.actor_id, &self.provider)
             .await
             .map_err(lookup_failed("Failed to resolve connection token"))
     }

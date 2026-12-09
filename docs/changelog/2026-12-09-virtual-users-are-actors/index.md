@@ -20,16 +20,12 @@ everruns actors list --search alex
 everruns actors get identity_01h9
 ```
 
-IDs keep their `identity_` prefix, so stored links still resolve. The list
-now shows people only. Agents' own identities stay reachable by id and with
-`--usage service`, and an agent key's application identity is never listed.
-The console keeps its **Virtual users** page until its redesign.
+IDs keep their `identity_` prefix. The list now shows people only; agents'
+own identities stay reachable by id and with `--usage service`.
 
-Fields follow the same naming. An agent's `service_virtual_user_id` is now
-`identity_id`, and so is a session's `virtual_user_id` (CLI flag
-`--identity-id`). The runtime-auth token
-response and a simulated eval user carry `actor_id`. Requests still accept
-the old field names, but responses only use the new ones:
+An agent's `service_virtual_user_id` and a session's `virtual_user_id` are
+now `identity_id`; the runtime-auth token and simulated eval users carry
+`actor_id`. Requests still accept the old names:
 
 ```json
 {
@@ -39,5 +35,8 @@ the old field names, but responses only use the new ones:
   "actor_id": "identity_01933b5a000070008000000000000001"
 }
 ```
+
+Enum values and permissions say `actor` (`org:actors:manage`), and
+self-hosted installs rename the database in one migration on upgrade.
 
 See [Concepts](/getting-started/concepts/#everruns-user-and-actor).

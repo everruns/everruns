@@ -13,8 +13,10 @@ pub enum ResourceScope {
     Session,
     /// A service agent, matched against the actual responder.
     Agent,
-    /// An end user or service virtual user, matched against the invocation subject.
-    VirtualUser,
+    /// An end user or service actor, matched against the invocation subject.
+    /// Stored before the actor rename as `virtual_user`.
+    #[serde(alias = "virtual_user")]
+    Actor,
     /// The current organization; runtime use requires an explicit grant.
     Organization,
 }
@@ -36,7 +38,7 @@ pub struct ResourceActor {
     pub org_id: i64,
     pub session_id: Uuid,
     pub agent_id: Option<Uuid>,
-    pub virtual_user_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
     pub service_user_id: Option<Uuid>,
     pub usage: CredentialUsage,
     pub private_access: bool,
@@ -45,7 +47,7 @@ pub struct ResourceActor {
 impl ResourceActor {
     pub fn subject(&self) -> Option<Uuid> {
         match self.usage {
-            CredentialUsage::User if self.private_access => self.virtual_user_id,
+            CredentialUsage::User if self.private_access => self.actor_id,
             CredentialUsage::User => None,
             CredentialUsage::Service => self.service_user_id,
         }
@@ -74,9 +76,7 @@ impl ResourceOwner {
                     && self.owner_id.is_some()
                     && self.owner_id == actor.agent_id
             }
-            ResourceScope::VirtualUser => {
-                self.owner_id.is_some() && self.owner_id == actor.subject()
-            }
+            ResourceScope::Actor => self.owner_id.is_some() && self.owner_id == actor.subject(),
             ResourceScope::Session => {
                 self.owner_id == Some(actor.session_id)
                     && (self.subject_id == actor.subject()
@@ -121,7 +121,7 @@ impl ResourceGrant {
                     && self.consumer_id.is_some()
                     && self.consumer_id == actor.agent_id
             }
-            ResourceScope::VirtualUser => {
+            ResourceScope::Actor => {
                 self.consumer_id.is_some() && self.consumer_id == actor.subject()
             }
             ResourceScope::Session => {
@@ -140,7 +140,7 @@ mod tests {
             org_id: 1,
             session_id: Uuid::new_v4(),
             agent_id: Some(Uuid::new_v4()),
-            virtual_user_id: Some(Uuid::new_v4()),
+            actor_id: Some(Uuid::new_v4()),
             service_user_id: Some(Uuid::new_v4()),
             usage: CredentialUsage::User,
             private_access: true,
@@ -152,16 +152,16 @@ mod tests {
         let alice = actor();
         let owner = ResourceOwner {
             org_id: 1,
-            scope: ResourceScope::VirtualUser,
-            owner_id: alice.virtual_user_id,
+            scope: ResourceScope::Actor,
+            owner_id: alice.actor_id,
             subject_id: None,
             usage: CredentialUsage::User,
         };
         assert!(owner.permits_owner(&alice));
         let mut bob = alice.clone();
-        bob.virtual_user_id = Some(Uuid::new_v4());
+        bob.actor_id = Some(Uuid::new_v4());
         assert!(!owner.permits_owner(&bob));
-        bob.virtual_user_id = alice.virtual_user_id;
+        bob.actor_id = alice.actor_id;
         bob.org_id = 2;
         assert!(!owner.permits_owner(&bob));
         bob.org_id = 1;
@@ -179,12 +179,12 @@ mod tests {
             org_id: 1,
             scope: ResourceScope::Session,
             owner_id: Some(alice.session_id),
-            subject_id: alice.virtual_user_id,
+            subject_id: alice.actor_id,
             usage: CredentialUsage::User,
         };
         assert!(owner.permits_owner(&alice));
         let mut bob = alice.clone();
-        bob.virtual_user_id = Some(Uuid::new_v4());
+        bob.actor_id = Some(Uuid::new_v4());
         assert!(!owner.permits_owner(&bob));
     }
 
@@ -323,7 +323,7 @@ mod constraint_tests {
             org_id: 1,
             session_id: session,
             agent_id: None,
-            virtual_user_id: Some(alice),
+            actor_id: Some(alice),
             service_user_id: None,
             usage: CredentialUsage::User,
             private_access: true,
@@ -338,9 +338,9 @@ mod constraint_tests {
             revoked_at: None,
         };
         assert!(grant.permits(&actor, Utc::now()));
-        actor.virtual_user_id = Some(Uuid::now_v7());
+        actor.actor_id = Some(Uuid::now_v7());
         assert!(!grant.permits(&actor, Utc::now()));
-        actor.virtual_user_id = Some(alice);
+        actor.actor_id = Some(alice);
         actor.private_access = false;
         assert!(!grant.permits(&actor, Utc::now()));
     }

@@ -130,11 +130,11 @@ impl Database {
         &self,
         org_id: i64,
         key_id: Uuid,
-    ) -> Result<Option<everruns_contracts::typed_id::VirtualUserId>> {
+    ) -> Result<Option<everruns_contracts::typed_id::ActorId>> {
         Ok(sqlx::query_scalar(
             r#"
             SELECT v.id FROM agent_keys k
-            JOIN virtual_users v ON v.id = k.virtual_user_id AND v.org_id = k.org_id
+            JOIN actors v ON v.id = k.actor_id AND v.org_id = k.org_id
             WHERE k.org_id = $1 AND k.id = $2 AND k.revoked_at IS NULL
               AND v.usage = 'application' AND v.status = 'active'
             "#,

@@ -249,7 +249,7 @@ pub trait UserConnectionResolver: Send + Sync {
     /// Resolve the responding agent's own service-account API-key connection
     /// for `provider`: its key and the provider metadata stored with it.
     ///
-    /// Reads only the agent's service virtual user. It never reads the
+    /// Reads only the agent's service actor. It never reads the
     /// invoking end user's connections and never falls back to them, or to a
     /// management user's. `Ok(None)` means "no service connection".
     ///
@@ -285,7 +285,7 @@ pub trait UserConnectionResolver: Send + Sync {
         Ok(None)
     }
 
-    /// Resolve a GitHub token for work done on behalf of one virtual user
+    /// Resolve a GitHub token for work done on behalf of one actor
     /// outside a session (a memory or knowledge source sync), limited to
     /// `access.repositories` and `access.permissions`. `access.acts_as` is
     /// not consulted: the owner is the identity.
@@ -371,12 +371,12 @@ pub trait UserConnectionResolver: Send + Sync {
         Ok(None)
     }
 
-    /// Cleanup-only lookup of one exact connection owned by a virtual user.
+    /// Cleanup-only lookup of one exact connection owned by an actor.
     /// Sandbox lifecycle must use the session-authorized lookup instead.
     async fn get_connection_token_for_connection(
         &self,
         _connection_id: Uuid,
-        _virtual_user_id: Uuid,
+        _actor_id: Uuid,
         _provider: &str,
     ) -> Result<Option<String>> {
         Ok(None)

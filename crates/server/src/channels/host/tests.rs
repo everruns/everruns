@@ -168,7 +168,7 @@ impl Fixture {
                     auth_encrypted: None,
                     enabled: true,
                     status: "live".into(),
-                    virtual_user_id: None,
+                    actor_id: None,
                     owner_principal_id: PrincipalId::from_seed(1).uuid(),
                     resolved_owner_user_id: None,
                 },
@@ -639,7 +639,7 @@ async fn an_identified_caller_owns_the_sessions_it_starts() {
         .await
         .unwrap();
     let caller = principals
-        .ensure_virtual_user_principal(DEFAULT_ORG_ID, visitor.id, parent.id)
+        .ensure_actor_principal(DEFAULT_ORG_ID, visitor.id, parent.id)
         .await
         .unwrap()
         .id;

@@ -548,13 +548,13 @@ pub const ENCRYPTED_COLUMNS: &[EncryptedColumn] = &[
     },
     // Agent identity connection access tokens are encrypted at rest
     EncryptedColumn {
-        table: "virtual_user_connections",
+        table: "actor_connections",
         column: "access_token_encrypted",
         id_column: "id",
     },
     // Agent identity connection refresh tokens are encrypted at rest
     EncryptedColumn {
-        table: "virtual_user_connections",
+        table: "actor_connections",
         column: "refresh_token_encrypted",
         id_column: "id",
     },

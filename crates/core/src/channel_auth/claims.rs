@@ -135,7 +135,7 @@ pub(super) fn plausible_email(email: &str) -> bool {
 /// AgentID discovery (see `ChannelAuthConfig::is_agentid`). Such tokens must be
 /// ES256 and carry `actor_type = "agent"`, and their subjects bind under the
 /// `agentid` provider with the raw issuer as realm, so the same agent inbox is
-/// one virtual user across every AgentID channel of an org.
+/// one actor across every AgentID channel of an org.
 pub(super) fn verify_jwt_with_jwks(
     token: &str,
     issuer: &str,

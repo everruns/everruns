@@ -141,7 +141,7 @@ pub(super) fn finalize_oauth_redirect(
     }
 }
 
-/// Gate for authorizing a grant owned by an virtual user.
+/// Gate for authorizing a grant owned by an actor.
 ///
 /// Requires the organization MCP-server management permission. Connecting your
 /// own account stays ungated because it spends only your own access (EVE-1030).
@@ -169,7 +169,8 @@ pub(super) fn normalize_oauth_mode(mode: Option<&str>) -> Result<String, (Status
         // A grant owned by the agent itself, shared by every session and every
         // invoking user (EVE-1030).
         "identity" => Ok("identity".to_string()),
-        "virtual_user" => Ok("virtual_user".to_string()),
+        // `virtual_user`: links built before the actor rename.
+        "actor" | "virtual_user" => Ok("actor".to_string()),
         other => Err((
             StatusCode::BAD_REQUEST,
             format!("Invalid OAuth mode: {other}"),
@@ -269,7 +270,7 @@ async fn start_target_connection_inner(
         management_user_id: account.management.as_ref().and_then(|o| o.user_id),
         runtime_credential: credential,
     };
-    query.mode = Some("virtual_user".into());
+    query.mode = Some("actor".into());
     if provider == "github" {
         let popup = query.popup.unwrap_or(false);
         return github_authorize_inner(state, authority, jar, query.return_to, popup).await;
@@ -316,9 +317,9 @@ pub(super) async fn callback_authority(
     org: Result<ResolvedOrg, crate::auth::middleware::AuthError>,
 ) -> Result<OAuthAuthority, (StatusCode, String)> {
     let target = pending
-        .virtual_user_id
+        .actor_id
         .as_deref()
-        .and_then(|id| id.parse::<VirtualUserId>().ok())
+        .and_then(|id| id.parse::<ActorId>().ok())
         .ok_or((StatusCode::BAD_REQUEST, "Missing runtime subject".into()))?;
     if let Some(credential) = &pending.runtime_credential {
         let bytes = URL_SAFE_NO_PAD
@@ -392,7 +393,7 @@ pub(super) async fn callback_authority(
     )
     .await
     .map_err(|_| (StatusCode::FORBIDDEN, "Membership no longer active".into()))?;
-    crate::domains::virtual_users::connection_target(
+    crate::domains::actors::connection_target(
         &state.db,
         state.auth.permission_resolver.as_ref(),
         &caller,

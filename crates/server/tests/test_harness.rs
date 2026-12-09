@@ -249,7 +249,7 @@ impl TestServer {
                     auth_encrypted: prepared.auth_encrypted,
                     enabled: true,
                     status: "draft".into(),
-                    virtual_user_id: None,
+                    actor_id: None,
                     owner_principal_id: owner.uuid(),
                     resolved_owner_user_id: None,
                 },
@@ -870,7 +870,7 @@ impl TestServer {
             mcp_service,
         );
 
-        let virtual_user_connections_state = api::virtual_user_connections::AppState::new(
+        let actor_connections_state = api::actor_connections::AppState::new(
             db.clone(),
             encryption.clone(),
             auth_state.clone(),
@@ -1024,10 +1024,8 @@ impl TestServer {
             .merge(api::audit_logs::routes(api_state.clone()))
             .merge(api::agent_credentials::routes(api_state.clone()))
             .merge(api::credentials::routes(api_state.clone()))
-            .merge(api::virtual_users::routes(api_state.clone()))
-            .merge(api::virtual_user_connections::routes(
-                virtual_user_connections_state,
-            ))
+            .merge(api::actors::routes(api_state.clone()))
+            .merge(api::actor_connections::routes(actor_connections_state))
             .merge(api::agent_channels::routes(agent_triggers_state.clone()))
             .merge(api::agent_triggers::routes(agent_triggers_state))
             .merge(api::harnesses::routes(harnesses_state))

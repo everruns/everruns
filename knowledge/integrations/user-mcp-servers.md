@@ -55,7 +55,7 @@ Verified against `origin/main` at `0e0150f` (catalog row updated with step 8).
 | `use: catalog:<name>` references | Implemented | same contract file |
 | Agent MCP side sheet (source, acts as, state, Connect/Authorize/Ask admin) | Implemented | `apps/ui/src/components/agents/agent-mcp-panel.tsx`, `/v1/platform/agents/{id}/mcp-attachments` |
 | Org MCP catalog in **Settings > Organization > MCP catalog** (step 8; was a main-navigation MCP page with **Catalog** and **My connections** tabs) | Implemented | `apps/ui/src/app/(main)/settings/mcp-catalog/page.tsx` |
-| Virtual-user connections, including MCP OAuth grants keyed `mcp_oauth_<server uuid>` | Implemented | `crates/server/src/api/user_connections/mod.rs`, `virtual_user_connections.rs` |
+| Virtual-user connections, including MCP OAuth grants keyed `mcp_oauth_<server uuid>` | Implemented | `crates/server/src/api/user_connections/mod.rs`, `actor_connections.rs` |
 | OAuth from chat: a missing grant becomes an inline Connect card (`setup_connection` hint) | Implemented | [client hints](../runtime-resources/client-hints.md) |
 | URL and form elicitation from servers | Implemented | [mcp-servers.md](mcp-servers.md), [form elicitation](mcp-form-elicitation.md) |
 | Adding an MCP server mid-session | Implemented for ARD only (`attach_resource` → session resource → session `mcpServers` on the next turn) | `crates/ard`, test case `ard_discovery/TC001` |
@@ -77,7 +77,7 @@ through `/mcp` in the terminal.
 ### D1. A user MCP server is an MCP server record owned by a virtual user
 
 Reuse the `mcp_servers` table and service with a nullable owner:
-`owner_virtual_user_id IS NULL` is a catalog preset, otherwise it is that
+`owner_actor_id IS NULL` is a catalog preset, otherwise it is that
 person's server. Name uniqueness becomes per (org, owner).
 
 Why one table rather than a new one: the OAuth client registration, discovery,
@@ -274,7 +274,7 @@ MCP servers capability saw only what you had added by hand: connecting Visti
 for one agent did not make it available to Platform Chat.
 
 - **Where**: the OAuth callback, right after the grant is written, for the
-  durable personal modes `user` and `virtual_user`
+  durable personal modes `user` and `actor`
   (`list_signed_in_catalog_server` in `crates/server/src/api/user_connections/mod.rs`,
   `Database::list_catalog_server_for_owner` in
   `crates/server/src/storage/repositories/user_mcp_servers.rs`). Session mode

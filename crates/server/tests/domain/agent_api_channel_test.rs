@@ -1151,7 +1151,7 @@ async fn an_agent_key_speaks_as_its_application() {
         .uuid();
     let (usage, name): (String, String) = sqlx::query_as(
         "SELECT v.usage, v.name FROM runtime_invocations r
-         JOIN virtual_users v ON v.id = r.virtual_user_id AND v.org_id = r.org_id
+         JOIN actors v ON v.id = r.actor_id AND v.org_id = r.org_id
          WHERE r.session_id = $1",
     )
     .bind(session_uuid)
@@ -1188,7 +1188,7 @@ async fn an_agent_key_speaks_as_its_application() {
             .unwrap()
     );
 
-    // Hidden from the virtual users list, and archived with its key.
+    // Hidden from the actors list, and archived with its key.
     let listed: Value = server
         .get("/v1/platform/actors?include_archived=true")
         .await
@@ -1215,7 +1215,7 @@ async fn an_agent_key_speaks_as_its_application() {
         .await
         .assert_status(StatusCode::OK);
     let status: String = sqlx::query_scalar(
-        "SELECT v.status FROM agent_keys k JOIN virtual_users v ON v.id = k.virtual_user_id
+        "SELECT v.status FROM agent_keys k JOIN actors v ON v.id = k.actor_id
          WHERE k.name = 'Billing backend'",
     )
     .fetch_one(&server.pool)

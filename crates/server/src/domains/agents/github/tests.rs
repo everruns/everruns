@@ -6,7 +6,7 @@ use super::*;
 use crate::github_apps::{GitHubAppContext, GitHubEndpoints};
 use crate::storage::encryption::generate_encryption_key;
 use crate::storage::{
-    CreateAgentRow, CreateGitHubAppRow, CreateHarnessRow, CreateVirtualUserConnectionRow,
+    CreateActorConnectionRow, CreateAgentRow, CreateGitHubAppRow, CreateHarnessRow,
 };
 use everruns_core::{Caller, DEFAULT_ORG_ID, DEFAULT_ORG_PUBLIC_ID, OrgRole};
 use std::sync::Arc;
@@ -105,10 +105,10 @@ pub(super) async fn seed_agent(db: &Arc<StorageBackend>) -> String {
 
 /// Connect the agent (which gives it an identity), then store an App for that
 /// identity as the manifest callback would.
-pub(super) async fn agent_with_app(ctx: &Ctx) -> (String, VirtualUserId) {
+pub(super) async fn agent_with_app(ctx: &Ctx) -> (String, ActorId) {
     let agent_id = seed_agent(&ctx.db).await;
     connect(ctx, &agent_id).await;
-    let identity_id: VirtualUserId = status(ctx, &agent_id)
+    let identity_id: ActorId = status(ctx, &agent_id)
         .await
         .identity_id
         .unwrap()
@@ -124,7 +124,7 @@ pub(super) async fn agent_with_app(ctx: &Ctx) -> (String, VirtualUserId) {
         .create_github_app(CreateGitHubAppRow {
             id: Uuid::now_v7(),
             org_id: DEFAULT_ORG_ID,
-            virtual_user_id: identity_id,
+            actor_id: identity_id,
             app_id: 555,
             slug: "pr-summarizer-1a2b3c".to_string(),
             name: "PR-Summarizer-1a2b3c".to_string(),
@@ -141,10 +141,10 @@ pub(super) async fn agent_with_app(ctx: &Ctx) -> (String, VirtualUserId) {
     (agent_id, identity_id)
 }
 
-async fn install(ctx: &Ctx, identity_id: VirtualUserId, installation_id: i64) {
+async fn install(ctx: &Ctx, identity_id: ActorId, installation_id: i64) {
     ctx.db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: identity_id,
             provider: GITHUB_PROVIDER.to_string(),
             connection_type: GITHUB_APP_CONNECTION_TYPE.to_string(),
             provider_user_id: Some("7".to_string()),
@@ -201,7 +201,7 @@ async fn get_reports_only_the_identity_until_connect() {
         .await
         .unwrap()
         .unwrap()
-        .virtual_user_id
+        .actor_id
         .expect("identity created with the agent");
 
     assert_eq!(
@@ -330,14 +330,14 @@ async fn connect_names_a_new_app_after_the_agent() {
     let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
     let name = manifest["name"].as_str().unwrap();
     // The identity carries the agent name; a free slug needs no suffix.
-    let identity_id: VirtualUserId = status(&ctx, &agent_id)
+    let identity_id: ActorId = status(&ctx, &agent_id)
         .await
         .identity_id
         .unwrap()
         .parse()
         .unwrap();
     let identity = db
-        .get_virtual_user(DEFAULT_ORG_ID, identity_id)
+        .get_actor(DEFAULT_ORG_ID, identity_id)
         .await
         .unwrap()
         .unwrap();
@@ -428,8 +428,8 @@ async fn connected_account(
     account_type: Option<&str>,
     installation_id: i64,
 ) {
-    let identity_id = VirtualUserId::new();
-    db.create_virtual_user(crate::storage::CreateVirtualUserRow {
+    let identity_id = ActorId::new();
+    db.create_actor(crate::storage::CreateActorRow {
         usage: "service".to_string(),
         org_id,
         id: identity_id,
@@ -441,8 +441,8 @@ async fn connected_account(
     })
     .await
     .unwrap();
-    db.upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-        virtual_user_id: identity_id,
+    db.upsert_actor_connection(CreateActorConnectionRow {
+        actor_id: identity_id,
         provider: GITHUB_PROVIDER.to_string(),
         connection_type: crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE.to_string(),
         provider_user_id: Some(installation_id.to_string()),
@@ -529,7 +529,7 @@ struct WithoutIdentityManagement;
 
 impl everruns_core::PermissionResolver for WithoutIdentityManagement {
     fn has_permission(&self, _: &Caller, permission: &everruns_core::Permission) -> bool {
-        permission != &everruns_core::Permission::OrgVirtualUsersManage
+        permission != &everruns_core::Permission::OrgActorsManage
     }
 
     fn caller_permissions(&self, caller: &Caller) -> Vec<everruns_core::Permission> {

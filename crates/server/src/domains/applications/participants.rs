@@ -98,7 +98,7 @@ impl Command for CreateApplicationAgentGrant {
                 management_user_id: None,
             })
             .await?;
-        let p: ApplicationParticipant = sqlx::query_as("INSERT INTO application_participants(id,application_id,virtual_user_id,kind,handle,name,can_create,can_invite,can_post) VALUES($1,$2,$3,'agent',$4,$5,$6,$7,$8) RETURNING *")
+        let p: ApplicationParticipant = sqlx::query_as("INSERT INTO application_participants(id,application_id,actor_id,kind,handle,name,can_create,can_invite,can_post) VALUES($1,$2,$3,'agent',$4,$5,$6,$7,$8) RETURNING *")
             .bind(id).bind(self.application_id.uuid()).bind(user.id.uuid()).bind(self.handle).bind(self.name.trim()).bind(self.can_create).bind(self.can_invite).bind(self.can_post)
             .fetch_one(ctx.db.database().tx_pool()).await.map_err(|e| {
                 if e.as_database_error().is_some_and(|e| e.is_unique_violation()) { CommandError::conflict("Handle is already enrolled") } else { CommandError::internal(e.into()) }

@@ -1,4 +1,4 @@
-//! Roles for virtual users, as the runtime sees them.
+//! Roles for actors, as the runtime sees them.
 //!
 //! See the [roles capability](https://everruns.com/docs/capabilities/roles/).
 //!
@@ -87,7 +87,7 @@ impl TurnAuthority {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RoleHolder {
-    /// The holder's virtual user id (`identity_...`).
+    /// The holder's actor id (`identity_...`).
     pub user: String,
     /// Display name.
     pub name: String,

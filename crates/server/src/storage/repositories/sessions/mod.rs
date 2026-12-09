@@ -16,8 +16,8 @@ use crate::storage::{
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
+use everruns_contracts::typed_id::ActorId;
 use everruns_contracts::typed_id::PrincipalId;
-use everruns_contracts::typed_id::VirtualUserId;
 use everruns_contracts::typed_id::{AgentId, HarnessId, SessionId};
 use uuid::Uuid;
 
@@ -28,7 +28,7 @@ use uuid::Uuid;
 /// ones with no live event (`removed_count`, see migration 191). That keeps the
 /// sessions row out of the event insert path. The subquery's unqualified `id`
 /// resolves to the outer sessions row because `event_sequences` has no `id`.
-const SESSION_COLUMNS: &str = "id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at, \
+const SESSION_COLUMNS: &str = "id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, actor_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at, \
      total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id, \
      forked_from_session_id, forked_from_sequence, \
      blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count";
@@ -55,7 +55,7 @@ const ACTIVITY_SQL: &str = "CASE \
 /// bound: both come from closed Rust enums, so the literal text is a
 /// compile-time constant and cannot carry injected SQL.
 struct SessionFilterSql {
-    playground_user_id: Option<VirtualUserId>,
+    playground_user_id: Option<ActorId>,
     agent_predicate: String,
     archived_predicate: &'static str,
     source_predicate: String,
@@ -175,11 +175,11 @@ impl SessionFilterSql {
         }
 
         // `mine` resolves against the effective human owner so a session an
-        // virtual user created on the user's behalf still shows up.
+        // actor created on the user's behalf still shows up.
         let owner_predicate = match filters.owner_user_id {
             Some(_) => {
                 let p = format!(
-                    " AND owner_principal_id IN (SELECT p.id FROM principals p JOIN virtual_user_bindings b ON b.org_id=p.org_id AND b.virtual_user_id=p.subject_id WHERE p.kind='virtual_user' AND b.management_user_id = ${param_idx})"
+                    " AND owner_principal_id IN (SELECT p.id FROM principals p JOIN actor_bindings b ON b.org_id=p.org_id AND b.actor_id=p.subject_id WHERE p.kind='actor' AND b.management_user_id = ${param_idx})"
                 );
                 param_idx += 1;
                 p
@@ -347,9 +347,9 @@ impl Database {
 
         let row = sqlx::query_as::<_, SessionRow>(
             r#"
-            INSERT INTO sessions (id, org_id, channel_id, harness_id, agent_id, agent_revision, virtual_user_id, owner_principal_id, resolved_owner_user_id, title, locale, tags, model_id, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, network_access, max_iterations, blueprint_id, blueprint_config, parent_session_id, workspace_id, parallel_tool_calls, root_session_id, source, trigger_id, playground_user_id, status, mcp_creator, helper_model_binding)
+            INSERT INTO sessions (id, org_id, channel_id, harness_id, agent_id, agent_revision, actor_id, owner_principal_id, resolved_owner_user_id, title, locale, tags, model_id, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, network_access, max_iterations, blueprint_id, blueprint_config, parent_session_id, workspace_id, parallel_tool_calls, root_session_id, source, trigger_id, playground_user_id, status, mcp_creator, helper_model_binding)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, 'started', $31, $32)
-            RETURNING id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
+            RETURNING id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, actor_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
                       total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id, root_session_id,
                       blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
             "#,
@@ -360,7 +360,7 @@ impl Database {
         .bind(input.harness_id.map(|h| h.uuid()))
         .bind(input.agent_id.map(|a| a.uuid()))
         .bind(input.agent_revision)
-        .bind(input.virtual_user_id.map(|a: VirtualUserId| a.uuid()))
+        .bind(input.actor_id.map(|a: ActorId| a.uuid()))
         .bind(input.owner_principal_id)
         .bind(input.resolved_owner_user_id)
         .bind(&input.title)
@@ -482,7 +482,7 @@ impl Database {
     pub async fn get_session(&self, org_id: i64, id: SessionId) -> Result<Option<SessionRow>> {
         let row = sqlx::query_as::<_, SessionRow>(
             r#"
-            SELECT s.id, s.org_id, s.workspace_id, s.channel_id, s.trigger_id, s.harness_id, s.agent_id, s.agent_revision, s.virtual_user_id, s.playground_user_id, s.owner_principal_id, s.resolved_owner_user_id, s.title, s.goal, s.locale, s.tags, s.model_id, s.helper_model_binding, s.capabilities, s.tools, s.mcp_servers, s.system_prompt, s.initial_files, s.hints, s.mcp_creator, s.network_access, s.max_iterations, s.parallel_tool_calls, s.status, s.source, s.last_turn_status, s.last_turn_at, s.run_summary, s.run_summary_turn_sequence, s.created_at, s.updated_at, s.started_at, s.finished_at,
+            SELECT s.id, s.org_id, s.workspace_id, s.channel_id, s.trigger_id, s.harness_id, s.agent_id, s.agent_revision, s.actor_id, s.playground_user_id, s.owner_principal_id, s.resolved_owner_user_id, s.title, s.goal, s.locale, s.tags, s.model_id, s.helper_model_binding, s.capabilities, s.tools, s.mcp_servers, s.system_prompt, s.initial_files, s.hints, s.mcp_creator, s.network_access, s.max_iterations, s.parallel_tool_calls, s.status, s.source, s.last_turn_status, s.last_turn_at, s.run_summary, s.run_summary_turn_sequence, s.created_at, s.updated_at, s.started_at, s.finished_at,
                    s.total_input_tokens, s.total_output_tokens, s.total_cache_read_tokens, s.total_cache_creation_tokens, s.total_actual_cost_usd, s.total_estimated_cost_usd, s.total_cost_usd, s.parent_session_id, s.root_session_id,
                    s.forked_from_session_id, s.forked_from_sequence,
                    s.blueprint_id, s.blueprint_config, s.archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = s.id), 0)::BIGINT AS event_count, s.task_count,
@@ -515,7 +515,7 @@ impl Database {
     pub async fn get_session_unscoped(&self, id: SessionId) -> Result<Option<SessionRow>> {
         let row = sqlx::query_as::<_, SessionRow>(
             r#"
-            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
+            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, actor_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
                    total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id, root_session_id,
                    forked_from_session_id, forked_from_sequence,
                    blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
@@ -1025,7 +1025,7 @@ impl Database {
     ) -> Result<Option<SessionRow>> {
         let row = sqlx::query_as::<_, SessionRow>(
             r#"
-            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
+            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, actor_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
                    total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id,
                    forked_from_session_id, forked_from_sequence,
                    blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
@@ -1054,7 +1054,7 @@ impl Database {
     ) -> Result<Option<SessionRow>> {
         let row = sqlx::query_as::<_, SessionRow>(
             r#"
-            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
+            SELECT id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, actor_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
                    total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id,
                    forked_from_session_id, forked_from_sequence,
                    blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
@@ -1190,7 +1190,7 @@ impl Database {
                 title = COALESCE($4, title),
                 title_is_automatic = CASE WHEN $4 IS NOT NULL THEN FALSE ELSE title_is_automatic END,
                 goal = COALESCE($5, goal),
-                virtual_user_id = CASE WHEN $6 THEN $7 ELSE virtual_user_id END,
+                actor_id = CASE WHEN $6 THEN $7 ELSE actor_id END,
                 owner_principal_id = COALESCE($8, owner_principal_id),
                 resolved_owner_user_id = CASE WHEN $9 THEN $10 ELSE resolved_owner_user_id END,
                 locale = COALESCE($11, locale),
@@ -1202,7 +1202,7 @@ impl Database {
                 finished_at = COALESCE($17, finished_at),
                 tools = COALESCE($18, tools)
             WHERE org_id = $1 AND id = $2
-            RETURNING id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, virtual_user_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
+            RETURNING id, org_id, workspace_id, channel_id, trigger_id, harness_id, agent_id, agent_revision, actor_id, playground_user_id, owner_principal_id, resolved_owner_user_id, title, goal, locale, tags, model_id, helper_model_binding, capabilities, tools, mcp_servers, system_prompt, initial_files, hints, mcp_creator, network_access, max_iterations, parallel_tool_calls, status, source, last_turn_status, last_turn_at, run_summary, run_summary_turn_sequence, created_at, updated_at, started_at, finished_at,
                       total_input_tokens, total_output_tokens, total_cache_read_tokens, total_cache_creation_tokens, total_actual_cost_usd, total_estimated_cost_usd, total_cost_usd, parent_session_id,
                       blueprint_id, blueprint_config, archived_at, COALESCE((SELECT es.next_sequence - 1 - es.removed_count FROM event_sequences es WHERE es.session_id = id), 0)::BIGINT AS event_count, task_count
             "#,
@@ -1212,8 +1212,8 @@ impl Database {
         .bind(input.harness_id.map(|h| h.uuid()))
         .bind(&input.title)
         .bind(&input.goal)
-        .bind(input.virtual_user_id.is_changed())
-        .bind(input.virtual_user_id.into_value().map(|a: VirtualUserId| a.uuid()))
+        .bind(input.actor_id.is_changed())
+        .bind(input.actor_id.into_value().map(|a: ActorId| a.uuid()))
         .bind(input.owner_principal_id)
         .bind(input.resolved_owner_user_id.is_changed())
         .bind(input.resolved_owner_user_id.into_value())

@@ -1,11 +1,11 @@
-//! Compatibility DTO adapters over the canonical virtual-user connection store.
+//! Compatibility DTO adapters over the canonical actor connection store.
 
 pub(super) mod rows;
 use super::super::mcp_catalog::UserMcpConnectionRow;
 use super::Database;
-use crate::storage::{CreateVirtualUserConnectionRow, VirtualUserConnectionRow};
+use crate::storage::{ActorConnectionRow, CreateActorConnectionRow};
 use anyhow::Result;
-use everruns_contracts::typed_id::{SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, SessionId};
 use rows::*;
 use uuid::Uuid;
 impl Database {
@@ -14,8 +14,8 @@ impl Database {
         input: CreateUserConnectionRow,
     ) -> Result<UserConnectionRow> {
         Ok(self
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: VirtualUserId::from_uuid(input.user_id),
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: ActorId::from_uuid(input.user_id),
                 provider: input.provider,
                 connection_type: input.connection_type,
                 provider_user_id: input.provider_user_id,
@@ -36,20 +36,20 @@ impl Database {
         provider: &str,
     ) -> Result<Option<UserConnectionRow>> {
         Ok(self
-            .get_virtual_user_connection(VirtualUserId::from_uuid(id), provider)
+            .get_actor_connection(ActorId::from_uuid(id), provider)
             .await?
             .map(Into::into))
     }
     pub async fn list_user_connections(&self, id: Uuid) -> Result<Vec<UserConnectionRow>> {
         Ok(self
-            .list_virtual_user_connections(VirtualUserId::from_uuid(id))
+            .list_actor_connections(ActorId::from_uuid(id))
             .await?
             .into_iter()
             .map(Into::into)
             .collect())
     }
     pub async fn delete_user_connection(&self, id: Uuid, provider: &str) -> Result<bool> {
-        self.delete_virtual_user_connection(VirtualUserId::from_uuid(id), provider)
+        self.delete_actor_connection(ActorId::from_uuid(id), provider)
             .await
     }
     pub async fn list_user_mcp_connections(
@@ -96,32 +96,32 @@ impl Database {
     }
     // These unbound session helpers serve service accounts only. Consumer credentials
     // require a recorded input-message subject in DbConnectionResolver.
-    pub async fn get_virtual_user_connection_row_for_session(
+    pub async fn get_actor_connection_row_for_session(
         &self,
         session: SessionId,
         provider: &str,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
+    ) -> Result<Option<ActorConnectionRow>> {
         let Some(s) = self.get_session_unscoped(session).await? else {
             return Ok(None);
         };
-        let Some(id) = s.virtual_user_id else {
+        let Some(id) = s.actor_id else {
             return Ok(None);
         };
-        let Some(v) = self.get_virtual_user(s.org_id, id).await? else {
+        let Some(v) = self.get_actor(s.org_id, id).await? else {
             return Ok(None);
         };
         if v.usage != "service" || v.status != "active" {
             return Ok(None);
         };
-        self.get_virtual_user_connection(id, provider).await
+        self.get_actor_connection(id, provider).await
     }
-    pub async fn get_virtual_user_connection_for_session(
+    pub async fn get_actor_connection_for_session(
         &self,
         s: SessionId,
         p: &str,
     ) -> Result<Option<Vec<u8>>> {
         Ok(self
-            .get_virtual_user_connection_row_for_session(s, p)
+            .get_actor_connection_row_for_session(s, p)
             .await?
             .and_then(|r| r.access_token_encrypted))
     }
@@ -130,7 +130,7 @@ impl Database {
         s: SessionId,
         p: &str,
     ) -> Result<Option<Vec<u8>>> {
-        self.get_virtual_user_connection_for_session(s, p).await
+        self.get_actor_connection_for_session(s, p).await
     }
     pub async fn get_connection_metadata_for_session(
         &self,
@@ -138,7 +138,7 @@ impl Database {
         p: &str,
     ) -> Result<Option<serde_json::Value>> {
         Ok(self
-            .get_virtual_user_connection_row_for_session(s, p)
+            .get_actor_connection_row_for_session(s, p)
             .await?
             .and_then(|r| r.provider_metadata))
     }
@@ -148,9 +148,9 @@ impl Database {
         p: &str,
     ) -> Result<Option<Uuid>> {
         Ok(self
-            .get_virtual_user_connection_row_for_session(s, p)
+            .get_actor_connection_row_for_session(s, p)
             .await?
-            .map(|r| r.virtual_user_id.uuid()))
+            .map(|r| r.actor_id.uuid()))
     }
     pub async fn session_has_human_initiator(&self, _s: SessionId) -> Result<bool> {
         Ok(false)
@@ -177,7 +177,7 @@ impl Database {
         p: &str,
     ) -> Result<Option<i64>> {
         Ok(self
-            .get_virtual_user_connection_row_for_session(s, p)
+            .get_actor_connection_row_for_session(s, p)
             .await?
             .and_then(|r| r.installation_id))
     }

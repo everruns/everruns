@@ -154,7 +154,7 @@ async fn begin_service_oauth(
         everruns_server::api::user_connections::ConnectionUser {
             id: state
                 .db
-                .default_virtual_user(org.org_id, org.user_id.unwrap())
+                .default_actor(org.org_id, org.user_id.unwrap())
                 .await
                 .unwrap()
                 .id
@@ -187,7 +187,7 @@ async fn linear_preset_oauth_differentiates_user_and_service_actors() {
         everruns_server::api::user_connections::ConnectionUser {
             id: state
                 .db
-                .default_virtual_user(org.org_id, org.user_id.unwrap())
+                .default_actor(org.org_id, org.user_id.unwrap())
                 .await
                 .unwrap()
                 .id

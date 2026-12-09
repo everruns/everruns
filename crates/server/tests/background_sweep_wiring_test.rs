@@ -140,7 +140,7 @@ async fn create_test_session(
         harness_id: Some(harness.id),
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: principal_id,
         resolved_owner_user_id: None,
         title: Some(label.to_string()),

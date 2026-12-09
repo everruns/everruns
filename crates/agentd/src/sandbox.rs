@@ -205,11 +205,7 @@ impl OrgSandboxes {
         let org = material
             .tenant(session)
             .ok_or_else(|| anyhow::anyhow!("session {session} has no org"))?;
-        let secret = sandbox_key_secret(
-            provider,
-            credential.virtual_user_id,
-            credential.connection_id,
-        );
+        let secret = sandbox_key_secret(provider, credential.actor_id, credential.connection_id);
         let slot = format!("{org}\n{secret}");
         if let Some((at, key)) = self.keys.lock().get(&slot)
             && at.elapsed() < KEEP
@@ -293,12 +289,12 @@ impl everruns_core::UserConnectionResolver for SandboxKeys {
     async fn get_connection_token_for_connection(
         &self,
         connection_id: uuid::Uuid,
-        virtual_user_id: uuid::Uuid,
+        actor_id: uuid::Uuid,
         provider: &str,
     ) -> Result<Option<String>> {
         let credential = SessionSandboxCredential {
             source: SessionSandboxCredentialSource::Organization,
-            virtual_user_id: Some(virtual_user_id),
+            actor_id: Some(actor_id),
             connection_id: Some(connection_id),
         };
         self.0
@@ -310,12 +306,12 @@ impl everruns_core::UserConnectionResolver for SandboxKeys {
     /// A lease's owner's own account (a person's or an agent's).
     async fn get_connection_token_for_user(
         &self,
-        virtual_user_id: uuid::Uuid,
+        actor_id: uuid::Uuid,
         provider: &str,
     ) -> Result<Option<String>> {
         let credential = SessionSandboxCredential {
             source: SessionSandboxCredentialSource::SessionUser,
-            virtual_user_id: Some(virtual_user_id),
+            actor_id: Some(actor_id),
             connection_id: None,
         };
         self.0

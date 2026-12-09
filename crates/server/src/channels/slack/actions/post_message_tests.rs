@@ -262,7 +262,7 @@ async fn slack_ingress_principal_provenance_authorizes_the_neutral_post() {
                 event_metadata: Some(crate::execution_metadata::channel_message_metadata(
                     app.public_id,
                     app.owner_principal_id,
-                    app.virtual_user_id,
+                    app.actor_id,
                 )),
                 request_id: None,
             },

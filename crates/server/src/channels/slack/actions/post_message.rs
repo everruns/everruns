@@ -30,7 +30,8 @@ pub(crate) fn slack_target(
         .ok_or(SlackActionError::NoSlackSession)?;
     // MessageService records the external participant as runtime subject
     // and nests the server-authored channel provenance under `source`.
-    let provenance = if provenance["type"] == "virtual_user" {
+    // `virtual_user`: messages recorded before the actor rename.
+    let provenance = if provenance["type"] == "actor" || provenance["type"] == "virtual_user" {
         &provenance["source"]
     } else {
         provenance

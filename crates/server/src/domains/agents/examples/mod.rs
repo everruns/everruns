@@ -252,7 +252,7 @@ impl Command for AdoptAgentExample {
             owner_agent_id: None,
             completion_check: Default::default(),
             localizations: crate::harnesses::localizations::for_builtin(seed.name),
-            service_virtual_user_id: None,
+            service_actor_id: None,
             id: None,
             name: unique_name(ctx, seed.name).await?,
             display_name: Some(seed.display_name.to_string()),

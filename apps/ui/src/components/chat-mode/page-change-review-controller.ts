@@ -316,7 +316,7 @@ export class PageChangeReviewController {
         ? [...this.forms.values()].find(
             (form) =>
               form.resource.kind ===
-              (endpoint === "/v1/platform/users/me" ? "user_profile" : "virtual_user"),
+              (endpoint === "/v1/platform/users/me" ? "user_profile" : "actor"),
           )?.resource
         : resourceWrite(method, endpoint, this.org);
     if (!resource || !this.live()) return;

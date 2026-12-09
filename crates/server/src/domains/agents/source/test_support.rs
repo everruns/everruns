@@ -74,13 +74,9 @@ pub(crate) async fn setup() -> (Ctx, MockServer, String) {
         .unwrap();
     // The Agent has a runtime identity with no GitHub at all: source sync reads
     // through the organization's link to the shared App, never the Agent's identity.
-    crate::domains::virtual_users::lifecycle::ensure_identity_for_agent(
-        &ctx.db,
-        DEFAULT_ORG_ID,
-        &row,
-    )
-    .await
-    .unwrap();
+    crate::domains::actors::lifecycle::ensure_identity_for_agent(&ctx.db, DEFAULT_ORG_ID, &row)
+        .await
+        .unwrap();
     ctx.db
         .create_organization_connection(crate::storage::CreateOrganizationConnectionRow {
             org_id: DEFAULT_ORG_ID,

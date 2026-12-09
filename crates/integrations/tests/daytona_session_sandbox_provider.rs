@@ -105,7 +105,7 @@ impl UserConnectionResolver for MockConnectionResolver {
             credential.source,
             SessionSandboxCredentialSource::SessionUser
         );
-        assert_eq!(credential.virtual_user_id, Some(Uuid::nil()));
+        assert_eq!(credential.actor_id, Some(Uuid::nil()));
         assert_eq!(credential.connection_id, None);
         Ok(Some("test_api_key".to_string()))
     }
@@ -140,7 +140,7 @@ fn test_config(mock_server: &MockServer) -> SessionSandboxConfig {
         provider: "daytona".to_string(),
         credential: SessionSandboxCredential {
             source: SessionSandboxCredentialSource::SessionUser,
-            virtual_user_id: Some(Uuid::nil()),
+            actor_id: Some(Uuid::nil()),
             connection_id: None,
         },
         auto_start: true,

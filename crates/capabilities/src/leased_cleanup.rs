@@ -75,7 +75,7 @@ pub async fn resolve_provider_token(
         return resolver
             .get_connection_token_for_user(owner, &resource.provider)
             .await?
-            .ok_or_else(|| anyhow!("The resource's virtual user has no provider connection"));
+            .ok_or_else(|| anyhow!("The resource's actor has no provider connection"));
     }
 
     if let Some(session_id) = resource.session_id
@@ -378,11 +378,11 @@ mod tests {
         async fn get_connection_token_for_connection(
             &self,
             connection_id: uuid::Uuid,
-            virtual_user_id: uuid::Uuid,
+            actor_id: uuid::Uuid,
             provider: &str,
         ) -> everruns_contracts::error::Result<Option<String>> {
             assert_eq!(connection_id, self.connection_id);
-            assert_eq!(virtual_user_id, self.owner_id);
+            assert_eq!(actor_id, self.owner_id);
             assert_eq!(provider, "daytona");
             Ok(Some("exact-token".into()))
         }
@@ -401,7 +401,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string()
-                .contains("virtual user")
+                .contains("actor")
         );
         resource.owner_user_id = None;
         resource.metadata = serde_json::json!({"connection_migration_pending":true});

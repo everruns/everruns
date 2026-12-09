@@ -29,7 +29,7 @@ const resources: Record<string, { type: string; roots: string[] }> = {
     roots: ["web-search", "web-search-accounts", "web-search-defaults"],
   },
   identities: {
-    type: "virtual_user",
+    type: "actor",
     roots: ["actors", "identities", "identity", "virtual-users", "role-sets"],
   },
   knowledge: {

@@ -185,7 +185,7 @@ impl Fixture {
             provider: "kubernetes".into(),
             credential: SessionSandboxCredential {
                 source: SessionSandboxCredentialSource::Platform,
-                virtual_user_id: None,
+                actor_id: None,
                 connection_id: None,
             },
             provider_config,

@@ -142,7 +142,7 @@ fn principal_identity_realm_is_bound_to_verifier_authority() {
 
 #[test]
 fn principal_identity_realm_is_a_stable_sha256_hex() {
-    // The realm is persisted on virtual-user bindings, so its encoding must
+    // The realm is persisted on actor bindings, so its encoding must
     // not drift: lowercase hex of SHA-256 over the verifier authority.
     let claims = serde_json::json!({ "iss": "https://idp.example", "sub": "user-1" });
     let principal = principal_from_claims(&claims, "abc").unwrap();

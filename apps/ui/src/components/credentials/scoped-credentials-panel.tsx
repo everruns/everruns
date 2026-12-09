@@ -31,8 +31,7 @@ import {
 import { AgentSelect } from "@/components/agent/agent-select";
 
 const DESCRIPTIONS: Record<CredentialOwner["scope"], string> = {
-  virtual_user:
-    "Your credentials in this organization. Agents use them only when acting as this actor.",
+  actor: "Your credentials in this organization. Agents use them only when acting as this actor.",
   agent: "Credentials for this agent’s authorized runs, including scheduled work.",
   session: "Credentials for this session and the selected acting identity.",
   organization:
@@ -636,7 +635,7 @@ function ScopedCredentialsPanelContent({
             {title}
           </h3>
           <p className="mt-1 max-w-xl text-sm leading-5 text-muted-foreground">
-            {owner.scope === "virtual_user" && owner.usage === "service"
+            {owner.scope === "actor" && owner.usage === "service"
               ? ui("Credentials for this service actor’s authorized runs.")
               : DESCRIPTIONS[owner.scope]}
           </p>

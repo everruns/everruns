@@ -7,7 +7,7 @@ use crate::domains::agent_channels::record::{
 };
 use crate::domains::agent_channels::record::{ScheduleChannelConfig, WebhookChannelConfig};
 use crate::records::AgentChannelId;
-use everruns_contracts::typed_id::{AgentId, HarnessId, PrincipalId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, HarnessId, PrincipalId};
 use uuid::Uuid;
 
 use crate::storage::{EncryptionService, IngressChannelRow, StorageBackend};
@@ -28,7 +28,7 @@ pub struct IngressContext {
     pub harness_id: HarnessId,
     pub agent_id: Option<AgentId>,
     pub agent_internal_id: Uuid,
-    pub virtual_user_id: Option<VirtualUserId>,
+    pub actor_id: Option<ActorId>,
     pub owner_principal_id: PrincipalId,
     pub resolved_owner_user_id: Option<Uuid>,
     agent_status: String,
@@ -47,7 +47,7 @@ impl IngressContext {
             harness_id: HarnessId::from_seed(2),
             agent_id: Some(AgentId::from_seed(4)),
             agent_internal_id: Uuid::nil(),
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: PrincipalId::from_seed(3),
             resolved_owner_user_id: None,
             agent_status: "active".to_string(),
@@ -172,7 +172,7 @@ pub(crate) fn row_to_ingress(
         harness_id: HarnessId::from_uuid(row.harness_id),
         agent_id: Some(row.agent_public_id.parse()?),
         agent_internal_id: row.agent_id,
-        virtual_user_id: row.virtual_user_id.map(VirtualUserId::from_uuid),
+        actor_id: row.actor_id.map(ActorId::from_uuid),
         owner_principal_id: PrincipalId::from_uuid(row.owner_principal_id),
         resolved_owner_user_id: row.resolved_owner_user_id,
         agent_status: row.agent_status,

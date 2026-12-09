@@ -301,7 +301,7 @@ impl Database {
         &self,
         org: i64,
         application: ApplicationId,
-        user: everruns_contracts::typed_id::VirtualUserId,
+        user: everruns_contracts::typed_id::ActorId,
         room: RoomId,
         name: &str,
     ) -> anyhow::Result<everruns_contracts::typed_id::RoomMemberId> {
@@ -315,7 +315,7 @@ impl Database {
         &self,
         org: i64,
         application: ApplicationId,
-        user: everruns_contracts::typed_id::VirtualUserId,
+        user: everruns_contracts::typed_id::ActorId,
         room: RoomId,
         name: &str,
     ) -> anyhow::Result<everruns_contracts::typed_id::RoomMemberId> {
@@ -327,7 +327,7 @@ impl Database {
         &self,
         org: i64,
         application: ApplicationId,
-        user: everruns_contracts::typed_id::VirtualUserId,
+        user: everruns_contracts::typed_id::ActorId,
         room: RoomId,
         name: &str,
         renew: bool,
@@ -339,7 +339,7 @@ impl Database {
             .execute(&mut *tx)
             .await
             .map_err(anyhow::Error::from)?;
-        let existing:Option<(Uuid,Option<DateTime<Utc>>)>=sqlx::query_as("SELECT m.id,m.left_at FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.virtual_user_id=$2 AND b.room_id=$3")
+        let existing:Option<(Uuid,Option<DateTime<Utc>>)>=sqlx::query_as("SELECT m.id,m.left_at FROM application_room_members b JOIN room_members m ON m.id=b.member_id WHERE b.application_id=$1 AND b.actor_id=$2 AND b.room_id=$3")
             .bind(application.uuid()).bind(user.uuid()).bind(room.uuid()).fetch_optional(&mut *tx).await.map_err(anyhow::Error::from)?;
         if let Some((id, left)) = existing {
             if left.is_none() {
@@ -348,11 +348,11 @@ impl Database {
             if !renew {
                 anyhow::bail!("Room membership revoked");
             }
-            sqlx::query("DELETE FROM application_room_members WHERE application_id=$1 AND virtual_user_id=$2 AND room_id=$3")
+            sqlx::query("DELETE FROM application_room_members WHERE application_id=$1 AND actor_id=$2 AND room_id=$3")
                 .bind(application.uuid()).bind(user.uuid()).bind(room.uuid()).execute(&mut *tx).await?;
         }
         let member = Uuid::now_v7();
-        let participant: Option<(String,String,String)> = sqlx::query_as("SELECT kind,handle,name FROM application_participants WHERE application_id=$1 AND virtual_user_id=$2 AND active")
+        let participant: Option<(String,String,String)> = sqlx::query_as("SELECT kind,handle,name FROM application_participants WHERE application_id=$1 AND actor_id=$2 AND active")
             .bind(application.uuid()).bind(user.uuid()).fetch_optional(&mut *tx).await?;
         let (kind, handle, name) = participant
             .map(|(kind, handle, name)| {
@@ -373,7 +373,7 @@ impl Database {
             ));
         sqlx::query("INSERT INTO room_members(id,room_id,org_id,kind,handle,display_name,role,wake) VALUES($1,$2,$3,$4,$5,$6,'member','never')")
             .bind(member).bind(room.uuid()).bind(org).bind(kind).bind(handle).bind(name).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
-        sqlx::query("INSERT INTO application_room_members(application_id,virtual_user_id,room_id,member_id) VALUES($1,$2,$3,$4)")
+        sqlx::query("INSERT INTO application_room_members(application_id,actor_id,room_id,member_id) VALUES($1,$2,$3,$4)")
             .bind(application.uuid()).bind(user.uuid()).bind(room.uuid()).bind(member).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
         tx.commit().await.map_err(anyhow::Error::from)?;
         Ok(everruns_contracts::typed_id::RoomMemberId::from_uuid(
