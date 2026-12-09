@@ -1,3 +1,11 @@
+actors create	--avatar-url --context-revision --description --locale --name! --reason --timezone --usage
+actors delete	--context-revision --id --reason <id>
+actors destroy	--context-revision --id --reason <id>
+actors get	--context-revision --id --reason <id>
+actors list	--context-revision --include-archived --limit --offset --reason --search --usage
+actors self-profile get	--context-revision --id! --reason
+actors self-profile update	--avatar-url --context-revision --description --id! --locale --name --reason --status --timezone
+actors update	--avatar-url --context-revision --description --id --locale --name --reason --status --timezone <id>
 agent-skill files
 agent-skill install	--dir --global
 agent-skill show	<file>
@@ -508,14 +516,6 @@ user connections providers list	--context-revision --reason --search
 users list	--context-revision --reason --search
 users me update	--context-revision --id! --name! --reason
 users profile get	--context-revision --id! --reason
-virtual-users create	--avatar-url --context-revision --description --locale --name! --reason --timezone --usage
-virtual-users delete	--context-revision --id --reason <id>
-virtual-users destroy	--context-revision --id --reason <id>
-virtual-users get	--context-revision --id --reason <id>
-virtual-users list	--context-revision --include-archived --limit --offset --reason --search --usage
-virtual-users self-profile get	--context-revision --id! --reason
-virtual-users self-profile update	--avatar-url --context-revision --description --id! --locale --name --reason --status --timezone
-virtual-users update	--avatar-url --context-revision --description --id --locale --name --reason --status --timezone <id>
 whoami
 workspaces delete	--context-revision --reason --workspace-id <workspace_id>
 workspaces get	--context-revision --reason --workspace-id <workspace_id>

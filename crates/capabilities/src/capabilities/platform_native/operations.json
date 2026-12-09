@@ -2195,6 +2195,70 @@
     "read_only": false
   },
   {
+    "description": "Create a new actor (org-scoped runtime account for a consumer or service).",
+    "input_schema": {
+      "$defs": {
+        "ActorUsage": {
+          "description": "Actor is a durable virtual principal.",
+          "enum": [
+            "end_user",
+            "service"
+          ],
+          "type": "string"
+        }
+      },
+      "description": "Create an organization-scoped runtime account.",
+      "properties": {
+        "avatar_url": {
+          "description": "Profile image URL.",
+          "example": "https://example.com/avatar.png",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Human-readable description. Safe to render in user-facing messages.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "locale": {
+          "description": "Locale used for agent-facing defaults.",
+          "example": "en-US",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Human-readable name. Safe to render in user-facing messages.",
+          "example": "Ops Bot",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "IANA time zone used for agent-facing defaults.",
+          "example": "America/Los_Angeles",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "$ref": "#/$defs/ActorUsage",
+          "description": "Runtime purpose; service accounts may be attached to agents."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "create_actor",
+    "read_only": false
+  },
+  {
     "description": "Create a new agent with a name, system prompt, and optional capabilities. Agent name must contain only lowercase letters, digits, and hyphens (e.g. joke-telling-agent).",
     "input_schema": {
       "$defs": {
@@ -10451,70 +10515,6 @@
     "read_only": false
   },
   {
-    "description": "Create a new virtual user (org-scoped runtime account for a consumer or service).",
-    "input_schema": {
-      "$defs": {
-        "VirtualUserUsage": {
-          "description": "VirtualUser is a durable virtual principal.",
-          "enum": [
-            "end_user",
-            "service"
-          ],
-          "type": "string"
-        }
-      },
-      "description": "Create an organization-scoped runtime account.",
-      "properties": {
-        "avatar_url": {
-          "description": "Profile image URL.",
-          "example": "https://example.com/avatar.png",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "description": {
-          "description": "Human-readable description. Safe to render in user-facing messages.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "locale": {
-          "description": "Locale used for agent-facing defaults.",
-          "example": "en-US",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "description": "Human-readable name. Safe to render in user-facing messages.",
-          "example": "Ops Bot",
-          "type": "string"
-        },
-        "timezone": {
-          "description": "IANA time zone used for agent-facing defaults.",
-          "example": "America/Los_Angeles",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "usage": {
-          "$ref": "#/$defs/VirtualUserUsage",
-          "description": "Runtime purpose; service accounts may be attached to agents."
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "create_virtual_user",
-    "read_only": false
-  },
-  {
     "description": "Create a file or directory in the session filesystem.",
     "input_schema": {
       "$defs": {
@@ -10581,6 +10581,24 @@
       ]
     },
     "name": "create_workspace_file",
+    "read_only": false
+  },
+  {
+    "description": "Archive an actor (soft delete). Can be restored.",
+    "input_schema": {
+      "description": "Archive an actor (soft delete).",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_actor",
     "read_only": false
   },
   {
@@ -11109,24 +11127,6 @@
     "read_only": false
   },
   {
-    "description": "Archive a virtual user (soft delete). Can be restored.",
-    "input_schema": {
-      "description": "Archive a virtual user (soft delete).",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "name": "delete_virtual_user",
-    "read_only": false
-  },
-  {
     "description": "Archive a Workspace (soft-delete).",
     "input_schema": {
       "properties": {
@@ -11167,6 +11167,24 @@
       "type": "object"
     },
     "name": "delete_workspace_file",
+    "read_only": false
+  },
+  {
+    "description": "Permanently delete an actor.",
+    "input_schema": {
+      "description": "Permanently delete an actor.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "destroy_actor",
     "read_only": false
   },
   {
@@ -11256,24 +11274,6 @@
       "type": "object"
     },
     "name": "destroy_skill",
-    "read_only": false
-  },
-  {
-    "description": "Permanently delete a virtual user.",
-    "input_schema": {
-      "description": "Permanently delete a virtual user.",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "name": "destroy_virtual_user",
     "read_only": false
   },
   {
@@ -12356,6 +12356,24 @@
     "read_only": true
   },
   {
+    "description": "Get a single actor by ID.",
+    "input_schema": {
+      "description": "Get a single actor by ID.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "get_actor",
+    "read_only": true
+  },
+  {
     "description": "Get a single agent by ID or name.",
     "input_schema": {
       "description": "Get a single agent by ID or name.",
@@ -13312,7 +13330,7 @@
       ],
       "type": "object"
     },
-    "name": "get_own_virtual_user_profile",
+    "name": "get_own_actor_profile",
     "read_only": true
   },
   {
@@ -14307,24 +14325,6 @@
     "read_only": true
   },
   {
-    "description": "Get a single virtual user by ID.",
-    "input_schema": {
-      "description": "Get a single virtual user by ID.",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "name": "get_virtual_user",
-    "read_only": true
-  },
-  {
     "description": "Fetch a Workspace by its public ID.",
     "input_schema": {
       "properties": {
@@ -15110,6 +15110,71 @@
     },
     "name": "leave_session_participant",
     "read_only": false
+  },
+  {
+    "description": "List actors by usage and search. Supports pagination (limit/offset) and include_archived.",
+    "input_schema": {
+      "$defs": {
+        "ActorUsage": {
+          "description": "Actor is a durable virtual principal.",
+          "enum": [
+            "end_user",
+            "service"
+          ],
+          "type": "string"
+        }
+      },
+      "description": "List actors. Supports search and include_archived.",
+      "properties": {
+        "include_archived": {
+          "description": "Include archived runtime accounts.",
+          "example": false,
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Maximum results per page, capped at the platform pagination limit.",
+          "example": 20,
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "description": "Zero-based page offset.",
+          "example": 0,
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search": {
+          "description": "Search runtime names and descriptions.",
+          "example": "Alex",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ActorUsage",
+              "description": "Account purpose filter. Without one, only end users (people) are listed;\nagents' own service identities need `usage=service`."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_actors",
+    "read_only": true
   },
   {
     "description": "List an agent's ingress channels.",
@@ -18067,71 +18132,6 @@
       "type": "object"
     },
     "name": "list_users",
-    "read_only": true
-  },
-  {
-    "description": "List virtual users by usage and search. Supports pagination (limit/offset) and include_archived.",
-    "input_schema": {
-      "$defs": {
-        "VirtualUserUsage": {
-          "description": "VirtualUser is a durable virtual principal.",
-          "enum": [
-            "end_user",
-            "service"
-          ],
-          "type": "string"
-        }
-      },
-      "description": "List virtual users. Supports search and include_archived.",
-      "properties": {
-        "include_archived": {
-          "description": "Include archived runtime accounts.",
-          "example": false,
-          "type": "boolean"
-        },
-        "limit": {
-          "description": "Maximum results per page, capped at the platform pagination limit.",
-          "example": 20,
-          "format": "int32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "offset": {
-          "description": "Zero-based page offset.",
-          "example": 0,
-          "format": "int32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "search": {
-          "description": "Search runtime names and descriptions.",
-          "example": "Alex",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "usage": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/VirtualUserUsage",
-              "description": "Immutable account purpose filter."
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "name": "list_virtual_users",
     "read_only": true
   },
   {
@@ -22525,6 +22525,97 @@
       "type": "object"
     },
     "name": "update_account_profile",
+    "read_only": false
+  },
+  {
+    "description": "Update an actor. Only provided fields are changed.",
+    "input_schema": {
+      "$defs": {
+        "ActorStatus": {
+          "description": "Actor lifecycle status.",
+          "enum": [
+            "active",
+            "archived",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "UpdateActorRequest": {
+          "description": "Update a runtime account profile or its management lifecycle.",
+          "properties": {
+            "avatar_url": {
+              "description": "Profile image URL.",
+              "example": "https://example.com/avatar.png",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "description": "Human-readable description. Safe to render in user-facing messages.",
+              "example": "Support team member",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "locale": {
+              "description": "Locale used for agent-facing defaults.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Human-readable name. Safe to render in user-facing messages.",
+              "example": "Alex",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ActorStatus",
+                  "description": "Current lifecycle status."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timezone": {
+              "description": "IANA time zone used for agent-facing defaults.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/UpdateActorRequest"
+        },
+        {
+          "properties": {
+            "id": {
+              "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Update an actor. Only provided fields are changed."
+    },
+    "name": "update_actor",
     "read_only": false
   },
   {
@@ -28595,7 +28686,16 @@
     "description": "Update your own organization profile without changing lifecycle.",
     "input_schema": {
       "$defs": {
-        "UpdateVirtualUserRequest": {
+        "ActorStatus": {
+          "description": "Actor lifecycle status.",
+          "enum": [
+            "active",
+            "archived",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "UpdateActorRequest": {
           "description": "Update a runtime account profile or its management lifecycle.",
           "properties": {
             "avatar_url": {
@@ -28632,7 +28732,7 @@
             "status": {
               "oneOf": [
                 {
-                  "$ref": "#/$defs/VirtualUserStatus",
+                  "$ref": "#/$defs/ActorStatus",
                   "description": "Current lifecycle status."
                 },
                 {
@@ -28649,20 +28749,11 @@
             }
           },
           "type": "object"
-        },
-        "VirtualUserStatus": {
-          "description": "Virtual user lifecycle status.",
-          "enum": [
-            "active",
-            "archived",
-            "deleted"
-          ],
-          "type": "string"
         }
       },
       "allOf": [
         {
-          "$ref": "#/$defs/UpdateVirtualUserRequest"
+          "$ref": "#/$defs/UpdateActorRequest"
         },
         {
           "properties": {
@@ -28678,7 +28769,7 @@
       ],
       "description": "Update the signed-in organization profile without changing its lifecycle."
     },
-    "name": "update_own_virtual_user_profile",
+    "name": "update_own_actor_profile",
     "read_only": false
   },
   {
@@ -29491,97 +29582,6 @@
       "type": "object"
     },
     "name": "update_tracing_policy",
-    "read_only": false
-  },
-  {
-    "description": "Update a virtual user. Only provided fields are changed.",
-    "input_schema": {
-      "$defs": {
-        "UpdateVirtualUserRequest": {
-          "description": "Update a runtime account profile or its management lifecycle.",
-          "properties": {
-            "avatar_url": {
-              "description": "Profile image URL.",
-              "example": "https://example.com/avatar.png",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "description": {
-              "description": "Human-readable description. Safe to render in user-facing messages.",
-              "example": "Support team member",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "locale": {
-              "description": "Locale used for agent-facing defaults.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "name": {
-              "description": "Human-readable name. Safe to render in user-facing messages.",
-              "example": "Alex",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "status": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/VirtualUserStatus",
-                  "description": "Current lifecycle status."
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "timezone": {
-              "description": "IANA time zone used for agent-facing defaults.",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "type": "object"
-        },
-        "VirtualUserStatus": {
-          "description": "Virtual user lifecycle status.",
-          "enum": [
-            "active",
-            "archived",
-            "deleted"
-          ],
-          "type": "string"
-        }
-      },
-      "allOf": [
-        {
-          "$ref": "#/$defs/UpdateVirtualUserRequest"
-        },
-        {
-          "properties": {
-            "id": {
-              "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-              "type": "string"
-            }
-          },
-          "required": [
-            "id"
-          ],
-          "type": "object"
-        }
-      ],
-      "description": "Update a virtual user. Only provided fields are changed."
-    },
-    "name": "update_virtual_user",
     "read_only": false
   },
   {
