@@ -178,6 +178,14 @@ artifacts include that companion and the separate edge executable; standalone
 `agentd` keeps its generic entry point. Product policy, credentials and personal
 MCP records remain in the control plane.
 
+The published product image defaults to `agentd-hosted`; its separate
+`/app/agentd` executable and generic release artifact remain neutral. Compose and
+its CLI copy keep the stable `node`, `executor` and `edge` role commands, so they
+also run older published images. The hosted CLI delegates `edge` to the sibling
+edge process with signal and exit-code preservation; no shell is required in the
+distroless image. Runtime-specific typed config and task payloads are gated by
+the contracts `runtime` feature, preserving lean provider and sandbox-guest builds.
+
 Runtime scripts, read-only mounts, CLI adapters, knowledge queries and session
 spend are explicit declarations against each capability's own signed server.
 Discovery and credential authorities come only from validated operator hooks;

@@ -21,7 +21,9 @@ spec.loader.exec_module(policy)
 
 class CompositionPolicy(unittest.TestCase):
     def fixture(self, root):
-        for name in ('.github/workflows/ci.yml', 'scripts/agentd/runtime_composition/test_smoke.py'):
+        for name in ('.github/workflows/ci.yml', 'scripts/agentd/runtime_composition/test_smoke.py',
+                     'docker/Dockerfile.prebuilt', 'infra/docker-compose/docker-compose.yaml',
+                     'crates/cli/assets/docker-compose.yaml', '.github/workflows/docker-publish.yml'):
             path = root / name; path.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(ROOT / name, path)
 
     def binaries(self, root):
@@ -69,6 +71,29 @@ class CompositionPolicy(unittest.TestCase):
                 root = Path(directory); self.fixture(root); path = root / '.github/workflows/ci.yml'
                 workflow = yaml.safe_load(path.read_text()); mutate(workflow['jobs']); path.write_text(yaml.safe_dump(workflow))
                 with self.assertRaises(RuntimeError): policy.check_policy(root)
+
+    def test_product_image_and_published_compose_roles_cannot_drift(self):
+        policy.check_product_image(ROOT)
+        mutations = [
+            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/agentd-hosted"]', 'ENTRYPOINT ["/app/agentd"]'),
+            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd-hosted /app/agentd-hosted', ''),
+            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd-hosted /app/agentd'),
+            ('infra/docker-compose/docker-compose.yaml', '    command: ["node",', '    entrypoint: ["/app/agentd-hosted"]\n    command: ["node",'),
+            ('infra/docker-compose/docker-compose.yaml', '    command: ["edge",', '    command: ['),
+            ('crates/cli/assets/docker-compose.yaml', '    command: ["edge",', '    command: ['),
+            ('.github/workflows/docker-publish.yml', 'cargo build --locked --release -p everruns-agentd --bin agentd', 'cargo build --locked --release -p everruns-agentd --bin agentd -p everruns-agentd-hosted'),
+            ('.github/workflows/docker-publish.yml', 'cp target/release/agentd "out/$ARCH/agentd"', 'true'),
+            ('.github/workflows/docker-publish.yml', 'sha256sum --check "out/$ARCH/agentd.sha256"', 'true'),
+            ('.github/workflows/docker-publish.yml', 'shard) bins=(agentd-hosted everruns-edge)', 'shard) bins=(agentd agentd-hosted everruns-edge)'),
+        ]
+        for path, before, after in mutations:
+            with self.subTest(path=path, before=before), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory); self.fixture(root); file = root / path
+                text = file.read_text(); self.assertIn(before, text); file.write_text(text.replace(before, after, 1))
+                # Keep both public copies equal when testing the role contract itself.
+                if path == 'infra/docker-compose/docker-compose.yaml':
+                    (root / 'crates/cli/assets/docker-compose.yaml').write_bytes(file.read_bytes())
+                with self.assertRaises(RuntimeError): policy.check_product_image(root)
 
     def test_generic_build_must_precede_product_unification(self):
         with tempfile.TemporaryDirectory() as directory:
