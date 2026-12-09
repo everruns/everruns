@@ -3,7 +3,8 @@
 ## 2026-12-09
 
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) follows the existing
-  Emergency hysteresis when selecting an announced stalled-restart candidate.
+  Emergency hysteresis when selecting an announced stalled-restart candidate,
+  and releases synthetic peer ballast only after the complete pressure hold.
 
 - [Immutable event custody](execution/data-plane-v2/event-custody.md) distinguishes
   an absent manifest from a storage outage, refusing unknown digests promptly

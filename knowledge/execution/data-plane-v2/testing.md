@@ -423,7 +423,12 @@ Emergency timer rather than a stale pending flag between pressure samples.
 
 Only after SIGSTOP does the other candidate ramp to the unchanged 98.3% pressure
 point and stay there continuously for at least 65 seconds. Every owned PID must
-remain alive and unchanged during that interval. Leader observations skip the
+remain alive and unchanged during that interval. Only after this complete
+interval does the fixture lower the peer's synthetic ballast toward95% and wait
+for both RSS readings to show recovery headroom with the real Emergency restart
+still pending. It then resumes the candidate; catch-up must not collide with
+artificial ballast pinned at98.3%. The peer is not ramped again during recovery.
+Leader observations skip the
 known stopped process, preserving the ordinary half-second ballast ramp and the
 600-second scenario budget. Cleanup resumes only the same process identity.
 

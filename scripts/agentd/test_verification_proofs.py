@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 
@@ -233,6 +233,39 @@ class EmergencyStallPhaseControls(unittest.TestCase):
         for line in ("", "permille=949", marker, marker + "permille=919", marker + "permille=980"):
             with self.subTest(line=line):
                 self.assertIsNone(stall_guard.emergency_exit_permille(line))
+
+    def test_recovery_headroom_requires_both_readings_and_retains_real_pending(self):
+        reading = MemoryRestartStallControls.reading(rss=487 << 20)
+        self.assertTrue(stall_guard.recovery_headroom_ready(487 / 512, reading))
+        for share, changes in [(0.983, {}), (0.95, {"rss": 504 << 20}),
+                               (0.91, {}), (0.95, {"rss": 470 << 20}),
+                               (0.95, {"pending": False}), (0.95, {"restarting": True}),
+                               (0.95, {"behind": True}), (0.95, {"limit": 0})]:
+            with self.subTest(share=share, changes=changes):
+                self.assertFalse(stall_guard.recovery_headroom_ready(share, dict(reading, **changes)))
+
+    def test_synthetic_ballast_cannot_drop_before_the_complete_pressure_interval(self):
+        callback = Mock(return_value=[{"headroom": "confirmed"}])
+        clock = [64.9]
+        with patch.object(stall_guard, "identity", return_value="owned"), \
+             patch.object(stall_guard.atexit, "register"), \
+             patch.object(stall_guard, "stopped", return_value=True), \
+             patch.object(stall_guard.time, "monotonic", side_effect=lambda: clock[0]):
+            guard = stall_guard.StallGuard(65, {1: 101, 2: 102, 3: 103}, 1, (2, 1), 0.983,
+                                          MemoryRestartStallControls.reading(rss=487 << 20), 487 / 512,
+                                          candidate_threshold=0.92, due_path="emergency_30s",
+                                          before_resume=callback)
+            guard.active, guard.started, guard.pressured = True, 0, 0
+            observations = {1: (101, None), 2: (102, None), 3: (103, None)}
+            with patch.object(guard, "resume") as resume:
+                guard.poll(observations, {1: 0.95, 2: 0.983, 3: 0.3})
+                callback.assert_not_called()
+                resume.assert_not_called()
+                clock[0] = 65.1
+                guard.poll(observations, {1: 0.95, 2: 0.983, 3: 0.3})
+                callback.assert_called_once_with()
+                resume.assert_called_once_with()
+                self.assertEqual(guard.recovery_headroom, [{"headroom": "confirmed"}])
 
     def test_live_leader_omits_stopped_lowest_pid_to_preserve_peer_ramp_budget(self):
         calls = []
