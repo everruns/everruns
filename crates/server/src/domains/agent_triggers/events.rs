@@ -54,6 +54,9 @@ const MAX_EVENT_FIELD_LEN: usize = 512;
 #[derive(Debug, Clone)]
 pub struct TriggerEvent {
     pub requested_by: Option<uuid::Uuid>,
+    /// The person on the source who caused the event, when it names one
+    /// (a GitHub sender), recorded on the delivery.
+    pub sender: Option<TriggerSender>,
     /// Source name recorded on the delivery (`schedule`, `webhook`, `github`,
     /// `mcp_event`, or `manual` for an event fired by hand).
     pub source: &'static str,
@@ -66,6 +69,16 @@ pub struct TriggerEvent {
     /// Template and filter context. The pipeline adds an `event` object with
     /// the fields above before filtering and rendering.
     pub context: Value,
+}
+
+/// The person on an event's source who caused it.
+#[derive(Debug, Clone)]
+pub struct TriggerSender {
+    /// Their end-user identity in the org.
+    pub virtual_user_id: everruns_contracts::typed_id::VirtualUserId,
+    /// Their relationship to what the event is about (GitHub's
+    /// `author_association`), when the source states it.
+    pub association: Option<String>,
 }
 
 /// How one trigger should handle an event.
@@ -175,6 +188,8 @@ pub async fn dispatch_trigger_event(
             subject: event.subject.clone(),
             status: status.as_str().to_string(),
             reason,
+            sender_virtual_user_id: event.sender.as_ref().map(|s| s.virtual_user_id.uuid()),
+            sender_association: event.sender.as_ref().and_then(|s| s.association.clone()),
         };
 
     let change = match route.filter.and_then(|filter| filter.changes_only.as_ref()) {

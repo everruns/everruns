@@ -112,6 +112,8 @@ async fn record_failed_attempt(
         subject: None,
         status: TriggerDeliveryStatus::Failed.as_str().to_string(),
         reason: Some(super::events::failure_reason(error, trigger_id)),
+        sender_virtual_user_id: None,
+        sender_association: None,
     };
     if let Err(record_error) = db.record_agent_trigger_delivery(row).await {
         tracing::warn!(%record_error, %trigger_id, "failed to record scheduled trigger failure");

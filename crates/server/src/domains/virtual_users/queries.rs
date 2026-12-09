@@ -61,11 +61,9 @@ pub async fn get_by_id(
     org_id: i64,
     id: VirtualUserId,
 ) -> anyhow::Result<Option<VirtualUser>> {
-    match db
-        .get_virtual_user(org_id, id)
-        .await?
-        .filter(|row| row.status != "deleted" && row.usage != "organization")
-    {
+    match db.get_virtual_user(org_id, id).await?.filter(|row| {
+        row.status != "deleted" && row.usage != "organization" && row.usage != "application"
+    }) {
         Some(row) => Ok(Some(row_to_identity(db, org_id, row).await?)),
         None => Ok(None),
     }

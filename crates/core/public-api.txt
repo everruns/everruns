@@ -508,6 +508,7 @@ everruns_core::triggers::render_message_template_bounded	function
 everruns_core::triggers::template_lookup	function
 everruns_core::triggers_github	module
 everruns_core::triggers_github::GitHubDelivery	struct
+everruns_core::triggers_github::author_association	function
 everruns_core::triggers_github::event_key	function
 everruns_core::triggers_github::github_context	function
 everruns_core::triggers_github::subject	function

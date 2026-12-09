@@ -218,6 +218,7 @@ impl Command for UpdateVirtualUserCmd {
             .parse()
             .map_err(|e| CommandError::bad_request(format!("Invalid identity ID: {e}")))?;
 
+        ensure_visible(ctx, identity_id).await?;
         let req = self.req;
 
         // Validate locale/timezone if being set
@@ -270,10 +271,23 @@ impl Command for UpdateVirtualUserCmd {
     }
 }
 
+/// Identities another record manages (an agent key's application, the
+/// organization's own) are not virtual users a person edits: their owner
+/// renames and archives them.
+async fn ensure_visible(ctx: &Ctx, identity_id: VirtualUserId) -> Result<(), CommandError> {
+    match ctx.db.get_virtual_user(ctx.org_id(), identity_id).await? {
+        Some(row) if row.usage == "organization" || row.usage == "application" => {
+            Err(CommandError::not_found("Virtual user"))
+        }
+        _ => Ok(()),
+    }
+}
+
 async fn ensure_no_live_references(
     ctx: &Ctx,
     identity_id: VirtualUserId,
 ) -> Result<(), CommandError> {
+    ensure_visible(ctx, identity_id).await?;
     if ctx
         .db
         .has_agent_with_identity(ctx.org_id(), identity_id)

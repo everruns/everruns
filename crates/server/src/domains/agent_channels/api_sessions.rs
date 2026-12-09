@@ -280,6 +280,34 @@ pub async fn end_user_principal(
     }))
 }
 
+/// The principal an agent key's application speaks as on a turn it starts
+/// without an end user; `None` when the key or its identity is gone.
+///
+/// Decision: the application is a speaker, not a person. It is recorded as
+/// the turn's subject so the conversation shows who spoke and roles can
+/// attach to it, while tools that act as the person (`actsAs: user`) and
+/// the agent's own service connections behave as on an unattended turn
+/// (`runtime_invocation_subject` returns only end users).
+pub async fn application_principal(
+    db: &Arc<StorageBackend>,
+    org_id: i64,
+    key_id: Uuid,
+) -> anyhow::Result<Option<PrincipalId>> {
+    let Some(identity) = db.agent_key_application(org_id, key_id).await? else {
+        return Ok(None);
+    };
+    let principals = crate::domains::users::PrincipalService::new(db.clone());
+    let parent = principals
+        .ensure_system_principal(org_id, "applications")
+        .await?;
+    Ok(Some(
+        principals
+            .ensure_virtual_user_principal(org_id, identity, parent.id)
+            .await?
+            .id,
+    ))
+}
+
 /// Whether `session` belongs to `caller` on `channel`.
 pub fn session_is_callers(
     session: &SessionRow,
@@ -509,6 +537,7 @@ pub fn check_api_message(message: &InputMessage, has_files: bool) -> Result<(), 
 /// [`receive_files`]: crate::domains::messages::intake::receive_files
 #[allow(clippy::too_many_arguments)]
 pub async fn send_api_message(
+    db: &Arc<StorageBackend>,
     message_service: &MessageService,
     context: &IngressContext,
     channel: &IngressChannel,
@@ -537,9 +566,21 @@ pub async fn send_api_message(
             json!(user.virtual_user_id.to_string()),
         );
     }
+    let speaker = match caller.identity {
+        CallerIdentity::EndUser { user, .. } => Some(user.principal_id),
+        CallerIdentity::Key { key_id } => {
+            let principal = application_principal(db, context.org_id, key_id)
+                .await
+                .map_err(CommandError::internal)?;
+            if let Some(principal) = principal {
+                metadata.insert("api_application".into(), json!(principal.to_string()));
+            }
+            principal
+        }
+    };
     Ok(Box::pin(message_service.create(
         CreateMessageContext {
-            runtime_subject_principal_id: caller.end_user_id().map(|user| user.principal_id),
+            runtime_subject_principal_id: speaker,
             org_id: context.org_id,
             user_id: None,
             harness_id: context.harness_id.uuid(),
