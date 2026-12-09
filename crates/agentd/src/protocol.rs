@@ -7,7 +7,7 @@ use std::io;
 use crate::state::ShardState;
 
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
-pub const MAX_PROTOCOL_VERSION: u32 = 4;
+pub const MAX_PROTOCOL_VERSION: u32 = 5;
 
 /// Raft peers advertise their readable range on requests and responses.
 /// The active write version is separately committed in `ShardState`.

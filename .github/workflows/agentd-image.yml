@@ -31,6 +31,7 @@ on:
         options: [amd64, arm64]
   pull_request:
     paths:
+      - 'crates/edge/**'
       - 'docker/Dockerfile.agentd'
       - '.github/workflows/agentd-image.yml'
 
@@ -79,9 +80,9 @@ jobs:
       - name: Build binaries
         run: |
           set -euo pipefail
-          cargo build --locked --release -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive
+          cargo build --locked --release -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive -p everruns-edge --bin everruns-edge
           mkdir -p bin
-          cp target/release/agentd-testnode target/release/agentd-drive bin/
+          cp target/release/agentd-testnode target/release/agentd-drive target/release/everruns-edge bin/
 
       - name: Upload binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

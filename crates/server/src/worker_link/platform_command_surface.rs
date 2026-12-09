@@ -52,8 +52,10 @@ pub async fn session_has_platform_capability(
         .await?
         .iter()
         .any(|capability| {
-            capability.capability_id()
-                == everruns_capabilities::capabilities::PLATFORM_CAPABILITY_ID
+            matches!(
+                capability.capability_id(),
+                "platform" | "injected:platform_chat"
+            )
         }))
 }
 

@@ -107,7 +107,7 @@ unit = "sessions/s"
 cheapest = "L2"
 scales = "shared"
 built_from = "load_profile.py ramp: open-loop creates at the goal ramp rate"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/api_session.rs"]
+watches = ["crates/edge/src/router.rs", "crates/agentd/src/api_session.rs"]
 
 [[point]]
 id = "B4"
@@ -142,7 +142,7 @@ unit = "turns/s at 3 shards / (3 x at 1 shard)"
 cheapest = "L2"
 scales = "shared"
 built_from = "scale.py over 1, 2, 3 shards"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/dp.rs", "crates/agentd/src/dispatch.rs"]
+watches = ["crates/edge/src/router.rs", "crates/agentd/src/dp.rs", "crates/agentd/src/dispatch.rs"]
 
 [[point]]
 id = "C1"

@@ -30,6 +30,7 @@ const BATCH: i64 = 64;
 
 /// Deliver due orgs until the process stops.
 pub async fn run_dispatcher(cp: ControlPlane) {
+    tokio::spawn(super::runtime_refresh::run(cp.clone()));
     let mut listener = match sqlx::postgres::PgListener::connect_with(cp.db.background_pool()).await
     {
         Ok(mut listener) => match listener.listen(DP_CONFIG_CHANNEL).await {

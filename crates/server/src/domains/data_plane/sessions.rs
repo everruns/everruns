@@ -145,7 +145,7 @@ async fn session_definition(
     let binding_key = format!("{agent_key}:{session}");
     super::mcp::prepare_layers(cp, org_id, &binding_key, &layers, &mut package).await?;
     super::sandboxes::strip(&mut package);
-    crate::injected::attach(&mut package, &crate::injected::served());
+    crate::injected::attach_for_data_plane(cp, org_id, &mut package).await?;
     Ok(package)
 }
 

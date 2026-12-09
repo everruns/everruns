@@ -21,7 +21,6 @@ crates/drivers/drivers/src/anthropic/driver.rs
 crates/durable/tests/postgres_integration_test.rs
 crates/everruns/tests/host/integration/runtime_host_test.rs
 crates/server/src/atif/mod.rs
-crates/server/src/worker_link/direct_worker_adapters/mod.rs
 crates/server/src/domains/budgets/tests.rs
 crates/server/src/domains/evals/service.rs
 crates/server/src/domains/session_files/service/mod.rs

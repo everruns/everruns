@@ -55,6 +55,7 @@ pub mod calls;
 pub mod catalog;
 pub mod credentials;
 pub mod default_plane;
+pub mod dreaming;
 pub mod event_tap;
 pub mod feed;
 pub(crate) mod feed_custody;
@@ -68,6 +69,7 @@ pub mod mutable_recovery;
 pub mod org_settings;
 pub mod outbox;
 pub mod providers;
+mod runtime_refresh;
 pub mod sandboxes;
 pub mod schedules;
 pub mod session_plane;
@@ -227,6 +229,10 @@ pub struct NewSession<'a> {
 /// ([`NoDataPlane`]) takes every call and does nothing.
 #[async_trait::async_trait]
 pub trait DataPlane: Send + Sync {
+    async fn supports_injected_runtime(&self) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+
     /// Which data plane, if any.
     fn id(&self) -> Option<&str>;
     /// `PUT /dp/v1/orgs/{org}/config/{epoch}/{version}`.
@@ -440,6 +446,7 @@ pub struct HttpDataPlane {
     pub row: DataPlaneRow,
     token: Option<String>,
     http: reqwest::Client,
+    runtime_protocol_floor: i16,
 }
 
 impl HttpDataPlane {
@@ -448,6 +455,7 @@ impl HttpDataPlane {
             row,
             token: link.token.clone(),
             http,
+            runtime_protocol_floor: 0,
         }
     }
 
@@ -485,11 +493,19 @@ impl HttpDataPlane {
         &self,
         required: &std::collections::BTreeSet<&str>,
     ) -> anyhow::Result<()> {
-        if required.is_empty() {
+        let established_runtime = |feature: &str| {
+            feature == dp::INJECTED_RUNTIME_SERVICES && self.runtime_protocol_floor >= 5
+        };
+        if required.iter().all(|feature| established_runtime(feature)) {
             return Ok(());
         }
         let capabilities = self.capabilities().await?;
         for feature in required {
+            // This is a stored-config decode floor, not permission to publish
+            // new runtime definitions without fresh supporting capacity.
+            if established_runtime(feature) {
+                continue;
+            }
             anyhow::ensure!(
                 capabilities.supports(feature),
                 "data plane {} does not support {feature}; roll it before this config change",
@@ -502,6 +518,13 @@ impl HttpDataPlane {
 
 #[async_trait::async_trait]
 impl DataPlane for HttpDataPlane {
+    async fn supports_injected_runtime(&self) -> anyhow::Result<bool> {
+        Ok(self
+            .capabilities()
+            .await?
+            .supports(dp::INJECTED_RUNTIME_SERVICES))
+    }
+
     fn id(&self) -> Option<&str> {
         Some(&self.row.data_plane_id)
     }
@@ -789,7 +812,9 @@ pub async fn for_org(cp: &ControlPlane, org_id: i64) -> anyhow::Result<Box<dyn D
         .await?
         .ok_or_else(|| anyhow::anyhow!("data plane {} is not registered", org.data_plane_id))?;
     let link = credentials::link_for(cp, &org.data_plane_id).await?;
-    Ok(Box::new(HttpDataPlane::new(row, &link, cp.http.clone())))
+    let mut plane = HttpDataPlane::new(row, &link, cp.http.clone());
+    plane.runtime_protocol_floor = cp.db.dp_runtime_protocol_floor(&org.data_plane_id).await?;
+    Ok(Box::new(plane))
 }
 
 /// Put `org_id` on `data_plane_id` (v2): mint its data key, seed its config
@@ -866,7 +891,7 @@ pub async fn agent_published(
     let mut package = declaration.agent;
     mcp::prepare(cp, org_id, agent_key, &mut package).await?;
     sandboxes::strip(&mut package);
-    crate::injected::attach(&mut package, &crate::injected::served());
+    crate::injected::attach_for_data_plane(cp, org_id, &mut package).await?;
     let change = ConfigChange::Agent(dp::AgentDefinition {
         agent_id: agent_key.to_owned(),
         revision: n,

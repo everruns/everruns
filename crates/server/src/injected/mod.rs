@@ -28,10 +28,18 @@
 // - Side by side with today's paths: serving a capability here does not take
 //   it off v1 workers or shards. Converting each one is a separate step.
 
+pub mod dreaming_metadata;
 pub mod hosted;
 pub mod knowledge_base;
+pub mod platform_chat;
+mod runtime_authority;
+mod runtime_catalog;
+mod runtime_conversation;
+mod runtime_queries;
+pub mod saved_scripts;
+mod turn_mcp;
+mod user_mcp_chat;
 
-use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -251,18 +259,41 @@ pub async fn from_env(
             configs.clone(),
             calls.clone(),
         )))
+        .register(Arc::new(platform_chat::service(
+            base_url,
+            configs.clone(),
+            calls.clone(),
+        )))
+        .register(Arc::new(user_mcp_chat::service(
+            base_url,
+            configs.clone(),
+            calls.clone(),
+        )))
         .register(Arc::new(hosted::slack::service(
             base_url,
             configs,
             calls.clone(),
-            db,
+            db.clone(),
         )))
         .register(Arc::new(hosted::memory::service(base_url, calls.clone())))
         .register(Arc::new(hosted::platform::service(base_url, calls.clone())))
+        .register(Arc::new(saved_scripts::service(base_url, calls.clone())))
+        .register(Arc::new(runtime_queries::service(base_url, calls.clone())))
+        .register(Arc::new(runtime_conversation::service(
+            base_url,
+            calls.clone(),
+            db.clone(),
+        )))
+        .register(Arc::new(dreaming_metadata::service(base_url)))
+        .register(Arc::new(runtime_authority::service(
+            base_url,
+            calls.clone(),
+        )))
         .register(Arc::new(hosted::person_mcp::service(
             base_url,
             calls.clone(),
         )))
+        .register(Arc::new(turn_mcp::service(base_url, calls.clone())))
         .register(Arc::new(hosted::credentials::service(base_url, calls)))
 }
 
@@ -352,7 +383,11 @@ pub fn attach(package: &mut Value, served: &[InjectedCapabilityDefinition]) {
                 if seen.insert(name.clone()) {
                     attached.push(serde_json::json!({
                         "ref": definition.id(),
-                        "config": definition.to_declarative(),
+                        "config": if definition.name() == platform_chat::NAME {
+                            platform_chat::project(definition, entry.get("config").unwrap_or(&Value::Null))
+                        } else if definition.name()==user_mcp_chat::NAME {
+                            user_mcp_chat::project(definition,entry.get("config").unwrap_or(&Value::Null))
+                        } else { serde_json::to_value(definition.to_declarative()).unwrap_or_default() },
                     }));
                     for (_, part) in NATIVE_PARTS.iter().filter(|(hosted, _)| *hosted == name) {
                         if seen.insert(part.to_string()) {
@@ -389,7 +424,16 @@ pub fn attach(package: &mut Value, served: &[InjectedCapabilityDefinition]) {
 /// `POST {api_prefix}/injected/{name}/mcp`.
 pub fn routes(state: Arc<InjectedCapabilities>, api_prefix: &str) -> Router {
     let path = format!("{}/injected/{{name}}/mcp", api_prefix.trim_end_matches('/'));
-    Router::new().route(&path, post(serve)).with_state(state)
+    Router::new()
+        .route(&path, post(serve))
+        .route(
+            &format!(
+                "{}/injected/runtime-catalog",
+                api_prefix.trim_end_matches('/')
+            ),
+            axum::routing::get(runtime_catalog::download),
+        )
+        .with_state(state)
 }
 
 fn unauthorized() -> Response {
@@ -413,7 +457,7 @@ async fn serve(
     State(state): State<Arc<InjectedCapabilities>>,
     Path(name): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    request: axum::extract::Request,
 ) -> Response {
     let Some(service) = state.services.get(&name).filter(|_| state.is_enabled()) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -444,9 +488,22 @@ async fn serve(
     let Some(session) = VerifiedSession::from_claims(claims) else {
         return unauthorized();
     };
-    if body.len() > MAX_BODY_BYTES {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    }
+    // Authenticate before buffering. Only an operator-owned sender declaration
+    // may carry the existing eight-MiB file allowance as bounded base64.
+    let limit = if service
+        .definition()
+        .capability
+        .runtime_services
+        .conversation_sender
+    {
+        everruns_contracts::runtime::mcp_conversation::MAX_CONVERSATION_REQUEST_BYTES
+    } else {
+        MAX_BODY_BYTES
+    };
+    let body = match axum::body::to_bytes(request.into_body(), limit).await {
+        Ok(body) => body,
+        Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+    };
     let message: Value = match serde_json::from_slice(&body) {
         Ok(message) => message,
         Err(_) => {
@@ -468,3 +525,85 @@ async fn serve(
 
 #[cfg(test)]
 mod tests;
+
+/// Deployment compatibility belongs to the CP projection, not a native-host
+/// fallback. A new declaration may be sent only after the whole shard fleet
+/// finalized support; executor leases are separately capability-fenced.
+pub async fn attach_for_data_plane(
+    cp: &crate::domains::data_plane::ControlPlane,
+    org_id: i64,
+    package: &mut Value,
+) -> anyhow::Result<()> {
+    let plane = crate::domains::data_plane::for_org(cp, org_id).await?;
+    let supported = plane.supports_injected_runtime().await?;
+    if let Some(id) = plane.id() {
+        if supported {
+            anyhow::ensure!(
+                cp.db.dp_record_runtime_protocol(id, 5).await?,
+                "runtime protocol placement disappeared"
+            );
+        } else {
+            anyhow::ensure!(
+                cp.db.dp_runtime_protocol_floor(id).await? < 5,
+                "runtime service publication awaits fresh supporting executor capacity; legacy downgrade is refused"
+            );
+        }
+    }
+    if supported {
+        crate::domains::data_plane::org_settings::ensure_runtime_policy(cp, org_id).await?;
+    }
+    attach_for_runtime(package, &served(), supported)
+}
+
+fn attach_for_runtime(
+    package: &mut Value,
+    served: &[InjectedCapabilityDefinition],
+    supported: bool,
+) -> anyhow::Result<()> {
+    let requires_runtime5 = |definition: &InjectedCapabilityDefinition| {
+        !definition.capability.runtime_services.is_empty()
+            || definition.name() == user_mcp_chat::NAME
+            || definition.name() == "dreaming_metadata"
+    };
+    let required_ids: std::collections::BTreeSet<_> = served
+        .iter()
+        .filter(|definition| requires_runtime5(definition))
+        .map(InjectedCapabilityDefinition::id)
+        .collect();
+    let served: Vec<_> = served
+        .iter()
+        .filter(|definition| supported || !requires_runtime5(definition))
+        .cloned()
+        .collect();
+    if supported {
+        *package = runtime_catalog::catalog(&served)?
+            .project(package)
+            .map_err(anyhow::Error::msg)?;
+    }
+    if let Some(entries) = package
+        .get_mut("capabilities")
+        .and_then(Value::as_array_mut)
+    {
+        for entry in entries {
+            let id = ref_id(entry).unwrap_or_default();
+            if !supported && required_ids.contains(id) {
+                anyhow::bail!(
+                    "this capability requires finalized injected runtime service support; upgrade the data plane and executors before attaching it"
+                );
+            }
+            if supported && id == "platform" {
+                // Preserve exactly the authored surface/config. Endpoints,
+                // runtime bindings and native names are controller-owned.
+                let config = entry.get("config").cloned().unwrap_or_default();
+                *entry = serde_json::json!({"ref":"injected:platform_chat","config":config});
+            }
+        }
+    }
+    attach(package, &served);
+    if supported {
+        *package = runtime_catalog::catalog(&served)?
+            .project(package)
+            .map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
+}
