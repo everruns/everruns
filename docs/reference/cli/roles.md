@@ -1,6 +1,6 @@
 ---
 title: everruns roles
-description: "Roles commands. CLI reference for everruns roles: usage, flags and examples."
+description: "Role sets: who may give an agent work, approve held calls, assign roles. CLI reference for everruns roles: usage, flags and examples."
 sidebar:
   label: roles
 appliesTo: [platform, cloud]
@@ -8,7 +8,7 @@ appliesTo: [platform, cloud]
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->
 
-Roles commands.
+Role sets: who may give an agent work, approve held calls, assign roles.
 
 | Command | What it does |
 |---|---|

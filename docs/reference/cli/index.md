@@ -67,7 +67,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | [`plugins`](/reference/cli/plugins/) | Plugins installed in this organization. |
 | [`providers`](/reference/cli/providers/) | LLM providers and their credentials. |
 | [`resources`](/reference/cli/resources/) | Access to credentials and connections. |
-| [`roles`](/reference/cli/roles/) | roles commands |
+| [`roles`](/reference/cli/roles/) | Role sets: who may give an agent work, approve held calls, assign roles. |
 | [`rooms`](/reference/cli/rooms/) | Conversations where people and agents talk; addressed agents wake. |
 | [`sandbox-targets`](/reference/cli/sandbox-targets/) | Sandbox providers this deployment offers. |
 | [`sandbox-template-metadata`](/reference/cli/sandbox-template-metadata/) | Sandbox Template names and descriptions, without execution settings. |
