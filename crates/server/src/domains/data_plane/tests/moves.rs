@@ -341,7 +341,25 @@ async fn a_session_in_a_turn_is_not_moved_and_an_org_moves_the_rest() {
 
 #[tokio::test]
 async fn a_batch_enables_v1_orgs_moves_their_sessions_and_leaves_other_planes_alone() {
-    let (cp, _, _) = control_plane().await;
+    // First agent publication uses the process request context. Its persisted
+    // link credentials must use that same application KEK, while the two
+    // data planes still receive independent wrapping keys and tokens.
+    let db = Arc::new(StorageBackend::test_database());
+    let process_cp = ControlPlane::from_env(db.clone());
+    let cp = ControlPlane::new(
+        db,
+        process_cp.encryption.clone(),
+        Link {
+            token: None,
+            dp_key: Some(seal::random_key()),
+        },
+    );
+    let (url, _) = stub().await;
+    cp.db
+        .dp_upsert_data_plane("dp-1", &url, &url)
+        .await
+        .unwrap();
+    enable_org(&cp, ORG, "dp-1").await.unwrap();
     use base64::Engine as _;
     // Materialize the bootstrap authority before registering an independent plane.
     credentials::configure(
@@ -354,7 +372,31 @@ async fn a_batch_enables_v1_orgs_moves_their_sessions_and_leaves_other_planes_al
     )
     .await
     .unwrap();
+    assert!(
+        credentials::link_for(&process_cp, "dp-1")
+            .await
+            .unwrap()
+            .dp_key
+            == cp.link.dp_key,
+        "the first publisher opens the registered plane's own wrapping key"
+    );
     let idle = v1_session(&cp).await;
+    let first_key = cp
+        .db
+        .engine_agent_key(
+            ORG,
+            idle.harness_id.unwrap().uuid(),
+            idle.agent_id.map(|id| id.uuid()),
+        )
+        .await
+        .unwrap();
+    assert!(
+        cp.db
+            .engine_agent_current(&first_key)
+            .await
+            .unwrap()
+            .is_none()
+    );
     // ORG is on dp-1 already; ORG + 1 is still v1; ORG + 2 is on dp-2.
     let v1_org = ORG + 1;
     let stub = cp.db.dp_data_plane("dp-1").await.unwrap().unwrap().url;

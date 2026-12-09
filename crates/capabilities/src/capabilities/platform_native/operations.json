@@ -582,6 +582,10 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -2349,6 +2353,10 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
               },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
@@ -6267,6 +6275,10 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -9382,6 +9394,10 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
               },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
@@ -18593,6 +18609,10 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -19057,6 +19077,10 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
               },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
@@ -19733,6 +19757,10 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
               },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
@@ -22731,6 +22759,10 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
               },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
@@ -26173,6 +26205,10 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
               },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
@@ -29819,6 +29855,10 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "type": "boolean"
               },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",

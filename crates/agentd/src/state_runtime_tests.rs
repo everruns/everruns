@@ -259,7 +259,7 @@ fn monetary_deltas_retain_committed_runtime_policy() {
 
 #[test]
 fn a_single_update_cannot_install_then_remove_the_runtime_policy() {
-    let mut state = ShardState {
+    let state = ShardState {
         active_protocol_version: 5,
         ..Default::default()
     };

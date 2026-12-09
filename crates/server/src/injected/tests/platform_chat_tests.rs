@@ -6,6 +6,7 @@ struct Config {
     session: SessionId,
     surface: &'static str,
     enabled: Arc<AtomicBool>,
+    requested: Arc<parking_lot::Mutex<Vec<Vec<String>>>>,
 }
 #[async_trait]
 impl SessionCapabilityConfig for Config {
@@ -15,7 +16,13 @@ impl SessionCapabilityConfig for Config {
         session: SessionId,
         ids: &[&str],
     ) -> anyhow::Result<Option<Value>> {
-        assert_eq!(ids, ["injected:platform_chat", "platform"]);
+        assert!(
+            ids == ["injected:platform_chat", "platform"] || ids == ["injected:platform_chat"],
+            "unexpected capability query: {ids:?}"
+        );
+        self.requested
+            .lock()
+            .push(ids.iter().map(|id| (*id).to_owned()).collect());
         Ok(
             (self.enabled.load(Ordering::SeqCst) && org == self.org && session == self.session)
                 .then(|| json!({"surface":self.surface})),
@@ -63,6 +70,7 @@ async fn platform_surface_parity_and_runtime_cli_keep_verified_turn_authority() 
         let session = SessionId::new();
         let input = uuid::Uuid::new_v4();
         let enabled = Arc::new(AtomicBool::new(true));
+        let requested = Arc::new(parking_lot::Mutex::new(Vec::new()));
         let caps = InjectedCapabilities::new(BASE_URL, Some(verifier));
         let called = Arc::new(Commands {
             org,
@@ -77,6 +85,7 @@ async fn platform_surface_parity_and_runtime_cli_keep_verified_turn_authority() 
                 session,
                 surface,
                 enabled: enabled.clone(),
+                requested: requested.clone(),
             }),
             caps.calls(),
         );
@@ -117,6 +126,11 @@ async fn platform_surface_parity_and_runtime_cli_keep_verified_turn_authority() 
         };
         let connection = connection(&definition);
         let specs = client(Some("member")).discover(&connection).await.unwrap();
+        assert_eq!(
+            requested.lock().last().unwrap(),
+            &["injected:platform_chat", "platform"],
+            "tool discovery retains the native Platform capability alias"
+        );
         let execute = specs.iter().find(|tool| tool.name == "execute").unwrap();
         assert_eq!(
             execute.meta.as_ref().unwrap()["io.everruns/cli"]["root"],
@@ -205,6 +219,11 @@ async fn platform_surface_parity_and_runtime_cli_keep_verified_turn_authority() 
                 .await
                 .unwrap();
             assert!(listing.as_array().is_some());
+            assert_eq!(
+                requested.lock().last().unwrap(),
+                &["injected:platform_chat"],
+                "runtime docs require the injected Platform capability itself"
+            );
             assert!(
                 client(Some("member"))
                     .files(

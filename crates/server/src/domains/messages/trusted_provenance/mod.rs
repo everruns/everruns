@@ -1,7 +1,7 @@
 //! CP-only authenticated provenance for canonical inputs held by another journal.
 //! A reserved metadata key is not authority: the opaque envelope is authenticated
 //! with the CP's rotating storage KEK and binds every security-relevant input.
-use crate::storage::{EncryptionService, EventRow};
+use crate::storage::{EncryptionService, EventRow, StorageBackend};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use everruns_contracts::typed_id::{MessageId, SessionId};
 use everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY as KEY;
@@ -51,11 +51,7 @@ pub(crate) struct Input<'a> {
     pub metadata: &'a Value,
     pub actor: &'a Value,
 }
-pub(crate) fn seal(
-    encryption: &EncryptionService,
-    input: Input<'_>,
-    provenance: &Value,
-) -> anyhow::Result<Value> {
+fn plaintext(input: Input<'_>, provenance: &Value) -> anyhow::Result<Vec<u8>> {
     let envelope = Envelope {
         domain: DOMAIN.into(),
         org: input.org,
@@ -64,17 +60,60 @@ pub(crate) fn seal(
         digest: digest(input.parts, input.metadata, input.actor)?,
         provenance: provenance.clone(),
     };
-    let plaintext = serde_json::to_vec(&envelope)?;
+    // The receipt compares the FULL envelope, including its CP authority, and
+    // canonicalizes every object so insertion order cannot change a retry.
+    let plaintext = serde_json::to_vec(&canonical(serde_json::to_value(&envelope)?))?;
     anyhow::ensure!(
         plaintext.len() <= MAX_ENVELOPE_BYTES / 2,
         "input provenance too large"
     );
-    let encrypted = encryption.encrypt(&plaintext)?;
+    Ok(plaintext)
+}
+fn encrypt(encryption: &EncryptionService, plaintext: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let encrypted = encryption.encrypt(plaintext)?;
     anyhow::ensure!(
         encrypted.len() <= MAX_ENVELOPE_BYTES,
         "input provenance envelope too large"
     );
-    Ok(Value::String(B64.encode(encrypted)))
+    Ok(encrypted)
+}
+/// Commit one exact randomized stamp before another journal can admit it.
+/// Contending creators may encrypt candidates; only the immutable SQL winner
+/// is ever sent. Retained KEKs must remain readable for that original stamp.
+pub(crate) async fn seal(
+    db: &StorageBackend,
+    encryption: &EncryptionService,
+    input: Input<'_>,
+    provenance: &Value,
+) -> anyhow::Result<Value> {
+    let (org, session, message) = (input.org, input.session, input.message);
+    let plaintext = plaintext(input, provenance)?;
+    let binding: [u8; 32] = Sha256::digest(&plaintext).into();
+    let candidate = encrypt(encryption, &plaintext)?;
+    let retained = db
+        .dp_retain_input_provenance(org, session, message, &binding, &candidate)
+        .await?
+        .ok_or_else(|| crate::errors::ConflictError::new(
+            "Message identity reused with different input or provenance, or session no longer live",
+        ))?;
+    // A missing retained key or corrupt receipt must fail before the DP send,
+    // rather than emit a new stamp or claim authority we cannot verify.
+    anyhow::ensure!(
+        encryption.decrypt(&retained)? == plaintext,
+        "retained input provenance does not match its binding"
+    );
+    Ok(Value::String(B64.encode(retained)))
+}
+#[cfg(test)]
+fn seal_unretained(
+    encryption: &EncryptionService,
+    input: Input<'_>,
+    provenance: &Value,
+) -> anyhow::Result<Value> {
+    Ok(Value::String(B64.encode(encrypt(
+        encryption,
+        &plaintext(input, provenance)?,
+    )?)))
 }
 pub(crate) fn open(
     encryption: Option<&EncryptionService>,
@@ -111,5 +150,7 @@ pub(crate) fn open(
             == digest(&message["content"], &metadata, &message["external_actor"]).ok()?)
     .then_some(envelope.provenance)
 }
+#[cfg(test)]
+mod retry_tests;
 #[cfg(test)]
 mod tests;
