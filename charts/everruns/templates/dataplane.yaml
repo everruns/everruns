@@ -15,6 +15,7 @@ Decisions:
 {{- $shard := include "everruns.name" (list . "agentd") }}
 {{- $executor := include "everruns.name" (list . "executor") }}
 {{- $edge := include "everruns.name" (list . "edge") }}
+{{- $fsd := include "everruns.name" (list . "fsd") }}
 {{- $server := include "everruns.name" (list . "server") }}
 {{- $topology := include "everruns.name" (list . "agentd-topology") }}
 {{- $store := include "everruns.name" (list . "agentd-store") }}
@@ -233,7 +234,7 @@ spec:
             {{- include "everruns.egressProxyEnv" . | nindent 12 }}
             {{- with .Values.publicUrl }}
             {{- /* Sandboxes run at the provider: they reach the file service
-                   the edge serves at the public address (/v1/fsd). */}}
+                   (fsd) at the public address (/v1/fsd). */}}
             - { name: AGENTD_FSD_SANDBOX_URL, value: {{ . | quote }} }
             {{- end }}
           readinessProbe:
@@ -278,8 +279,7 @@ spec:
     - { name: http, port: 7100 }
 ---
 # Session calls from the proxy: a v2 organization's go to the shard, every
-# other call on to the server unchanged. It also serves the file service
-# sandboxes mount session files from (/v1/fsd), contents in the store.
+# other call on to the server unchanged.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -319,6 +319,71 @@ spec:
             httpGet: { path: /health, port: http }
             periodSeconds: 5
           resources: {{- toYaml .Values.dataPlane.edge.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: topology, mountPath: /etc/agentd, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: topology, configMap: { name: {{ $topology }} } }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fsd }}
+  labels: {{- include "everruns.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fsd
+spec:
+  selector: {{- include "everruns.selector" (list . "fsd") | nindent 4 }}
+  ports:
+    - { name: http, port: 7200 }
+---
+# The file service sandboxes mount session files from (/v1/fsd), contents
+# straight to the store. Its own deployment, apart from the edge: a burst of
+# file traffic can use up its memory without taking session routing down.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fsd }}
+  labels: {{- include "everruns.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fsd
+spec:
+  replicas: {{ .Values.dataPlane.fsd.replicas }}
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "everruns.selector" (list . "fsd") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "everruns.selector" (list . "fsd") | nindent 8 }}
+      annotations:
+        checksum/topology: {{ toJson $members | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: fsd
+          image: {{ include "everruns.shardImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["fsd", "--listen", "0.0.0.0:7200"]
+          ports:
+            - { name: http, containerPort: 7200 }
+          env:
+            {{- include "everruns.shardEnv" . | nindent 12 }}
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          resources: {{- toYaml .Values.dataPlane.fsd.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

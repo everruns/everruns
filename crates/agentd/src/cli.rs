@@ -168,16 +168,13 @@ enum Mode {
         /// proxy); empty when it is served at the root.
         #[arg(long, env = "AGENTD_EDGE_API_PREFIX", default_value = "")]
         api_prefix: String,
-        /// The object store: with one, the edge also serves the file
-        /// service (`fsd.rs`) at `/v1/fsd`, so installs need no extra
-        /// deployment for sandbox mounts.
-        #[arg(long, env = "AGENTD_STORE")]
-        store: Option<String>,
     },
     /// Run the file service (`fsd.rs`): the mount protocol sandboxes'
     /// `fsdmount` folders use, contents straight to the object store, on
-    /// its own. `agentd serve`, `agentd edge` with a store and install
-    /// gateways run it in process.
+    /// its own: the Helm chart and Docker Compose run it as its own
+    /// deployment, so a burst of file traffic never takes the edge's
+    /// session routing down with it. `agentd serve` and install gateways
+    /// run it in process.
     Fsd {
         #[arg(long, env = "AGENTD_TOPOLOGY")]
         topology: PathBuf,
@@ -677,7 +674,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             jwks_url,
             data_plane,
             api_prefix,
-            store,
         } => {
             require_data_plane(data_plane.as_deref())?;
             let jwks = jwks_url.unwrap_or_else(|| {
@@ -689,17 +685,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             });
             let tokens = Arc::new(crate::org_token::OrgTokens::new(Some(jwks), data_plane));
             let gateway = Gateway::new(TopologySource { path: topology });
-            let edge = crate::edge::Edge::with_prefix(
-                gateway.clone(),
-                &control_plane,
-                tokens,
-                &api_prefix,
-            );
-            let mut app = edge.router();
-            if let Some(store) = store {
-                let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
-                app = crate::fsd::Fsd::new(gateway, store).router().merge(app);
-            }
+            let edge = crate::edge::Edge::with_prefix(gateway, &control_plane, tokens, &api_prefix);
+            let app = edge.router();
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, control_plane, "edge listening");
             axum::serve(listener, app.into_make_service()).await?;

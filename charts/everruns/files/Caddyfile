@@ -1,6 +1,6 @@
 # Reverse proxy routes:
 #   /api/v1/platform/sessions* /api/v1/platform/commands* workspace files -> edge, else API
-#   /v1/fsd/*  -> edge's file service (sandbox file mounts)
+#   /v1/fsd/*  -> fsd, the file service (sandbox file mounts)
 #   /api/*     -> API
 #   /oauth/*   -> API
 #   /mcp       -> API
@@ -15,10 +15,10 @@
 # Server handles 5-min connection cycling with disconnecting events;
 # SDK reconnects transparently (no retry budget cost).
 :9300 {
-  # Sandboxes' mounted /workspace folders: the file service (fsd) the edge
-  # serves, the only route a sandbox at the provider uses.
+  # Sandboxes' mounted /workspace folders: the file service (fsd), the
+  # only route a sandbox at the provider uses.
   handle /v1/fsd/* {
-    reverse_proxy edge:7100 {
+    reverse_proxy fsd:7200 {
       flush_interval -1
     }
   }

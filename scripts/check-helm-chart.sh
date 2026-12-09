@@ -99,7 +99,7 @@ expected = {"/": ("Prefix", "ui")}
 expected.update({path: ("Prefix", "server") for path in ("/api", "/oauth", "/.well-known", "/api-doc")})
 expected.update({path: ("Exact", "server") for path in ("/mcp", "/health", "/llms.txt", "/auth.md", "/robots.txt", "/sitemap.xml")})
 expected.update({prefix + route: ("Prefix", "edge") for prefix in ("/api/v1/platform/", "/api/v1/") for route in ("sessions", "commands", "workspaces")})
-expected["/v1/fsd"] = ("Prefix", "edge")
+expected["/v1/fsd"] = ("Prefix", "fsd")
 assert routes == expected, routes
 for service in {backend for _, backend in expected.values()}:
     name = f"check-everruns-{service}"
