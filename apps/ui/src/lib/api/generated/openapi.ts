@@ -7545,6 +7545,115 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/role-holders/{holder}/roles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a holder's roles
+     * @description List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule.
+     */
+    get: operations["list_holder_roles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/role-sets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the organization's role sets and their roles
+     * @description List the organization's role sets and their roles. An agent uses one through its `roles` capability.
+     */
+    get: operations["list_role_sets"];
+    put?: never;
+    /**
+     * Create a role set
+     * @description Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm).
+     */
+    post: operations["create_role_set"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/role-sets/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a role set and its roles */
+    get: operations["get_role_set"];
+    /**
+     * Replace a role set
+     * @description Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.
+     */
+    put: operations["update_role_set"];
+    post?: never;
+    /**
+     * Archive a role set
+     * @description Archive a role set. Agents that still name it hold no role and nobody may steer them until they name another set.
+     */
+    delete: operations["delete_role_set"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/role-sets/{id}/assignments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Assign a role
+     * @description Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.
+     */
+    post: operations["assign_role"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/role-sets/{id}/assignments/remove": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Take an assigned role from an actor or an agent
+     * @description Take an assigned role from an actor or an agent. A role a rule gives stays until the rule or the binding goes.
+     */
+    post: operations["remove_role"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/rooms": {
     parameters: {
       query?: never;
@@ -20946,6 +21055,15 @@ export interface components {
        */
       workers_accepting: number;
     };
+    /** @description A role an actor or an agent holds. */
+    HeldRole: {
+      role: string;
+      role_set: string;
+      /** @description The role set's id (`roleset_...`). */
+      role_set_id: string;
+      /** @description `assigned`, or the rule that gives it (`rule:slack/T024BE7LD`). */
+      source: string;
+    };
     /**
      * @description Data for the `tool.hosted_call` event (EVE-1115).
      *
@@ -30217,6 +30335,55 @@ export interface components {
      * @enum {string}
      */
     RiskLevel: "low" | "medium" | "high";
+    /** @description One role of a set. */
+    RoleDefinition: {
+      /** @description Roles of the same set that holders may assign and remove. */
+      can_assign?: string[];
+      /** @description Whether holders may give the agent work (start turns). */
+      can_steer?: boolean;
+      /** @description What the role is for, shown to people and to the agent. */
+      description?: string | null;
+      /**
+       * @description Role name, unique in its set (any case).
+       * @example Maintainer
+       */
+      name: string;
+      /** @description Rules that give the role without an assignment. */
+      rules?: components["schemas"]["RoleRule"][];
+    };
+    /**
+     * @description A rule that gives a role to everyone with an active binding of this
+     *     provider and realm: `slack` + a workspace's team id, `everruns` + the org
+     *     id for console members, `github` + an owner.
+     */
+    RoleRule: {
+      /**
+       * @description Binding provider, e.g. `slack`.
+       * @example slack
+       */
+      provider: string;
+      /**
+       * @description Binding realm, e.g. a Slack team id.
+       * @example T024BE7LD
+       */
+      realm: string;
+    };
+    /** @description A named set of roles an agent picks through its `roles` capability. */
+    RoleSet: {
+      /** Format: date-time */
+      archived_at?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      description?: string | null;
+      /** @description Whether people holding no role of the set may give the agent work. */
+      everyone_steers: boolean;
+      /** @description Prefixed public identifier (`roleset_...`). */
+      id: string;
+      name: string;
+      roles: components["schemas"]["RoleDefinition"][];
+      /** Format: date-time */
+      updated_at: string;
+    };
     /** @description An org-owned conversation space for people and agents. */
     Room: {
       /**
@@ -59863,6 +60030,184 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  list_holder_roles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        holder: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HeldRole"][];
+        };
+      };
+    };
+  };
+  list_role_sets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleSet"][];
+        };
+      };
+    };
+  };
+  create_role_set: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleSet"];
+        };
+      };
+    };
+  };
+  get_role_set: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleSet"];
+        };
+      };
+    };
+  };
+  update_role_set: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleSet"];
+        };
+      };
+    };
+  };
+  delete_role_set: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  assign_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  remove_role: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
       };
     };
   };

@@ -13149,6 +13149,292 @@
     ]
   },
   {
+    "wire_name": "assign_role",
+    "path": [
+      "roles"
+    ],
+    "verb": "assign",
+    "description": "Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.",
+    "method": "POST",
+    "http_path": "/v1/platform/role-sets/{id}/assignments",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "The role set (`roleset_...`)."
+      },
+      {
+        "field": "holder",
+        "long": "holder",
+        "kind": "string",
+        "required": true,
+        "help": "The holder: an actor (`identity_...`) or an agent (`agent_...`)."
+      },
+      {
+        "field": "role",
+        "long": "role",
+        "kind": "string",
+        "required": true,
+        "help": "Role name in the set."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Make a Slack person a maintainer",
+        "command": "everruns roles assign roleset_01h9 --role Maintainer --holder identity_01h9 --reason 'Owns the repository'"
+      }
+    ]
+  },
+  {
+    "wire_name": "create_role_set",
+    "path": [
+      "roles"
+    ],
+    "verb": "create-set",
+    "description": "Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm).",
+    "method": "POST",
+    "http_path": "/v1/platform/role-sets",
+    "args": [
+      {
+        "field": "description",
+        "long": "description",
+        "kind": "string",
+        "required": false
+      },
+      {
+        "field": "everyone_steers",
+        "long": "everyone-steers",
+        "kind": "boolean",
+        "required": false,
+        "help": "Whether people holding no role of the set may give the agent work."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": true,
+        "help": "Set name, unique in the org (any case)."
+      },
+      {
+        "field": "roles",
+        "long": "roles",
+        "kind": "json",
+        "required": false,
+        "help": "The set's roles."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Create a set where only maintainers may give the agent work",
+        "command": "everruns roles create-set --name Repository --everyone-steers false --roles '[{\"name\":\"Maintainer\",\"can_assign\":[\"Maintainer\"]}]' --reason 'Housekeeping takes work from maintainers only'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "delete_role_set",
+    "path": [
+      "roles"
+    ],
+    "verb": "delete-set",
+    "description": "Archive a role set. Agents that still name it hold no role and nobody may steer them until they name another set.",
+    "method": "DELETE",
+    "http_path": "/v1/platform/role-sets/{id}",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier (`roleset_...`)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Archive a role set no agent uses",
+        "command": "everruns roles delete-set roleset_01h9 --reason 'Replaced by the Repository set'"
+      }
+    ]
+  },
+  {
+    "wire_name": "get_role_set",
+    "path": [
+      "roles"
+    ],
+    "verb": "get-set",
+    "description": "Get a role set and its roles.",
+    "method": "GET",
+    "http_path": "/v1/platform/role-sets/{id}",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier (`roleset_...`)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Show a role set",
+        "command": "everruns roles get-set roleset_01h9"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "list_holder_roles",
+    "path": [
+      "roles"
+    ],
+    "verb": "of",
+    "description": "List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule.",
+    "method": "GET",
+    "http_path": "/v1/platform/role-holders/{holder}/roles",
+    "args": [
+      {
+        "field": "holder",
+        "long": "holder",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "An actor (`identity_...`) or an agent (`agent_...`)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "See what a person may ask agents to do",
+        "command": "everruns roles of identity_01h9"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "remove_role",
+    "path": [
+      "roles"
+    ],
+    "verb": "remove",
+    "description": "Take an assigned role from an actor or an agent. A role a rule gives stays until the rule or the binding goes.",
+    "method": "POST",
+    "http_path": "/v1/platform/role-sets/{id}/assignments/remove",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "The role set (`roleset_...`)."
+      },
+      {
+        "field": "holder",
+        "long": "holder",
+        "kind": "string",
+        "required": true,
+        "help": "The holder: an actor (`identity_...`) or an agent (`agent_...`)."
+      },
+      {
+        "field": "role",
+        "long": "role",
+        "kind": "string",
+        "required": true,
+        "help": "Role name in the set."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Take the maintainer role away",
+        "command": "everruns roles remove roleset_01h9 --role Maintainer --holder identity_01h9 --reason 'Left the team'"
+      }
+    ]
+  },
+  {
+    "wire_name": "list_role_sets",
+    "path": [
+      "roles"
+    ],
+    "verb": "sets",
+    "description": "List the organization's role sets and their roles. An agent uses one through its `roles` capability.",
+    "method": "GET",
+    "http_path": "/v1/platform/role-sets",
+    "args": [
+      {
+        "field": "include_archived",
+        "long": "include-archived",
+        "kind": "boolean",
+        "required": false,
+        "help": "Include archived role sets."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "See which role sets agents can use",
+        "command": "everruns roles sets"
+      }
+    ],
+    "output": "a JSON array. Read the items with jq '.[]'."
+  },
+  {
+    "wire_name": "update_role_set",
+    "path": [
+      "roles"
+    ],
+    "verb": "update-set",
+    "description": "Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.",
+    "method": "PUT",
+    "http_path": "/v1/platform/role-sets/{id}",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier (`roleset_...`)."
+      },
+      {
+        "field": "description",
+        "long": "description",
+        "kind": "string",
+        "required": false
+      },
+      {
+        "field": "everyone_steers",
+        "long": "everyone-steers",
+        "kind": "boolean",
+        "required": false,
+        "help": "Whether people holding no role of the set may give the agent work."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": true,
+        "help": "Set name, unique in the org (any case)."
+      },
+      {
+        "field": "roles",
+        "long": "roles",
+        "kind": "json",
+        "required": false,
+        "help": "The set's roles."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Let everyone give the agent work again",
+        "command": "everruns roles update-set roleset_01h9 --name Repository --everyone-steers true --roles '[{\"name\":\"Maintainer\"}]' --reason 'Open the agent to the whole team'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
     "wire_name": "archive_room",
     "path": [
       "rooms"

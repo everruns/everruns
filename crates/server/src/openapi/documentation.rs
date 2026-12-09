@@ -84,6 +84,7 @@ const GROUPS: &[(&str, &str, &str, &[&str])] = &[
         &[
             "users",
             "virtual-users",
+            "roles",
             "credentials",
             "Organizations",
             "organization invitations",

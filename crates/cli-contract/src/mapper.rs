@@ -348,6 +348,10 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
         "Explicit, bounded permission to use a resource.",
     ),
     (
+        "roles",
+        "Role sets: who may give an agent work, approve held calls, assign roles.",
+    ),
+    (
         "rooms",
         "Conversations where people and agents talk; addressed agents wake.",
     ),

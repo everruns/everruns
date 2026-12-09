@@ -572,6 +572,7 @@ pub fn restore_command(kind: EntityKind) -> Option<(&'static str, &'static str)>
         EntityKind::PluginMarketplace => ("update_plugin_marketplace", "id"),
         EntityKind::Workspace => ("update_workspace", "workspace_id"),
         EntityKind::VirtualUser => ("update_virtual_user", "id"),
+        EntityKind::RoleSet => ("update_role_set", "id"),
         EntityKind::Observer => ("update_observer", "observer_id"),
         EntityKind::ModelPreset => ("update_model_preset", "id"),
         EntityKind::Budget => ("update_budget", "budget_id"),

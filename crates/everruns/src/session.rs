@@ -250,13 +250,25 @@ impl Session {
         turn: crate::TurnId,
         decisions: Vec<everruns_contracts::execution_api::ToolApprovalAnswer>,
     ) -> Result<everruns_contracts::execution_api::SubmitToolApprovalsResponse, RunError> {
+        self.submit_approvals_as(command, turn, decisions, None)
+            .await
+    }
+    /// [`submit_approvals`](Self::submit_approvals) by a person the host
+    /// verified (`authorizer`, a user id).
+    pub async fn submit_approvals_as(
+        &self,
+        command: uuid::Uuid,
+        turn: crate::TurnId,
+        decisions: Vec<everruns_contracts::execution_api::ToolApprovalAnswer>,
+        authorizer: Option<uuid::Uuid>,
+    ) -> Result<everruns_contracts::execution_api::SubmitToolApprovalsResponse, RunError> {
         let profile = self
             .inner
             .execution
             .hosting()
             .ok_or_else(|| AgentLoopError::config("Engine has no session authority"))?;
         let response = profile
-            .submit_approvals(self.session_id(), command, turn, decisions)
+            .submit_approvals_as(self.session_id(), command, turn, decisions, authorizer)
             .await?;
         self.inner.execution.activate();
         Ok(response)

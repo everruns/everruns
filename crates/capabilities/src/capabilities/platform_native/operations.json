@@ -1292,6 +1292,35 @@
     "read_only": false
   },
   {
+    "description": "Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.",
+    "input_schema": {
+      "description": "Give a role to an actor (a person) or an agent.",
+      "properties": {
+        "holder": {
+          "description": "The holder: an actor (`identity_...`) or an agent (`agent_...`).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The role set (`roleset_...`).",
+          "type": "string"
+        },
+        "role": {
+          "description": "Role name in the set.",
+          "example": "Maintainer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "name": "assign_role",
+    "read_only": false
+  },
+  {
     "description": "Score past production traffic with an observer.",
     "input_schema": {
       "$defs": {
@@ -8622,6 +8651,103 @@
     "read_only": false
   },
   {
+    "description": "Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm).",
+    "input_schema": {
+      "$defs": {
+        "RoleDefinition": {
+          "description": "One role of a set.",
+          "properties": {
+            "can_assign": {
+              "description": "Roles of the same set that holders may assign and remove.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "can_steer": {
+              "description": "Whether holders may give the agent work (start turns).",
+              "type": "boolean"
+            },
+            "description": {
+              "description": "What the role is for, shown to people and to the agent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Role name, unique in its set (any case).",
+              "example": "Maintainer",
+              "type": "string"
+            },
+            "rules": {
+              "description": "Rules that give the role without an assignment.",
+              "items": {
+                "$ref": "#/$defs/RoleRule"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "RoleRule": {
+          "description": "A rule that gives a role to everyone with an active binding of this\nprovider and realm: `slack` + a workspace's team id, `everruns` + the org\nid for console members, `github` + an owner.",
+          "properties": {
+            "provider": {
+              "description": "Binding provider, e.g. `slack`.",
+              "example": "slack",
+              "type": "string"
+            },
+            "realm": {
+              "description": "Binding realm, e.g. a Slack team id.",
+              "example": "T024BE7LD",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "realm"
+          ],
+          "type": "object"
+        }
+      },
+      "description": "The fields of a role set a create or an update writes.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "everyone_steers": {
+          "description": "Whether people holding no role of the set may give the agent work.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Set name, unique in the org (any case).",
+          "example": "Repository",
+          "type": "string"
+        },
+        "roles": {
+          "description": "The set's roles. On update, the full list: a role left out is\narchived and its assignments stop counting.",
+          "items": {
+            "$ref": "#/$defs/RoleDefinition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "create_role_set",
+    "read_only": false
+  },
+  {
     "description": "Create a room where people and agents talk. The caller becomes its first owner; members can be added in the same call.",
     "input_schema": {
       "$defs": {
@@ -10791,6 +10917,24 @@
       "type": "object"
     },
     "name": "delete_provider",
+    "read_only": false
+  },
+  {
+    "description": "Archive a role set. Agents that still name it hold no role and nobody may steer them until they name another set.",
+    "input_schema": {
+      "description": "Archive a role set.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier (`roleset_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_role_set",
     "read_only": false
   },
   {
@@ -13222,6 +13366,24 @@
       "type": "object"
     },
     "name": "get_provider",
+    "read_only": true
+  },
+  {
+    "description": "Get a role set and its roles.",
+    "input_schema": {
+      "description": "Get one role set.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier (`roleset_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "get_role_set",
     "read_only": true
   },
   {
@@ -15991,6 +16153,24 @@
     "read_only": true
   },
   {
+    "description": "List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule.",
+    "input_schema": {
+      "description": "The roles an actor or an agent holds in every role set.",
+      "properties": {
+        "holder": {
+          "description": "An actor (`identity_...`) or an agent (`agent_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "holder"
+      ],
+      "type": "object"
+    },
+    "name": "list_holder_roles",
+    "read_only": true
+  },
+  {
     "description": "List uploaded images. Supports pagination (limit/offset).",
     "input_schema": {
       "properties": {
@@ -16730,6 +16910,22 @@
       "type": "object"
     },
     "name": "list_resource_grants",
+    "read_only": true
+  },
+  {
+    "description": "List the organization's role sets and their roles. An agent uses one through its `roles` capability.",
+    "input_schema": {
+      "description": "List the org's role sets with their roles.",
+      "properties": {
+        "include_archived": {
+          "description": "Include archived role sets.",
+          "example": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_role_sets",
     "read_only": true
   },
   {
@@ -20031,6 +20227,35 @@
       "type": "object"
     },
     "name": "remove_message_reaction",
+    "read_only": false
+  },
+  {
+    "description": "Take an assigned role from an actor or an agent. A role a rule gives stays until the rule or the binding goes.",
+    "input_schema": {
+      "description": "Take a role from an actor or an agent.",
+      "properties": {
+        "holder": {
+          "description": "The holder: an actor (`identity_...`) or an agent (`agent_...`).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The role set (`roleset_...`).",
+          "type": "string"
+        },
+        "role": {
+          "description": "Role name in the set.",
+          "example": "Maintainer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "name": "remove_role",
     "read_only": false
   },
   {
@@ -28684,6 +28909,123 @@
       "type": "object"
     },
     "name": "update_provider",
+    "read_only": false
+  },
+  {
+    "description": "Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.",
+    "input_schema": {
+      "$defs": {
+        "RoleDefinition": {
+          "description": "One role of a set.",
+          "properties": {
+            "can_assign": {
+              "description": "Roles of the same set that holders may assign and remove.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "can_steer": {
+              "description": "Whether holders may give the agent work (start turns).",
+              "type": "boolean"
+            },
+            "description": {
+              "description": "What the role is for, shown to people and to the agent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Role name, unique in its set (any case).",
+              "example": "Maintainer",
+              "type": "string"
+            },
+            "rules": {
+              "description": "Rules that give the role without an assignment.",
+              "items": {
+                "$ref": "#/$defs/RoleRule"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "RoleRule": {
+          "description": "A rule that gives a role to everyone with an active binding of this\nprovider and realm: `slack` + a workspace's team id, `everruns` + the org\nid for console members, `github` + an owner.",
+          "properties": {
+            "provider": {
+              "description": "Binding provider, e.g. `slack`.",
+              "example": "slack",
+              "type": "string"
+            },
+            "realm": {
+              "description": "Binding realm, e.g. a Slack team id.",
+              "example": "T024BE7LD",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "realm"
+          ],
+          "type": "object"
+        },
+        "RoleSetInput": {
+          "description": "The fields of a role set a create or an update writes.",
+          "properties": {
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "everyone_steers": {
+              "description": "Whether people holding no role of the set may give the agent work.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Set name, unique in the org (any case).",
+              "example": "Repository",
+              "type": "string"
+            },
+            "roles": {
+              "description": "The set's roles. On update, the full list: a role left out is\narchived and its assignments stop counting.",
+              "items": {
+                "$ref": "#/$defs/RoleDefinition"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/RoleSetInput"
+        },
+        {
+          "properties": {
+            "id": {
+              "description": "Prefixed public identifier (`roleset_...`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Replace a role set's fields and roles."
+    },
+    "name": "update_role_set",
     "read_only": false
   },
   {

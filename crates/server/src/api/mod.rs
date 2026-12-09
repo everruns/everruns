@@ -87,6 +87,7 @@ pub mod public;
 pub mod published_mcp;
 pub mod question_answers;
 pub mod resolver;
+pub mod roles;
 pub mod rooms;
 pub mod run_requests;
 pub mod sandbox_templates;

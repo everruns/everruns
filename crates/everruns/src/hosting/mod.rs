@@ -366,6 +366,20 @@ pub trait SessionHosting: Send + Sync + 'static {
         turn: TurnId,
         decisions: Vec<crate::execution_api::ToolApprovalAnswer>,
     ) -> Result<crate::execution_api::SubmitToolApprovalsResponse> {
+        self.submit_approvals_as(session, command, turn, decisions, None)
+            .await
+    }
+    /// [`submit_approvals`](Self::submit_approvals) by a person the host
+    /// verified (`authorizer`, a user id), recorded on each allow so a gate
+    /// that depends on who answers can check them.
+    async fn submit_approvals_as(
+        &self,
+        session: SessionId,
+        command: uuid::Uuid,
+        turn: TurnId,
+        decisions: Vec<crate::execution_api::ToolApprovalAnswer>,
+        authorizer: Option<uuid::Uuid>,
+    ) -> Result<crate::execution_api::SubmitToolApprovalsResponse> {
         serde_json::from_value(
             self.command(
                 session,
@@ -373,6 +387,7 @@ pub trait SessionHosting: Send + Sync + 'static {
                     id: command.to_string(),
                     turn,
                     decisions,
+                    authorizer,
                 },
             )
             .await?,

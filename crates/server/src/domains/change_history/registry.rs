@@ -56,6 +56,8 @@ pub enum EntityKind {
     PluginMarketplace,
     Workspace,
     VirtualUser,
+    /// A role set: roles actors and agents hold.
+    RoleSet,
     Observer,
     ModelPreset,
     Budget,
@@ -97,6 +99,7 @@ impl EntityKind {
         Self::PluginMarketplace,
         Self::Workspace,
         Self::VirtualUser,
+        Self::RoleSet,
         Self::Observer,
         Self::ModelPreset,
         Self::Budget,
@@ -138,6 +141,7 @@ impl EntityKind {
             Self::PluginMarketplace => "plugin_marketplace",
             Self::Workspace => "workspace",
             Self::VirtualUser => "virtual_user",
+            Self::RoleSet => "role_set",
             Self::Observer => "observer",
             Self::ModelPreset => "model_preset",
             Self::Budget => "budget",
@@ -187,6 +191,7 @@ impl EntityKind {
             Self::PluginMarketplace => "plgmkt",
             Self::Workspace => "wsp",
             Self::VirtualUser => "identity",
+            Self::RoleSet => "roleset",
             Self::Observer => "observer",
             Self::ModelPreset => return None,
             Self::Budget => "bdgt",
@@ -244,6 +249,7 @@ impl EntityKind {
             Self::Plugin | Self::PluginMarketplace => &plugins::PLUGIN_VIEW,
             Self::Workspace => &workspaces::WORKSPACE_VIEW,
             Self::VirtualUser => &virtual_users::VIRTUAL_USER_VIEW,
+            Self::RoleSet => &roles::ROLE_VIEW,
             Self::Observer => &observers::service::OBSERVER_VIEW,
             Self::ModelPreset => &models::LLM_MODEL_VIEW,
             Self::Budget => &budgets::BUDGET_VIEW,
@@ -292,6 +298,7 @@ impl EntityKind {
             Self::Plugin | Self::PluginMarketplace => &plugins::PLUGIN_MANAGE,
             Self::Workspace => &workspaces::WORKSPACE_MANAGE,
             Self::VirtualUser => &virtual_users::VIRTUAL_USER_MANAGE,
+            Self::RoleSet => &roles::ROLE_MANAGE,
             Self::Observer => &observers::service::OBSERVER_MANAGE,
             Self::ModelPreset => &models::LLM_MODEL_MANAGE,
             Self::Budget => &budgets::BUDGET_MANAGE,
@@ -346,6 +353,7 @@ impl EntityKind {
             Self::PluginMarketplace => ("get_plugin_marketplace", "id"),
             Self::Workspace => ("get_workspace", "workspace_id"),
             Self::VirtualUser => ("get_virtual_user", "id"),
+            Self::RoleSet => ("get_role_set", "id"),
             Self::Observer => ("get_observer", "observer_id"),
             Self::ModelPreset => ("get_model_preset", "id"),
             Self::Budget => ("get_budget", "budget_id"),
@@ -675,6 +683,9 @@ pub fn declared(name: &str) -> Change {
         "delete_workspace" => on(K::Workspace, Deleted, Param("workspace_id")),
 
         "create_virtual_user" => on(K::VirtualUser, Created, ID),
+        "create_role_set" => on(K::RoleSet, Created, ID),
+        "update_role_set" | "assign_role" | "remove_role" => on(K::RoleSet, Updated, Param("id")),
+        "delete_role_set" => on(K::RoleSet, Deleted, Param("id")),
         "update_virtual_user" | "update_own_virtual_user_profile" => {
             on(K::VirtualUser, Updated, ID)
         }
@@ -773,6 +784,9 @@ pub fn declared(name: &str) -> Change {
         | "grep_workspace_files"
         | "search_workspace_files"
         | "stat_workspace_file" => Change::Exempt("session files are the session's working state"),
+        "worker_roles" => Change::Exempt(
+            "a turn's role lookup; a change made in conversation keeps who made it on the assignment row",
+        ),
         "worker_create_session_schedule" | "worker_cancel_session_schedule" => {
             Change::Exempt("the agent's own schedules are the session's working state")
         }

@@ -47,22 +47,33 @@ const CONSUMED_ONE_OFF_CAPACITY: usize = 512;
 static CONSUMED_ONE_OFF: LazyLock<Mutex<VecDeque<ConsumedOneOff>>> =
     LazyLock::new(|| Mutex::new(VecDeque::new()));
 
-/// (session, call id, fingerprint, when it was consumed).
-type ConsumedOneOff = (SessionId, Option<TurnId>, String, String, Instant);
+/// (session, turn, call id, fingerprint, who allowed it, when it was consumed).
+type ConsumedOneOff = (
+    SessionId,
+    Option<TurnId>,
+    String,
+    String,
+    Option<uuid::Uuid>,
+    Instant,
+);
 
+/// `Some(authorizer)` when this call's one-off answer was just taken.
 fn consumed_one_off(
     session_id: SessionId,
     turn_id: Option<TurnId>,
     call_id: &str,
     fingerprint: &str,
-) -> bool {
+) -> Option<Option<uuid::Uuid>> {
     let mut consumed = CONSUMED_ONE_OFF
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     consumed.retain(|(.., at)| at.elapsed() < CONSUMED_ONE_OFF_TTL);
-    consumed.iter().any(|(session, turn, id, fp, _)| {
-        *session == session_id && *turn == turn_id && id == call_id && fp == fingerprint
-    })
+    consumed
+        .iter()
+        .find(|(session, turn, id, fp, ..)| {
+            *session == session_id && *turn == turn_id && id == call_id && fp == fingerprint
+        })
+        .map(|(.., authorizer, _)| *authorizer)
 }
 
 fn record_consumed_one_off(
@@ -70,6 +81,7 @@ fn record_consumed_one_off(
     turn_id: Option<TurnId>,
     call_id: &str,
     fingerprint: &str,
+    authorizer: Option<uuid::Uuid>,
 ) {
     let mut consumed = CONSUMED_ONE_OFF
         .lock()
@@ -82,6 +94,7 @@ fn record_consumed_one_off(
         turn_id,
         call_id.to_string(),
         fingerprint.to_string(),
+        authorizer,
         Instant::now(),
     ));
 }
@@ -152,24 +165,87 @@ impl DurableToolApprover {
         tool_call: &ToolCall,
         turn_id: Option<TurnId>,
     ) -> Result<ApprovalDecision, String> {
-        if let Some(raw) = store
-            .get_value(session_id, &always_decision_storage_key(&tool_call.name))
+        Self::decide_with(store, session_id, tool_call, turn_id, true)
             .await
-            .map_err(|error| error.to_string())?
+            .map(|(decision, _)| decision)
+    }
+
+    /// The decision for exactly this call, ignoring any "always" answer for
+    /// the tool: for gates where a standing answer must not count, because
+    /// who may answer depends on the call (roles).
+    ///
+    /// Also answers who allowed it, when the host recorded them.
+    pub async fn one_off_in_context(
+        &self,
+        tool_call: &ToolCall,
+        context: &ToolContext,
+    ) -> (ApprovalDecision, Option<uuid::Uuid>) {
+        if context
+            .cancellation
+            .as_ref()
+            .is_some_and(|token| token.is_cancelled())
+        {
+            return (ApprovalDecision::Cancelled, None);
+        }
+        let Some(store) = context.storage_store.as_ref() else {
+            return (ApprovalDecision::Unavailable, None);
+        };
+        let turn_id = context
+            .event_context
+            .as_ref()
+            .and_then(|event| event.turn_id);
+        match Self::decide_with(
+            store.as_ref(),
+            context.session_id,
+            tool_call,
+            turn_id,
+            false,
+        )
+        .await
+        {
+            Ok(decision) => decision,
+            Err(error) => {
+                tracing::warn!(
+                    session_id = %context.session_id,
+                    tool_name = %tool_call.name,
+                    %error,
+                    "approval could not read its decisions; blocking the call"
+                );
+                (ApprovalDecision::Unavailable, None)
+            }
+        }
+    }
+
+    async fn decide_with(
+        store: &dyn crate::session_services::SessionStorageStore,
+        session_id: SessionId,
+        tool_call: &ToolCall,
+        turn_id: Option<TurnId>,
+        honor_always: bool,
+    ) -> Result<(ApprovalDecision, Option<uuid::Uuid>), String> {
+        if honor_always
+            && let Some(raw) = store
+                .get_value(session_id, &always_decision_storage_key(&tool_call.name))
+                .await
+                .map_err(|error| error.to_string())?
             && let Ok(record) = serde_json::from_str::<StoredToolApproval>(&raw)
             && record.tool == tool_call.name
             && record.fingerprint.is_none()
         {
-            return Ok(if record.allow {
-                ApprovalDecision::AllowAlways
-            } else {
-                ApprovalDecision::RejectAlways
-            });
+            return Ok((
+                if record.allow {
+                    ApprovalDecision::AllowAlways
+                } else {
+                    ApprovalDecision::RejectAlways
+                },
+                record.authorizer_user_id,
+            ));
         }
 
         let fingerprint = approval_fingerprint(tool_call);
-        if consumed_one_off(session_id, turn_id, &tool_call.id, &fingerprint) {
-            return Ok(ApprovalDecision::Allow);
+        if let Some(authorizer) = consumed_one_off(session_id, turn_id, &tool_call.id, &fingerprint)
+        {
+            return Ok((ApprovalDecision::Allow, authorizer));
         }
         // THREAT[TM-TOOL-008]: destructive read, so one approval lets exactly
         // one call through even when retries race.
@@ -184,13 +260,19 @@ impl DurableToolApprover {
             && record.turn_id.is_none_or(|bound| Some(bound) == turn_id)
         {
             if !record.allow {
-                return Ok(ApprovalDecision::Reject);
+                return Ok((ApprovalDecision::Reject, None));
             }
-            record_consumed_one_off(session_id, turn_id, &tool_call.id, &fingerprint);
-            return Ok(ApprovalDecision::Allow);
+            record_consumed_one_off(
+                session_id,
+                turn_id,
+                &tool_call.id,
+                &fingerprint,
+                record.authorizer_user_id,
+            );
+            return Ok((ApprovalDecision::Allow, record.authorizer_user_id));
         }
 
-        Ok(ApprovalDecision::Deferred)
+        Ok((ApprovalDecision::Deferred, None))
     }
 
     /// [`decide`](Self::decide) without taking the one-off answer.
@@ -220,7 +302,7 @@ impl DurableToolApprover {
             });
         }
         let fingerprint = approval_fingerprint(tool_call);
-        if consumed_one_off(session_id, turn_id, &tool_call.id, &fingerprint) {
+        if consumed_one_off(session_id, turn_id, &tool_call.id, &fingerprint).is_some() {
             return Ok(ApprovalDecision::Allow);
         }
         if let Some(record) = read(one_off_decision_storage_key(&fingerprint)).await?

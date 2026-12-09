@@ -13,6 +13,7 @@ pub(super) fn prepare_approval_submission(
     pending: &[ToolCall],
     turn: everruns_contracts::typed_id::TurnId,
     now: UtcTimestamp,
+    authorizer: Option<uuid::Uuid>,
 ) -> Result<(Vec<PreparedApproval>, SubmitToolApprovalsResponse)> {
     let mut seen = std::collections::HashSet::new();
     if decisions.is_empty()
@@ -49,7 +50,9 @@ pub(super) fn prepare_approval_submission(
         let outcome = explicit
             .map(ApprovalOutcome::Decided)
             .unwrap_or(ApprovalOutcome::NotApproved);
-        approvals.push(prepare_approval(&call.id, pending, turn, outcome, now)?);
+        approvals.push(prepare_approval(
+            &call.id, pending, turn, outcome, now, authorizer,
+        )?);
         resolved.push(ToolApprovalResolution {
             tool_call_id: call.id.clone(),
             tool: request.tool,
@@ -96,6 +99,7 @@ fn prepare_approval(
     turn: TurnId,
     outcome: ApprovalOutcome,
     now: UtcTimestamp,
+    authorizer: Option<uuid::Uuid>,
 ) -> Result<PreparedApproval> {
     let call = pending
         .iter()
@@ -106,11 +110,30 @@ fn prepare_approval(
     if request.is_expired(now) {
         return Err(AgentLoopError::config("approval request expired"));
     }
+    // A call held for a role is answered for itself: who may answer depends
+    // on the call, so a standing rule for the tool cannot stand in.
+    if request
+        .risk
+        .starts_with(everruns_contracts::roles::ROLE_HOLD_RISK_PREFIX)
+        && matches!(
+            outcome,
+            ApprovalOutcome::Decided(
+                ToolApprovalDecision::AllowAlways | ToolApprovalDecision::RejectAlways
+            )
+        )
+    {
+        return Err(AgentLoopError::config(
+            "a call held for a role needs a decision for this exact request",
+        ));
+    }
     let record = outcome
         .stored_record(&request, now)
         .map(|(key, mut record)| {
             if record.fingerprint.is_some() {
                 record.turn_id = Some(turn);
+            }
+            if record.allow {
+                record.authorizer_user_id = authorizer;
             }
             serde_json::to_string(&record)
                 .map(|value| (key, value))
@@ -160,6 +183,7 @@ pub(super) fn prepare_approvals(
                 turn,
                 ApprovalOutcome::Decided(approval.decision),
                 now,
+                None,
             )
         })
         .collect()

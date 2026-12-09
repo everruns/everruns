@@ -347,6 +347,13 @@ impl IdMarker for VirtualUserIdMarker {
     const PREFIX: &'static str = "identity";
 }
 
+/// Marker for role set IDs
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RoleSetIdMarker;
+impl IdMarker for RoleSetIdMarker {
+    const PREFIX: &'static str = "roleset";
+}
+
 /// Marker for agent trigger IDs
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TriggerIdMarker;
@@ -722,6 +729,8 @@ pub type AgentId = TypedId<AgentIdMarker>;
 pub type HarnessId = TypedId<HarnessIdMarker>;
 /// Agent identity ID
 pub type VirtualUserId = TypedId<VirtualUserIdMarker>;
+/// Role set ID
+pub type RoleSetId = TypedId<RoleSetIdMarker>;
 /// Agent trigger ID
 pub type TriggerId = TypedId<TriggerIdMarker>;
 /// Agent script ID

@@ -235,8 +235,26 @@ pub(crate) async fn resolve_tool_approvals(
                 })?;
             }
         }
+        let role_held = request
+            .risk
+            .starts_with(everruns_contracts::roles::ROLE_HOLD_RISK_PREFIX);
+        if role_held
+            && matches!(
+                outcome,
+                ApprovalOutcome::Decided(
+                    everruns_contracts::execution_api::ToolApprovalDecision::AllowAlways
+                        | everruns_contracts::execution_api::ToolApprovalDecision::RejectAlways
+                )
+            )
+        {
+            return Err(ApprovalResolveError::Invalid(
+                "A call held for a role needs a decision for this exact request".into(),
+            ));
+        }
         if let Some((key, mut record)) = outcome.stored_record(request, now) {
-            if request.risk.starts_with("credential:") {
+            // Who answered: the credential flow and the roles gate both check
+            // the answering person when the held call runs.
+            if request.risk.starts_with("credential:") || (role_held && record.allow) {
                 record.authorizer_user_id = credential_authorizer.and_then(|c| c.caller.user_id);
             }
             session_values.push(WaitingTurnSessionValue {

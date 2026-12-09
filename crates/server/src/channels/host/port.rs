@@ -313,8 +313,54 @@ impl ChannelSessionPort for ServerChannelPort {
             }
         }
         let client_message_id = client_message_id.or(scheduled_message_id);
+        // Roles: the speaker may give this agent work only when a role lets
+        // them (`roles::steer`); their identity is the turn's person.
+        let uses_roles =
+            crate::domains::roles::steer::uses_roles(&self.db, context.agent_internal_id).await?;
+        let speaker = match (uses_roles, subject) {
+            (true, Some(principal)) => self
+                .db
+                .get_principal(context.org_id, principal)
+                .await?
+                .filter(|p| p.kind == "virtual_user" && p.status == "active")
+                .and_then(|p| p.subject_id)
+                .map(everruns_contracts::typed_id::VirtualUserId::from_uuid),
+            _ => None,
+        };
+        if uses_roles
+            && let Some(reason) = crate::domains::roles::steer::refusal(
+                &self.db,
+                context.org_id,
+                context.agent_internal_id,
+                speaker,
+            )
+            .await?
+        {
+            return Err(ChannelError::Unauthorized(reason));
+        }
         if let Some(dp) = super::data_plane::find(&self.messages, context.org_id, session).await? {
-            return dp.send(&message, client_message_id).await;
+            // A v2 shard admits the message without the control plane, so
+            // record whose turn it is here, as v1 does on admission: the
+            // turn's credential and role lookups read it.
+            let id = client_message_id
+                .unwrap_or_else(|| everruns_contracts::typed_id::MessageId::default().uuid());
+            if let Some(speaker) = speaker {
+                self.db
+                    .record_runtime_invocation_with(
+                        context.org_id,
+                        session,
+                        id,
+                        Some(speaker),
+                        None,
+                        Some(context.agent_internal_id),
+                        crate::storage::runtime_identity::InvocationRows {
+                            default_subject: None,
+                            responder: None,
+                        },
+                    )
+                    .await?;
+            }
+            return dp.send(&message, Some(id)).await;
         }
         let tags = (!message.tags.is_empty()).then_some(message.tags);
         let created = self

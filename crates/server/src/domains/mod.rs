@@ -44,6 +44,7 @@ pub mod plugins;
 pub mod poppy_agent;
 pub mod providers;
 pub mod resource_access;
+pub mod roles;
 pub mod rooms;
 pub mod sandbox_templates;
 pub mod sandboxes;

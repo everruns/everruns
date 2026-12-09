@@ -116,6 +116,7 @@ pub mod reasoning;
 pub mod recommended_models;
 pub mod request_projection;
 pub mod retry_failure;
+pub mod roles;
 pub mod rt;
 pub mod runtime_provider;
 pub mod sandbox_prices;

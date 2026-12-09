@@ -9,6 +9,10 @@
 
 ## 2026-12-08
 
+- [Roles](runtime-resources/roles.md) adds org role sets on actors and agents:
+  steer gate, per-agent restricted tools held for role holders, role-checked
+  one-off approvals and recursive assignment.
+
 - [Virtual users](runtime-resources/virtual-users.md): every agent has exactly
   one service identity, created with it, never shared or rebound, archived and
   restored with it; channels and triggers act as the agent's live identity

@@ -51,7 +51,7 @@ use everruns_contracts::knowledge::{
 };
 use everruns_contracts::runtime::capabilities::injected::{
     CONNECTION_TOKEN, CREDENTIAL_SERVICE, CREDENTIAL_TOOL, CREDENTIALS, GITHUB_TOKEN,
-    MCP_CONNECTION_TOKEN, PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, PROVIDER_CREDENTIALS,
+    MCP_CONNECTION_TOKEN, PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, PROVIDER_CREDENTIALS, ROLES,
     SERVICE_API_KEY,
 };
 use everruns_contracts::runtime::credential_services::{
@@ -97,6 +97,7 @@ fn credential_call(command: &str) -> Option<&'static str> {
         "worker_get_service_api_key_connection" => SERVICE_API_KEY,
         "worker_credentials" => CREDENTIAL_SERVICE,
         "worker_provider_credentials" => PROVIDER_CREDENTIALS,
+        "worker_roles" => ROLES,
         _ => return None,
     })
 }
@@ -894,6 +895,16 @@ impl UserConnectionResolver for ShardConnections {
         _session_id: SessionId,
     ) -> Result<Option<WebSearchOrgSettings>> {
         Ok(self.pushed.setting(WEB_SEARCH_SETTING).await)
+    }
+
+    /// Roles live with the control plane: asked of its credentials server
+    /// as the turn's person, like the person's grants.
+    async fn roles(
+        &self,
+        session_id: SessionId,
+        request: everruns_contracts::roles::RolesQuery,
+    ) -> Result<Option<everruns_contracts::roles::RolesResponse>> {
+        self.credentials.roles(session_id, request).await
     }
 
     /// The org's policy and the session owner's own settings, both from

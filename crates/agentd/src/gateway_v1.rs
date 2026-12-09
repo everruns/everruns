@@ -803,6 +803,7 @@ struct ApprovalsBody {
 async fn approvals(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
+    claims: Option<axum::Extension<crate::org_token::OrgTokenClaims>>,
     Json(body): Json<ApprovalsBody>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
@@ -813,7 +814,11 @@ async fn approvals(
         ));
     }
     let command = body.command_id.unwrap_or_else(uuid::Uuid::new_v4);
-    let body = json!({ "command": command, "decisions": body.decisions });
+    // Who answers comes from the verified org token, so a gate that depends
+    // on who answers (roles) can check them; the public body cannot say.
+    let authorizer =
+        claims.and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok());
+    let body = json!({ "command": command, "decisions": body.decisions, "authorizer": authorizer });
     Ok(Json(
         gateway.session_command(session, "approvals", &body).await?,
     ))

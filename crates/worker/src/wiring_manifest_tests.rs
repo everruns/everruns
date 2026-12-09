@@ -62,6 +62,7 @@ fn config_for(id: &str) -> Value {
         "dreaming" => json!({
             "destinations": [{ "mount": "/memory/user", "path": "/notes.md" }]
         }),
+        "roles" => json!({ "role_set": "Maintainers" }),
         "sandbox_desktop" => json!({
             "provider": "daytona",
             "provider_config": { "desktop": true }
