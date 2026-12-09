@@ -27,9 +27,10 @@ That records an
 opens an **Agent reported a problem** issue on the Health page. Notifications
 name the kind of problem, never the agent's own words.
 
-A turn stops after two hours. Agents now get a wrap-up notice in the last ten
-minutes, as they already did in their last three model calls, so they can
-report and schedule a continuation instead of being cut off mid-edit.
+A turn stops after two hours or at its model-call limit. Agents now read both
+limits in their instructions from the first call, and get a wrap-up notice in
+the last ten minutes or three calls, so they can plan a continuation instead of
+being cut off mid-edit.
 
 The Coding harness also stopped forbidding comments and giving up after two
 attempts.
