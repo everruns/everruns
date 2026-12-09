@@ -261,7 +261,7 @@ impl InjectedCapabilityService for Server {
         };
         let saving = matches!(&request, SavedScriptsRequest::Save { .. });
         let (command, params) = match request {
-            SavedScriptsRequest::List => ("list_agent_scripts", json!({})),
+            SavedScriptsRequest::List {} => ("list_agent_scripts", json!({})),
             SavedScriptsRequest::Save { script } => ("agent_script_save", json!({"script":script})),
         };
         match self.cp.ask(session, command, params) {

@@ -2,6 +2,9 @@
 
 ## 2026-12-09
 
+- [CI build time](project/ci-build-time.md) bounds the server image compiler's
+  concurrency after a release-library SIGKILL without changing its release profile.
+
 - [CI build time](project/ci-build-time.md) reserves server-only PostgreSQL
   completion headroom after steady repository-test progress reached the old
   deadline; all persistence suites and other shard budgets remain required.

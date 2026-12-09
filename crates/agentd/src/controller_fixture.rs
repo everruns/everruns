@@ -120,7 +120,7 @@ impl InjectedCapabilityService for Service {
         ));
         self.turns.lock().push(session.claims.turn.clone());
         let name = match request {
-            SavedScriptsRequest::List => "_saved_scripts_list",
+            SavedScriptsRequest::List {} => "_saved_scripts_list",
             SavedScriptsRequest::Save { .. } => "_saved_scripts_save",
         };
         let value = self

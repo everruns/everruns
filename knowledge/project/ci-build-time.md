@@ -130,6 +130,11 @@ durable 9.1m to 2-3m.
 
 ## Constraints
 
+- **Server release builds bound compiler concurrency.** The product server's
+  release library compiler was killed with two jobserver slots on a standard
+  runner. Its image build uses one slot to reduce peak compiler memory while
+  retaining the production optimization and LTO settings. Other packages
+  retain their existing parallelism; this is not an alternate release profile.
 - **Core has no workspace-docs build dependency.** Its old build script
   emitted a documentation-presence flag with no consumers in the core crate
   and watched the entire documentation tree. Cargo consequently rebuilt the
