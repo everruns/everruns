@@ -368,6 +368,26 @@ async fn real_cp_history_custody_survives_lifecycle() {
         .await;
     // An empty inbox before its first delivery is vacuous. Require the actual
     // baseline listener receipt before locking its already-created post lane.
+    until("baseline completed event", async || {
+        let events = fleet.events(&session).await;
+        std::fs::write(
+            evidence.join("baseline-events.json"),
+            serde_json::to_vec_pretty(&events).unwrap(),
+        )
+        .unwrap();
+        let view = fleet.get(&format!("/v1/sessions/{session}")).await;
+        std::fs::write(
+            evidence.join("baseline-view.json"),
+            serde_json::to_vec_pretty(&view).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            !events.iter().any(|event| event["type"] == "turn.failed"),
+            "baseline turn failed; see retained baseline-events.json"
+        );
+        events.iter().any(|event| event["type"] == "turn.completed")
+    })
+    .await;
     let baseline_turn = fleet
         .events(&session)
         .await
