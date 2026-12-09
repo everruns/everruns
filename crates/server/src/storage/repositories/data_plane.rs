@@ -270,6 +270,18 @@ impl Database {
         .bind(&row.admin_url)
         .execute(&mut *tx)
         .await?;
+        // The negotiated runtime floor is durable authority, including when
+        // the destination id was already registered before this rename.
+        sqlx::query(
+            "UPDATE data_planes AS target
+             SET runtime_protocol_floor = GREATEST(target.runtime_protocol_floor, source.runtime_protocol_floor)
+             FROM data_planes AS source
+             WHERE source.data_plane_id = $1 AND target.data_plane_id = $2",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(&mut *tx)
+        .await?;
         super::data_plane_credentials::rename_link_credentials(&mut tx, from, to).await?;
         let orgs = sqlx::query(
             "UPDATE dp_orgs SET data_plane_id = $2, updated_at = now() WHERE data_plane_id = $1",

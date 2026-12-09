@@ -732,6 +732,7 @@ The UI makes all REST API requests (including SSE) to `/api/*` paths. The backen
 | `DATABASE_POOL_MAX` | Derived | Maximum PostgreSQL connections in the request pool. See [Database pool sizing](#database-pool-sizing). |
 | `DATABASE_POOL_MIN` | `5` | Minimum PostgreSQL connections kept open, never above the request pool's maximum. |
 | `SECRETS_ENCRYPTION_KEY_PREVIOUS` | Unset | Previous encryption key, kept during key rotation so existing values still decrypt. See [Encryption key rotation](/sre/runbooks/encryption-key-rotation/). |
+| `SECRETS_ENCRYPTION_KEYS_PREVIOUS` | Unset | JSON array of previous versioned encryption keys, combined with the legacy single previous key. Keep every key still needed by retained input proofs; duplicate key IDs are rejected. |
 | `EXPECTED_INSTANCES` | `1` | Number of control-plane instances behind the load balancer. Divides the global and per-org SSE connection limits across instances. Per-session limits are not divided. Above 1 without `NATS_URL`, live session events are polled from PostgreSQL (degraded). |
 
 ## Database pool sizing
