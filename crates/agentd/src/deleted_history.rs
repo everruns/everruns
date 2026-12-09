@@ -392,16 +392,34 @@ pub(crate) async fn gateway_page(
     let path = {
         let mut encoded = url::form_urlencoded::Serializer::new(String::new());
         if immutable {
+            let (
+                Some(source),
+                Some(incarnation),
+                Some(index),
+                Some(ordinal),
+                Some(branch),
+                Some(digest),
+            ) = (
+                query.feed_source.as_deref(),
+                query.feed_incarnation,
+                query.feed_index,
+                query.feed_ordinal,
+                query.history_branch,
+                query.custody_sha256.as_deref(),
+            )
+            else {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "feed escrow context must be complete".into(),
+                ));
+            };
             encoded
-                .append_pair("feed_source", query.feed_source.as_deref().unwrap())
-                .append_pair(
-                    "feed_incarnation",
-                    &query.feed_incarnation.unwrap().to_string(),
-                )
-                .append_pair("feed_index", &query.feed_index.unwrap().to_string())
-                .append_pair("feed_ordinal", &query.feed_ordinal.unwrap().to_string())
-                .append_pair("history_branch", &query.history_branch.unwrap().to_string())
-                .append_pair("custody_sha256", query.custody_sha256.as_deref().unwrap());
+                .append_pair("feed_source", source)
+                .append_pair("feed_incarnation", &incarnation.to_string())
+                .append_pair("feed_index", &index.to_string())
+                .append_pair("feed_ordinal", &ordinal.to_string())
+                .append_pair("history_branch", &branch.to_string())
+                .append_pair("custody_sha256", digest);
         }
         encoded
             .append_pair("org", query.org.as_deref().unwrap_or_default())
@@ -604,12 +622,12 @@ pub(crate) fn http_page(mut page: CustodyPage) -> Result<axum::response::Respons
     );
     response.headers_mut().insert(
         axum::http::header::CONTENT_LENGTH,
-        axum::http::HeaderValue::from_str(&length.to_string()).unwrap(),
+        axum::http::HeaderValue::from(length),
     );
     if let Some(bound) = bound {
         response.headers_mut().insert(
             "x-everruns-feed-max-row-bytes",
-            axum::http::HeaderValue::from_str(&bound.to_string()).unwrap(),
+            axum::http::HeaderValue::from(bound),
         );
     }
     Ok(response)

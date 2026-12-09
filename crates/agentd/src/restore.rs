@@ -709,16 +709,14 @@ fn renew(state: &mut ShardState, incarnation: u64) {
             custody,
             ..
         } = &mut record.record
-        {
-            if session_id
+            && session_id
                 .parse::<SessionId>()
                 .ok()
                 .and_then(|id| state.sessions.get(&id))
                 .is_some_and(|session| session.branch == *old)
-            {
-                *old = branch;
-                *custody = None;
-            }
+        {
+            *old = branch;
+            *custody = None;
         }
     }
     let legacy = state.active_protocol_version() < 4;

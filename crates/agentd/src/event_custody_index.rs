@@ -34,11 +34,15 @@ impl Store {
             !segments.is_empty() && segments.len() <= SEGMENTS_PER_INDEX,
             "custody segment index exceeds page bound"
         );
+        let (Some(first), Some(last)) = (segments.first(), segments.last()) else {
+            anyhow::bail!("custody segment index is empty");
+        };
+        let (from, to) = (first.from, last.to);
         let mut jumps = Vec::new();
         if let Some(previous) = &previous {
             let ancestor = self.event_index(previous).await?;
             anyhow::ensure!(
-                ancestor.to.checked_add(1) == Some(segments[0].from),
+                ancestor.to.checked_add(1) == Some(from),
                 "custody index predecessor gap"
             );
             jumps.push(Link {
@@ -62,8 +66,8 @@ impl Store {
         }
         let index = Index {
             version: 2,
-            from: segments[0].from,
-            to: segments.last().unwrap().to,
+            from,
+            to,
             previous,
             segments,
             jumps,
@@ -178,10 +182,11 @@ impl Store {
                 );
                 expected = seg.to.saturating_add(1);
             }
-            anyhow::ensure!(
-                i64::from(index.segments.last().unwrap().to) == i64::from(index.to),
-                "custody index tail mismatch"
-            );
+            let last = index
+                .segments
+                .last()
+                .ok_or_else(|| anyhow::anyhow!("custody segment index is empty"))?;
+            anyhow::ensure!(last.to == index.to, "custody index tail mismatch");
             if from >= index.from {
                 anyhow::ensure!(from <= index.to, "custody index misses requested range");
                 return Ok((index.segments, reads));

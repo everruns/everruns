@@ -161,11 +161,11 @@ impl Inventory {
         });
         let previous = self.sessions.remove(&local_id);
         let changed = previous != next_keys;
-        if let Some((org, keys)) = &previous {
-            if let Some(rows) = self.rows.get_mut(org) {
-                for key in keys {
-                    rows.remove(key);
-                }
+        if let Some((org, keys)) = &previous
+            && let Some(rows) = self.rows.get_mut(org)
+        {
+            for key in keys {
+                rows.remove(key);
             }
         }
         if let Some((org, rows)) = next {

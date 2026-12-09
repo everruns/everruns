@@ -183,26 +183,25 @@ impl ShardState {
                     changes.push(Change::Session(session));
                     return Response::Duplicate;
                 }
-                if let Some(state) = self.sessions.get(&session) {
-                    if !self.deleted.contains(&session)
+                if let Some(state) = self.sessions.get(&session)
+                    && (!self.deleted.contains(&session)
                         || state.last_sequence().unwrap_or(0)
                             > self
                                 .deleted_history
                                 .get(&session)
-                                .map_or(0, |history| history.through)
-                    {
-                        return Response::Rejected {
-                            reason: "retain verified private history before deleting the authority"
-                                .into(),
-                        };
-                    }
+                                .map_or(0, |history| history.through))
+                {
+                    return Response::Rejected {
+                        reason: "retain verified private history before deleting the authority"
+                            .into(),
+                    };
                 }
                 self.deleted.insert(session);
-                if let Some(history) = self.deleted_history.get_mut(&session) {
-                    if let Some(expires) = &mut history.expires_ms {
-                        *expires = (*expires)
-                            .max(now_ms.saturating_add(crate::deleted_history::RETENTION_MS));
-                    }
+                if let Some(history) = self.deleted_history.get_mut(&session)
+                    && let Some(expires) = &mut history.expires_ms
+                {
+                    *expires =
+                        (*expires).max(now_ms.saturating_add(crate::deleted_history::RETENTION_MS));
                 }
                 if let Some(state) = self.sessions.get(&session) {
                     self.deleted_history.entry(session).or_insert_with(|| {

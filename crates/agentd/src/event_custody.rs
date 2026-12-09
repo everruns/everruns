@@ -216,9 +216,11 @@ async fn read_inner(
     query: &FeedQuery,
 ) -> anyhow::Result<Option<CustodyPage>> {
     anyhow::ensure!(query.immutable()?, "immutable context required");
-    let manifest = store
-        .event_manifest(query.custody_sha256.as_deref().unwrap())
-        .await?;
+    let digest = query
+        .custody_sha256
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("immutable manifest context required"))?;
+    let manifest = store.event_manifest(digest).await?;
     if Some(manifest.source.as_str()) != query.feed_source.as_deref()
         || Some(manifest.incarnation) != query.feed_incarnation
     {
