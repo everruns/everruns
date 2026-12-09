@@ -140,6 +140,32 @@ class Policy(unittest.TestCase):
                       'needs.changes.outputs.skip_slow_rust': 'false', key: 'false'}
             self.assertFalse(evaluate(condition.replace('!cancelled()', 'True'), values))
 
+    def test_compiled_process_artifact_survives_an_ordinary_producer_test_failure(self):
+        steps = self.jobs['unit-test']['steps']
+        inventory = next(step for step in steps if step.get('id') == 'custody_inventory')
+        upload = next(step for step in steps if step.get('name') == 'Upload existing agentd qualification executable')
+        self.assertIn('agentd_custody_artifact.py', inventory['run'])
+        self.assertNotRegex(inventory['run'], r'\bcargo\s+(build|test)\b')
+        for step in [inventory, upload]:
+            self.assertIn('!cancelled()', step['if'])
+            self.assertNotIn('continue-on-error', step)
+        for shard in ['llm-core', 'provider-engine', 'host-mcp', 'facade-cli']:
+            for rust in ['true', 'false']:
+                for cancelled in [False, True]:
+                    values = {'matrix.shard': shard, 'needs.changes.outputs.rust': rust}
+                    self.assertEqual(evaluate(inventory['if'].replace('!cancelled()', str(not cancelled)), values),
+                                     not cancelled and shard == 'llm-core' and rust == 'true')
+        for outcome in ['success', 'failure', 'skipped', 'cancelled']:
+            for cancelled in [False, True]:
+                self.assertEqual(evaluate(upload['if'].replace('!cancelled()', str(not cancelled)),
+                                          {'steps.custody_inventory.outcome': outcome}),
+                                 not cancelled and outcome == 'success')
+        # The ordinary unit step is still required. Inventory cannot turn its
+        # failure green, and a missing/invalid binary fails inventory itself.
+        unit = next(step for step in steps if step.get('name', '').startswith('Run pure unit tests'))
+        self.assertNotIn('continue-on-error', unit)
+        self.assertIn('unit-test', self.jobs['ci-success']['needs'])
+
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
         cleanup = load('cache_cleanup')
         def cache(identity, ref):

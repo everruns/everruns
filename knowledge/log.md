@@ -12,6 +12,10 @@
   records the current provider and runtime gaps, transcript and steering
   requirements, host durability boundaries and staged acceptance gates.
 
+- [CI build time](project/ci-build-time.md) exports a valid process-test
+  executable after ordinary producer tests fail, preserving exact same-run
+  inventory and the required failing unit result.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) distinguishes the
   upstream actor rename cutover from the current actor-aware rolling proof;
   pre-rename protocol3 evidence does not cover its changed principal writer.
