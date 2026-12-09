@@ -65,3 +65,32 @@ $$;
 CREATE TRIGGER dp_preserve_runtime_protocol_floor
     BEFORE UPDATE OF runtime_protocol_floor ON data_planes
     FOR EACH ROW EXECUTE FUNCTION dp_preserve_runtime_protocol_floor();
+
+
+-- The exact CP-authenticated wire stamp is part of a remote admission's
+-- fingerprint. Keep one immutable winner for the full session lifetime; an
+-- expiring command key or a rolled-back request cannot own this receipt.
+CREATE TABLE dp_input_provenance (
+    org_id BIGINT NOT NULL REFERENCES organizations(org_id) ON DELETE CASCADE,
+    session_id UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    message_id UUID NOT NULL,
+    envelope_digest BYTEA NOT NULL CHECK (octet_length(envelope_digest) = 32),
+    stamp_encrypted BYTEA NOT NULL CHECK (octet_length(stamp_encrypted) BETWEEN 1 AND 65536),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (org_id, session_id, message_id)
+);
+CREATE INDEX dp_input_provenance_session ON dp_input_provenance(session_id);
+
+-- Neither changed inputs nor background re-encryption may replace a stamp
+-- already admitted by the DP. Retained KEKs stay configured for these proofs.
+CREATE FUNCTION dp_input_provenance_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW IS DISTINCT FROM OLD THEN
+        RAISE EXCEPTION 'input provenance receipts are immutable' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER dp_input_provenance_immutable
+    BEFORE UPDATE ON dp_input_provenance
+    FOR EACH ROW EXECUTE FUNCTION dp_input_provenance_immutable();

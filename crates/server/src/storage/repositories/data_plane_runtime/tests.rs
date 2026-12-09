@@ -137,6 +137,44 @@ async fn negotiated_runtime_floor_survives_temporary_capacity_loss_and_rename() 
             .unwrap(),
         5
     );
+    db.dp_upsert_data_plane(
+        "runtime-existing",
+        "https://example.test",
+        "https://example.test",
+    )
+    .await
+    .unwrap();
+    db.dp_record_runtime_protocol("runtime-existing", 4)
+        .await
+        .unwrap();
+    db.dp_rename_data_plane("runtime-renamed", "runtime-existing")
+        .await
+        .unwrap();
+    assert_eq!(
+        db.dp_runtime_protocol_floor("runtime-existing")
+            .await
+            .unwrap(),
+        5
+    );
+    db.dp_upsert_data_plane(
+        "runtime-lower",
+        "https://example.test",
+        "https://example.test",
+    )
+    .await
+    .unwrap();
+    db.dp_record_runtime_protocol("runtime-lower", 4)
+        .await
+        .unwrap();
+    db.dp_rename_data_plane("runtime-lower", "runtime-existing")
+        .await
+        .unwrap();
+    assert_eq!(
+        db.dp_runtime_protocol_floor("runtime-existing")
+            .await
+            .unwrap(),
+        5
+    );
 }
 
 #[tokio::test]

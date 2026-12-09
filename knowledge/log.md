@@ -12,6 +12,11 @@
   records the current provider and runtime gaps, transcript and steering
   requirements, host durability boundaries and staged acceptance gates.
 
+- [Injected capabilities](execution/injected-capabilities.md) retains each CP input's
+  exact encrypted provenance stamp before remote admission, preserving concurrent
+  retries through request rollback and KEK rotation without changing Raft identity.
+
+
 - [CI build time](project/ci-build-time.md) reserves server-only PostgreSQL
   completion headroom after steady repository-test progress reached the old
   deadline; all persistence suites and other shard budgets remain required.
