@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [Data plane testing](execution/data-plane-v2/testing.md) requires the same-run
+  authenticated task worker to execute a first durable channel occurrence,
+  preserving its stable input, committed binding and provider delivery evidence.
+
 - [Engine sessions](framework/engine-durable-sessions.md) retains dispatched
   appends through interrupted waits and settles them before cancellation reads
   the journal, preventing competing terminal events within one valid epoch.
