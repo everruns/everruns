@@ -2,6 +2,18 @@
 
 ## 2026-12-09
 
+- [Engine sessions](framework/engine-durable-sessions.md) retains dispatched
+  appends through interrupted waits and settles them before cancellation reads
+  the journal, preventing competing terminal events within one valid epoch.
+
+- [Agent triggers](runtime-resources/agent-triggers.md) commits credential-free
+  v2 channel intent and conversation before remote admission, reuses the original
+  input on retry, and commits its completed receipt with host reply custody.
+
+- [CI build time](project/ci-build-time.md) preserves independent process
+  qualification after an unrelated unit failure while keeping both results
+  required and their artifacts bound to the same run.
+
 - [CI build time](project/ci-build-time.md) gives only the server image group
   bounded deadline headroom and owned compiler progress/cancellation diagnostics
   after an observed two-hour timeout, preserving release settings and checks.

@@ -6,6 +6,7 @@ use crate::{
 };
 use everruns_contracts::{error::AgentLoopError, typed_id::TurnId};
 use everruns_core::{
+    event_emitter::EventEmitter as _,
     events::{Event, EventData},
     host::{
         InProcessRuntime, TurnDrive,
@@ -226,6 +227,12 @@ impl ActorHosts for FrameworkHosts {
     // flushes guard committing input, which needs only `turn.started` (never
     // held); held events ride on the next barrier, or commit when the turn
     // ends on this worker, before its lease is released or parked.
+
+    async fn flush(&self, host: &Self::Host) -> Result<()> {
+        // An interrupted barrier can still commit on the authority. Settle
+        // it before the driver decides whether the turn needs cancellation.
+        host.host_event_emitter().wait_stored(self.session).await
+    }
 
     fn abandon(&self, host: &Self::Host) {
         host.host_event_emitter().abandon();

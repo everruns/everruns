@@ -64,6 +64,11 @@ class CustodyPolicy(unittest.TestCase):
             (".github/workflows/ci.yml", "python3 scripts/agentd/prove_cp_history_custody.py --case runtime5", "true"),
             (".github/workflows/ci.yml", "--case runtime5", "--case history"),
             (".github/workflows/ci.yml", 'agentd-runtime5-evidence/report.json', 'missing/report.json'),
+            (".github/workflows/ci.yml", "--worker-bin bin/everruns-worker", "--worker-bin bin/everruns-server"),
+            (".github/workflows/ci.yml", "      - name: Download shared task worker binary", "      - name: Missing task worker"),
+            (".github/workflows/ci.yml", "name: everruns-worker\n          path: bin", "name: wrong-worker\n          path: bin"),
+            (".github/workflows/ci.yml", "name: everruns-worker\n          path: bin", "name: everruns-worker\n          path: bin\n          run-id: 123"),
+            (".github/workflows/ci.yml", "agentd-runtime5-evidence/worker.log", "missing/worker.log"),
             ("scripts/agentd/prove_cp_history_custody.py", 'report.get("executed_cases") != 1', "False"),
             ("scripts/agentd/prove_cp_history_custody.py", '"--ignored", "--exact", case', '"--list"'),
             ("crates/agentd-testkit/tests/qualification/runtime_capabilities.rs", 'async fn real_cp_runtime5_injection_and_external_maintenance(', 'async fn absent_runtime_case('),
@@ -163,11 +168,25 @@ class CustodyPolicy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); self.inventory(root / "artifact", legacy=True)
             binary = root / "server"; binary.write_text("fixture"); binary.chmod(0o700)
-            options = argparse.Namespace(case="runtime5", out=str(root / "evidence"), server_bin=str(binary),
+            options = argparse.Namespace(case="runtime5", out=str(root / "evidence"), server_bin=str(binary), worker_bin=str(binary),
                                          artifact_dir=str(root / "artifact"), qualification_bin=None, keep_database=False)
             with patch.object(runner.subprocess, "check_output", return_value="revision\n"), patch.object(runner, "psql") as sql:
                 with self.assertRaisesRegex(RuntimeError, "selected-case inventory"): runner.run(options)
             sql.assert_not_called()
+
+    def test_runtime5_missing_or_invalid_worker_refuses_before_database_or_process(self):
+        for kind in ("missing", "absent", "nonexecutable", "symlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory); binary = root / "server"; binary.write_text("fixture"); binary.chmod(0o700)
+                worker = root / "worker"
+                if kind == "nonexecutable": worker.write_text("fixture")
+                if kind == "symlink": worker.symlink_to(binary)
+                options = argparse.Namespace(case="runtime5", out=str(root / "evidence"), server_bin=str(binary),
+                    worker_bin=None if kind == "missing" else str(worker), artifact_dir=None,
+                    qualification_bin=str(binary), keep_database=False)
+                with patch.object(runner, "psql") as sql, patch.object(runner.subprocess, "Popen") as process, patch.object(runner.subprocess, "check_output") as command:
+                    with self.assertRaisesRegex(RuntimeError, "worker-bin"): runner.run(options)
+                sql.assert_not_called(); process.assert_not_called(); command.assert_not_called()
 
     def test_runner_rejects_zero_tests_wrong_reports_and_drops_only_owned_database(self):
         for selected in ("history", "runtime5"):
@@ -181,7 +200,7 @@ class CustodyPolicy(unittest.TestCase):
                 with self.subTest(case=selected, count=count, marker=marker, success=success), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory); binary = root / "binary"; binary.write_text("fixture"); binary.chmod(0o700)
                     output = root / "evidence"; self.inventory(root / "artifact")
-                    options = argparse.Namespace(case=selected, out=str(output), server_bin=str(binary), artifact_dir=str(root / "artifact"),
+                    options = argparse.Namespace(case=selected, out=str(output), server_bin=str(binary), worker_bin=str(binary) if selected == "runtime5" else None, artifact_dir=str(root / "artifact"),
                                                  qualification_bin=None, keep_database=False)
                     class Process:
                         pid = 987654321
@@ -202,6 +221,15 @@ class CustodyPolicy(unittest.TestCase):
                             with self.assertRaises(RuntimeError): runner.run(options)
                     command = launched.call_args.args[0]
                     self.assertEqual(command[1:4], ["--ignored", "--exact", runner.CASES[selected]])
+                    environment = launched.call_args.kwargs["env"]
+                    receipt = json.loads((output / "command.json").read_text())
+                    self.assertEqual(receipt["revision"], "revision")
+                    if selected == "runtime5":
+                        self.assertEqual(environment["AGENTD_CUSTODY_WORKER_BIN"], str(binary))
+                        self.assertEqual(receipt["executables"]["worker"]["sha256"], hashlib.sha256(binary.read_bytes()).hexdigest())
+                    else:
+                        self.assertNotIn("AGENTD_CUSTODY_WORKER_BIN", environment)
+                        self.assertNotIn("worker", receipt["executables"])
                     statements = [call.args[1] for call in sql.call_args_list]
                     self.assertRegex(statements[0], r'^CREATE DATABASE "agentd_custody_[0-9a-f]{32}";$')
                     self.assertEqual(statements[-1], statements[0].replace("CREATE", "DROP"))

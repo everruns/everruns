@@ -312,6 +312,18 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         "runtime5-real-cp-send-message-direct-dp-and-seal-reuse-refused",
     );
 
+    // All scoped-thread, forgery and copied-proof controls above retain the
+    // original C_RUNTIME restriction. This separate positive phase explicitly
+    // authorizes this channel's user-conversation target through the real API.
+    let (updated, value) = request(http, Method::PATCH,
+        format!("{base}/api/v1/platform/agents/{}/channels/{channel}", agent["id"].as_str().unwrap()),
+        Some(json!({"channel_config":{"signing_secret":"runtime-fixture-signing-secret", "bot_token":"xoxb-runtime-fixture-only", "team_id":"T_RUNTIME", "session_strategy":"per_user", "response_policy":"all_messages"}})),
+    ).await;
+    assert_eq!(
+        updated, 200,
+        "authorize scheduled user conversation: {value}"
+    );
+
     // A real shard schedule, fired through the CP route, must return on the
     // feed and enter this bound Slack session through the CP channel host.
     // The host's canonical input must carry the same CP authority as an
@@ -424,4 +436,70 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         "scheduled conversation sends top-level: {posts:#?}"
     );
     checkpoint(evidence, "runtime5-real-cp-schedule-feed-channel-provider");
+    // This distinct channel has no inbound message or binding. Its actual
+    // durable scheduler/worker must prepare a committed conversation before
+    // the first protocol-five admission, not a manual exempt API call.
+    let fresh_agent = cp_post(
+        http,
+        base,
+        "/agents",
+        json!({
+            "name":"runtime-first-durable-channel", "harness_id":harness["id"],
+            "default_model_id":model["id"], "communication":"explicit", "completion_check":"off",
+            "system_prompt":"Use send_message only when asked.", "capabilities":[{"ref":"slack"}]
+        }),
+    )
+    .await;
+    let fresh_channel = cp_post(http, base, &format!("/agents/{}/channels", fresh_agent["id"].as_str().unwrap()), json!({
+        "channel_type":"slack", "enabled":true,
+        "channel_config":{"signing_secret":"runtime-fixture-signing-secret", "bot_token":"xoxb-runtime-fixture-only",
+            "team_id":"T_RUNTIME", "session_strategy":"per_user", "response_policy":"all_messages"}
+    })).await;
+    let fresh_channel = fresh_channel["id"].as_str().unwrap();
+    sql(format!("WITH changed AS (UPDATE agent_channels SET status='live' WHERE public_id={} RETURNING 1) SELECT to_json(count(*)) FROM changed", quoted(fresh_channel))).await;
+    assert_eq!(sql(format!("SELECT to_json(count(*)) FROM channel_bindings b JOIN agent_channels c ON c.id=b.channel_id WHERE c.public_id={}", quoted(fresh_channel))).await.as_i64(), Some(0));
+    let fresh_text = "runtime-first-durable-channel-proof";
+    let trigger = cp_post(http, base, &format!("/agents/{}/triggers", fresh_agent["id"].as_str().unwrap()), json!({
+        "trigger_type":"schedule", "cron_expression":"0 0 1 1 *", "timezone":"UTC", "enabled":true,
+        "message":format!("call send_message {}", json!({"text":fresh_text})),
+        "session_mode":"shared_session", "target_channel_id":fresh_channel,
+        "target_binding_key":"slack:user:U_DURABLE"
+    })).await;
+    let trigger: everruns_contracts::typed_id::TriggerId =
+        trigger["id"].as_str().unwrap().parse().unwrap();
+    let due = sql(format!("WITH due AS (UPDATE durable_schedules SET next_trigger_at=NOW()-INTERVAL '1 second', claimed_by=NULL, claimed_at=NULL WHERE id=(SELECT durable_schedule_id FROM agent_triggers WHERE id={}::uuid) RETURNING 1) SELECT to_json(count(*)) FROM due", quoted(&trigger.uuid().to_string()))).await;
+    assert_eq!(due.as_i64(), Some(1));
+    until("first channel trigger handed off by the actual durable worker", async || {
+        sql(format!("SELECT to_json(count(*)) FROM scheduled_trigger_invocations r JOIN durable_task_queue t ON t.id=r.task_id JOIN durable_schedule_executions e ON e.task_id=t.id WHERE r.trigger_id={}::uuid AND r.result ? 'session_id' AND t.status='completed'",quoted(&trigger.uuid().to_string()))).await.as_i64()==Some(1)
+    }).await;
+    let receipt = sql(format!("SELECT json_build_object('session',r.result->'session_id','message',r.result->'input_message_id','task',r.task_id::text) FROM scheduled_trigger_invocations r JOIN durable_schedule_executions e ON e.task_id=r.task_id WHERE r.trigger_id={}::uuid",quoted(&trigger.uuid().to_string()))).await;
+    let fresh_session = receipt["session"].as_str().unwrap();
+    let input: everruns_contracts::typed_id::MessageId =
+        receipt["message"].as_str().unwrap().parse().unwrap();
+    assert_eq!(input.uuid().to_string(), receipt["task"].as_str().unwrap());
+    completed(fleet, fresh_session, 1, fresh_text).await;
+    let events = fleet.events(fresh_session).await;
+    let admitted: Vec<_> = events
+        .iter()
+        .filter(|event| event["type"] == "input.message")
+        .collect();
+    assert_eq!(admitted.len(), 1, "one first durable input: {events:#?}");
+    assert_eq!(admitted[0]["data"]["message"]["id"], receipt["message"]);
+    assert!(
+        admitted[0]["data"]["message"]["metadata"]
+            .get("everruns_trusted_provenance")
+            .is_some()
+    );
+    assert_eq!(sql(format!("SELECT to_json(count(*)) FROM channel_bindings b JOIN agent_channels c ON c.id=b.channel_id WHERE c.public_id={} AND b.session_id={}::uuid",quoted(fresh_channel),quoted(&fresh_session.parse::<SessionId>().unwrap().uuid().to_string()))).await.as_i64(),Some(1));
+    let posts = capture.posts(fresh_text);
+    assert_eq!(
+        posts.len(),
+        1,
+        "one first durable provider post: {posts:#?}"
+    );
+    assert_eq!(posts[0]["payload"]["channel"], "U_DURABLE");
+    checkpoint(
+        evidence,
+        "runtime5-real-cp-first-durable-channel-preparation",
+    );
 }

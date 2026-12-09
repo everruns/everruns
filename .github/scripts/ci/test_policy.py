@@ -108,6 +108,38 @@ class Policy(unittest.TestCase):
             with self.subTest(shard=shard):
                 self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), minutes)
 
+    def test_process_qualification_survives_a_failed_unit_sibling(self):
+        self.assertIs(self.jobs['unit-test']['strategy']['fail-fast'], False)
+        self.assertIn('unit-test', self.jobs['ci-success']['needs'])
+        self.assertNotIn('continue-on-error', self.jobs['unit-test'])
+        job = self.jobs['agentd-history-custody']
+        self.assertNotIn('continue-on-error', job)
+        condition = job['if']
+        self.assertIn('!cancelled()', condition)
+        for mode in ['full', 'batch', 'nightly', 'pr']:
+            for unit in ['success', 'failure', 'cancelled', 'skipped']:
+                for build in ['success', 'failure', 'cancelled', 'skipped']:
+                    for cancelled in [False, True]:
+                        values = {'needs.changes.result': 'success',
+                                  'needs.build-binaries.result': build,
+                                  'needs.unit-test.result': unit,
+                                  'needs.changes.outputs.mode': mode,
+                                  'needs.changes.outputs.run_ci': 'true',
+                                  'needs.changes.outputs.rust': 'true',
+                                  'needs.changes.outputs.skip_slow_rust': 'false'}
+                        with self.subTest(mode=mode, unit=unit, build=build, cancelled=cancelled):
+                            actual = evaluate(condition.replace('!cancelled()', str(not cancelled)), values)
+                            self.assertEqual(actual, not cancelled and mode != 'pr'
+                                             and build == 'success' and unit in ['success', 'failure'])
+        # Required same-run artifact download and exact-case execution remain
+        # enforced by the custody policy, including missing-artifact controls.
+        for key in ['needs.changes.outputs.run_ci', 'needs.changes.outputs.rust']:
+            values = {'needs.changes.result': 'success', 'needs.build-binaries.result': 'success',
+                      'needs.unit-test.result': 'failure', 'needs.changes.outputs.mode': 'full',
+                      'needs.changes.outputs.run_ci': 'true', 'needs.changes.outputs.rust': 'true',
+                      'needs.changes.outputs.skip_slow_rust': 'false', key: 'false'}
+            self.assertFalse(evaluate(condition.replace('!cancelled()', 'True'), values))
+
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
         cleanup = load('cache_cleanup')
         def cache(identity, ref):

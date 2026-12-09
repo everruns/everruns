@@ -131,6 +131,7 @@ pub(crate) fn answer(name: &str, envelope: &Value, output: Value) -> Value {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

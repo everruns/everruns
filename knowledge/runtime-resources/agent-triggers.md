@@ -125,12 +125,32 @@ Each event is recorded as a delivery (`dispatched`, `filtered`, `duplicate`,
 `/v1/platform/agents/{agent_id}/triggers/{trigger_id}/deliveries`, so a user can see why
 an event did or did not run. History is bounded per trigger.
 
-A schedule tick runs as a durable task in one transaction, so a failed attempt
-rolls back everything it wrote, its delivery row included. The attempt is
-recorded again as a `failed` delivery after the rollback, and the trigger's
-runs (`.../runs`) report the task's outcome (`queued`, `running`, `retrying`,
-`failed` with its error) rather than only that the tick queued it. Before this,
-a schedule that never started a session read as `completed` with no delivery.
+V1 and nonchannel schedule ticks dispatch in one durable-task transaction.
+A failed attempt rolls back its session and delivery writes, then records a
+`failed` delivery after the rollback. The trigger's runs (`.../runs`) report the
+task's outcome (`queued`, `running`, `retrying`, `failed` with its error), rather
+than only that the tick queued it.
+
+V2 channel-targeted ticks first retain their rendered input and credential-free
+target under the durable task's stable input identity. Conversation creation and
+binding commit before independent input sealing and data-plane admission, so the
+immutable proof can reference a committed tenant-owned session without waiting
+on the task's transaction. An uncertain or failed admission retains this owned
+preparation; retries reuse the first input and canonical ciphertext rather than
+rerendering templates or opening a new turn. Current trigger target, channel
+authority and binding must still match; preparation never grants authority to
+rebind. Older readers fail closed on preparation instead of acknowledging it as
+completed work.
+
+Successful task receipt, delivery audit and pending host reply commit together.
+A stale retry cannot reopen a completed reply or append a failure after this
+handoff. Steered or nonreply admission also commits its terminal receipt and
+audit. Delivery retention remains best-effort and age-based after successful
+handoff. These guarantees concern host reply delivery; an injected tool can post
+during its admitted data-plane turn before host reply custody and keeps its
+separate execution fences. See [channel delivery](../integrations/channels.md#scheduled-delivery-handoff),
+[channel preparation](../../crates/server/src/domains/agent_triggers/scheduled_channel/mod.rs)
+and its [failure tests](../../crates/server/src/domains/agent_triggers/scheduled_channel/tests.rs).
 
 A failed delivery's reason is readable by the org's members, so an internal
 error is recorded as `Internal error (ref <id>)` and its details go only to the
