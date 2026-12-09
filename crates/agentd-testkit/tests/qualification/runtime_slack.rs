@@ -85,17 +85,24 @@ impl Drop for AbortGateway {
         self.0.abort();
     }
 }
-pub(super) async fn prove(
-    fleet: &Fleet,
-    http: &Client,
-    base: &str,
-    harness: &Value,
-    model: &Value,
-    capture: &ProviderCapture,
-    evidence: &Path,
-    link_token: &str,
-    org: &str,
-) {
+pub(super) struct Input<'a> {
+    pub harness: &'a Value,
+    pub model: &'a Value,
+    pub capture: &'a ProviderCapture,
+    pub evidence: &'a Path,
+    pub link_token: &'a str,
+    pub org: &'a str,
+}
+
+pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input<'_>) {
+    let Input {
+        harness,
+        model,
+        capture,
+        evidence,
+        link_token,
+        org,
+    } = input;
     let agent=cp_post(http,base,"/agents",json!({"name":"runtime-slack-proof","harness_id":harness["id"],"default_model_id":model["id"],"system_prompt":"Use send_message only when asked.","communication":"explicit","completion_check":"off","capabilities":[{"ref":"slack"}]})).await;
     let channel=cp_post(http,base,&format!("/agents/{}/channels",agent["id"].as_str().unwrap()),json!({"channel_type":"slack","enabled":true,"channel_config":{"signing_secret":"runtime-fixture-signing-secret","bot_token":"xoxb-runtime-fixture-only","team_id":"T_RUNTIME","channel_id":"C_RUNTIME","session_strategy":"per_user","response_policy":"all_messages"}})).await;
     let channel = channel["id"].as_str().expect("channel public id");
