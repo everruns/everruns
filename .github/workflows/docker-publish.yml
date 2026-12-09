@@ -156,10 +156,11 @@ jobs:
             server) bins=(everruns-server everruns-egress-proxy); pkg=everruns-server ;;
             tools) bins=(reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
             worker) bins=(everruns-worker); pkg=everruns-worker ;;
-            shard) bins=(agentd); pkg=everruns-agentd ;;
+            shard) bins=(agentd agentd-hosted everruns-edge); pkg=everruns-agentd ;;
             *) echo "unknown binary group: $GROUP" >&2; exit 1 ;;
           esac
           args=(-p "$pkg")
+          [ "$GROUP" != shard ] || args+=(-p everruns-edge -p everruns-agentd-hosted)
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
           # everruns-server release codegen + thin-LTO peaks above 16 GiB RAM at
           # 4 parallel jobserver slots on ubuntu-latest (SIGKILL). Cap to 2 jobs
@@ -360,7 +361,7 @@ jobs:
               arm64) target=aarch64-unknown-linux-gnu; musl=aarch64-unknown-linux-musl ;;
             esac
             # agentd: the single binary `agentd serve` runs a whole install from.
-            for bin in everruns-server everruns-worker agentd everruns-sandbox-guest; do
+            for bin in everruns-server everruns-worker agentd agentd-hosted everruns-edge everruns-sandbox-guest; do
               triple="$target"
               # The Dev Container Feature downloads this one by its musl name.
               [ "$bin" = everruns-sandbox-guest ] && triple="$musl"

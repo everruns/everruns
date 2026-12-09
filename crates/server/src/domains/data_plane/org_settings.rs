@@ -82,7 +82,7 @@ pub async fn sync_owed(cp: &ControlPlane) -> anyhow::Result<usize> {
 /// Bring `org_id`'s pushed settings in line with its tables and record the
 /// change count it covered. A v1 org is left alone.
 pub async fn sync(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
-    settle(cp, org_id).await
+    settle(cp, org_id).await.map(|_| ())
 }
 
 /// Sync `org_id` from its tables and record the change count that covered,
@@ -93,7 +93,7 @@ pub async fn sync(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
 /// revocation) while the count says it is synced. Under the lock each sync
 /// reads the count, then the tables, then publishes, so the one that read
 /// last publishes last.
-async fn settle(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
+async fn settle(cp: &ControlPlane, org_id: i64) -> anyhow::Result<bool> {
     let _one_at_a_time = cp
         .db
         .advisory_xact_lock_polling(SYNC_LOCK, &org_id.to_string(), SYNC_LOCK_WAIT)
@@ -101,18 +101,21 @@ async fn settle(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
     // Read before the tables: a change made while this sync runs bumps the
     // count past `rev`, so it is synced again.
     let Some(rev) = cp.db.dp_org_settings_rev(org_id).await? else {
-        return Ok(());
+        return Ok(false);
     };
-    sync_tables(cp, org_id).await?;
-    cp.db.dp_settings_synced(org_id, rev).await
+    let typed = sync_tables(cp, org_id).await?;
+    cp.db.dp_settings_synced(org_id, rev).await?;
+    Ok(typed)
 }
 
-async fn sync_tables(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
+async fn sync_tables(cp: &ControlPlane, org_id: i64) -> anyhow::Result<bool> {
     if cp.db.dp_org(org_id).await?.is_none() {
-        return Ok(());
+        return Ok(false);
     }
+    let mut runtime = everruns_contracts::runtime::runtime_policy::RuntimePolicy::default();
     let web_search =
         crate::domains::organizations::web_search::web_search_settings(&cp.db, org_id).await?;
+    runtime.web_search = web_search.clone();
     setting(
         cp,
         org_id,
@@ -121,6 +124,7 @@ async fn sync_tables(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
     )
     .await?;
     let approval = cp.db.org_tool_approval_policy(org_id).await?;
+    runtime.approval = approval.clone();
     setting(
         cp,
         org_id,
@@ -136,6 +140,10 @@ async fn sync_tables(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
     } else {
         Vec::new()
     };
+    runtime.egress = everruns_contracts::runtime::runtime_policy::RuntimeEgressPolicy {
+        patterns: patterns.clone(),
+        open: egress.open,
+    };
     setting(
         cp,
         org_id,
@@ -145,6 +153,7 @@ async fn sync_tables(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
     .await?;
 
     let helpers = crate::domains::model_presets::helper::catalog(&cp.db, org_id).await?;
+    runtime.helper_models = helpers.clone();
     setting(
         cp,
         org_id,
@@ -164,6 +173,9 @@ async fn sync_tables(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
         let Ok(own) = serde_json::from_str::<PersonalToolApproval>(&value) else {
             continue;
         };
+        runtime
+            .personal_approval
+            .insert(user.to_string(), own.clone().sanitized());
         let id = personal_approval_setting(&user.to_string());
         setting(cp, org_id, &id, serde_json::to_value(own.sanitized())?).await?;
         personal.insert(id);
@@ -206,7 +218,42 @@ async fn sync_tables(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
             remove(&cp.db, org_id, "connection", &item.item_id).await?;
         }
     }
-    Ok(())
+    // Initial publication needs negotiated support. Once established, a policy
+    // revocation cannot disappear merely because executor readiness expired.
+    let plane = super::for_org(cp, org_id).await?;
+    let floor = match plane.id() {
+        Some(id) => cp.db.dp_runtime_protocol_floor(id).await? >= 5,
+        None => false,
+    };
+    // A prior CP-owned policy must never be silently skipped. It is org-keyed,
+    // however, so it cannot prove the current destination's decode floor after
+    // an org move. Pre-floor controllers must negotiate before conversion.
+    let published = cp
+        .db
+        .dp_item(org_id, "policy", "runtime")
+        .await?
+        .and_then(|item| item.body)
+        .is_some_and(|body| {
+            matches!(
+                dp::ConfigChange::parse(&body),
+                Some(dp::ConfigChange::RuntimePolicy(_))
+            )
+        });
+    let typed = floor || plane.supports_injected_runtime().await?;
+    anyhow::ensure!(
+        !published || typed,
+        "existing runtime policy awaits current-plane negotiation; settings remain owed"
+    );
+    if typed {
+        if let Some(id) = plane.id() {
+            anyhow::ensure!(
+                cp.db.dp_record_runtime_protocol(id, 5).await?,
+                "runtime policy placement disappeared"
+            );
+        }
+        put_runtime_policy(cp, org_id, runtime).await?;
+    }
+    Ok(typed)
 }
 
 /// Put setting `id` as `value`, unless it already is.
@@ -235,4 +282,41 @@ pub async fn sync_logged(db: &Arc<StorageBackend>, org_id: i64) {
     if let Err(error) = sync(&cp, org_id).await {
         tracing::warn!(org_id, %error, "the data plane's org settings were not synced");
     }
+}
+
+/// Publish one complete typed policy; stale actors disappear with replacement.
+async fn put_runtime_policy(
+    cp: &ControlPlane,
+    org: i64,
+    policy: everruns_contracts::runtime::runtime_policy::RuntimePolicy,
+) -> anyhow::Result<()> {
+    // The storage kind remains policy; the wire body is the typed RuntimePolicy.
+    let current = cp.db.dp_item(org, "policy", "runtime").await?;
+    let change = dp::ConfigChange::RuntimePolicy(policy).to_value();
+    if current
+        .as_ref()
+        .is_some_and(|item| item.body.as_ref() == Some(&change))
+    {
+        return Ok(());
+    }
+    let revision = current.map_or(1, |item| item.revision + 1);
+    cp.db
+        .dp_put_item(org, "policy", "runtime", revision, Some(&change))
+        .await?;
+    Ok(())
+}
+
+/// Install policy before a new runtime declaration becomes claimable. This also
+/// covers already-synced tenants on the first protocol-5 rollout.
+pub async fn ensure_runtime_policy(cp: &ControlPlane, org: i64) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        settle(cp, org).await?,
+        "runtime policy awaits finalized fleet support"
+    );
+    let row = cp
+        .db
+        .dp_org(org)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("runtime tenant has no placement"))?;
+    super::outbox::deliver(cp, &row, cp.db.dp_epoch().await?).await
 }

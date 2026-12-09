@@ -8,6 +8,11 @@ use super::*;
 
 #[tokio::test]
 async fn platform_command_surface_uses_current_invocation_and_org() {
+    check_platform_command_surface("platform").await;
+    check_platform_command_surface("injected:platform_chat").await;
+}
+
+async fn check_platform_command_surface(capability: &str) {
     use crate::storage::{CreateSessionRow, CreateUserRow};
 
     let service = test_worker_service().await;
@@ -53,7 +58,7 @@ async fn platform_command_surface_uses_current_invocation_and_org() {
             locale: None,
             tags: vec![],
             model_id: None,
-            capabilities: serde_json::json!([{ "ref": "platform" }]),
+            capabilities: serde_json::json!([{ "ref": capability }]),
             tools: serde_json::json!([]),
             mcp_servers: serde_json::json!({}),
             system_prompt: None,

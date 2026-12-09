@@ -77,7 +77,7 @@ pub fn routes() -> Router<Arc<Gateway>> {
 }
 
 /// The session a workspace id (or a session id) names.
-pub(crate) fn session_of(id: &str) -> Result<SessionId, ApiError> {
+pub fn session_of(id: &str) -> Result<SessionId, ApiError> {
     if let Ok(workspace) = WorkspaceId::parse(id) {
         return Ok(SessionId::from_uuid(workspace.uuid()));
     }

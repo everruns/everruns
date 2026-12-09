@@ -756,7 +756,7 @@ static BLOB_SIM: std::sync::LazyLock<LlmSimConfig> = std::sync::LazyLock::new(||
 ///   Scenario steps depend only on the conversation, so a turn resumed on
 ///   another executor plays the same step.
 pub fn host() -> StandardHost {
-    StandardHost::new()
+    everruns_agentd_hosted::host()
         .provider("llmsim", |model| {
             Some(match model {
                 "work-1" => worker_model(1, None),
@@ -945,3 +945,6 @@ pub fn definition(name: &str) -> Option<Value> {
         _ => return None,
     })
 }
+
+mod runtime_host;
+pub use runtime_host::host_with_catalog;

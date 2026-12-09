@@ -96,6 +96,61 @@ pub const CREDENTIAL_CALLS: [&str; 7] = [
     PROVIDER_CREDENTIALS,
     ROLES,
 ];
+/// Closed set of operations available through the credential MCP server.
+/// These are capability operations, not arbitrary control-plane commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialCall {
+    ConnectionToken,
+    McpConnectionToken,
+    GithubToken,
+    ServiceApiKey,
+    CredentialService,
+    ProviderCredentials,
+    Roles,
+}
+
+impl CredentialCall {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ConnectionToken => CONNECTION_TOKEN,
+            Self::McpConnectionToken => MCP_CONNECTION_TOKEN,
+            Self::GithubToken => GITHUB_TOKEN,
+            Self::ServiceApiKey => SERVICE_API_KEY,
+            Self::CredentialService => CREDENTIAL_SERVICE,
+            Self::ProviderCredentials => PROVIDER_CREDENTIALS,
+            Self::Roles => ROLES,
+        }
+    }
+}
+
+/// A credential refusal's stable wire shape. Unknown kinds remain failures;
+/// they must never fall back to another identity or credential source.
+#[derive(Debug, Deserialize)]
+pub struct CredentialError {
+    pub kind: i32,
+    pub message: String,
+}
+
+impl CredentialError {
+    // These values are the existing credential MCP protocol, independent of
+    // the implementation used by a controller behind that capability.
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self {
+            kind: 1,
+            message: message.into(),
+        }
+    }
+
+    pub fn is_forbidden(&self) -> bool {
+        self.kind == 2
+    }
+
+    pub fn is_not_found(&self) -> bool {
+        self.kind == 3
+    }
+}
+
 pub const CONTROLLER_SERVERS: [&str; 4] =
     [MEMORY_FILES, PLATFORM_COMMANDS, PERSON_MCP, CREDENTIALS];
 
@@ -242,6 +297,7 @@ impl InjectedCapabilityDefinition {
             url: self.server.url.clone(),
             auth_mode: McpServerAuthMode::SessionToken,
             tool_timeout_ms: self.server.tool_timeout_ms,
+            native_tool_names: self.tools == InjectedToolNames::Native,
             description: Some(self.capability.description.clone()),
             ..ScopedMcpServer::default()
         };
@@ -260,6 +316,7 @@ impl InjectedCapabilityDefinition {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.capability.runtime_services.validate()?;
         let name = &self.capability.name;
         if name.is_empty() || name.len() > MAX_NAME_BYTES {
             return Err(format!("name must be 1..={MAX_NAME_BYTES} bytes"));
@@ -283,6 +340,9 @@ impl InjectedCapabilityDefinition {
         let mut declarative = self.capability.clone();
         declarative.name = "injected".to_string();
         declarative.mcp_servers = None;
+        // This controller owns the service; user-authored definitions cannot
+        // declare runtime hooks. The hook always targets this exact server.
+        declarative.runtime_services = Default::default();
         super::declarative::validate_declarative_capability_definition(&declarative)?;
         validate_server_url(&self.server.url)?;
         validate_mcp_tool_timeout_ms(self.server.tool_timeout_ms)?;
@@ -569,5 +629,20 @@ mod tests {
             ..unacted
         };
         assert_eq!(both.turn(), Some("m2"));
+    }
+}
+
+#[cfg(test)]
+mod credential_call_wire_tests {
+    use super::*;
+
+    #[test]
+    fn every_advertised_credential_operation_has_a_typed_wire_variant() {
+        for name in CREDENTIAL_CALLS {
+            let operation: CredentialCall =
+                serde_json::from_value(serde_json::Value::String(name.into())).unwrap();
+            assert_eq!(operation.as_str(), name);
+        }
+        assert!(serde_json::from_str::<CredentialCall>("\"worker_roles\"").is_err());
     }
 }

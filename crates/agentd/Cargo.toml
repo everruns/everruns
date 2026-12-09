@@ -26,12 +26,10 @@ everruns = { workspace = true, features = ["macros", "capabilities", "builtins",
 everruns-core = { workspace = true, features = ["host", "direct-egress", "session-token"] }
 everruns-contracts = { workspace = true, features = ["dataplane-seal", "http-body"] }
 everruns-cli-contract = { workspace = true, features = ["terminal-ui"] }
-# Managed sandboxes (step 11.3): the `session_sandbox` capability and the
-# same providers as the worker, so an agent's sandbox runs the same way on an
-# executor. The hosted catalog (step 11.6b): the capabilities the v1 worker
-# registers, with the worker's features.
-everruns-capabilities = { workspace = true, features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
-everruns-internal-protocol = { path = "../internal-protocol" }
+# Portable capabilities, environment configuration and managed sandboxes for
+# generic executors. Product catalog and embedded Platform documentation belong
+# to the agentd-hosted companion.
+everruns-capabilities = { workspace = true, features = ["environment-capabilities", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
 everruns-integrations = { workspace = true, features = ["daytona", "e2b", "boxd", "modal", "kubernetes-sandbox"] }
 openraft = { version = "=0.9.26", features = ["serde", "storage-v2"] }
 tokio.workspace = true

@@ -2,7 +2,8 @@
 #
 # The data plane v2 shard image (crates/agentd, crates/agentd-testkit): one image
 # for every role, chosen by the command.
-#   agentd-testnode node | executor | edge | gateway | restore | inspect ...
+#   agentd-testnode node | executor | gateway | restore | inspect ...
+#   everruns-edge --topology ... --listen ... --control-plane ...
 #   agentd-drive load | check ...      (the load driver, for in-cluster runs)
 #
 # `agentd-testnode` is the standard host plus the simulated `llmsim` provider,
@@ -20,6 +21,7 @@ WORKDIR /app
 
 COPY --chmod=0755 bin/agentd-testnode /app/agentd-testnode
 COPY --chmod=0755 bin/agentd-drive /app/agentd-drive
+COPY --chmod=0755 bin/everruns-edge /app/everruns-edge
 
 # Node, gateway and Raft traffic; an executor's and the edge's own ports are
 # set by their commands.

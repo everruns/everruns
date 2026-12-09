@@ -16,12 +16,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
-use everruns_agentd::edge::Edge;
 use everruns_agentd::gateway::Gateway;
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd::org_token::OrgTokens;
 use everruns_agentd_testkit::fake_cp::FakeCp;
 use everruns_agentd_testkit::{STAMP_EVERY, STAMPS};
+use everruns_edge::Edge;
 use serde_json::{Value, json};
 use support::Fleet;
 

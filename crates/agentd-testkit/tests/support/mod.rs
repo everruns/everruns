@@ -376,6 +376,32 @@ impl Fleet {
         limit: u64,
         quarantine: bool,
     ) -> Arc<Executor> {
+        self.executor_started_with_host(
+            n,
+            slots,
+            limit,
+            quarantine,
+            Arc::new(everruns_agentd_testkit::host()),
+        )
+    }
+
+    /// Exercise an operator-composed host without changing process-global env.
+    pub fn executor_with_host(
+        &mut self,
+        n: u64,
+        host: Arc<dyn everruns_agentd::Host>,
+    ) -> Arc<Executor> {
+        self.executor_started_with_host(n, 64, 0, false, host)
+    }
+
+    fn executor_started_with_host(
+        &mut self,
+        n: u64,
+        slots: usize,
+        limit: u64,
+        quarantine: bool,
+        host: Arc<dyn everruns_agentd::Host>,
+    ) -> Arc<Executor> {
         let rt = runtime();
         let cfg = ExecutorConfig {
             id: EXECUTOR_IDS + n,
@@ -384,13 +410,14 @@ impl Fleet {
             slots,
             mirror_sessions: 64,
             pull_wait: Duration::from_secs(2),
-            dream_sweep: Duration::from_millis(500),
             memory_limit: limit,
             control_plane: self
                 .configs
                 .values()
                 .find_map(|cfg| cfg.control_plane.as_ref().map(|cp| cp.url.clone())),
             services: Default::default(),
+            turn_mcp: None,
+            credential_mcp: None,
             link_token: self
                 .configs
                 .values()
@@ -399,7 +426,7 @@ impl Fleet {
         };
         let executor = {
             let _guard = rt.enter();
-            let executor = Executor::start(cfg, Arc::new(everruns_agentd_testkit::host())).unwrap();
+            let executor = Executor::start(cfg, host).unwrap();
             executor.spawn();
             executor
         };

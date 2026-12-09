@@ -21,7 +21,9 @@ pub mod integrations_catalog;
 pub mod knowledge_store;
 #[cfg(feature = "hosted-integration-catalog")]
 pub mod leased_cleanup;
+pub mod platform_commands;
 pub mod platform_store;
+pub use platform_commands::{PlatformCommand, PlatformCommandService, PlatformCommandServiceExt};
 pub mod sandbox_checkpoint;
 pub mod sandbox_state;
 pub mod session_sandbox;

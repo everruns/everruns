@@ -6,6 +6,7 @@ on:
       - 'crates/agentd/**'
       - 'crates/agentd-testkit/**'
       - 'scripts/agentd/prove_mixed_protocol.py'
+      - 'scripts/agentd/prove_runtime_protocol.py'
       - 'scripts/check-agentd-mixed-cache.py'
       - 'scripts/agentd/mixed_protocol_baseline.py'
       - 'scripts/agentd/test_verification_proofs.py'
@@ -100,6 +101,15 @@ jobs:
             --to-version "${{ steps.baseline.outputs.to }}" \
             --out "$RUNNER_TEMP/agentd-mixed-protocol"
 
+      - name: Prove old4 and new5 executor runtime negotiation
+        if: steps.baseline.outputs.to == '5' && matrix.baseline == 'previous'
+        run: |
+          python3 scripts/agentd/prove_runtime_protocol.py \
+            --old-bin "$RUNNER_TEMP/agentd-old-testnode" \
+            --new-bin "$CARGO_TARGET_DIR/debug/agentd-testnode" \
+            --drive-bin "$CARGO_TARGET_DIR/debug/agentd-drive" \
+            --out "$RUNNER_TEMP/runtime-protocol-proof"
+
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -107,3 +117,5 @@ jobs:
           path: |
             ${{ runner.temp }}/agentd-mixed-protocol/logs/
             ${{ runner.temp }}/agentd-mixed-protocol/report.json
+            ${{ runner.temp }}/runtime-protocol-proof/logs/
+            ${{ runner.temp }}/runtime-protocol-proof/runtime-report.json

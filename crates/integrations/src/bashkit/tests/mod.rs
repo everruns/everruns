@@ -489,6 +489,7 @@ fn context_with_spelled_tool(
         fail_with,
     });
     context.tool_registry = Some(Arc::new(registry));
+    context.nested_tool_policy = Some(Arc::new(forwarding_policy::Policy::default()));
     (context, received)
 }
 
@@ -827,3 +828,5 @@ async fn test_bash_touch_creates_and_updates_files() {
 mod http_tests;
 mod runtime;
 mod tool_tests;
+
+mod forwarding_policy;

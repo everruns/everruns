@@ -9,8 +9,7 @@
 //! app restore-org --topology cluster.json --store s3://... --org <org> \
 //!             --at 2026-11-12T09:00:00Z
 //! app k8s up   # agentd on its own in a Kubernetes cluster (k8s.rs)
-//! app edge    --topology cluster.json --listen 127.0.0.1:7100 \
-//!             --control-plane http://127.0.0.1:9000
+//! Platform routing is a separate `everruns-edge` binary, distributed alongside agentd.
 //! ```
 //! A node also serves the gateway API, so a single node is a complete local
 //! runtime.
@@ -33,6 +32,9 @@ use crate::types::NodeId;
 #[derive(Parser)]
 #[command(about = "A Raft-replicated shard node for Everruns agents")]
 struct Cli {
+    /// Operator-owned capability composition, loaded before serving work.
+    #[arg(long, global = true, env = "AGENTD_CAPABILITY_CATALOG")]
+    capability_catalog: Option<PathBuf>,
     #[command(subcommand)]
     command: Mode,
 }
@@ -142,41 +144,26 @@ enum Mode {
         /// Named MCP service root: `--service catalog=https://example.com`.
         #[arg(long = "service", value_name = "NAME=URL")]
         services: Vec<String>,
+        /// Discover per-turn MCP servers through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_TURN_MCP", value_name = "NAME=URL")]
+        turn_mcp: Option<crate::turn_mcp::McpServiceHook>,
+        /// Resolve typed credentials through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_CREDENTIAL_MCP", value_name = "NAME=URL")]
+        credential_mcp: Option<crate::turn_mcp::McpServiceHook>,
         /// Take only quarantined turns, ones whose holders kept dying; run
         /// it with `--slots 1`.
         #[arg(long, env = "AGENTD_EXECUTOR_QUARANTINE")]
         quarantine: bool,
     },
-    /// Run the edge router: one public URL for the control plane and the
-    /// data plane (`edge.rs`).
+    /// Compatibility launcher; platform routing lives in the everruns-edge binary.
+    #[command(hide = true, disable_help_flag = true, trailing_var_arg = true)]
     Edge {
-        #[arg(long, env = "AGENTD_TOPOLOGY")]
-        topology: PathBuf,
-        #[arg(long, env = "AGENTD_EDGE_LISTEN")]
-        listen: SocketAddr,
-        /// The control plane's base URL (its `/v1` API).
-        #[arg(long, env = "AGENTD_EDGE_CONTROL_PLANE")]
-        control_plane: String,
-        /// The control plane's org token keys; its
-        /// `/.well-known/jwks.json` when unset.
-        #[arg(long, env = "AGENTD_JWKS_URL")]
-        jwks_url: Option<String>,
-        /// The data plane org tokens must name.
-        #[arg(long, env = "AGENTD_DATA_PLANE")]
-        data_plane: Option<String>,
-        /// The path the API is served under (`/api` behind the local
-        /// proxy); empty when it is served at the root.
-        #[arg(long, env = "AGENTD_EDGE_API_PREFIX", default_value = "")]
-        api_prefix: String,
-        /// The object store: with one, the edge also serves the file
-        /// service (`fsd.rs`) at `/v1/fsd`, so installs need no extra
-        /// deployment for sandbox mounts.
-        #[arg(long, env = "AGENTD_STORE")]
-        store: Option<String>,
+        #[arg(allow_hyphen_values=true,num_args=0..)]
+        args: Vec<std::ffi::OsString>,
     },
     /// Run the file service (`fsd.rs`): the mount protocol sandboxes'
     /// `fsdmount` folders use, contents straight to the object store, on
-    /// its own. `agentd serve`, `agentd edge` with a store and install
+    /// its own. `agentd serve` and install
     /// gateways run it in process.
     Fsd {
         #[arg(long, env = "AGENTD_TOPOLOGY")]
@@ -297,6 +284,12 @@ enum Mode {
         /// Named MCP service root: `--service catalog=https://example.com`.
         #[arg(long = "service", value_name = "NAME=URL")]
         services: Vec<String>,
+        /// Discover per-turn MCP servers through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_TURN_MCP", value_name = "NAME=URL")]
+        turn_mcp: Option<crate::turn_mcp::McpServiceHook>,
+        /// Resolve typed credentials through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_CREDENTIAL_MCP", value_name = "NAME=URL")]
+        credential_mcp: Option<crate::turn_mcp::McpServiceHook>,
         /// PEM certificate chain and key: serve TLS.
         #[arg(long, env = "AGENTD_TLS_CERT", requires = "tls_key")]
         tls_cert: Option<PathBuf>,
@@ -552,7 +545,16 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
     if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
         crate::secret_sources::allow_resolver(true);
     }
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let host: Arc<dyn Host> = if let Some(path) = cli.capability_catalog {
+        Arc::new(crate::capability_catalog::CatalogHost {
+            inner: host,
+            catalog: crate::capability_catalog::load(&path)?,
+        })
+    } else {
+        host
+    };
+    match cli.command {
         Mode::Node {
             topology,
             shard,
@@ -646,6 +648,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             listen,
             memory_limit_mb,
             services,
+            turn_mcp,
+            credential_mcp,
             quarantine,
         } => {
             let id = match id {
@@ -659,58 +663,27 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 slots,
                 mirror_sessions,
                 pull_wait: Duration::from_secs(1),
-                dream_sweep: Duration::from_secs(60),
                 memory_limit: memory_limit_mb << 20,
                 control_plane: std::env::var("AGENTD_CONTROL_PLANE")
                     .ok()
                     .filter(|url| !url.is_empty()),
                 services: parse_services(&services)?,
+                turn_mcp,
+                credential_mcp,
                 link_token: crate::node_control::link_token(),
                 quarantine,
             };
             serve_executor(cfg, host, listen).await
         }
-        Mode::Edge {
-            topology,
-            listen,
-            control_plane,
-            jwks_url,
-            data_plane,
-            api_prefix,
-            store,
-        } => {
-            require_data_plane(data_plane.as_deref())?;
-            let jwks = jwks_url.unwrap_or_else(|| {
-                format!(
-                    "{}{}/.well-known/jwks.json",
-                    control_plane.trim_end_matches('/'),
-                    api_prefix.trim_end_matches('/'),
-                )
-            });
-            let tokens = Arc::new(crate::org_token::OrgTokens::new(Some(jwks), data_plane));
-            let gateway = Gateway::new(TopologySource { path: topology });
-            let edge = crate::edge::Edge::with_prefix(
-                gateway.clone(),
-                &control_plane,
-                tokens,
-                &api_prefix,
-            );
-            let mut app = edge.router();
-            if let Some(store) = store {
-                let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
-                app = crate::fsd::Fsd::new(gateway, store).router().merge(app);
-            }
-            let listener = tokio::net::TcpListener::bind(listen).await?;
-            tracing::info!(%listen, control_plane, "edge listening");
-            axum::serve(listener, app.into_make_service()).await?;
-            Ok(())
-        }
+        Mode::Edge { args } => crate::edge_compat::run(args),
         Mode::Fsd {
             topology,
             store,
             listen,
         } => {
             let gateway = Gateway::new(TopologySource { path: topology });
+            gateway.set_capability_registry(host.capability_registry());
+            gateway.set_capability_catalog(host.capability_catalog());
             let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
             let fsd = crate::fsd::Fsd::new(gateway, store);
             let app = fsd
@@ -756,6 +729,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
         } => {
             let store = crate::store::Store::open(&store)?;
             let gateway = Gateway::new(TopologySource { path: topology });
+            gateway.set_capability_registry(host.capability_registry());
+            gateway.set_capability_catalog(host.capability_catalog());
             gateway.refresh_registry().await;
             let report = crate::restore::restore_org(&store, &gateway, &org, at).await?;
             println!("{}", serde_json::to_string_pretty(&report)?);
@@ -807,6 +782,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 require_install_link(crate::node_control::link_token().as_deref())?;
             }
             let gateway = Gateway::new(TopologySource { path: topology });
+            gateway.set_capability_registry(host.capability_registry());
+            gateway.set_capability_catalog(host.capability_catalog());
             let mut app = crate::gateway::router(gateway.clone());
             if install {
                 app = install_gateway(&gateway, &options, tls.as_ref())?;
@@ -826,6 +803,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             slots,
             memory_budget_mb,
             services,
+            turn_mcp,
+            credential_mcp,
             tls_cert,
             tls_key,
             client_ca,
@@ -853,6 +832,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 slots,
                 memory_budget_mb,
                 services: parse_services(&services)?,
+                turn_mcp,
+                credential_mcp,
                 tls,
             };
             let mut served = crate::serve::start(cfg, host).await?;
@@ -1115,6 +1096,8 @@ pub(crate) async fn serve_node_with_gateway(
         listen,
         &crate::node_control::shard_link_token(cfg.control_plane.as_ref()),
     )?;
+    gateway.set_capability_registry(host.capability_registry());
+    gateway.set_capability_catalog(host.capability_catalog());
     let node = Node::start(cfg, host).await?;
     let shard_token = node.shard_http.token();
     if let Some(cp) = &node.cfg.control_plane {
@@ -1449,6 +1432,10 @@ mod tests {
         assert_eq!(super::ordinal("shard0-x"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "cli_turn_mcp_tests.rs"]
+mod turn_mcp_tests;
 
 #[cfg(test)]
 #[path = "cli_controller_tests.rs"]

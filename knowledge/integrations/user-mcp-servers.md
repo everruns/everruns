@@ -149,7 +149,7 @@ scoping. It grants no organization management authority. See the host-neutral
 [host implementation and tests](../../crates/server/src/domains/mcp_servers/user_manage/).
 
 The `manage` tools use the same virtual-user self-service operations the
-Settings page uses (`/v1/virtual-users/me/mcp-servers`, implemented in
+Settings page uses (`/v1/actors/me/mcp-servers`, implemented in
 `crates/server/src/domains/mcp_servers/user_servers/mod.rs`). They do not need, and never receive,
 Everruns-user management authority. This keeps them working after Platform
 Chat stops having org write access, and makes them available to external
@@ -341,7 +341,7 @@ Nothing is removed. These existing behaviors change:
 
 Each step is one PR, shippable alone.
 
-1. **User servers backend.** Owner column on `mcp_servers`, `/v1/platform/virtual-users/{id|me}/mcp-servers` self-service routes (the same authority as preferences; the command catalog is management-only), OAuth authorize/callback for a user-owned row, tests for cross-user and cross-org refusal.
+1. **User servers backend.** Owner column on `mcp_servers`, `/v1/platform/actors/{id|me}/mcp-servers` self-service routes (the same authority as preferences; the command catalog is management-only), OAuth authorize/callback for a user-owned row, tests for cross-user and cross-org refusal.
 2. **My MCP servers in settings.** Section in My agent experience; MCP page *My connections* tab redirects there.
 3. **`user_mcp` capability, *use*.** Resolve the initiating virtual user's enabled servers into the turn; unattended and shared sessions get none; Platform Chat turns *use* on. Built: `crates/server/src/domains/mcp_servers/user_layer/mod.rs`, which the worker turn context, MCP prefix resolution and the tool-call token check all share; channel consumers may sign in to their own servers (`RuntimeAccount::allowed_mcp_providers`). Name-clash reporting in the agent MCP sheet moves to step 4, with the list tool.
 4. **`user_mcp` *manage* and `connect_mcp_server`.** Shared store and prompter traits in `everruns-core`; approval defaults; Platform Chat turns it on; an eval case in `evals/platform-capability` for "add Linear and connect it". Built: `UserMcpStore` and `McpLoginPrompter` in `crates/core/src/mcp/user_store.rs`; the tools in `crates/capabilities/src/capabilities/user_mcp/`, which declare `add` and `enable` approval-required for the shared approval policy; the control-plane store in `crates/server/src/domains/mcp_servers/user_manage/mod.rs`, which re-derives `manage`, `allow_custom_urls` and the initiating person itself and is reached in process or over the `InvokeUserMcpStore` worker RPC. Name clashes are reported by the list tool and, for the viewer's own servers, in the agent MCP sheet. Eval case `user-mcp-add-linear-and-connect`.
@@ -374,3 +374,22 @@ makes use case 2 not need a separate MCP login.
 3. **Admin policy on user servers.** Should an org be able to forbid custom
    URLs or limit people to catalog presets? Proposed: an org setting, off means
    catalog-only, on by default for self-hosted and off for hosted.
+
+## Shard execution boundary
+
+Personal server discovery receives the recorded turn's bounded MCP context
+through the generic signed discovery hook. The CP re-derives personal eligibility
+and resolves the supplied session records without reading them back from the DP
+for that turn. Each executor activation owns its discovered headers and exact
+server/address grants; a replacement turn cannot reuse another turn's credentials.
+The typed credential hook resolves OAuth and provider connections on demand.
+
+The original management tools run as `injected:user_mcp` inside the CP. The
+verified session token supplies organization, session, principal and input;
+request arguments cannot replace them. Tool availability, custom URL policy,
+membership and consent remain live CP decisions. Bare persisted capability refs
+are projected by the operator catalog during rollout, then rewritten by the
+bounded durable definition refresh after protocol 5 negotiation. The generic
+runtime contains neither the native personal store nor the hosted server list.
+The signed client/router regression lives in
+`crates/server/src/injected/tests/user_mcp_chat_tests.rs`.

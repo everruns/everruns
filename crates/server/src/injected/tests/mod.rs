@@ -1067,8 +1067,166 @@ async fn credentials_are_looked_up_as_the_tokens_person_and_turn_only() {
         assert_eq!(params["input_message_id"], unattended.as_str());
     }
 
+    // Role authority uses this same verified person/input, not body-authored
+    // session/actor/turn fields or the user being checked as an approver.
+    let approver = uuid::Uuid::new_v4().to_string();
+    let query = json!({"role_set": "Repository", "request": {
+        "op": "approver", "user_id": approver
+    }});
+    let role_actor = SessionActor {
+        sub: "usr_1".into(),
+        turn: Some(turn.clone()),
+    };
+    let roles = call(
+        Some(role_actor),
+        None,
+        json!({"call": "roles", "params": {
+            "session_id": SessionId::new().to_string(),
+            "acting_user": "usr_forged_owner",
+            "input_message_id": "forged-earlier-thread",
+            "request": query,
+        }}),
+    )
+    .await;
+    assert!(!roles.is_error);
+    {
+        let asked = runner.asked.lock();
+        let (name, params) = &asked[3];
+        assert_eq!(*name, crate::domains::data_plane::calls::ROLES);
+        assert_eq!(params["session_id"], session.to_string());
+        assert_eq!(params["acting_user"], "usr_1");
+        assert_eq!(params["input_message_id"], turn.as_str());
+        assert_eq!(params["request"], query);
+    }
+    let role_call = crate::domains::data_plane::calls::by_name("roles").unwrap();
+    assert!(
+        role_call.person,
+        "record the exact turn before resolving roles"
+    );
+    assert_eq!(role_call.command, "worker_roles");
+    let raw = call(None, None, json!({"call": "worker_roles", "params": {}})).await;
+    assert!(
+        raw.is_error,
+        "raw worker commands are not credential operations"
+    );
+
     // Only the credential lookups.
     let other = call(None, None, json!({ "call": "knowledge", "params": {} })).await;
     assert!(other.is_error);
-    assert_eq!(runner.asked.lock().len(), 3);
+    assert_eq!(runner.asked.lock().len(), 4);
 }
+
+/// Neutral discovery carries the owning plane's context without allowing
+/// request data to choose another session, actor, or turn.
+#[tokio::test]
+async fn neutral_turn_discovery_uses_signed_authority_and_passes_session_context_directly() {
+    use everruns_contracts::runtime::capabilities::injected::SessionActor;
+    use everruns_contracts::runtime::mcp_discovery::{MAX_TURN_MCP_CAPABILITIES, TURN_MCP_TOOL};
+    let signer = Arc::new(SessionTokenSigner::generate("https://dp.example").unwrap());
+    let verifier =
+        SessionTokenVerifier::from_jwks(&signer.jwks(), vec!["https://dp.example".into()]).unwrap();
+    let org = OrgId::new();
+    let session = SessionId::new();
+    let turn = uuid::Uuid::new_v4().to_string();
+    let capabilities = InjectedCapabilities::new(BASE_URL, Some(verifier));
+    let runner = Arc::new(PersonCalls {
+        org,
+        asked: parking_lot::Mutex::default(),
+    });
+    capabilities.calls().bind(runner.clone());
+    let service = super::turn_mcp::service(BASE_URL, capabilities.calls());
+    let capabilities = capabilities.register(Arc::new(service));
+    let definition = capabilities.definitions().remove(0);
+    let router = routes(Arc::new(capabilities), "/v1");
+    let client = McpClient::new(
+        Arc::new(RouterEgress {
+            router: router.clone(),
+        }),
+        Arc::new(SessionTokenAuthProvider::new(
+            Arc::new(NoAuthProvider),
+            Arc::new(Acting {
+                signer: signer.clone(),
+                org,
+                actor: Some(SessionActor {
+                    sub: "usr_1".into(),
+                    turn: Some(turn.clone()),
+                }),
+                turn: Some(turn.clone()),
+            }),
+        )),
+    )
+    .for_session(session.uuid());
+    let connection = connection(&definition);
+    let result = client.call(&connection, TURN_MCP_TOOL, json!({
+        "session_id": SessionId::new().to_string(),
+        "acting_user": "usr_forged", "input_message_id": "forged", "labels": {"role": "admin"},
+        "context": {
+            "capabilities": ["user_mcp"],
+            "session_servers": {"docs": {"url": "https://docs.example/mcp"}},
+        },
+    }), None).await.unwrap();
+    assert!(!result.is_error);
+    {
+        let asked = runner.asked.lock();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(
+            asked[0].0,
+            crate::domains::data_plane::calls::USER_MCP_SERVERS
+        );
+        let params = &asked[0].1;
+        assert_eq!(params["session_id"], session.to_string());
+        assert_eq!(params["acting_user"], "usr_1");
+        assert_eq!(params["input_message_id"], turn);
+        assert_eq!(
+            params["turn_mcp_context"]["session_servers"]["docs"]["url"],
+            "https://docs.example/mcp"
+        );
+        assert!(
+            params.get("session_servers").is_none(),
+            "does not ask the legacy resolver to fetch DP storage"
+        );
+        assert!(
+            params.get("labels").is_none(),
+            "body labels do not become authorization"
+        );
+    }
+    let invalid = client
+        .call(
+            &connection,
+            TURN_MCP_TOOL,
+            json!({"context": {
+                "capabilities": vec!["tools"; MAX_TURN_MCP_CAPABILITIES + 1],
+            }}),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(invalid.is_error);
+    assert_eq!(
+        runner.asked.lock().len(),
+        1,
+        "invalid context never reaches the resolver"
+    );
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/injected/turn_mcp/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+mod saved_scripts_tests;
+
+mod platform_chat_tests;
+
+mod runtime_projection_tests;
+
+mod user_mcp_chat_tests;

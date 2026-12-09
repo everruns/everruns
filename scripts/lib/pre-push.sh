@@ -427,6 +427,7 @@ else
 fi
 if AGENTD_CP_CALLS_OUTPUT="$(
   bash "$PROJECT_ROOT/scripts/lib/check-agentd-control-plane-calls.sh" 2>&1
+  bash "$PROJECT_ROOT/scripts/lib/check-agentd-runtime-boundary.sh" 2>&1
 )"; then
   pass "$AGENTD_CP_CALLS_OUTPUT"
 else

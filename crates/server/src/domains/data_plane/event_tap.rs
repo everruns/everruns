@@ -57,6 +57,7 @@ pub async fn wanted(
     let mut types = BTreeSet::from([
         everruns_contracts::runtime::events::CONVERSATION_MESSAGE,
         everruns_contracts::runtime::events::AGENT_PROBLEM_REPORTED,
+        everruns_contracts::runtime::events::TURN_COMPLETED,
     ]);
     // Uncached: called right after an observer changed.
     if db.count_active_observers(org_id).await? > 0 {
@@ -259,6 +260,7 @@ pub async fn deliver(
         return Ok(());
     }
     let kind = event.event_type.as_str();
+    super::dreaming::observe(&cp.db, org_id, &event).await?;
     crate::domains::rooms::dispatch::queue_event(&cp.db, &event).await?;
     // Persist system matching before handing the record to best-effort user
     // listeners. A storage failure retries this feed position, idempotently.

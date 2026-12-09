@@ -9,6 +9,7 @@ pub(crate) mod intake;
 pub mod queries;
 pub mod reactions;
 pub mod service;
+pub(crate) mod trusted_provenance;
 pub mod types;
 
 pub use commands::*;

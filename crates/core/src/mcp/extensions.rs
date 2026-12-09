@@ -91,6 +91,26 @@ impl McpClient {
         Ok(serde_json::from_value(result)?)
     }
 
+    /// One typed request to a controller-declared saved-script service.
+    pub async fn saved_scripts(
+        &self,
+        connection: &McpConnection,
+        request: &everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsRequest,
+    ) -> Result<everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsResponse> {
+        use everruns_contracts::runtime::mcp_saved_scripts::*;
+        let result = self
+            .request_raw(
+                connection,
+                SAVED_SCRIPTS_METHOD,
+                serde_json::to_value(request)?,
+            )
+            .await?;
+        if serde_json::to_vec(&result)?.len() > MAX_SAVED_SCRIPTS_REPLY_BYTES {
+            return Err(anyhow!("saved-script response exceeds the runtime budget"));
+        }
+        serde_json::from_value(result).map_err(|_| anyhow!("invalid saved-script service response"))
+    }
+
     /// One file operation on the server's file tree (`io.everruns/files`):
     /// `method` one of `files_method(op)`, `params` its `path` and fields.
     /// A file that is not there is `null`; a refusal is an error.

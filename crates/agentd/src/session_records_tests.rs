@@ -220,9 +220,9 @@ fn a_lease_or_resource_of_another_session_is_refused() {
 }
 
 #[test]
-fn dreaming_state_is_a_compare_exchange_and_its_due_job_is_found() {
+fn legacy_maintenance_state_replays_but_has_no_local_scheduler() {
     let (mut state, session) = session();
-    let job = everruns_core::engine::dreaming::runner::job_key(session);
+    let job = format!("session:{session}");
     let dream = |expected: Option<i64>, due_at: Option<i64>| RecordOp::Dream {
         key: job.clone(),
         expected,
@@ -245,15 +245,14 @@ fn dreaming_state_is_a_compare_exchange_and_its_due_job_is_found() {
         "a stale revision changes nothing"
     );
     let platform = &state.sessions[&session].platform;
-    assert!(platform.dream_due(session, 100));
-    assert!(!platform.dream_due(session, 99));
+    assert_eq!(platform.records.dreaming[&job].due_at, Some(100));
     assert_eq!(
         apply(&mut state, session, dream(Some(1), None), T0),
         json!(true)
     );
     let platform = &state.sessions[&session].platform;
     assert_eq!(platform.records.dreaming[&job].revision, 2);
-    assert!(!platform.dream_due(session, i64::MAX));
+    assert_eq!(platform.records.dreaming[&job].due_at, None);
 }
 
 #[test]
@@ -603,4 +602,110 @@ fn code_journal_size_cache_survives_old_and_new_snapshots() {
         state.sessions[&session].platform.records.code_bytes,
         Some(first.to_string().len() + second.to_string().len())
     );
+}
+
+#[test]
+fn protocol_five_fences_an_old_maintenance_timer_without_losing_retained_rows() {
+    let (mut state, session) = session();
+    let key = format!("session:{session}");
+    let old = RecordOp::Dream {
+        key: key.clone(),
+        expected: None,
+        value: "retained evidence".into(),
+        owned: true,
+        due_at: Some(100),
+    };
+    assert_eq!(apply(&mut state, session, old, T0), json!(true));
+    let before = serde_json::to_value(&state.sessions[&session].platform.records).unwrap();
+    state.active_protocol_version = 5;
+    let mut changes = Vec::new();
+    let response = state.apply(
+        Command::Platform {
+            session,
+            action: Op::Records(RecordOp::Dream {
+                key,
+                expected: Some(1),
+                value: "zombie".into(),
+                owned: true,
+                due_at: None,
+            }),
+            now_ms: T0 + 1,
+            seed: EventId::new(),
+        },
+        &mut changes,
+    );
+    assert!(matches!(response,Response::Rejected{reason} if reason.contains("fenced")));
+    assert_eq!(
+        serde_json::to_value(&state.sessions[&session].platform.records).unwrap(),
+        before
+    );
+    assert!(changes.is_empty());
+    let restored: Records = serde_json::from_value(before).unwrap();
+    assert_eq!(
+        restored.dreaming.values().next().unwrap().value,
+        "retained evidence"
+    );
+}
+
+#[test]
+fn retained_images_retire_only_after_ratchet_and_at_the_imported_revision() {
+    let (mut state, session) = session();
+    let key = format!("session:{session}");
+    assert_eq!(
+        apply(
+            &mut state,
+            session,
+            RecordOp::Dream {
+                key: key.clone(),
+                expected: None,
+                value: "evidence".into(),
+                owned: true,
+                due_at: Some(100)
+            },
+            T0
+        ),
+        json!(true)
+    );
+    let retire = |revision| Command::Platform {
+        session,
+        action: Op::Records(RecordOp::RetireRetained {
+            entries: vec![(key.clone(), revision)],
+        }),
+        now_ms: T0,
+        seed: EventId::new(),
+    };
+    assert_eq!(retire(1).minimum_write_protocol(), 5);
+    assert!(matches!(
+        state.apply(retire(1), &mut Vec::new()),
+        Response::Rejected { .. }
+    ));
+    state.active_protocol_version = 5;
+    assert!(matches!(
+        state.apply(retire(2), &mut Vec::new()),
+        Response::Rejected { .. }
+    ));
+    assert_eq!(state.sessions[&session].platform.records.dreaming.len(), 1);
+    assert!(
+        matches!(state.apply(retire(1),&mut Vec::new()),Response::Value{value} if value==json!(true))
+    );
+    assert!(
+        state.sessions[&session]
+            .platform
+            .records
+            .dreaming
+            .is_empty()
+    );
+    assert!(
+        matches!(state.apply(retire(1),&mut Vec::new()),Response::Value{value} if value==json!(true))
+    );
+}
+
+#[test]
+fn external_maintenance_boundary_has_no_native_runner_or_store_adapter() {
+    let executor = include_str!("executor.rs");
+    let records = include_str!("session_records.rs");
+    assert!(!executor.contains("dreams_loop"));
+    assert!(!executor.contains("maintain_dreaming"));
+    assert!(!records.contains("impl DreamingStore for"));
+    assert!(!records.contains("everruns_core::dreaming"));
 }
