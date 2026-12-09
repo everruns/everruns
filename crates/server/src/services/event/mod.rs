@@ -464,20 +464,26 @@ impl EventService {
         // resolver reads `agents.virtual_user_id`), so that identity is the
         // actor. Sessions a person starts carry no resident virtual user;
         // requiring one dropped the events of calls that had already run.
-        let acting = match agent_identity.or(session.virtual_user_id) {
-            Some(identity_id) => Some(
+        // An agent's identity exists from creation, but its principal only
+        // once something used it (an admin authorizing its first service
+        // grant, or its first unattended run). Until then the resolver has no
+        // service login and the call ends in `connection_required`: nothing
+        // acted as the service, so the event records no actor rather than
+        // being refused (EVE-1251).
+        let acting = match (agent_identity, session.virtual_user_id) {
+            (Some(identity_id), _) => self
+                .db
+                .get_principal_by_subject(session.org_id, "virtual_user", identity_id.uuid())
+                .await
+                .context("failed to load acting principal for service MCP event")?,
+            (None, Some(identity_id)) => Some(
                 self.db
                     .get_principal_by_subject(session.org_id, "virtual_user", identity_id.uuid())
                     .await
                     .context("failed to load acting principal for service MCP event")?
                     .context("acting principal missing for service MCP event")?,
             ),
-            // An agent gets its identity when an admin authorizes its first
-            // service grant (or on its first unattended run); until then the
-            // resolver has no service login to use and the call ends in
-            // `connection_required`. Nothing acted as the service, so the
-            // event records no actor rather than being refused (EVE-1251).
-            None => None,
+            (None, None) => None,
         };
         let mut metadata = request
             .metadata
@@ -1392,7 +1398,7 @@ mod tests {
     /// never authorized, so the agent has no identity yet and the call returns
     /// `connection_required`. Its events must still persist, with no actor.
     #[tokio::test]
-    async fn service_mcp_event_without_agent_identity_records_no_actor() {
+    async fn service_mcp_event_of_an_unused_agent_identity_records_no_actor() {
         let db = Arc::new(StorageBackend::test_database());
         let event_service = EventService::new(db.clone(), EventDelivery::in_memory());
         let agent_id = db

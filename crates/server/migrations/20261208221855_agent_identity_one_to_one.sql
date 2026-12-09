@@ -101,6 +101,24 @@ END $$;
 CREATE TRIGGER agent_identity_immutable BEFORE UPDATE OF virtual_user_id ON agents
     FOR EACH ROW EXECUTE FUNCTION protect_agent_identity();
 
+-- The link guard checked on every UPDATE that names the column, even when the
+-- value is unchanged; with the identity now archived alongside its agent, that
+-- would refuse restoring an archived agent. Check only a new link.
+CREATE OR REPLACE FUNCTION public.enforce_agent_service_virtual_user() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.virtual_user_id IS NOT NULL
+       AND (TG_OP = 'INSERT' OR NEW.virtual_user_id IS DISTINCT FROM OLD.virtual_user_id)
+       AND NOT EXISTS (
+        SELECT 1 FROM virtual_users WHERE id=NEW.virtual_user_id AND org_id=NEW.org_id AND usage='service' AND status='active'
+    ) THEN
+        RAISE EXCEPTION 'Agent requires an active service virtual user in its organization';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
 -- 4. Create the identity with the agent. Named to sort before
 -- agent_service_virtual_user_guard, which checks the link it sets.
 --

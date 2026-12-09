@@ -266,64 +266,18 @@ fn create_req(cron: &str, message: &str, enabled: bool) -> CreateAgentTriggerReq
 }
 
 #[tokio::test]
-async fn resolve_trigger_execution_context_preserves_migrated_app_context() {
+async fn resolve_trigger_execution_context_keeps_migrated_harness_and_runs_as_the_agent() {
     let db = Arc::new(StorageBackend::test_database());
-    let agent_harness_id = everruns_contracts::typed_id::HarnessId::from_seed(10);
+    let (public_id, _) = seed_agent(&db).await;
+    let agent = db
+        .get_agent_by_public_id(DEFAULT_ORG_ID, &public_id)
+        .await
+        .unwrap()
+        .expect("seeded agent");
     let app_harness_id = everruns_contracts::typed_id::HarnessId::from_seed(20);
-    let owner_principal_id = everruns_contracts::typed_id::PrincipalId::from_seed(30);
-    let resolved_owner_user_id = Some(uuid::Uuid::from_u128(40));
-    let virtual_user_id = Some(everruns_contracts::typed_id::VirtualUserId::from_uuid(
-        uuid::Uuid::from_u128(50),
-    ));
     let now = chrono::Utc::now();
-    let agent = crate::storage::AgentRow {
-        model_role: None,
-        model_preset: None,
-        completion_check: Default::default(),
-        localizations: Default::default(),
-        avatar_id: None,
-        id: AgentId::from_uuid(uuid::Uuid::from_u128(70)),
-        public_id: AgentId::from_uuid(uuid::Uuid::from_u128(71)).to_string(),
-        org_id: DEFAULT_ORG_ID,
-        name: "trigger-agent".to_string(),
-        display_name: None,
-        description: None,
-        intro_markdown: None,
-        short_description: None,
-        starters: serde_json::json!([]),
-        system_prompt: String::new(),
-        default_model_id: None,
-        harness_id: agent_harness_id,
-        harness_source: "explicit".to_string(),
-        virtual_user_id: None,
-        forked_from_agent_id: None,
-        root_agent_id: None,
-        owner_agent_id: None,
-        tags: vec![],
-        status: "active".to_string(),
-        exposures_suspended: false,
-        created_at: now,
-        updated_at: now,
-        archived_at: None,
-        deleted_at: None,
-        initial_files: serde_json::json!([]),
-        tools: serde_json::json!([]),
-        mcp_servers: serde_json::json!({}),
-        network_access: None,
-        max_iterations: None,
-        parallel_tool_calls: None,
-        max_output_tokens: None,
-        communication: String::new(),
-        environments: None,
-        total_input_tokens: 0,
-        total_output_tokens: 0,
-        total_cache_read_tokens: 0,
-        total_cache_creation_tokens: 0,
-        total_actual_cost_usd: 0.0,
-        total_estimated_cost_usd: 0.0,
-        total_cost_usd: 0.0,
-        is_built_in: false,
-    };
+    // A migrated schedule still carries the old app's snapshot; only its
+    // harness survives. Who acts is always the agent's own identity.
     let trigger = crate::storage::AgentTriggerRow {
         id: everruns_contracts::typed_id::TriggerId::from_uuid(uuid::Uuid::from_u128(80)),
         org_id: DEFAULT_ORG_ID,
@@ -335,9 +289,13 @@ async fn resolve_trigger_execution_context_preserves_migrated_app_context() {
         enabled: true,
         durable_schedule_id: None,
         execution_harness_id: Some(app_harness_id),
-        execution_owner_principal_id: Some(owner_principal_id),
-        execution_resolved_owner_user_id: resolved_owner_user_id,
-        execution_virtual_user_id: virtual_user_id,
+        execution_owner_principal_id: Some(everruns_contracts::typed_id::PrincipalId::from_seed(
+            30,
+        )),
+        execution_resolved_owner_user_id: Some(uuid::Uuid::from_u128(40)),
+        execution_virtual_user_id: Some(everruns_contracts::typed_id::VirtualUserId::from_uuid(
+            uuid::Uuid::from_u128(50),
+        )),
         status: "active".to_string(),
         created_at: now,
         updated_at: now,
@@ -349,11 +307,15 @@ async fn resolve_trigger_execution_context_preserves_migrated_app_context() {
     let context = resolve_trigger_execution_context(&db, DEFAULT_ORG_ID, &agent, &trigger)
         .await
         .expect("resolve migrated context");
+    let (identity, owner) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+        .await
+        .unwrap();
 
     assert_eq!(context.harness_id, app_harness_id);
-    assert_eq!(context.owner_principal_id, owner_principal_id);
-    assert_eq!(context.resolved_owner_user_id, resolved_owner_user_id);
-    assert_eq!(context.virtual_user_id, virtual_user_id);
+    assert_eq!(context.virtual_user_id, Some(identity));
+    assert_eq!(agent.virtual_user_id, Some(identity));
+    assert_eq!(context.owner_principal_id, owner.id);
+    assert_eq!(context.resolved_owner_user_id, owner.resolved_user_id);
 }
 
 #[tokio::test]
