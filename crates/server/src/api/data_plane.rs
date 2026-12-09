@@ -351,36 +351,6 @@ impl crate::injected::hosted::CallRunner for InjectedCalls {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn bearer(token: &str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::AUTHORIZATION,
-            format!("Bearer {token}").parse().unwrap(),
-        );
-        headers
-    }
-
-    #[test]
-    fn a_control_plane_without_a_link_token_serves_no_data_plane_call() {
-        let refused = check_link(None, &HeaderMap::new()).unwrap_err();
-        assert_eq!(refused.0, StatusCode::NOT_FOUND);
-        assert!(check_link(None, &bearer("anything")).is_err());
-    }
-
-    #[test]
-    fn a_data_plane_call_needs_the_links_own_token() {
-        assert!(check_link(Some("s3cret"), &bearer("s3cret")).is_ok());
-        for headers in [HeaderMap::new(), bearer("s3cre"), bearer("s3cret!")] {
-            let refused = check_link(Some("s3cret"), &headers).unwrap_err();
-            assert_eq!(refused.0, StatusCode::UNAUTHORIZED);
-        }
-    }
-}
-
 async fn mutable_reconcile(
     State(state): State<ApiState>,
     headers: HeaderMap,
@@ -409,4 +379,34 @@ async fn mutable_reconcile(
         .await
         .map(Json)
         .map_err(internal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bearer(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        headers
+    }
+
+    #[test]
+    fn a_control_plane_without_a_link_token_serves_no_data_plane_call() {
+        let refused = check_link(None, &HeaderMap::new()).unwrap_err();
+        assert_eq!(refused.0, StatusCode::NOT_FOUND);
+        assert!(check_link(None, &bearer("anything")).is_err());
+    }
+
+    #[test]
+    fn a_data_plane_call_needs_the_links_own_token() {
+        assert!(check_link(Some("s3cret"), &bearer("s3cret")).is_ok());
+        for headers in [HeaderMap::new(), bearer("s3cre"), bearer("s3cret!")] {
+            let refused = check_link(Some("s3cret"), &headers).unwrap_err();
+            assert_eq!(refused.0, StatusCode::UNAUTHORIZED);
+        }
+    }
 }
