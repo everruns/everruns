@@ -15,7 +15,7 @@ const MIGRATION: &str =
     include_str!("../../migrations/20261018212249_github_person_installs_to_org_links.sql");
 
 /// The migration as it would read against today's schema: it ran before the
-/// actor rename (20261209154809_actors), which this test database already has.
+/// actor rename (20261209200703_actors), which this test database already has.
 fn migration() -> String {
     MIGRATION
         .replace("virtual_users", "actors")
