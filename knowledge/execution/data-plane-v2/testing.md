@@ -413,6 +413,13 @@ threshold. The separate `--stall-s` scenario ramps only the lowest driven
 candidate to Emergency pressure, retains catch-up headroom, and waits for that
 node's actual pending announcement below 98%. That proves the existing 30-second
 Emergency timer made the restart due; the proof never substitutes its own timer.
+The ballast still targets 95%. Candidate selection follows the product's existing
+92% Emergency hysteresis floor: an announced node whose reading dipped to949
+permille remains due, rather than losing its brief announcement window to RSS
+rounding or allocator reclamation.
+The captured peak excludes an observed direct-threshold crossing. The eventual
+controlled exit must also log its own reading below 98%, confirming the actual
+Emergency timer rather than a stale pending flag between pressure samples.
 
 Only after SIGSTOP does the other candidate ramp to the unchanged 98.3% pressure
 point and stay there continuously for at least 65 seconds. Every owned PID must

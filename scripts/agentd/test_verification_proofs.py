@@ -203,15 +203,36 @@ class EmergencyStallPhaseControls(unittest.TestCase):
 
     def test_emergency_path_requires_real_pending_below_direct98_and_lowest_node(self):
         reading = MemoryRestartStallControls.reading(rss=487 << 20)
-        self.assertTrue(stall_guard.announced_candidate(1, (3, 1), 487 / 512, 0.95,
+        self.assertTrue(stall_guard.announced_candidate(1, (3, 1), 487 / 512, 0.92,
                                                        reading, "emergency_30s"))
         for node, changes in [(1, {"pending": False}), (1, {"rss": 504 << 20}),
-                              (1, {"rss": 486 << 20}), (3, {})]:
+                              (1, {"rss": 470 << 20}), (3, {})]:
             with self.subTest(node=node, changes=changes):
-                self.assertFalse(stall_guard.announced_candidate(node, (3, 1), 487 / 512, 0.95,
+                self.assertFalse(stall_guard.announced_candidate(node, (3, 1), 487 / 512, 0.92,
                                                                 dict(reading, **changes), "emergency_30s"))
         # Merely lowering the threshold must not reinterpret a normal 98% case.
         self.assertFalse(stall_guard.announced_candidate(1, (3, 1), 487 / 512, 0.95, reading))
+
+    def test_pending_emergency_survives_the_actual949_permille_reading(self):
+        # Actual process failure: the product announced and restarted at949
+        # after its 30-second timer, while the proof insisted on current950.
+        limit = 512 << 20
+        rss = limit * 949 // 1000
+        reading = MemoryRestartStallControls.reading(rss=rss)
+        self.assertTrue(stall_guard.announced_candidate(1, (3, 1), rss / limit, 0.92,
+                                                       reading, "emergency_30s"))
+        for changes in ({"pending": False}, {"behind": True}, {"restarting": True},
+                        {"rss": limit * 919 // 1000}, {"rss": limit * 980 // 1000 + 1}):
+            with self.subTest(changes=changes):
+                self.assertFalse(stall_guard.announced_candidate(
+                    1, (3, 1), rss / limit, 0.92, dict(reading, **changes), "emergency_30s"))
+
+    def test_actual_controlled_exit_must_confirm_emergency_instead_of_stale_pending(self):
+        marker = "ERROR pressure: out of memory: restarting before the kernel kills this node "
+        self.assertEqual(stall_guard.emergency_exit_permille(marker + "node=1 permille=949"), 949)
+        for line in ("", "permille=949", marker, marker + "permille=919", marker + "permille=980"):
+            with self.subTest(line=line):
+                self.assertIsNone(stall_guard.emergency_exit_permille(line))
 
     def test_live_leader_omits_stopped_lowest_pid_to_preserve_peer_ramp_budget(self):
         calls = []
