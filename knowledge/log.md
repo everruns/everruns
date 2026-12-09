@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [Immutable event custody](execution/data-plane-v2/event-custody.md) distinguishes
+  an absent manifest from a storage outage, refusing unknown digests promptly
+  while preserving retries and fail-closed reads for referenced payloads.
+
 - [Virtual users](runtime-resources/virtual-users.md): "Naming: actors": API,
   commands, CLI and schema types say actor; the list shows people only.
 

@@ -220,7 +220,15 @@ async fn read_inner(
         .custody_sha256
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("immutable manifest context required"))?;
-    let manifest = store.event_manifest(digest).await?;
+    let manifest = match store.event_manifest(digest).await {
+        Ok(manifest) => manifest,
+        // An unknown digest has no custody authority. Return a semantic miss
+        // over the shard link so the gateway does not retry it as an outage.
+        // This applies only to the manifest: missing referenced payloads and
+        // every other storage or integrity error must still fail closed.
+        Err(error) if crate::store::is_not_found(&error) => return Ok(None),
+        Err(error) => return Err(error),
+    };
     if Some(manifest.source.as_str()) != query.feed_source.as_deref()
         || Some(manifest.incarnation) != query.feed_incarnation
     {
