@@ -321,7 +321,8 @@ class EmergencyStallPhaseControls(unittest.TestCase):
         decision = next(item.test for item in body if isinstance(item, ast.If) and "n in pressing" in ast.unparse(item.test))
         namespace = {"a": Mock(stall_s=65, limit_mb=512), "n": 1, "driven": (3, 1),
                      "stall": None, "share": 487 / 512, "step": 1, "pressing": {1, 3},
-                     "announcement": reading, "ballast_threshold": stall_guard.ballast_threshold,
+                     "announcement": reading, "emergency_reserve": stall_guard.EmergencyReserve(),
+                     "ballast_threshold": stall_guard.ballast_threshold,
                      "emergency_ballast_needed": getattr(stall_guard, "emergency_ballast_needed", None)}
         exec(compile(ast.Module(body=declarations, type_ignores=[]), "<actual-ramp-decision>", "exec"), namespace)
         self.assertTrue(eval(compile(ast.Expression(body=decision), "<actual-ramp-condition>", "eval"), namespace))
@@ -595,6 +596,71 @@ class MemoryRestartHandoffControls(unittest.TestCase):
             exec(compile(ast.Module(body=[assignment], type_ignores=[]), "<handoff-outcome>", "exec"), namespace)
             self.assertIs(namespace["handed_over"], witness is not None)
         self.assertIn('"leader_handoff_witness": handoff_witness', (HERE / "prove_memory_restart.py").read_text())
+
+
+class EmergencyReserveControls(unittest.TestCase):
+    @staticmethod
+    def reading(permille, **changes):
+        return dict({"rss": permille, "limit": 1000, "pending": False,
+                     "behind": False, "restarting": False}, **changes)
+
+    def start(self):
+        reserve = stall_guard.EmergencyReserve()
+        self.assertEqual(reserve.observe(101, "owned", 0.954460144, self.reading(953), 392, 512, 10), 378)
+        return reserve
+
+    def test_actual_d3ff_initial_sample_releases_once_then_waits_for_real_pending(self):
+        reserve = self.start()
+        self.assertEqual(reserve.initial["reading"]["rss"], 953)
+        self.assertIsNone(reserve.observe(101, "owned", 0.954, self.reading(953), 378, 512, 10.5))
+        self.assertFalse(reserve.ready)  # Stale RSS must not trigger another release.
+        self.assertIsNone(reserve.observe(101, "owned", 0.927, self.reading(926), 378, 512, 40))
+        self.assertFalse(reserve.ready)  # Elapsed proof time never substitutes for pending.
+        reserve.observe(101, "owned", 0.927, self.reading(926, pending=True), 378, 512, 41)
+        self.assertTrue(reserve.ready)
+        self.assertEqual(reserve.report()["request"]["target_share"], 0.925)
+
+    def test_no_reserve_before_real95_product_reading(self):
+        reserve = stall_guard.EmergencyReserve()
+        self.assertIsNone(reserve.observe(101, "owned", 0.954, self.reading(949), 392, 512, 10))
+        self.assertIsNone(reserve.initial)
+        for permille in (949, 953):
+            with self.subTest(permille=permille), self.assertRaisesRegex(RuntimeError, "before pending"):
+                reserve.observe(101, "owned", 0.954, self.reading(permille, pending=True), 392, 512, 40)
+
+    def test_lost_hysteresis_floor_or_direct_threshold_crossing_fails(self):
+        for share, permille in ((0.919, 925), (0.925, 919), (0.98, 925), (0.925, 980)):
+            with self.subTest(share=share, permille=permille):
+                reserve = self.start()
+                with self.assertRaisesRegex(RuntimeError, "hysteresis bounds"):
+                    reserve.observe(101, "owned", share, self.reading(permille), 378, 512, 11)
+
+    def test_changed_process_or_invalid_feedback_fails(self):
+        for pid, token in ((102, "owned"), (101, "reused"), (101, None)):
+            with self.subTest(pid=pid, token=token):
+                reserve = self.start()
+                with self.assertRaisesRegex(RuntimeError, "identity changed"):
+                    reserve.observe(pid, token, 0.927, self.reading(926), 378, 512, 11)
+        for reading in (None, self.reading(926, behind=True), self.reading(926, restarting=True)):
+            with self.subTest(reading=reading):
+                reserve = self.start()
+                with self.assertRaisesRegex(RuntimeError, "actual pressure feedback"):
+                    reserve.observe(101, "owned", 0.927, reading, 378, 512, 11)
+
+    def test_pending_without_applied_headroom_cannot_pause(self):
+        reserve = self.start()
+        with self.assertRaisesRegex(RuntimeError, "before actual reserve"):
+            reserve.observe(101, "owned", 0.954, self.reading(953, pending=True), 378, 512, 40)
+        self.assertFalse(reserve.ready)
+        # Actual failed d3ff reading remains rejected by the final assertion.
+        self.assertIsNone(stall_guard.emergency_exit_permille(
+            "out of memory: restarting before the kernel kills this node permille=1005"))
+
+    def test_runner_requires_reserve_before_pause_and_prevents_reramp(self):
+        source = (HERE / "prove_memory_restart.py").read_text()
+        self.assertIn("if (emergency_reserve.ready and peak_share[n] < 0.98", source)
+        self.assertIn("ramp = (emergency_reserve.initial is None", source)
+        self.assertIn('"candidate_reserve": emergency_reserve.report()', source)
 
 
 if __name__ == "__main__":

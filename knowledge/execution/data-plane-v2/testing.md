@@ -419,11 +419,16 @@ The separate `--stall-s` scenario ramps only the lowest driven
 candidate to Emergency pressure, retains catch-up headroom, and waits for that
 node's actual pending announcement below 98%. That proves the existing 30-second
 Emergency timer made the restart due; the proof never substitutes its own timer.
-The ballast still targets the product's actual 95% reading, rather than stopping
-on fractional VmRSS alone: the product samples whole MiB, so the two can disagree
-at the boundary. The fixture holds once that reading reaches the threshold or a
-real restart is pending; it does not substitute its own timer or raise the product
-threshold. Every increment reserves the strict below-98% bound. Raw RSS bytes and
+The ballast first reaches the product's actual 95% reading before any pending
+announcement. It then releases synthetic ballast once toward 92.5%, retaining
+both raw RSS and product readings above the existing 92% hysteresis floor. This
+preserves the product's real hot timer while reserving catch-up headroom for the
+paused candidate. The same owned PID must retain valid pressure feedback and
+actually announce pending with both readings at most 93% before SIGSTOP. A dip
+below 92%, direct 98% crossing, changed identity or pending without headroom fails;
+the proof does not repair the timer or substitute its elapsed time. The product
+samples whole MiB, so feedback uses both readings rather than fractional VmRSS
+alone. Every increment reserves the strict below-98% bound. Raw RSS bytes and
 actual pressure readings are retained in the timeline. Candidate selection follows the product's existing
 92% Emergency hysteresis floor: an announced node whose reading dipped to949
 permille remains due, rather than losing its brief announcement window to RSS

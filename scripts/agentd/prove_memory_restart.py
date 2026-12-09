@@ -18,7 +18,9 @@ time, leadership moves, and no turn is lost (75k verifier point U13).
    and counted, as the kernel would (`shard_soak.py` does the same).
 The optional stall scenario exercises the separate existing 95% + 30-second
 Emergency restart path for the lowest driven candidate. It ramps that candidate
-alone, waits for the node's real pending announcement below 98%, then SIGSTOPs it.
+alone to a real 95% product reading, then releases synthetic ballast toward 92.5%
+while retaining the existing 92% hysteresis floor. The same process must actually
+announce pending with both readings at most 93% before SIGSTOP.
 Only then does the peer ramp to 98.3%, staying there for at least 65 seconds
 before SIGCONT. Without --stall-s, both serial restarts use the direct 98% path.
 
@@ -72,7 +74,7 @@ if a.out:
     fleet.TOPO = os.path.join(fleet.STATE, "topology.json")
     fleet.EXTRA = os.path.join(fleet.STATE, "extra.json")
 if a.stall_s:
-    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, emergency_ballast_needed, emergency_exit_permille, identity, live_leader, recovery_headroom_ready
+    from memory_restart_stall import EmergencyReserve, StallGuard, announced_candidate, ballast_threshold, emergency_ballast_needed, emergency_exit_permille, identity, live_leader, recovery_headroom_ready
 
 
 def interrupted(signum, _frame):
@@ -237,7 +239,7 @@ def run():
         deadline = time.time() + a.max_s
         stall = None
         phase_started = time.monotonic()
-        emergency_observed = None
+        emergency_reserve = EmergencyReserve() if a.stall_s else None
 
         def prepare_recovery_headroom():
             # The required65 seconds at98.3% has completed, with every original
@@ -337,7 +339,7 @@ def run():
                         fleet.start(0, n)
                         continue
                     announcement = None
-                    if a.stall_s and stall is None and n == min(driven) and share >= 0.92 and not down:
+                    if a.stall_s and stall is None and n == min(driven) and (share >= 0.92 or emergency_reserve.initial is not None) and not down:
                         # Separate existing restart paths: normal runs still use 98%;
                         # the stall uses 95% plus the product's 30-second timer, leaving
                         # catch-up headroom after SIGCONT. Peers ramp only once paused.
@@ -347,17 +349,22 @@ def run():
                         except Exception:
                             announcement = None
                         row["nodes"][n]["pressure"] = announcement
-                        if announcement and announcement.get("rss", 0) >= announcement.get("limit", 1) * 0.95:
-                            if emergency_observed is None:
-                                emergency_observed = time.monotonic()
-                        if (peak_share[n] < 0.98
+                        requested = emergency_reserve.observe(pid, identity(pid), share, announcement,
+                                                              ballast[n], a.limit_mb, time.monotonic())
+                        if requested is not None:
+                            ballast[n] = requested
+                            with open(os.path.join(ballast_dir, str(pid)), "w") as request:
+                                request.write(str(requested))
+                        row["nodes"][n]["candidate_reserve"] = emergency_reserve.report()
+                        if (emergency_reserve.ready and peak_share[n] < 0.98
                                 and announced_candidate(n, driven, share, 0.92, announcement, "emergency_30s")):
                             now = time.monotonic()
                             phase = {"phase_seconds": now - phase_started,
-                                     "since_first_emergency_observation_seconds": now - emergency_observed if emergency_observed is not None else None,
+                                     "since_first_emergency_observation_seconds": now - emergency_reserve.initial["t_monotonic"],
                                      "timer_authority": "node pending below 98%", "target": min(driven),
                                      "ballast_target_share": 0.95, "emergency_hysteresis_clear_share": 0.92,
-                                     "peak_observed_candidate_share": peak_share[n]}
+                                     "peak_observed_candidate_share": peak_share[n],
+                                     "candidate_reserve": emergency_reserve.report()}
                             stall = StallGuard(a.stall_s, {node: pid_of(node) for node in NODES}, n, driven, 0.983, announcement, share,
                                                candidate_threshold=0.92, due_path="emergency_30s", phase=phase,
                                                before_resume=prepare_recovery_headroom)
@@ -369,7 +376,8 @@ def run():
                     if a.stall_s and stall is None and n == min(driven):
                         # VmRSS may round above95% while the product's whole-MiB
                         # sample is below950permille. Stop on actual feedback.
-                        ramp = emergency_ballast_needed(share, step / a.limit_mb, announcement)
+                        ramp = (emergency_reserve.initial is None
+                                and emergency_ballast_needed(share, step / a.limit_mb, announcement))
                     if n in pressing and ramp and not (stall and stall.active and n == stall.target):
                         ballast[n] += step
                         with open(os.path.join(ballast_dir, str(pid)), "w") as f:

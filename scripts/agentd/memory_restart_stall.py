@@ -33,6 +33,61 @@ class OwnedNodeProcesses:
         return process.poll()
 
 
+class EmergencyReserve:
+    """Observe real 95% first, then retain the product's hot timer above 92%."""
+    def __init__(self):
+        self.initial = None
+        self.request = None
+        self.samples = []
+        self.ready = False
+
+    def observe(self, pid, token, share, reading, ballast_mb, limit_mb, now):
+        valid = (isinstance(reading, dict)
+                 and type(reading.get("rss")) is int and reading["rss"] > 0
+                 and type(reading.get("limit")) is int and reading["limit"] > 0
+                 and reading.get("behind") is False
+                 and reading.get("restarting") is False
+                 and type(reading.get("pending")) is bool)
+        if not valid:
+            if self.initial is not None:
+                raise RuntimeError("candidate reserve lost actual pressure feedback")
+            return None
+        actual = reading["rss"] / reading["limit"]
+        if self.initial is None:
+            if reading["pending"]:
+                raise RuntimeError("candidate reserve needs real 95% before pending below 98%")
+            if actual < 0.95:
+                return None
+            if not token or max(share, actual) >= 0.98:
+                raise RuntimeError("candidate reserve needs real 95% before pending below 98%")
+            self.initial = {"pid": pid, "process_identity": token, "t_monotonic": now,
+                            "rss_share": share, "reading": dict(reading)}
+            # Release once, using the smaller actual reading and whole MiB.
+            # Repeating the release against an unapplied request could overshoot
+            # the 92% floor and reset the product's timer.
+            release = int(max(0, (min(share, actual) - 0.925) * limit_mb))
+            target = ballast_mb - release
+            if release <= 0 or target < 0:
+                raise RuntimeError("candidate reserve cannot release synthetic ballast")
+            self.request = {"ballast_before_mb": ballast_mb, "ballast_after_mb": target,
+                            "target_share": 0.925, "hysteresis_floor": 0.92}
+            return target
+        if pid != self.initial["pid"] or token != self.initial["process_identity"]:
+            raise RuntimeError("candidate reserve process identity changed")
+        if min(share, actual) < 0.92 or max(share, actual) >= 0.98:
+            raise RuntimeError("candidate reserve left Emergency hysteresis bounds")
+        self.samples.append({"t_monotonic": now, "rss_share": share, "reading": dict(reading)})
+        if reading["pending"]:
+            if max(share, actual) > 0.93:
+                raise RuntimeError("candidate pending before actual reserve headroom")
+            self.ready = True
+        return None
+
+    def report(self):
+        return {"initial_emergency": self.initial, "request": self.request,
+                "samples": list(self.samples), "actual_pending_with_headroom": self.ready}
+
+
 def leader_handoff_witness(restarts, timeline):
     """A real controlled leader exit followed by an observed alternate leader."""
     for restart in restarts:
