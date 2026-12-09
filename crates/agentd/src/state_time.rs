@@ -114,6 +114,7 @@ mod tests {
                 ttl_ms: 100,
                 now_ms: i64::MAX,
                 claim_id: Some(claim_id),
+                injected_runtime: false,
             }],
         };
         let stamped = command.at_leader_time(42);
@@ -158,6 +159,7 @@ mod tests {
             ttl_ms: 1_000,
             now_ms: caller_ms,
             claim_id: Some(EventId::new()),
+            injected_runtime: false,
         };
         assert!(matches!(
             shard.apply(claim("owner", 0).at_leader_time(100), &mut changes),

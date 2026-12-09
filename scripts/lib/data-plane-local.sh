@@ -17,7 +17,7 @@
 #   no sessions on it (EVERRUNS_DEFAULT_DATA_PLANE_URL), as a self-hosted
 #   install does. Orgs with v1 sessions stay on the workers; `just
 #   dp-enable` moves one by hand.
-# - The shard binary is the production `agentd`, which registers the
+# - The shard binary is the product-composed `agentd-hosted`, which registers the
 #   simulated `llmsim` provider like the worker, so an agent can chat
 #   without any key, and an org's own providers through its sealed
 #   connections.
@@ -79,13 +79,14 @@ EOF
 
 # Build and start the fleet, register it with the control plane.
 data_plane_local_start() {
-  local dir bin store
+  local dir bin edge_bin store
   dir="$(data_plane_local_dir)"
   mkdir -p "$dir/logs" "$dir/data" "$dir/store"
   data_plane_local_topology "$dir"
-  echo "   Building the shard binary..."
-  cargo build -p everruns-agentd --bin agentd || return 1
-  bin="${CARGO_TARGET_DIR:-$PROJECT_ROOT/target}/debug/agentd"
+  echo "   Building the shard and platform-edge binaries..."
+  cargo build -p everruns-agentd-hosted --bin agentd-hosted -p everruns-edge --bin everruns-edge || return 1
+  bin="${CARGO_TARGET_DIR:-$PROJECT_ROOT/target}/debug/agentd-hosted"
+  edge_bin="${CARGO_TARGET_DIR:-$PROJECT_ROOT/target}/debug/everruns-edge"
   store="file://$dir/store"
   local node
   for node in 1 2 3; do
@@ -102,7 +103,7 @@ data_plane_local_start() {
     >> "$dir/logs/executor.log" 2>&1 &
   record_pid shard-executor "$!"
   CHILD_PIDS+=("$!")
-  "$bin" edge --topology "$dir/topology.json" --listen "127.0.0.1:${DP_EDGE_PORT}" \
+  "$edge_bin" --topology "$dir/topology.json" --listen "127.0.0.1:${DP_EDGE_PORT}" \
     --control-plane "http://127.0.0.1:${API_PORT}" --api-prefix /api \
     >> "$dir/logs/edge.log" 2>&1 &
   record_pid shard-edge "$!"

@@ -37,7 +37,10 @@ members = [
     "crates/serve-celld",
     # Data plane v2 shards (unpublished): the storage engine and its testkit.
     "crates/agentd",
+    "crates/agentd-hosted",
     "crates/agentd-testkit",
+    # Platform-owned public API routing; generic agentd never depends on it.
+    "crates/edge",
     "crates/fsdmount",
     "examples/agentd-assistant",
     "examples/support-agent",

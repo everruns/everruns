@@ -20,6 +20,15 @@ use everruns_worker::{TaskWorker, TaskWorkerConfig};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(super) fn error_reporter(
+    configured: Option<everruns_core::SharedErrorReporter>,
+) -> everruns_core::SharedErrorReporter {
+    if configured.is_some() {
+        tracing::info!("Embedder error reporter installed");
+    }
+    configured.unwrap_or_else(|| Arc::new(everruns_core::NoopErrorReporter))
+}
+
 pub(super) fn spawn_background_tasks(
     supervisor: &mut TaskSupervisor,
     server_context: &super::ServerContext,
@@ -656,6 +665,41 @@ pub(super) fn spawn_application_room_dispatch(
                 }
             }
         },
+    );
+}
+
+/// DP maintenance is an external stream consumer, independent of worker mode.
+pub(super) fn spawn_data_plane_dreaming(
+    supervisor: &mut TaskSupervisor,
+    deps: WorkerLinkDeps,
+    budgets: Arc<crate::domains::budgets::BudgetService>,
+) {
+    let adapters = DirectWorkerAdapters::new(
+        deps.db.clone(),
+        deps.event_service,
+        deps.provider_resolver,
+        Arc::new(
+            crate::domains::mcp_servers::McpServerService::with_egress_service(
+                deps.db.clone(),
+                deps.encryption.clone(),
+                deps.host_composition.egress_service(),
+            ),
+        ),
+        (*deps.host_composition.capability_registry()).clone(),
+        deps.host_composition.driver_registry().clone(),
+        deps.sqldb_store,
+    )
+    .with_encryption(deps.encryption.clone())
+    .with_budget_service(budgets)
+    .with_permission_resolver(deps.permission_resolver)
+    .with_egress_service(deps.host_composition.egress_service())
+    .with_virtual_registry(deps.virtual_registry)
+    .with_data_plane_maintenance(None);
+    let cp = crate::domains::data_plane::ControlPlane::from_env(deps.db);
+    supervisor.spawn(
+        "dp_external_dreaming",
+        RestartPolicy::always_after(Duration::from_secs(5)),
+        move || crate::domains::data_plane::dreaming::run(cp.clone(), adapters.clone()),
     );
 }
 

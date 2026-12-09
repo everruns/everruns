@@ -126,7 +126,7 @@ jobs:
           shared-key: "agentd-macos"
 
       - name: Build agentd
-        run: cargo build --release --target ${{ matrix.target }} -p everruns-agentd --bin agentd
+        run: cargo build --release --target ${{ matrix.target }} -p everruns-agentd --bin agentd -p everruns-edge --bin everruns-edge -p everruns-agentd-hosted --bin agentd-hosted
 
       - name: Package and upload to the release
         env:
@@ -135,10 +135,12 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          archive="agentd-$TARGET.tar.gz"
-          tar -C "target/$TARGET/release" -czf "$archive" agentd
-          shasum -a 256 "$archive" > "$archive.sha256"
-          gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --clobber
+          for binary in agentd agentd-hosted everruns-edge; do
+            archive="$binary-$TARGET.tar.gz"
+            tar -C "target/$TARGET/release" -czf "$archive" "$binary"
+            shasum -a 256 "$archive" > "$archive.sha256"
+            gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --clobber
+          done
 
   update-homebrew:
     name: Update Homebrew formula

@@ -809,3 +809,39 @@ fn a_schedule_stops_when_its_runs_spend_its_cap() {
     assert_eq!(budget.status, "active");
     assert!((budget.spent_usd - 0.06).abs() < 1e-9);
 }
+
+#[test]
+fn external_maintenance_records_only_bounded_payload_free_observations() {
+    use everruns_core::events::{EventContext, EventRequest, LlmGenerationData};
+    let session = SessionId::new();
+    let request = EventRequest::new(
+        session,
+        EventContext::empty(),
+        LlmGenerationData::success(
+            vec![],
+            vec![],
+            None,
+            vec![],
+            "model".into(),
+            None,
+            None,
+            None,
+            None,
+        ),
+    )
+    .with_metadata(json!({"dreaming_operation_id":uuid::Uuid::new_v4().to_string()}));
+    assert!(recordable(session, &request).is_ok());
+    assert!(recordable(SessionId::new(), &request).is_err());
+    let mut attributed = request.clone();
+    attributed.context.input_message_id = Some(everruns_contracts::typed_id::MessageId::new());
+    assert!(recordable(session, &attributed).is_err());
+    let mut captured = request.clone();
+    let everruns_core::events::EventData::LlmGeneration(data) = &mut captured.data else {
+        unreachable!()
+    };
+    data.request_body = Some(json!({"private":"evidence"}));
+    assert!(recordable(session, &captured).is_err());
+    let mut forged = request;
+    forged.event_type = "output.message.completed".into();
+    assert!(recordable(session, &forged).is_err());
+}

@@ -1,6 +1,6 @@
 //! What a session's tools keep about the session on its shard: its
 //! resources (fleet sandboxes, activated skills), the leases of what its
-//! tools started at a provider, and dreaming's maintenance state.
+//! tools started at a provider, and retained legacy maintenance state.
 //!
 //! Decisions:
 //! - These are the session's own state, so they live in its replicated
@@ -17,11 +17,9 @@
 //! - A lease is keyed by what it leases (provider, type, external id), so
 //!   renewing one extends it instead of adding another, as the control
 //!   plane's store does.
-//! - Dreaming's state is the session's: its turn counter, its dream job and
-//!   the daily budgets of the Memory scopes it dreams into. Budgets are
-//!   per session here, as on Engine's own hosting (`SessionDreaming`); the
-//!   executor's sweep finds a due dream from the sessions it mirrors
-//!   ([`Platform::dream_due`]).
+//! - Legacy maintenance rows are an opaque compatibility image. Protocol 5
+//!   fences their old writes before an external owner exports them. There is
+//!   no local maintenance runner, timer, or DreamingStore adapter.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -36,12 +34,12 @@ use everruns_contracts::runtime::session_resource::{
 use everruns_contracts::runtime::session_services::{LeasedResourceStore, SessionResourceRegistry};
 use everruns_contracts::runtime::{LeasedResource, LeasedResourceStatus, UpsertLeasedResource};
 use everruns_contracts::typed_id::{EventId, LeasedResourceId, SessionId};
-use everruns_core::dreaming::{DreamStateRow, DreamingStore};
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use crate::hosting::Port;
-use crate::platform::{Op, Platform};
+use crate::platform::Op;
 use crate::state::{Change, Command, Response, SessionState};
 
 /// Longest dreaming state key and value, as the control plane allowed.
@@ -54,6 +52,10 @@ pub(crate) const MAX_RESOURCES: usize = 256;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RecordOp {
+    /// Protocol 5: the external owner imported these exact frozen revisions.
+    RetireRetained {
+        entries: Vec<(String, i64)>,
+    },
     /// Private code checkpoints/effects. Never mirrored to the public feed.
     CodeClaim {
         key: String,
@@ -131,6 +133,16 @@ pub struct CodeRecord {
 #[path = "session_code_journal.rs"]
 mod code_journal;
 
+/// Opaque pre-extraction maintenance data retained for lossless snapshot/WAL
+/// replay and one-way authenticated export. The engine never executes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RetainedMaintenanceRow {
+    pub revision: i64,
+    pub value: String,
+    pub session_id: Option<SessionId>,
+    pub due_at: Option<i64>,
+}
+
 /// The records part of a session's platform state.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Records {
@@ -147,7 +159,7 @@ pub struct Records {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub leases: BTreeMap<String, LeasedResource>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub dreaming: BTreeMap<String, DreamStateRow>,
+    pub dreaming: BTreeMap<String, RetainedMaintenanceRow>,
 }
 
 #[derive(Deserialize)]
@@ -161,7 +173,7 @@ struct RecordsWire {
     #[serde(default)]
     leases: BTreeMap<String, LeasedResource>,
     #[serde(default)]
-    dreaming: BTreeMap<String, DreamStateRow>,
+    dreaming: BTreeMap<String, RetainedMaintenanceRow>,
 }
 
 impl<'de> Deserialize<'de> for Records {
@@ -233,17 +245,6 @@ fn rejected(reason: impl Into<String>) -> Response {
     }
 }
 
-impl Platform {
-    /// Whether `session`'s dream is due at `now` (unix seconds).
-    pub fn dream_due(&self, session: SessionId, now: i64) -> bool {
-        self.records
-            .dreaming
-            .get(&everruns_core::engine::dreaming::runner::job_key(session))
-            .and_then(|row| row.due_at)
-            .is_some_and(|due| due <= now)
-    }
-}
-
 /// Apply `op` to `state`; a resource or lease that changed is put in
 /// `notices` for the feed.
 pub(crate) fn apply(
@@ -257,6 +258,23 @@ pub(crate) fn apply(
     let now = at(now_ms);
     let records = &mut state.platform.records;
     let response = match op {
+        RecordOp::RetireRetained { entries } => {
+            if entries.len() > 16 || entries.iter().any(|(key, _)| key.len() > 512) {
+                return rejected("invalid retained-state retirement batch");
+            }
+            if entries.iter().any(|(key, revision)| {
+                records
+                    .dreaming
+                    .get(key)
+                    .is_some_and(|row| row.revision != *revision)
+            }) {
+                return rejected("retained-state revision changed");
+            }
+            for (key, _) in entries {
+                records.dreaming.remove(&key);
+            }
+            json!(true)
+        }
         RecordOp::CodeClaim {
             key,
             fingerprint,
@@ -541,7 +559,7 @@ pub(crate) fn apply(
             }
             records.dreaming.insert(
                 key,
-                DreamStateRow {
+                RetainedMaintenanceRow {
                     revision: expected.map_or(1, |revision| revision + 1),
                     value,
                     session_id: owned.then_some(session),
@@ -780,45 +798,6 @@ impl LeasedResourceStore for ShardRecords {
         self.own(session_id)?;
         self.read(|records| records.leases.values().cloned().collect())
             .await
-    }
-}
-
-/// Dreaming's state of one session (`DreamingStore`), scoped to it as an
-/// Engine session's store is: it commits no other session's job and
-/// discovers none; discovery is the executor's sweep.
-#[async_trait]
-impl DreamingStore for ShardRecords {
-    async fn get(&self, _org: i64, key: &str) -> Result<Option<DreamStateRow>> {
-        self.read(|records| records.dreaming.get(key).cloned())
-            .await
-    }
-
-    async fn compare_exchange(
-        &self,
-        _org: i64,
-        key: &str,
-        expected: Option<i64>,
-        value: &str,
-        session_id: Option<SessionId>,
-        due_at: Option<i64>,
-    ) -> Result<bool> {
-        if session_id.is_some_and(|session| session != self.session) {
-            return Err(AgentLoopError::config("cross-session maintenance access"));
-        }
-        parsed(
-            self.propose(RecordOp::Dream {
-                key: key.to_owned(),
-                expected,
-                value: value.to_owned(),
-                owned: session_id.is_some(),
-                due_at,
-            })
-            .await?,
-        )
-    }
-
-    async fn due(&self, _now: i64, _limit: u32) -> Result<Vec<(i64, SessionId)>> {
-        Ok(Vec::new())
     }
 }
 

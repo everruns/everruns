@@ -100,6 +100,16 @@ const CONNECT_PROMPT: &str = "Some of your MCP servers sign in as the person you
 When one of them needs that person to connect their account, call connect_mcp_server with the \
 server's name: it shows them a Connect card, and you never see or handle their credentials.";
 
+/// The same prompt is used by native hosts and controller-owned injected
+/// declarations. Selectors change presentation; the server rechecks policy.
+pub fn prompt_for_config(config: &Value) -> Option<String> {
+    if user_mcp_manage_enabled(config) {
+        Some(MANAGE_PROMPT.into())
+    } else {
+        user_mcp_connect_enabled(config).then(|| CONNECT_PROMPT.into())
+    }
+}
+
 /// Lets an agent use, and optionally manage, the MCP servers the chatting
 /// person added for themselves.
 pub struct UserMcpCapability;
@@ -169,11 +179,7 @@ impl Capability for UserMcpCapability {
         _ctx: &SystemPromptContext,
         config: &Value,
     ) -> Option<String> {
-        if user_mcp_manage_enabled(config) {
-            Some(MANAGE_PROMPT.to_string())
-        } else {
-            user_mcp_connect_enabled(config).then(|| CONNECT_PROMPT.to_string())
-        }
+        prompt_for_config(config)
     }
 
     fn config_schema(&self) -> Option<Value> {

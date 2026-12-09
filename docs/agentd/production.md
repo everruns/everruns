@@ -78,6 +78,18 @@ Agent capability `url` fields can then reference `${services.catalog}/mcp`.
 Names resolve when the agent is built; an unknown name is rejected. Standard
 MCP egress rules still apply to the resolved URL.
 
+A service root supplies an address, not credentials or permission to bypass
+egress checks. Operators can also supply capability composition with the global
+`--capability-catalog` flag (`AGENTD_CAPABILITY_CATALOG`). On `serve` and
+`executor`, `--turn-mcp NAME=URL` and `--credential-mcp NAME=URL` select your
+own discovery and typed credential services. Agent definitions cannot choose
+those authorities.
+
+Everruns Platform deployments use `agentd-hosted` for product integrations and
+`everruns-edge` for Platform routing. They keep product policy and provider
+credentials in the control plane; standalone installations keep their own
+composition.
+
 ## Authentication and TLS
 
 Outside `--dev`, `agentd` refuses to start unless at least one authentication

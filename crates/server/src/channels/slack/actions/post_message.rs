@@ -106,13 +106,11 @@ impl DbSlackActionInvoker {
         endpoint: &AgentChannel,
         config: crate::domains::agent_channels::record::slack_channel::SlackChannelConfig,
     ) -> Result<SlackActionContext, SlackActionError> {
-        let session_id = self.session_id;
         let message_id = input_message_id.parse().map_err(|_| {
             SlackActionError::InvalidArgument("Invalid input message reference".into())
         })?;
         let input = self
-            .db
-            .find_input_message_event(session_id, message_id)
+            .canonical_input(message_id)
             .await
             .map_err(|e| SlackActionError::Transient(e.to_string()))?
             .ok_or(SlackActionError::NoSlackSession)?;
@@ -165,8 +163,7 @@ impl DbSlackActionInvoker {
         // question it answers. Same signed-ingress checks; anything else keeps
         // the turn's own input.
         if let Some(latest) = self
-            .db
-            .latest_input_message_event_since(session_id, input.sequence)
+            .canonical_latest(input.sequence)
             .await
             .map_err(|e| SlackActionError::Transient(e.to_string()))?
             .filter(|latest| latest.sequence > input.sequence)
@@ -233,8 +230,7 @@ impl DbSlackActionInvoker {
         binding: SessionBinding,
     ) -> Result<(String, String), SlackActionError> {
         let candidates = self
-            .db
-            .recent_input_message_events_for_channel(self.session_id, endpoint_id, 20)
+            .canonical_recent(endpoint_id)
             .await
             .map_err(|e| SlackActionError::Transient(e.to_string()))?;
         let (channel, thread_ts) = candidates
@@ -270,13 +266,8 @@ impl DbSlackActionInvoker {
         if !valid_slack_ts(reply_to) {
             return Err(not_found());
         }
-        let rows = self
-            .db
-            .channel_inputs_for_slack_ts(self.session_id, endpoint_id, reply_to)
-            .await
-            .map_err(|e| SlackActionError::Transient(e.to_string()))?;
-        rows.iter()
-            .find_map(|row| slack_target(row, ingress_id, endpoint_id).ok().flatten())
+        self.canonical_reply_target(reply_to, ingress_id, endpoint_id)
+            .await?
             .ok_or_else(not_found)
     }
 }

@@ -305,25 +305,6 @@ pub(crate) fn controller_url(
         .controller_url(session, name)
 }
 
-/// `servers`, the controller servers a session's create named, as this
-/// data plane calls them: each at its linked control plane's well-known
-/// address, so a session made before the control plane served one (the
-/// credentials server) or moved them (a public address to the cluster's
-/// own) reaches it where it is now. Without a linked control plane they
-/// stay as named.
-pub(crate) fn current_servers(
-    material: Option<&std::sync::Weak<dyn crate::providers::OrgMaterial>>,
-    session: SessionId,
-    mut servers: crate::platform::Servers,
-) -> crate::platform::Servers {
-    for name in everruns_contracts::runtime::capabilities::injected::CONTROLLER_SERVERS {
-        if let Some(url) = controller_url(material, session, name) {
-            servers.insert((*name).to_owned(), url);
-        }
-    }
-    servers
-}
-
 /// The event types the control plane may record on a session: reactions,
 /// and a voice call's traces (the call runs on the control plane, which
 /// holds the provider connection; its turns run here).
@@ -443,6 +424,28 @@ impl ShardState {
         seed: EventId,
         changes: &mut Vec<Change>,
     ) -> Response {
+        if self.active_protocol_version < 5
+            && matches!(
+                &op,
+                Op::Records(crate::session_records::RecordOp::RetireRetained { .. })
+            )
+        {
+            return Response::Rejected {
+                reason: "retained-state retirement requires protocol 5".into(),
+            };
+        }
+        // The ratchet is the ownership handoff: an old executor's timer
+        // cannot mutate the retained image after the external owner exports it.
+        if self.active_protocol_version >= 5
+            && matches!(
+                &op,
+                Op::Records(crate::session_records::RecordOp::Dream { .. })
+            )
+        {
+            return Response::Rejected {
+                reason: "legacy maintenance writes are fenced".into(),
+            };
+        }
         let active4 = self.active_protocol_version() >= 4;
         let Some(state) = self.session_mut(session) else {
             return self.missing(session);
@@ -755,7 +758,11 @@ pub(crate) fn recordable(
     request: &everruns_core::events::EventRequest,
 ) -> Result<(), String> {
     let kind = request.event_type.as_str();
-    if !RECORDABLE.contains(&kind) || request.data.event_type() != kind {
+    let external_metadata = request.is_background_metadata()
+        && request.context.turn_id.is_none()
+        && request.context.exec_id.is_none()
+        && request.context.input_message_id.is_none();
+    if (!RECORDABLE.contains(&kind) && !external_metadata) || request.data.event_type() != kind {
         return Err(format!("{kind} is not an event the control plane records"));
     }
     if request.session_id != session {

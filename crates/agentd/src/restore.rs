@@ -539,7 +539,8 @@ pub async fn restore_org(
     store.unretire(&refs).await?;
     store.pin_packs(refs.iter().map(|(_, seg)| seg)).await?;
     let branch = crate::state::new_branch(crate::node::now_ms());
-    for (session, image) in images {
+    for (session, mut image) in images {
+        gateway.project_runtime_image(&mut image)?;
         let mut command = Command::Revert {
             session,
             image: Box::new(image),

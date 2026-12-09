@@ -56,8 +56,48 @@ pub(super) async fn create(
         .client_message_id
         .map(MessageId::from_uuid)
         .unwrap_or_default();
-    let mut metadata: HashMap<String, Value> = req.metadata.unwrap_or_default();
+    let mut supplied = req.metadata;
+    everruns_core::message::strip_reserved_message_metadata(&mut supplied);
+    let mut metadata: HashMap<String, Value> = supplied.unwrap_or_default();
     metadata.extend(platform_metadata);
+    if let Some(provenance) = &ctx.event_metadata {
+        // The durable floor remains true across readiness loss/failover. Before
+        // finalization, preserve the old wire and do not assert new authority.
+        let mut ready = if let Some(id) = plane.id() {
+            cp.db.dp_runtime_protocol_floor(id).await? >= 5
+        } else {
+            false
+        };
+        if !ready && plane.supports_injected_runtime().await? {
+            if let Some(id) = plane.id() {
+                anyhow::ensure!(
+                    cp.db.dp_record_runtime_protocol(id, 5).await?,
+                    "provenance placement disappeared"
+                );
+                ready = true;
+            }
+        }
+        if ready {
+            let envelope = super::super::trusted_provenance::seal(
+                cp.encryption()?,
+                ctx.org_id,
+                session,
+                id,
+                &serde_json::to_value(&content)?,
+                &if metadata.is_empty() {
+                    Value::Null
+                } else {
+                    serde_json::to_value(&metadata)?
+                },
+                &serde_json::to_value(&req.external_actor)?,
+                provenance,
+            )?;
+            metadata.insert(
+                everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY.into(),
+                envelope,
+            );
+        }
+    }
     let metadata = (!metadata.is_empty()).then_some(metadata);
     let reply = plane
         .session_command(

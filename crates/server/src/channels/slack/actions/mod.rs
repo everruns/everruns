@@ -32,6 +32,7 @@ use everruns_integrations::slack_channel::actions::{
 };
 use everruns_integrations::slack_channel::web_api::SLACK_API_BASE;
 
+mod canonical_inputs;
 mod post_message;
 pub(crate) use post_message::slack_target as signed_slack_target;
 

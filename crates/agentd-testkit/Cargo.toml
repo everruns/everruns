@@ -13,6 +13,7 @@ homepage.workspace = true
 workspace = true
 
 [dependencies]
+everruns-agentd-hosted = { path = "../agentd-hosted" }
 everruns-agentd = { path = "../agentd", features = ["store-faults"] }
 everruns = { workspace = true, features = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs"] }
 everruns-core = { workspace = true, features = ["host"] }
@@ -43,6 +44,7 @@ base64.workspace = true
 heap-profile = ["tikv-jemallocator/profiling"]
 
 [dev-dependencies]
+everruns-edge = { path = "../edge" }
 fsdmount = { path = "../fsdmount" }
 libc.workspace = true
 tempfile.workspace = true

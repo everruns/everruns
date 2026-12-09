@@ -71,6 +71,8 @@ mod declarative_capabilities;
 pub use declarative_capabilities::rows::*;
 mod data_plane_credentials;
 pub use data_plane_credentials::DpLinkCredentialsRow;
+mod data_plane_runtime;
+pub use data_plane_runtime::RuntimeRefresh;
 mod data_plane_feed_core;
 mod data_plane_feed_health;
 mod data_plane_mutable;
