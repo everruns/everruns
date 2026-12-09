@@ -30,6 +30,13 @@ the existing floor without ratcheting again, so a lost floor cannot be repaired
 by the proof. Unsupported voters, unavailable observations and refused ratchets
 fail qualification. See [fleet.py](../../../scripts/agentd/fleet.py).
 
+The recovery workflow retains its file lane's already-built node and driver for
+three days, with source/tree, lockfile, toolchain, build settings and binary hashes.
+Follow-on process proofs can verify and reuse those exact binaries; the manifest
+records the checked-out revision, including a PR merge revision when applicable.
+It contains build provenance only, without fixture state or credentials. See
+[agentd-drill.yml](../../../.github/workflows/agentd-drill.yml).
+
 ## Standalone TLS and process recovery
 
 The existing install target includes real CLI subprocess qualifications for the
