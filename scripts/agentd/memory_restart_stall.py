@@ -65,6 +65,8 @@ def live_leader(nodes, paused_target, read_stats):
 def emergency_exit_permille(log):
     """Confirm the actual restart's own reading, after the paused PID resumes."""
     for line in reversed(log.splitlines()):
+        # Tracing styles field names, separators and values independently in CI.
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line)
         if "out of memory: restarting before the kernel kills this node" not in line:
             continue
         match = re.search(r"\bpermille=(\d+)\b", line)
