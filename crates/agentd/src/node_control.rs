@@ -91,6 +91,20 @@ impl ControlPlane {
         }
     }
 
+    /// Stream an unchanged archived feed envelope through the authenticated link.
+    pub(crate) fn post_feed_archive(
+        &self,
+        http: &reqwest::Client,
+        content_length: u64,
+        body: reqwest::Body,
+    ) -> reqwest::RequestBuilder {
+        self.post(http, "/dp/v1/feed")
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::CONTENT_LENGTH, content_length)
+            .body(body)
+            .timeout(Duration::from_secs(60))
+    }
+
     /// A request to the control plane at `path`, with the link's token.
     pub fn post(&self, http: &reqwest::Client, path: &str) -> reqwest::RequestBuilder {
         let request = http.post(format!("{}{path}", self.url));
@@ -346,8 +360,13 @@ const FEED_BATCH: usize = 256;
 /// How often a refused tenant asks again.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 
+/// Incarnation, primary feed position and its immutable archived population.
+type PendingHealthArchive = (u64, (u64, u32), crate::store::feed_replay::HealthArchiveRef);
+
 #[derive(Default)]
 pub struct ControlLink {
+    pub(crate) mutable_probe: tokio::sync::Mutex<Option<Instant>>,
+    pub(crate) mutable_ready: std::sync::atomic::AtomicBool,
     /// Tenants with a request in flight, and when refused ones last asked.
     asking: Mutex<BTreeSet<String>>,
     refused_at: Mutex<BTreeMap<String, Instant>>,
@@ -358,6 +377,8 @@ pub struct ControlLink {
     reported: Mutex<BTreeMap<(String, String), i64>>,
     /// A feed delivery is in flight.
     delivering: std::sync::atomic::AtomicBool,
+    pub(crate) health_retry: Mutex<(u32, Option<Instant>)>,
+    pub(crate) health_archive: Mutex<Option<PendingHealthArchive>>,
 }
 
 impl Node {
@@ -493,27 +514,57 @@ impl Node {
     }
 
     async fn deliver_feed(&self, cp: &ControlPlane) -> anyhow::Result<()> {
-        let records: Vec<_> = {
-            let state = self.shared.state.read();
-            state
-                .feed
-                .records
-                .iter()
-                .take(FEED_BATCH)
-                .cloned()
-                .collect()
-        };
-        if records.is_empty() {
-            return Ok(());
-        }
-        let batch = FeedBatch {
+        let mut batch = FeedBatch {
             data_plane: cp.data_plane.clone(),
             source: self.source(),
             incarnation: self.incarnation(),
-            records,
+            records: Vec::new(),
         };
+        let shared = self.shared.clone();
+        let base = feed_json_size(&batch, crate::dp::FEED_INGEST_MAX_BYTES)?;
+        batch.records = match tokio::task::spawn_blocking(move || {
+            let state = shared.state.read();
+            let through = state.feed.custody.as_ref().map(|seal| seal.through);
+            feed_prefix(
+                state.feed.records.iter().take_while(|record| {
+                    through.is_none_or(|through| (record.index, record.ordinal) <= through)
+                }),
+                base,
+            )
+        })
+        .await?
+        {
+            Ok(records) => records,
+            Err(error) => {
+                if self.deliver_live_health(cp).await? {
+                    return Ok(());
+                }
+                return Err(error);
+            }
+        };
+        batch.records = self
+            .custody_prefix(batch.records, batch.incarnation)
+            .await?;
+        let records = std::mem::take(&mut batch.records);
+        let base = feed_json_size(&batch, crate::dp::FEED_INGEST_MAX_BYTES)?;
+        batch.records =
+            tokio::task::spawn_blocking(move || feed_prefix(records.iter(), base)).await??;
+        if batch.records.is_empty() {
+            return Ok(());
+        }
         let ack: FeedAck = cp
-            .post(&self.http, "/dp/v1/feed")
+            .post(
+                &self.http,
+                if batch
+                    .records
+                    .iter()
+                    .any(|r| r.record.needs_mutable_endpoint())
+                {
+                    crate::dp::FEED_MUTABLE_PATH
+                } else {
+                    "/dp/v1/feed"
+                },
+            )
             .json(&batch)
             .timeout(Duration::from_secs(5))
             .send()
@@ -521,20 +572,19 @@ impl Node {
             .error_for_status()?
             .json()
             .await?;
-        let delivered: Vec<_> = batch
-            .records
-            .iter()
-            .filter(|r| (r.index, r.ordinal) <= ack.stored_through)
-            .cloned()
-            .collect();
+        let (through, accepted) = acknowledged_prefix(&batch, &ack)?;
+        // A legacy pointer may be durably queued while its synchronous
+        // compatibility effects hold the prefix. Retain it without adding
+        // a no-progress acknowledgement to Raft on every delivery tick.
+        if accepted == 0 {
+            return Ok(());
+        }
+        let delivered = &batch.records[..accepted];
         self.cfg
             .store
-            .put_feed(&batch.source, batch.incarnation, &delivered)
+            .put_feed(&batch.source, batch.incarnation, delivered)
             .await?;
-        self.propose(Command::FeedAcked {
-            through: ack.stored_through,
-        })
-        .await?;
+        self.propose(Command::FeedAcked { through }).await?;
         Ok(())
     }
 
@@ -560,25 +610,121 @@ impl Node {
             .control_plane
             .clone()
             .ok_or_else(|| anyhow::anyhow!("no control plane configured"))?;
-        let records = self
-            .cfg
-            .store
-            .feed_since(source, incarnation, from_index)
-            .await?;
-        let total = records.len();
-        for chunk in records.chunks(FEED_BATCH) {
-            let batch = FeedBatch {
-                data_plane: cp.data_plane.clone(),
-                source: source.to_owned(),
-                incarnation,
-                records: chunk.to_vec(),
-            };
-            cp.post(&self.http, "/dp/v1/feed")
-                .json(&batch)
-                .timeout(Duration::from_secs(10))
-                .send()
-                .await?
-                .error_for_status()?;
+        let mut after = from_index.checked_sub(1).map(|index| (index, u32::MAX));
+        let mut total = 0usize;
+        let mut event_replay_verified = false;
+        loop {
+            let page = self
+                .cfg
+                .store
+                .feed_page(source, incarnation, after, FEED_BATCH)
+                .await?;
+            if page.is_empty() {
+                break;
+            }
+            let page = Arc::new(page);
+            let mut offset = 0;
+            while offset < page.len() {
+                if let crate::store::feed_replay::FeedItem::Health(reference) = &page[offset] {
+                    self.replay_health_population(&cp, source, incarnation, reference.clone())
+                        .await?;
+                    offset += 1;
+                    total = total
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!("feed replay count overflow"))?;
+                    continue;
+                }
+                let mut batch = FeedBatch {
+                    data_plane: cp.data_plane.clone(),
+                    source: source.to_owned(),
+                    incarnation,
+                    records: Vec::new(),
+                };
+                let base = feed_json_size(&batch, crate::dp::FEED_INGEST_MAX_BYTES)?;
+                let held = page.clone();
+                batch.records = tokio::task::spawn_blocking(move || {
+                    feed_prefix(
+                        held[offset..].iter().map_while(|item| match item {
+                            crate::store::feed_replay::FeedItem::Record(record) => Some(record),
+                            crate::store::feed_replay::FeedItem::Health(_) => None,
+                        }),
+                        base,
+                    )
+                })
+                .await??;
+                if batch
+                    .records
+                    .iter()
+                    .any(|record| matches!(&record.record, crate::dp::Record::Events { .. }))
+                {
+                    anyhow::ensure!(
+                        batch.records.iter().all(|record| !matches!(
+                            &record.record,
+                            crate::dp::Record::Events { custody: None, .. }
+                        )),
+                        "legacy event pointers have no immutable replay authority"
+                    );
+                    if !event_replay_verified {
+                        let request = self.http.get(format!("{}/dp/v1/capabilities", cp.url));
+                        let request = match &cp.token {
+                            Some(token) => request.bearer_auth(token),
+                            None => request,
+                        };
+                        let mut reply = request
+                            .timeout(Duration::from_secs(5))
+                            .send()
+                            .await?
+                            .error_for_status()?;
+                        let mut body = Vec::new();
+                        while let Some(chunk) = reply.chunk().await? {
+                            anyhow::ensure!(
+                                body.len().saturating_add(chunk.len()) <= 64 << 10,
+                                "replay capability metadata exceeds bound"
+                            );
+                            body.extend_from_slice(&chunk);
+                        }
+                        let capabilities: crate::dp::LinkCapabilities =
+                            serde_json::from_slice(&body)?;
+                        anyhow::ensure!(
+                            capabilities.supports(crate::dp::FEED_EVENT_ESCROW),
+                            "event replay requires a control plane supporting feed.event_escrow"
+                        );
+                        event_replay_verified = true;
+                    }
+                }
+                let ack: FeedAck = cp
+                    .post(
+                        &self.http,
+                        if batch
+                            .records
+                            .iter()
+                            .any(|r| r.record.needs_mutable_endpoint())
+                        {
+                            crate::dp::FEED_MUTABLE_PATH
+                        } else {
+                            "/dp/v1/feed"
+                        },
+                    )
+                    .json(&batch)
+                    .timeout(Duration::from_secs(10))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                let (_, accepted) = acknowledged_prefix(&batch, &ack)?;
+                anyhow::ensure!(
+                    accepted > 0,
+                    "control plane replay acknowledgment made no progress"
+                );
+                offset += accepted;
+                total = total
+                    .checked_add(accepted)
+                    .ok_or_else(|| anyhow::anyhow!("feed replay count overflow"))?;
+            }
+            after = page
+                .last()
+                .map(crate::store::feed_replay::FeedItem::position);
         }
         Ok(total)
     }
@@ -714,5 +860,185 @@ impl Node {
         })
         .await?;
         Ok(())
+    }
+}
+
+/// Count without allocating JSON, stopping serialization at the hard bound.
+fn feed_json_size(value: &impl serde::Serialize, limit: usize) -> anyhow::Result<usize> {
+    struct Count {
+        bytes: usize,
+        limit: usize,
+    }
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if bytes.len() > self.limit.saturating_sub(self.bytes) {
+                return Err(std::io::Error::other("feed record exceeds its byte limit"));
+            }
+            self.bytes += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count { bytes: 0, limit };
+    serde_json::to_writer(&mut count, value)?;
+    Ok(count.bytes)
+}
+
+/// Retain only one bounded encoded prefix. Ordinary sends run this off the
+/// async runtime before cloning records; replay uses the same wire limit.
+fn feed_prefix<'a>(
+    records: impl Iterator<Item = &'a crate::dp::FeedRecord>,
+    base: usize,
+) -> anyhow::Result<Vec<crate::dp::FeedRecord>> {
+    const TARGET: usize = 1 << 20;
+    let max = crate::dp::FEED_INGEST_MAX_BYTES;
+    anyhow::ensure!(base < max, "feed metadata exceeds its byte limit");
+    let mut out = Vec::new();
+    let mut bytes = base;
+    for record in records.take(FEED_BATCH) {
+        if !out.is_empty() && bytes >= TARGET {
+            break;
+        }
+        let size = match feed_json_size(record, max - base) {
+            Ok(size) => size.saturating_add(1),
+            Err(error) if out.is_empty() => return Err(error),
+            Err(_) => break,
+        };
+        if bytes.saturating_add(size) > max {
+            anyhow::ensure!(!out.is_empty(), "feed record exceeds its byte limit");
+            break;
+        }
+        if !out.is_empty() && bytes + size > TARGET {
+            break;
+        }
+        bytes += size;
+        out.push(record.clone());
+    }
+    Ok(out)
+}
+
+/// A lost ack can leave the CP ahead of this leader. Archive every resent
+/// prefix before dropping it; never let an ahead cursor skip unarchived rows.
+fn acknowledged_prefix(batch: &FeedBatch, ack: &FeedAck) -> anyhow::Result<((u64, u32), usize)> {
+    anyhow::ensure!(
+        ack.source == batch.source && ack.incarnation == batch.incarnation,
+        "feed acknowledgment identifies a different source"
+    );
+    let through = batch.records.last().map_or(ack.stored_through, |record| {
+        ack.stored_through.min((record.index, record.ordinal))
+    });
+    let accepted = batch
+        .records
+        .iter()
+        .take_while(|record| (record.index, record.ordinal) <= through)
+        .count();
+    Ok((through, accepted))
+}
+
+#[cfg(test)]
+mod feed_batch_tests {
+    use super::*;
+    fn row(index: u64, bytes: usize) -> crate::dp::FeedRecord {
+        crate::dp::FeedRecord {
+            index,
+            ordinal: 0,
+            org_id: "org".into(),
+            at_unix_ms: 0,
+            labels: Default::default(),
+            record: crate::dp::Record::OrgEvent {
+                kind: "test".into(),
+                detail: "x".repeat(bytes),
+            },
+        }
+    }
+    fn batch(records: Vec<crate::dp::FeedRecord>) -> FeedBatch {
+        FeedBatch {
+            data_plane: "plane".into(),
+            source: "shard".into(),
+            incarnation: 1,
+            records,
+        }
+    }
+    #[test]
+    fn batches_bound_encoded_bytes_before_cloning_a_prefix() {
+        let input = [row(1, 700_000), row(2, 700_000), row(3, 700_000)];
+        let base = feed_json_size(&batch(Vec::new()), crate::dp::FEED_INGEST_MAX_BYTES).unwrap();
+        let prefix = feed_prefix(input.iter(), base).unwrap();
+        assert_eq!(prefix.len(), 1);
+        assert_eq!(prefix[0].index, 1);
+        let encoded = serde_json::to_vec(&batch(prefix)).unwrap();
+        assert!(encoded.len() <= crate::dp::FEED_INGEST_MAX_BYTES);
+        assert!(feed_prefix([row(1, crate::dp::FEED_INGEST_MAX_BYTES)].iter(), base).is_err());
+    }
+    #[test]
+    fn oversized_health_is_not_cloned_into_an_ordinary_or_sealed_prefix() {
+        let mut huge = row(2, 0);
+        huge.record = crate::dp::Record::Health {
+            minute_unix_ms: 60_000,
+            term: 1,
+            leader: "node".into(),
+            nodes: 1,
+            nodes_answering: 1,
+            sessions: 1,
+            running_turns: 0,
+            lag_ms: 0,
+            queued: 0,
+            resumed_turns: 0,
+            forwarded: 0,
+            rss_peak_bytes: 0,
+            memory_limit_bytes: 0,
+            cpu_peak_cores: 0.0,
+            cpu_limit_cores: 0.0,
+            admit_p99_ms: 0,
+            ship_lag_p99_ms: 0,
+            orgs: (0..100_000)
+                .map(|_| crate::dp::OrgHealth {
+                    org_id: "org".into(),
+                    sessions: 1,
+                    running_turns: 0,
+                    queued: 0,
+                    agents_working: 0,
+                })
+                .collect(),
+        };
+        let input = [row(1, 1), huge];
+        let base = feed_json_size(&batch(Vec::new()), crate::dp::FEED_INGEST_MAX_BYTES).unwrap();
+        let selected = feed_prefix(input.iter(), base).unwrap();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].index, 1);
+        assert!(
+            feed_prefix(input[1..].iter(), base).is_err(),
+            "front Health needs streaming handoff"
+        );
+        let through = (1, 0);
+        let sealed = feed_prefix(
+            input
+                .iter()
+                .take_while(|row| (row.index, row.ordinal) <= through),
+            base,
+        )
+        .unwrap();
+        assert_eq!(sealed.len(), 1);
+        assert!(
+            matches!(&input[1].record,crate::dp::Record::Health{orgs,..} if orgs.len()==100_000)
+        );
+    }
+
+    #[test]
+    fn an_ahead_ack_cannot_skip_the_next_unarchived_prefix() {
+        let batch = batch(vec![row(1, 1), row(2, 1)]);
+        let ack = FeedAck {
+            source: batch.source.clone(),
+            incarnation: 1,
+            stored_through: (4, 0),
+        };
+        assert_eq!(acknowledged_prefix(&batch, &ack).unwrap(), ((2, 0), 2));
+        let wrong = FeedAck {
+            source: "other".into(),
+            ..ack
+        };
+        assert!(acknowledged_prefix(&batch, &wrong).is_err());
     }
 }

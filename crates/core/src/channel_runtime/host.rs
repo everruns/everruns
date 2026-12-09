@@ -50,7 +50,8 @@ use super::{
     ChannelResponse, ChannelStore, ControlAction, DeliveryEvent, DeliveryOptions, DeliveryStep,
     DeliveryTarget, Inbound, InboundAttachment, InboundChannelEvent, InboundControl,
     InboundDecision, InboundMessage, InboundReaction, InboundRoute, LinkedMessage,
-    MemoryChannelStore, PendingDelivery, SessionBinding, TurnDelivery, build_session_routing_tag,
+    MemoryChannelStore, PendingDelivery, PendingDeliveryHandoff, SessionBinding, TurnDelivery,
+    build_session_routing_tag,
 };
 use everruns_contracts::runtime::egress::EgressService;
 use everruns_contracts::runtime::events::TOOL_CALL_REQUESTED;
@@ -1334,11 +1335,13 @@ impl ChannelHost {
                     .extra
                     .insert(recovery::CHECKPOINT_PROTOCOL.into(), "1".into());
             }
-            // Keep the recovery record in the caller's transaction, before a
-            // scheduled invocation can commit its deduplication receipt.
-            self.inner
+            // A transactional store can commit the producer's receipt and
+            // recovery row together. A stale retry must not recreate delivery
+            // after the first task completed and removed its pending row.
+            let handoff = self
+                .inner
                 .store
-                .save_pending(
+                .handoff_pending(
                     &PendingDelivery {
                         channel: channel.config.name.clone(),
                         session_id: session_id.clone(),
@@ -1350,6 +1353,9 @@ impl ChannelHost {
                     self.inner.lease,
                 )
                 .await?;
+            if handoff == PendingDeliveryHandoff::AlreadyHandedOff {
+                return Ok(());
+            }
         }
         let inner = self.inner.clone();
         self.inner.store.spawn_delivery(Box::pin(async move {

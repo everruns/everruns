@@ -15,6 +15,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::Event;
 use futures::Stream;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
@@ -28,12 +29,37 @@ mod leases;
 mod protocol;
 #[path = "api/query.rs"]
 mod query;
+mod slots;
 
 pub fn router(node: Arc<Node>) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/shard/propose", post(propose))
+        .route(
+            "/shard/sessions/{session}/restore-token",
+            get(crate::event_custody::restore::token),
+        )
         .route("/shard/query", post(query::query))
+        .route(
+            "/shard/deleted/{session}",
+            get(crate::session_lifecycle::deleted),
+        )
+        .route(
+            "/shard/sessions/{session}/delete",
+            post(crate::deleted_history::delete_copy),
+        )
+        .route(
+            "/shard/feed-events/{session}",
+            get(crate::deleted_history::page),
+        )
+        .route(
+            "/shard/sessions/{session}/patch",
+            post(crate::session_record::node_patch),
+        )
+        .route(
+            "/shard/orgs/{org}/session-scoped/{session}",
+            get(crate::scoped_records::page),
+        )
         .route("/shard/activate/{session}", post(activate))
         .route("/shard/stats", get(stats::stats))
         .route("/shard/usage", get(usage))
@@ -64,7 +90,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/tenants/{tenant}/grants", post(grant))
         .route("/shard/allowances", get(allowances))
         .route("/shard/leases/due", post(leases::due))
-        .route("/shard/slots/{slot}/handoff", post(handoff_slot))
+        .route("/shard/slots/{slot}/handoff", post(slots::handoff_slot))
         .route("/shard/sessions/{session}", get(session))
         .route(
             "/shard/sessions/{session}/resources",
@@ -89,7 +115,10 @@ pub fn router(node: Arc<Node>) -> Router {
         // trusted network.
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state(node.clone())
-        .merge(crate::event_previews::router(node))
+        .merge(crate::event_previews::router(node.clone()))
+        .merge(crate::session_fork_source::router(node.clone()))
+        .merge(crate::mutable_recovery_api::shard_router(node.clone()))
+        .merge(crate::schedule_quota_api::router(node))
 }
 
 async fn propose(
@@ -211,7 +240,12 @@ async fn metrics(State(node): State<Arc<Node>>) -> Result<impl IntoResponse, Sta
     use crate::prom::{Writer, render};
     let shard = node.cfg.shard.to_string();
     let id = node.cfg.node_id.to_string();
-    let mut w = Writer::new(&[("shard", &shard), ("node", &id)]);
+    let plane = node
+        .cfg
+        .control_plane
+        .as_ref()
+        .map_or("", |cp| cp.data_plane.as_str());
+    let mut w = Writer::new(&[("data_plane", plane), ("shard", &shard), ("node", &id)]);
     let p = &node.prom;
 
     // Per node: what this process did.
@@ -441,7 +475,7 @@ async fn metrics(State(node): State<Arc<Node>>) -> Result<impl IntoResponse, Sta
     // Per shard, from the replicated state: only the leader reports, so a
     // sum over the fleet counts each shard once.
     if leader == Some(node.cfg.node_id) {
-        let base = render(&[("shard", &shard)]);
+        let base = render(&[("data_plane", plane), ("shard", &shard)]);
         // Totals only: an agent label would grow with the fleet (see
         // `node::Running`).
         let mut row = [0u64; 5];
@@ -756,59 +790,15 @@ async fn allowances(State(node): State<Arc<Node>>) -> Json<crate::allowance::All
     Json(node.shared.state.read().allowances.clone())
 }
 
-#[derive(Deserialize)]
-struct Handoff {
-    to: ShardId,
-}
-
-/// `POST /shard/slots/{slot}/handoff?to=B`: hand this shard's directory
-/// entries of `slot` to shard `B`. Seals the slot first, so no entry
-/// changes here while it is copied; `B` keeps any entry it already has
-/// (written after the seal). The directory shard then assigns the slot.
-async fn handoff_slot(
-    State(node): State<Arc<Node>>,
-    Path(slot): Path<u16>,
-    Query(q): Query<Handoff>,
-) -> Result<Json<usize>, (StatusCode, String)> {
-    let error = |e: String| (StatusCode::SERVICE_UNAVAILABLE, e);
-    let gateway = node
-        .gateway
-        .get()
-        .ok_or_else(|| error("no gateway".into()))?;
-    let (_, index) = node
-        .propose(Command::SealSlot { slot, to: q.to })
-        .await
-        .map_err(|e| error(e.to_string()))?;
-    node.shared.wait_applied(index).await;
-    let entries: Vec<(SessionId, crate::state::Placed)> = node
-        .shared
-        .state
-        .read()
-        .directory
-        .iter()
-        .filter(|(session, _)| crate::state::slot_of(**session) == slot)
-        .map(|(session, placed)| (*session, *placed))
-        .collect();
-    let n = entries.len();
-    // At least one Adopt, so the new owner takes the slot even when empty.
-    for chunk in entries
-        .chunks(2000)
-        .chain(entries.is_empty().then_some(&[][..]))
-    {
-        let command = Command::Adopt {
-            slot,
-            entries: chunk.to_vec(),
-        };
-        gateway
-            .propose(q.to, &command)
-            .await
-            .map_err(|(_, e)| error(e))?;
-    }
-    Ok(Json(n))
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SessionView {
+    #[serde(default, flatten)]
+    pub record: crate::session_record::SessionRecord,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::session_record::empty_configuration"
+    )]
+    pub configuration: Value,
     pub id: SessionId,
     pub agent: String,
     pub last_sequence: i32,
@@ -832,6 +822,8 @@ impl SessionView {
     fn of(id: SessionId, s: &SessionState) -> Self {
         Self {
             id,
+            record: s.record.clone(),
+            configuration: crate::session_record::configuration_view(s.authority.configuration()),
             agent: s.agent.clone(),
             last_sequence: s.last_sequence().unwrap_or(0),
             inbox: s.queued(),

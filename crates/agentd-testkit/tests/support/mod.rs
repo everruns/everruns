@@ -335,6 +335,11 @@ impl Fleet {
         }
     }
 
+    /// Private disposable fixture data, for retained failure evidence only.
+    pub fn data_path(&self) -> &std::path::Path {
+        self.dir.path()
+    }
+
     pub fn store(&self) -> Store {
         Store::open(&format!(
             "file://{}",

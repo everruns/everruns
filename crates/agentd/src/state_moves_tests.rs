@@ -115,6 +115,9 @@ fn a_move_installs_prepared_commits_in_the_directory_then_runs() {
     assert_eq!(
         a.forwarded[&session],
         Left {
+            history_branch: None,
+            mutation_revision: 0,
+            mutable_projection: false,
             shard: B,
             generation: 1
         }
@@ -368,6 +371,9 @@ fn an_abandoned_move_takes_the_session_back_above_the_move() {
     assert_eq!(
         b.forwarded[&session],
         Left {
+            history_branch: None,
+            mutation_revision: 0,
+            mutable_projection: false,
             shard: A,
             generation: 2
         }

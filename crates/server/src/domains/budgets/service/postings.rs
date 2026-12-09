@@ -83,6 +83,17 @@ impl BudgetService {
         meter_source: &str,
         rated: &RatedCost,
     ) {
+        if let Err(error) = self.try_post_cost(ctx, meter_source, rated).await {
+            error!(journal_id = %ctx.journal_id, %error, "Failed to write cost posting");
+        }
+    }
+
+    async fn try_post_cost(
+        &self,
+        ctx: &PostingContext<'_>,
+        meter_source: &str,
+        rated: &RatedCost,
+    ) -> anyhow::Result<()> {
         let mut rating_metadata = ctx.rating_metadata.clone();
         if let Some(object) = rating_metadata.as_object_mut() {
             object.insert("basis".into(), rated.basis.as_str().into());
@@ -106,9 +117,8 @@ impl BudgetService {
             basis: Some(rated.basis.as_str().into()),
             rate_id: rated.rate_id,
         };
-        if let Err(error) = self.db.create_usage_ledger_entry(row).await {
-            error!(journal_id = %ctx.journal_id, error = %error, "Failed to write cost posting");
-        }
+        self.db.create_usage_ledger_entry(row).await?;
+        Ok(())
     }
 
     /// Debit every active usage policy in the scope: `usd` policies by the
@@ -208,6 +218,118 @@ impl BudgetService {
             };
             self.apply_reached_step(&updated_budget).await;
         }
+    }
+
+    async fn try_debit_policies(
+        &self,
+        ctx: &PostingContext<'_>,
+        rated: &RatedCost,
+        tokens: Option<i64>,
+        managed: bool,
+    ) -> anyhow::Result<()> {
+        let budgets = self
+            .db
+            .get_active_budgets_for_subjects(ctx.org_id, ctx.scope.lookup())
+            .await?;
+        // Period rollover before metering: if a budget's window has elapsed,
+        // refresh balance/limit so the new usage is charged against the new
+        // period rather than against an exhausted snapshot.
+        let timezone = self
+            .db
+            .org_timezone(ctx.org_id)
+            .await?
+            .and_then(|name| name.parse().ok())
+            .unwrap_or(chrono_tz::Tz::UTC);
+        let mut current = Vec::with_capacity(budgets.len());
+        for budget in budgets {
+            let elapsed = budget
+                .period
+                .as_ref()
+                .map(|value| {
+                    let period: BudgetPeriod = serde_json::from_value(value.clone())?;
+                    Ok::<_, anyhow::Error>(period_elapsed_in(
+                        &period,
+                        budget.period_started_at.unwrap_or(budget.created_at),
+                        Utc::now(),
+                        timezone,
+                    ))
+                })
+                .transpose()?
+                .unwrap_or(false);
+            let budget = if elapsed {
+                match self.db.reset_budget_period(&budget, Utc::now()).await? {
+                    Some(current) => current,
+                    None => self
+                        .db
+                        .get_budget(budget.org_id, budget.id)
+                        .await?
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("budget disappeared while retrying strict period reset")
+                        })?,
+                }
+            } else {
+                budget
+            };
+            current.push(budget);
+        }
+        let mut budgets = current;
+        budgets.retain(|b| b.status == "active");
+
+        for budget in &budgets {
+            let policy = budget.usage_policy();
+            let counts = match policy.source {
+                PolicySource::All => true,
+                PolicySource::Managed => managed,
+                PolicySource::OwnKeys => !managed,
+            };
+            if !counts {
+                continue;
+            }
+            let debit = match budget.currency.as_str() {
+                "usd" => rated.amount,
+                "tokens" => tokens.map(|t| t as f64),
+                // Retired or custom units have no rating: never debit a
+                // number in a unit nobody priced.
+                _ => None,
+            };
+            let Some(debit) = debit.filter(|d| *d != 0.0) else {
+                continue;
+            };
+
+            let ledger_input = CreateUsageLedgerRow {
+                journal_id: ctx.journal_id,
+                budget_id: Some(budget.id),
+                org_id: ctx.org_id,
+                session_id: ctx.scope.session_id,
+                user_id: ctx.scope.user_id,
+                principal_id: ctx.scope.principal_id,
+                agent_id: ctx.scope.agent_id,
+                harness_id: ctx.scope.harness_id,
+                currency: budget.currency.clone(),
+                amount: debit,
+                meter_source: match ctx.ref_type {
+                    "sandbox_span" => "sandbox_time".into(),
+                    "host_charge" => "host_correction".into(),
+                    _ => "llm_tokens".into(),
+                },
+                ref_type: Some(ctx.ref_type.into()),
+                ref_id: Some(ctx.ref_id),
+                description: ctx.description.clone(),
+                rating_metadata: Some(ctx.rating_metadata.clone()),
+                basis: Some(rated.basis.as_str().into()),
+                rate_id: rated.rate_id,
+            };
+
+            let (_, updated_budget) = self.db.create_usage_ledger_entry(ledger_input).await?;
+            let updated_budget = updated_budget.ok_or_else(|| {
+                anyhow::anyhow!(
+                    "usage ledger row for budget {} did not update the budget",
+                    budget.id
+                )
+            })?;
+            self.apply_reached_step(&updated_budget).await;
+        }
+        Ok(())
     }
 
     /// Act on the most restrictive step a policy's spend reached.
@@ -414,7 +536,22 @@ impl BudgetService {
         {
             return Ok(false);
         }
-        let total_tokens = (usage.input_tokens + usage.output_tokens + usage.cached_tokens) as i64;
+        let scoped_attempt = format!("{}:{}", usage.org_id, usage.attempt_id);
+        if self
+            .db
+            .usage_journal_by_source(usage.org_id, DATA_PLANE_USAGE_SOURCE, &scoped_attempt)
+            .await?
+            .is_some()
+        {
+            return Ok(false);
+        }
+        let total_tokens = i64::try_from(
+            usage
+                .input_tokens
+                .checked_add(usage.output_tokens)
+                .and_then(|value| value.checked_add(usage.cached_tokens))
+                .ok_or_else(|| anyhow::anyhow!("data plane token total overflow"))?,
+        )?;
         let amount_usd = usage.cost_micros as f64 / 1_000_000.0;
         let journal = match self
             .db
@@ -453,8 +590,10 @@ impl BudgetService {
             .await
         {
             Ok(journal) => journal,
-            // The unique source index: this attempt is already recorded.
-            Err(_) => return Ok(false),
+            // A database failure is not a duplicate. Under a concurrent
+            // same-attempt insert the durable record retries, then finds the
+            // committed scoped journal above.
+            Err(error) => return Err(error),
         };
         let org_only = BudgetScope {
             session_subject_id: String::new(),
@@ -475,15 +614,19 @@ impl BudgetService {
         };
         // The data plane's agent id is its opaque Engine agent key: the
         // session's record names the agent.
-        let scope = match self
-            .resolve_scope(usage.org_id, usage.session_id, None)
-            .await
+        let scope = if let Ok(session) = usage.session_id.parse::<SessionId>()
+            && self
+                .db
+                .get_session_unscoped(session)
+                .await?
+                .is_some_and(|row| row.org_id == usage.org_id)
         {
-            Ok(scope) => scope,
-            Err(error) => {
-                error!(session_id = usage.session_id, %error, "data plane usage: org policies only");
-                org_only
-            }
+            // A transient read failure must roll back, not permanently meter
+            // just the org while silently omitting the session's policies.
+            self.resolve_scope(usage.org_id, usage.session_id, None)
+                .await?
+        } else {
+            org_only
         };
         let ctx = PostingContext {
             journal_id: journal.id,
@@ -505,9 +648,9 @@ impl BudgetService {
             basis: CostBasis::Provider,
             rate_id: None,
         };
-        self.post_cost(&ctx, "cost", &rated).await;
-        self.debit_policies(&ctx, &rated, Some(total_tokens), false)
-            .await;
+        self.try_post_cost(&ctx, "cost", &rated).await?;
+        self.try_debit_policies(&ctx, &rated, Some(total_tokens), false)
+            .await?;
         Ok(true)
     }
 

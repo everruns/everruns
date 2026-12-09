@@ -176,6 +176,9 @@ fn tenant_lookup_preserves_missing_and_moved_sessions() {
     state.forwarded.insert(
         session,
         Left {
+            history_branch: None,
+            mutation_revision: 0,
+            mutable_projection: false,
             shard: 2,
             generation: 1,
         },

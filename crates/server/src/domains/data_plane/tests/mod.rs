@@ -24,6 +24,7 @@ mod allowance_caps;
 mod allowance_period_cas;
 mod attachments;
 mod capabilities;
+mod feed_custody;
 mod schedules;
 mod storage_batches;
 
@@ -34,6 +35,7 @@ const ORG: i64 = 2;
 struct Seen {
     capabilities: Option<dp::LinkCapabilities>,
     capability_reads: usize,
+    capabilities_refused: bool,
     reads: std::collections::HashMap<String, Value>,
     enabled: Vec<dp::OrgEnable>,
     updates: Vec<(Instant, ConfigUpdate)>,
@@ -63,8 +65,8 @@ struct Seen {
     check_refused: Option<String>,
     /// Refuse every session create (HTTP 503).
     create_refused: bool,
-    /// Hold each session create this long before answering.
-    create_delay: Option<std::time::Duration>,
+    /// Routing fixture's explicit create/message rendezvous.
+    create_gate: Option<Arc<routing::CreateGate>>,
     /// Answer this many messages "session not found" (HTTP 404), as a
     /// gateway does for a session its shard has not created yet.
     unknown_session_answers: u32,
@@ -83,6 +85,9 @@ async fn stub() -> (String, Stub) {
 
         let mut seen = seen.lock();
         seen.capability_reads += 1;
+        if seen.capabilities_refused {
+            return axum::http::StatusCode::UNAUTHORIZED.into_response();
+        }
         match &seen.capabilities {
             Some(capabilities) => Json(capabilities.clone()).into_response(),
             None => axum::http::StatusCode::NOT_FOUND.into_response(),
@@ -123,9 +128,9 @@ async fn stub() -> (String, Stub) {
         Path(org): Path<String>,
         Json(body): Json<Value>,
     ) -> (axum::http::StatusCode, Json<Value>) {
-        let delay = seen.lock().create_delay;
-        if let Some(delay) = delay {
-            tokio::time::sleep(delay).await;
+        let gate = seen.lock().create_gate.clone();
+        if let Some(gate) = gate {
+            gate.hold_create().await;
         }
         let mut seen = seen.lock();
         if seen.create_refused {
@@ -160,7 +165,7 @@ async fn stub() -> (String, Stub) {
     ) -> (axum::http::StatusCode, Json<Value>) {
         let mut seen = seen.lock();
         if seen.unknown_session_answers > 0 {
-            seen.unknown_session_answers -= 1;
+            routing::answer_unknown_session(&mut seen);
             return (
                 axum::http::StatusCode::NOT_FOUND,
                 Json(json!({ "error": "session not found" })),
@@ -637,21 +642,6 @@ fn usage(attempt: &str, cost: i64) -> Record {
     }
 }
 
-fn summary(version: u64, turns: u64) -> Record {
-    Record::Session {
-        session_id: "s1".into(),
-        session_version: version,
-        agent_id: "ak_1".into(),
-        title: "A session".into(),
-        status: "idle".into(),
-        created_unix_ms: 0,
-        last_activity_unix_ms: chrono::Utc::now().timestamp_millis(),
-        turns,
-        cost_micros: 0,
-        last_turn: "completed".into(),
-    }
-}
-
 #[tokio::test]
 async fn the_feed_is_stored_once_through_retries_and_a_replay() {
     let (cp, _, _) = control_plane().await;
@@ -676,18 +666,20 @@ async fn the_feed_is_stored_once_through_retries_and_a_replay() {
             ),
         ],
     );
-    let ack = feed::ingest(&cp, &budgets, &[], first.clone())
+    let ack = ingest_and_process(&cp, &budgets, &[], first.clone())
         .await
         .unwrap();
     assert_eq!(ack.stored_through, (3, 0));
     // The same batch again (a lost acknowledgement), then a replay under
     // another incarnation: positions and attempt ids keep it once.
-    feed::ingest(&cp, &budgets, &[], first).await.unwrap();
+    ingest_and_process(&cp, &budgets, &[], first).await.unwrap();
     let replay = batch(
         2,
         vec![record(1, usage("a1", 1_000)), record(2, summary(1, 0))],
     );
-    feed::ingest(&cp, &budgets, &[], replay).await.unwrap();
+    ingest_and_process(&cp, &budgets, &[], replay)
+        .await
+        .unwrap();
     let journaled: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM usage_journal WHERE org_id = $1 AND source_type = 'data_plane'",
     )
@@ -831,7 +823,7 @@ async fn allowances_never_overspend_under_concurrency_and_retries() {
             incarnation: 1,
             records: vec![record(i as u64 + 1, usage(&format!("u{i}"), *used))],
         };
-        feed::ingest(&cp, &budgets, &[], batch).await.unwrap();
+        ingest_and_process(&cp, &budgets, &[], batch).await.unwrap();
     }
     let more = allowances::answer(&cp, ORG, &ask("after", cap, vec![]))
         .await
@@ -1305,7 +1297,15 @@ async fn a_providers_key_travels_sealed_and_only_when_it_changed() {
 mod calls;
 mod console_chat;
 mod event_tap;
-mod feed_parking;
+mod feed_async;
+mod feed_core;
+mod feed_deletion;
+mod feed_finance;
+mod feed_health;
+mod feed_mutable;
+mod feed_support;
+mod feed_wake;
+use feed_support::{ingest_and_process, summary};
 mod mcp;
 mod memory;
 mod moves;

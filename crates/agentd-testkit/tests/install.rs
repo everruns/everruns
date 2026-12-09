@@ -61,6 +61,10 @@ async fn model_api() -> (String, Seen) {
     (url, seen)
 }
 
+#[path = "install/memory.rs"]
+mod memory;
+use memory::{MEMORY_BUDGET_MB, memory_context};
+
 fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
     ServeConfig {
         data: data.to_owned(),
@@ -72,7 +76,7 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
         allow_secret_resolver: false,
         auth,
         slots: 8,
-        memory_budget_mb: 256,
+        memory_budget_mb: MEMORY_BUDGET_MB,
         services: Default::default(),
         tls: None,
     }
@@ -149,15 +153,22 @@ impl Client {
     /// Retry while the install is still electing its shard.
     async fn ready(&self, method: reqwest::Method, path: &str, body: Value) -> Value {
         let mut last = None;
+        let mut first_pressure = None;
         for _ in 0..120 {
             let (status, reply) = self.call(method.clone(), path, Some(body.clone())).await;
             if (200..300).contains(&status) {
                 return reply;
             }
+            if status == 429 && first_pressure.is_none() {
+                first_pressure = Some(memory_context());
+            }
             last = Some((status, reply));
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        panic!("{method} {path} never succeeded: {last:?}");
+        panic!(
+            "{method} {path} never succeeded: {last:?}; first pressure: {first_pressure:?}; final memory: {}",
+            memory_context()
+        );
     }
 }
 
@@ -875,3 +886,595 @@ async fn public_session_detail_and_wait_have_a_versioned_contract() {
         assert_eq!(serde_json::to_value(typed).unwrap(), view);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn controller_handoff_and_local_recovery_survive_restart_without_public_takeover() {
+    use reqwest::Method;
+    let data = tempfile::tempdir().unwrap();
+    let auth = Auth::default().with_keys("old:0123456789abcdef0123456789,new:9876543210abcdef9876543210,other:abcdef0123456789abcdef0123").unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let mut served = start(config(data.path(), false, auth.clone()), host.clone())
+        .await
+        .unwrap();
+    let old = Client::new(&served, Some("0123456789abcdef0123456789"));
+    let new = Client::new(&served, Some("9876543210abcdef9876543210"));
+    let other = Client::new(&served, Some("abcdef0123456789abcdef0123"));
+    let anonymous = Client::new(&served, None);
+    let definition =
+        json!({ "name":"a", "instructions":"x", "model":{"provider":"p", "model":"m"} });
+    old.ready(Method::PUT, "/v1/agents/a", definition.clone())
+        .await;
+    let before = old
+        .ready(
+            Method::PUT,
+            "/v1/groups/install",
+            json!({ "limit":7,"spend_usd":3.0 }),
+        )
+        .await;
+    let (status, reply) = anonymous
+        .call(
+            Method::PUT,
+            "/v1/controller",
+            Some(json!({"controller":"other","expected_revision":0})),
+        )
+        .await;
+    assert_eq!(status, 401, "{reply}");
+    // The new operation cannot enter a log before all replicas decode it.
+    let (status, reply) = old
+        .call(
+            Method::PUT,
+            "/v1/controller",
+            Some(json!({"controller":"new","expected_revision":0})),
+        )
+        .await;
+    assert_eq!(status, 409, "{reply}");
+    assert!(reply.as_str().unwrap().contains("protocol 4"), "{reply}");
+    for version in 2..=4 {
+        old.ready(
+            Method::POST,
+            "/v1/shards/0/protocol/finalize",
+            json!({"version":version}),
+        )
+        .await;
+    }
+    let (status, reply) = other
+        .call(
+            Method::PUT,
+            "/v1/controller",
+            Some(json!({"controller":"other","expected_revision":0})),
+        )
+        .await;
+    assert_eq!(status, 403, "{reply}");
+    let (status, reply) = old
+        .call(
+            Method::PUT,
+            "/v1/controller",
+            Some(json!({"controller":"new","expected_revision":0})),
+        )
+        .await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["controller"], "new");
+    let (status, _) = old
+        .call(Method::PUT, "/v1/agents/a", Some(definition.clone()))
+        .await;
+    assert_eq!(status, 403);
+    let (status, _) = new
+        .call(Method::PUT, "/v1/agents/a", Some(definition.clone()))
+        .await;
+    assert_eq!(status, 200);
+    // Public credentials cannot invoke a reset, even when authenticated.
+    let (status, _) = other.call(Method::DELETE, "/v1/controller", None).await;
+    assert_eq!(status, 405);
+    let token_before = std::fs::read(data.path().join("fleet.token")).unwrap();
+    served.shutdown().await;
+    drop(served);
+    let mut served = start(config(data.path(), false, auth), host).await.unwrap();
+    assert_eq!(
+        std::fs::read(data.path().join("fleet.token")).unwrap(),
+        token_before
+    );
+    let new = Client::new(&served, Some("9876543210abcdef9876543210"));
+    let (status, reply) = new.call(Method::GET, "/v1/controller", None).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["controller"], "new");
+    let (_, after) = new.call(Method::GET, "/v1/groups/install", None).await;
+    assert_eq!(after, before, "handoff and restart preserve limits/spend");
+    let reset = |expected: &str| {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_agentd-testnode"));
+        command
+            .args(["controller", "reset", "--data"])
+            .arg(data.path())
+            .args(["--expected", expected, "--expected-revision", "1"]);
+        command
+    };
+    let shown = tokio::process::Command::new(env!("CARGO_BIN_EXE_agentd-testnode"))
+        .args(["controller", "show", "--data"])
+        .arg(data.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        shown.status.success(),
+        "{}",
+        String::from_utf8_lossy(&shown.stderr)
+    );
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(shown["controller"], "new");
+    assert_eq!(shown["revision"], 1);
+    let stale = reset("old").output().await.unwrap();
+    assert!(
+        !stale.status.success(),
+        "stale controller expectation cannot reset new owner"
+    );
+    let recovered = reset("new").output().await.unwrap();
+    assert!(
+        recovered.status.success(),
+        "{}",
+        String::from_utf8_lossy(&recovered.stderr)
+    );
+    let output: Value = serde_json::from_slice(&recovered.stdout).unwrap();
+    assert!(output["controller"].is_null());
+    assert!(output["next_push_claims"].as_bool().unwrap());
+    let old = Client::new(&served, Some("0123456789abcdef0123456789"));
+    let (status, reply) = old
+        .call(Method::PUT, "/v1/agents/a", Some(definition))
+        .await;
+    assert_eq!(
+        status, 200,
+        "next valid push claims recovered install: {reply}"
+    );
+    let (status, reply) = old.call(Method::GET, "/v1/controller", None).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["controller"], "old");
+    assert!(
+        !reset("new").output().await.unwrap().status.success(),
+        "a delayed recovery cannot revoke a new claim"
+    );
+    served.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleted_sessions_stay_missing_while_private_feed_history_survives_restart() {
+    use reqwest::Method;
+    let data = tempfile::tempdir().unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let mut served = start(config(data.path(), true, Auth::open()), host.clone())
+        .await
+        .unwrap();
+    let public = Client::new(&served, None);
+    public
+        .ready(
+            Method::PUT,
+            "/v1/agents/retained",
+            json!({ "name":"retained","instructions":"x","model":{"provider":"p","model":"m"} }),
+        )
+        .await;
+    let created = public
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({ "agent_id":"retained","labels":{"org":"o1"} }),
+        )
+        .await;
+    let session = created["id"].as_str().unwrap().to_owned();
+    public
+        .ready(
+            Method::PUT,
+            &format!("/v1/sessions/{session}/secrets/scoped-key"),
+            json!({"value":"session-private-key","bind":{"model":"p","provider_type":"openai"}}),
+        )
+        .await;
+    let other = public
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({"agent_id":"retained","labels":{"org":"o1"}}),
+        )
+        .await;
+    let other = other["id"].as_str().unwrap().to_owned();
+    public
+        .ready(
+            Method::PUT,
+            &format!("/v1/sessions/{other}/secrets/scoped-key"),
+            json!({"value":"other-private-key","bind":{"model":"p","provider_type":"openai"}}),
+        )
+        .await;
+    let fleet = std::fs::read_to_string(data.path().join("fleet.token")).unwrap();
+    let private = Client::new(&served, Some(&fleet));
+    let message = everruns_core::RuntimeMessage::user("retained-feed-payload");
+    private
+        .ready(
+            Method::POST,
+            &format!("/dp/v1/orgs/o1/sessions/{session}/seed"),
+            json!({ "command":uuid::Uuid::new_v4(),"messages":[message] }),
+        )
+        .await;
+    let (status, _) = public
+        .call(Method::DELETE, &format!("/v1/sessions/{session}"), None)
+        .await;
+    assert_eq!(
+        status, 409,
+        "cannot emit new deletion commands before all voters decode them"
+    );
+    for version in 2..=4 {
+        public
+            .ready(
+                Method::POST,
+                "/v1/shards/0/protocol/finalize",
+                json!({ "version":version }),
+            )
+            .await;
+    }
+    let patch_id = everruns_contracts::typed_id::EventId::new();
+    let update = json!({ "id":patch_id, "expected_revision":0, "title":"renamed", "goal":"objective", "tags":["important"], "metadata":{"custom":true}, "instructions":"be concise", "model":{"provider":"p","model":"m2"} });
+    let (status, patched) = public
+        .call(
+            Method::PATCH,
+            &format!("/v1/sessions/{session}"),
+            Some(update.clone()),
+        )
+        .await;
+    assert_eq!(status, 200, "{patched}");
+    assert_eq!(patched["title"], "renamed");
+    assert_eq!(patched["record_revision"], 1);
+    assert_eq!(patched["configuration"]["instructions"], "be concise");
+    let (status, replayed) = public
+        .call(
+            Method::PATCH,
+            &format!("/v1/sessions/{session}"),
+            Some(update),
+        )
+        .await;
+    assert_eq!(status, 200, "{replayed}");
+    assert_eq!(replayed["record_revision"], 1);
+    let (status, _) = public
+        .call(
+            Method::PATCH,
+            &format!("/v1/sessions/{session}"),
+            Some(json!({"title":"stale","expected_revision":0})),
+        )
+        .await;
+    assert_eq!(status, 409);
+    let (status, _) = public
+        .call(
+            Method::PATCH,
+            &format!("/v1/sessions/{session}"),
+            Some(json!({"labels":{"org":"another"}})),
+        )
+        .await;
+    assert!(status == 400 || status == 422);
+    let (status, reply) = public
+        .call(Method::DELETE, &format!("/v1/sessions/{session}"), None)
+        .await;
+    assert_eq!(status, 204, "{reply}");
+    let internal = std::fs::read_to_string(data.path().join("internal.addr")).unwrap();
+    let internal = Client {
+        base: format!("http://{}", internal.trim()),
+        key: Some(fleet.clone()),
+        http: reqwest::Client::new(),
+    };
+    let (status, pushed_config) = internal
+        .call(Method::GET, "/shard/orgs/o1/full", None)
+        .await;
+    assert_eq!(status, 200, "{pushed_config}");
+    let removed_scope = format!("@session.{session}");
+    let other_scope = format!("@session.{other}");
+    for field in ["secrets", "connections"] {
+        let names = pushed_config[field].as_object().unwrap();
+        assert!(
+            !names.keys().any(|id| id.ends_with(&removed_scope)),
+            "{field}: deletedscope remains"
+        );
+        assert!(
+            names.keys().any(|id| id.ends_with(&other_scope)),
+            "{field}: unrelatedscope lost"
+        );
+    }
+
+    for suffix in ["", "/messages", "/events", "/storage/values/missing"] {
+        let (status, reply) = public
+            .call(
+                Method::GET,
+                &format!("/v1/sessions/{session}{suffix}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, 404, "{suffix}: {reply}");
+    }
+    let (status, reply) = public
+        .call(
+            Method::POST,
+            "/v1/sessions",
+            Some(json!({"id":session,"agent_id":"retained","labels":{"org":"o1"}})),
+        )
+        .await;
+    assert_eq!(status, 409, "deleted id must never be reused: {reply}");
+    let path = format!(
+        "/dp/v1/orgs/o1/sessions/{session}/feed-events?from=1&to=100&types=input.message&paged=1"
+    );
+    let (status, _) = public.call(Method::GET, &path, None).await;
+    assert_eq!(
+        status, 401,
+        "install Caller does not authorize private feed custody"
+    );
+    let (status, retained) = private.call(Method::GET, &path, None).await;
+    assert_eq!(status, 200, "{retained}");
+    assert_eq!(retained["events"].as_array().unwrap().len(), 1);
+    assert!(retained.to_string().contains("retained-feed-payload"));
+    let wrong = format!("/dp/v1/orgs/o2/sessions/{session}/feed-events?from=1&to=100&paged=1");
+    let (status, _) = private.call(Method::GET, &wrong, None).await;
+    assert_eq!(
+        status, 404,
+        "private token still needs exact history owner org"
+    );
+    let (status, _) = public
+        .call(Method::DELETE, &format!("/v1/sessions/{session}"), None)
+        .await;
+    assert_eq!(status, 204, "repeated delete finishes existing reservation");
+    served.shutdown().await;
+    drop(served);
+    let mut served = start(config(data.path(), true, Auth::open()), host)
+        .await
+        .unwrap();
+    let public = Client::new(&served, None);
+    let private = Client::new(&served, Some(&fleet));
+    let (status, _) = public
+        .call(Method::GET, &format!("/v1/sessions/{session}"), None)
+        .await;
+    assert_eq!(status, 404);
+    let (status, after) = private.call(Method::GET, &path, None).await;
+    assert_eq!(status, 200, "{after}");
+    assert_eq!(after, retained);
+    served.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn standalone_fork_copies_a_closed_complete_image_and_session_credentials() {
+    use everruns_contracts::typed_id::{MessageId, SessionId};
+    use reqwest::Method;
+    let (model_url, seen) = model_api().await;
+    let data = tempfile::tempdir().unwrap();
+    let key = "0123456789abcdef01234567";
+    let auth = Auth::default()
+        .with_keys(&format!("controller:{key}"))
+        .unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let mut served = start(config(data.path(), false, auth.clone()), host.clone())
+        .await
+        .unwrap();
+    let client = Client::new(&served, Some(key));
+    client.ready(Method::PUT,"/v1/agents/forkable",json!({"name":"forkable","instructions":"Answer.","model":{"provider":"Acme","model":"acme-large"}})).await;
+    let parent = client
+        .ready(
+            Method::POST,
+            "/v1/sessions",
+            json!({"agent_id":"forkable","labels":{"org":"fork-group","team":"support"}}),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    client.ready(Method::PUT,&format!("/v1/sessions/{parent}/secrets/key"),json!({"value":"key-of-the-parent-session","bind":{"model":"Acme","provider_type":"openai","base_url":model_url,"api":"chat_completions"}})).await;
+    client
+        .ready(
+            Method::PUT,
+            &format!("/v1/sessions/{parent}/storage/values/key"),
+            json!({"value":"parent-value"}),
+        )
+        .await;
+    client
+        .ready(
+            Method::POST,
+            &format!("/v1/sessions/{parent}/fs/note.txt"),
+            json!({"content":"parent-file"}),
+        )
+        .await;
+    let message = MessageId::new();
+    let (status, turn) = client
+        .call(
+            Method::POST,
+            &format!("/v1/sessions/{parent}/messages?wait=true"),
+            Some(json!({"text":"selected question","id":message})),
+        )
+        .await;
+    assert_eq!(status, 200, "{turn}");
+    assert_eq!(turn["status"], "completed");
+    let (status, later) = client
+        .call(
+            Method::POST,
+            &format!("/v1/sessions/{parent}/messages?wait=true"),
+            Some(json!({"text":"later question must stay behind"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{later}");
+    assert_eq!(later["status"], "completed");
+    let child = SessionId::new();
+    let path = format!("/v1/sessions/{parent}/fork");
+    let body = json!({"id":child,"up_to_message_id":message});
+    assert_eq!(
+        Client::new(&served, None)
+            .call(Method::POST, &path, Some(body.clone()))
+            .await
+            .0,
+        401
+    );
+    let (status, refused) = client.call(Method::POST, &path, Some(body.clone())).await;
+    assert_eq!(
+        status, 409,
+        "old protocol never emits fork state: {refused}"
+    );
+    assert!(
+        refused.as_str().unwrap().contains("protocol 4"),
+        "{refused}"
+    );
+    assert_eq!(
+        client
+            .call(Method::GET, &format!("/v1/sessions/{child}"), None)
+            .await
+            .0,
+        404,
+        "protocol refusal must not reserve or import the child"
+    );
+    for version in 2..=4 {
+        client
+            .ready(
+                Method::POST,
+                "/v1/shards/0/protocol/finalize",
+                json!({"version":version}),
+            )
+            .await;
+    }
+    let missing = SessionId::new();
+    let refused = client
+        .call(
+            Method::POST,
+            &path,
+            Some(json!({"id":missing,"up_to_message_id":MessageId::new()})),
+        )
+        .await;
+    assert_eq!(refused.0, 404, "{refused:?}");
+    assert_eq!(
+        client
+            .call(Method::GET, &format!("/v1/sessions/{missing}"), None)
+            .await
+            .0,
+        404,
+        "invalid cut must not create a child"
+    );
+    let created = client.ready(Method::POST, &path, body.clone()).await;
+    assert_eq!(created["id"], child.to_string());
+    assert_eq!(created["api_version"], "v1");
+    assert_eq!(created["tenant"], "fork-group");
+    assert_eq!(created["forked_from_session_id"], parent);
+    assert_eq!(
+        client
+            .call(
+                Method::GET,
+                &format!("/v1/sessions/{child}/storage/values/key"),
+                None
+            )
+            .await,
+        (200, json!({"value":"parent-value"}))
+    );
+    let (_, file) = client
+        .call(
+            Method::GET,
+            &format!("/v1/sessions/{child}/fs/note.txt"),
+            None,
+        )
+        .await;
+    assert!(file.to_string().contains("parent-file"), "{file}");
+    let (_, messages) = client
+        .call(Method::GET, &format!("/v1/sessions/{child}/messages"), None)
+        .await;
+    assert_eq!(messages["data"].as_array().unwrap().len(), 2, "{messages}");
+    assert!(!messages.to_string().contains("later question"));
+    client
+        .ready(
+            Method::PUT,
+            &format!("/v1/sessions/{child}/storage/values/key"),
+            json!({"value":"child-value"}),
+        )
+        .await;
+    client
+        .ready(
+            Method::PUT,
+            &format!("/v1/sessions/{child}/fs/note.txt"),
+            json!({"content":"child-file"}),
+        )
+        .await;
+    assert_eq!(
+        client
+            .call(
+                Method::GET,
+                &format!("/v1/sessions/{parent}/storage/values/key"),
+                None
+            )
+            .await,
+        (200, json!({"value":"parent-value"}))
+    );
+    let (_, file) = client
+        .call(
+            Method::GET,
+            &format!("/v1/sessions/{parent}/fs/note.txt"),
+            None,
+        )
+        .await;
+    assert!(file.to_string().contains("parent-file"), "{file}");
+    // There is no group/install model key: the fork must use a freshly sealed
+    // child-scoped copy of the parent's binding to complete this turn.
+    let (status, turn) = client
+        .call(
+            Method::POST,
+            &format!("/v1/sessions/{child}/messages?wait=true"),
+            Some(json!({"text":"child's own next question"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{turn}");
+    assert_eq!(turn["status"], "completed");
+    assert!(
+        seen.lock()
+            .iter()
+            .all(|header| header == "Bearer key-of-the-parent-session")
+    );
+    let replay = client.ready(Method::POST, &path, body.clone()).await;
+    assert_eq!(replay["id"], child.to_string());
+    assert_eq!(
+        client
+            .call(
+                Method::POST,
+                &format!("/v1/sessions/{child}/fork"),
+                Some(body.clone())
+            )
+            .await
+            .0,
+        400,
+        "child id cannot overwrite its parent"
+    );
+    let (_, messages) = client
+        .call(Method::GET, &format!("/v1/sessions/{child}/messages"), None)
+        .await;
+    assert_eq!(
+        messages["data"].as_array().unwrap().len(),
+        4,
+        "retry must preserve child's new history: {messages}"
+    );
+    let internal = std::fs::read_to_string(data.path().join("internal.addr")).unwrap();
+    let internal_client = Client {
+        base: format!("http://{}", internal.trim()),
+        key: Some(key.into()),
+        http: reqwest::Client::new(),
+    };
+    assert_eq!(
+        internal_client
+            .call(Method::POST, &path, Some(body.clone()))
+            .await
+            .0,
+        401,
+        "API key cannot bypass the public Caller layer through a node listener"
+    );
+    served.shutdown().await;
+    drop(served);
+    let mut served = start(config(data.path(), false, auth), host).await.unwrap();
+    let client = Client::new(&served, Some(key));
+    let replay = client.ready(Method::POST, &path, body).await;
+    assert_eq!(replay["id"], child.to_string());
+    let (_, messages) = client
+        .call(Method::GET, &format!("/v1/sessions/{child}/messages"), None)
+        .await;
+    assert_eq!(
+        messages["data"].as_array().unwrap().len(),
+        4,
+        "fork completion receipt survives restart"
+    );
+    served.shutdown().await;
+}
+
+#[path = "install/transport_recovery.rs"]
+mod transport_recovery;
+
+#[path = "install/capabilities.rs"]
+mod capabilities;
+
+#[path = "install/lifecycle.rs"]
+mod lifecycle;

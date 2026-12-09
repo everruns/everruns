@@ -279,4 +279,150 @@ async fn a_refused_move_hands_the_row_back() {
         .unwrap();
     assert!(back.claimed_by.is_none(), "{:?}", back.claimed_by);
     assert!(back.deleted_at.is_none());
+
+#[tokio::test]
+async fn a_schedule_fire_waits_for_its_projection_but_skips_a_deleted_session() {
+    use everruns_contracts::typed_id::{MessageId, SessionId};
+
+    let (cp, _, _) = control_plane().await;
+    let session = SessionId::new();
+    let session_id = session.to_string();
+    let message = MessageId::new().to_string();
+    let now = chrono::Utc::now();
+    cp.db
+        .dp_upsert_session_summary(crate::storage::DpSessionSummary {
+            session_id: &session_id,
+            org_id: ORG,
+            data_plane_id: "dp-1",
+            agent_id: "",
+            session_version: 0,
+            title: "",
+            status: "idle",
+            turns: 0,
+            cost_micros: 0,
+            created_at: now,
+            last_activity_at: now,
+        })
+        .await
+        .unwrap();
+    let metadata = json!({"source": "schedule"});
+    let error = dp_schedules::record_fire(
+        &cp,
+        ORG,
+        &session_id,
+        "schedule",
+        &message,
+        "brief",
+        &metadata,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("no control-plane projection yet")
+    );
+    assert!(dp_schedules::claim_fires(&cp, 10).await.unwrap().is_empty());
+
+    // The same durable inbox record may retry after a later summary creates the CP row.
+    cp.db
+        .create_session_with_id(
+            session.uuid(),
+            crate::storage::test_database::test_session_row(ORG),
+        )
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        dp_schedules::record_fire(
+            &cp,
+            ORG,
+            &session_id,
+            "schedule",
+            &message,
+            "brief",
+            &metadata,
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(dp_schedules::claim_fires(&cp, 10).await.unwrap().len(), 1);
+    cp.db.delete_session(ORG, session).await.unwrap();
+    dp_schedules::record_fire(
+        &cp,
+        ORG,
+        &session_id,
+        "schedule",
+        "deleted-session-occurrence",
+        "brief",
+        &metadata,
+    )
+    .await
+    .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM dp_schedule_fires")
+        .fetch_one(cp.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        count, 1,
+        "the deleted session did not accept another occurrence"
+    );
+}
+
+#[tokio::test]
+async fn a_schedule_fire_and_its_sent_marker_use_the_core_transaction_connection() {
+    let (cp, _, _) = control_plane().await;
+    let session_id = v2_session(&cp).await.to_string();
+    let metadata = json!({"source": "schedule"});
+    let message = everruns_contracts::typed_id::MessageId::new().to_string();
+    // Leave precisely one pool connection for the core transaction. A raw pool query
+    // inside it would wait for itself; all reads and writes must reuse its connection.
+    let mut reserved = Vec::new();
+    for _ in 1..cp.db.pool().options().get_max_connections() {
+        reserved.push(cp.db.pool().acquire().await.unwrap());
+    }
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::storage::transaction::scope(
+            &cp.db,
+            async {
+                dp_schedules::record_fire(
+                    &cp,
+                    ORG,
+                    &session_id,
+                    "schedule",
+                    &message,
+                    "brief",
+                    &metadata,
+                )
+                .await?;
+                dp_schedules::fire_sent(&cp, &message, "channel").await?;
+                let sent: bool = sqlx::query_scalar(
+                    "SELECT sent_at IS NOT NULL FROM dp_schedule_fires WHERE message_id = $1",
+                )
+                .bind(&message)
+                .fetch_one(cp.db.database().tx_pool())
+                .await?;
+                assert!(sent);
+                Err::<(), _>(anyhow::anyhow!("roll back schedule custody"))
+            },
+            |error| error,
+        ),
+    )
+    .await
+    .expect("schedule custody waited for a second pool connection");
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "roll back schedule custody"
+    );
+    drop(reserved);
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM dp_schedule_fires WHERE message_id = $1")
+            .bind(&message)
+            .fetch_one(cp.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        count, 0,
+        "schedule custody must roll back with its core receipt"
+    );
 }

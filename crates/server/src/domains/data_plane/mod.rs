@@ -57,9 +57,14 @@ pub mod credentials;
 pub mod default_plane;
 pub mod event_tap;
 pub mod feed;
+pub(crate) mod feed_custody;
+pub mod feed_health;
+mod feed_page;
+pub mod feed_worker;
 pub mod mcp;
 pub mod memory;
 pub mod moves;
+pub mod mutable_recovery;
 pub mod org_settings;
 pub mod outbox;
 pub mod providers;
@@ -285,6 +290,27 @@ pub trait DataPlane: Send + Sync {
         read: &'static SessionCommand,
         query: &str,
     ) -> anyhow::Result<Value>;
+    /// Private feed pointer reads survive public session tombstones. Older
+    /// peers keep their existing live-session read; capability discovery must
+    /// not treat authentication/transport errors as an old-peer fallback.
+    async fn feed_events(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        query: &str,
+    ) -> anyhow::Result<Value> {
+        anyhow::ensure!(
+            !feed_custody::is_reference_query(query),
+            "this data plane cannot read immutable event custody"
+        );
+        self.session_read(
+            org,
+            session,
+            &everruns_contracts::session_commands::EVENTS,
+            query,
+        )
+        .await
+    }
     /// `GET /dp/v1/orgs/{org}/sessions/{id}/sse`: the session's committed
     /// events after `after_sequence`, then live, as event envelopes. The
     /// stream ends when the data plane cycles the connection; the caller
@@ -326,6 +352,26 @@ fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
         body["owner"] = serde_json::json!(owner);
     }
     Ok(body)
+}
+
+/// Bound retained successful link bodies before JSON parsing. Excess work
+/// fails the durable attempt; it never consumes or discards the inbox record.
+async fn bounded_link_json(mut response: reqwest::Response, max: usize) -> anyhow::Result<Value> {
+    if let Some(length) = response.content_length() {
+        anyhow::ensure!(
+            length <= max as u64,
+            "data plane response exceeds its byte limit"
+        );
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!(
+            chunk.len() <= max.saturating_sub(bytes.len()),
+            "data plane response exceeds its byte limit"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 /// v1: the org runs on the platform's own workers.
@@ -428,7 +474,9 @@ impl HttpDataPlane {
                 // speaks baseline /dp/v1; do not send new source kinds to it.
                 dp::LinkCapabilities::default()
             } else {
-                response.error_for_status()?.json().await?
+                serde_json::from_value(
+                    bounded_link_json(response.error_for_status()?, 64 << 10).await?,
+                )?
             },
         )
     }
@@ -600,6 +648,35 @@ impl DataPlane for HttpDataPlane {
             }
             return Ok(response.error_for_status()?.json().await?);
         }
+    }
+
+    async fn feed_events(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        query: &str,
+    ) -> anyhow::Result<Value> {
+        let read = if feed_custody::is_reference_query(query)
+            || self.capabilities().await?.supports("feed.events")
+        {
+            "feed-events"
+        } else {
+            "events"
+        };
+        let url = format!(
+            "{}{}/orgs/{org}/sessions/{session}/{read}?{query}",
+            self.row.url,
+            dp::PREFIX
+        );
+        // Stream to disk and decode bounded rows on a blocking worker. One
+        // oversized event remains a valid complete payload, including 17 MiB.
+        let response = self
+            .request(reqwest::Method::GET, url)
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .send()
+            .await?
+            .error_for_status()?;
+        feed_page::read(response).await
     }
 
     async fn session_read(
@@ -1060,4 +1137,25 @@ pub async fn reconcile(
         .admin(reqwest::Method::POST, &path, &serde_json::to_value(&clear)?)
         .await?;
     Ok(found)
+}
+
+#[cfg(test)]
+mod bounded_link_body_tests {
+    use super::bounded_link_json;
+    #[tokio::test]
+    async fn link_success_bodies_are_bounded_before_json_parsing() {
+        let response = reqwest::Response::from(axum::http::Response::new("x".repeat(4096)));
+        assert!(
+            bounded_link_json(response, 1024)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("byte limit")
+        );
+        let response = reqwest::Response::from(axum::http::Response::new("{\"ok\":true}"));
+        assert_eq!(
+            bounded_link_json(response, 1024).await.unwrap(),
+            serde_json::json!({"ok":true})
+        );
+    }
 }

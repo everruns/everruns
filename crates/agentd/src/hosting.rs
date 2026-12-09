@@ -457,7 +457,7 @@ impl SessionHosting for RaftHosting {
         backends: HostBackends,
     ) -> Result<HostBackends> {
         let backends = actors::with_allowance(self.inner.clone(), session, backends);
-        let backends = crate::platform_store::attach(backends, Port(self.inner.clone()));
+        let backends = crate::platform_store::attach(session, backends, Port(self.inner.clone()));
         // Read the lease proof with the material already needed for this
         // activation, so a remote executor makes only one mirror read here.
         let (holder, memory, definition, servers) = self
@@ -729,44 +729,34 @@ struct Epoch {
     riding: parking_lot::Mutex<Vec<(String, Value)>>,
 }
 
-/// One epoch's writes to the shard, in order, a batch per round trip.
-///
-/// Decision: an Engine turn makes about 23 authority writes one after
-/// another (each event, the turn records, schedules, renewals, the
-/// release), and each waited for its own Raft commit: most of a turn's
-/// time on a shard. The epoch is its session's only writer, so most
-/// lifecycle events need not wait: the epoch predicts their sequence,
-/// returns at once, and sends them with whatever follows in one ordered
-/// `Chain`. Everything that needs its answer or must be durable first
-/// (terminal and tool events, `turn.started`, inputs, records, renewals,
-/// the release) waits for its chain, so a write is acknowledged only once
-/// every earlier one is committed, and an effect never runs ahead of the
-/// events before it. Engine's emitter contract allows this: a host may
-/// store lifecycle events in the background, never the `tool.started` of
-/// an at-most-once call (tool events always wait here). A chain stops at
-/// its first failure; a failed background append (an input admitted
-/// meanwhile took the predicted sequence, or the epoch was superseded)
-/// fails every later write of the epoch, and Engine resumes the turn from
-/// what is durable, as after a crash.
+/// One epoch's writes in order. Engine's emitter owns provisional events;
+/// this pipe returns only quorum-confirmed authority replies.
 struct Pipe {
     tx: tokio::sync::mpsc::UnboundedSender<Op>,
     state: Arc<parking_lot::Mutex<PipeState>>,
-    /// Held while predicting a sequence and queueing, so queue order is
-    /// sequence order.
+    /// Serializes queue acceptance order.
     order: tokio::sync::Mutex<()>,
+    /// Holds the latest batch receipt until its result is read.
+    batch: Arc<tokio::sync::Mutex<()>>,
+    #[cfg(test)]
+    pause_batch: Arc<parking_lot::Mutex<Option<Arc<BatchPause>>>>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct BatchPause {
+    queued: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
 }
 
 #[derive(Default)]
 struct PipeState {
-    /// Background appends not yet seen applied on this replica.
-    pending: Vec<Event>,
-    /// The sequence the next append of this epoch gets, when known.
-    next: Option<i32>,
     failed: Option<String>,
 }
 
 struct Op {
     command: Command,
+    waited: bool,
     reply: Option<tokio::sync::oneshot::Sender<Result<Response>>>,
 }
 
@@ -775,6 +765,10 @@ impl Pipe {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Op>();
         let state = Arc::new(parking_lot::Mutex::new(PipeState::default()));
         let shared = state.clone();
+        #[cfg(test)]
+        let pause_batch: Arc<parking_lot::Mutex<Option<Arc<BatchPause>>>> = Default::default();
+        #[cfg(test)]
+        let worker_pause = pause_batch.clone();
         tokio::spawn(async move {
             while let Some(first) = rx.recv().await {
                 let mut ops = vec![first];
@@ -793,9 +787,20 @@ impl Pipe {
                     }
                     continue;
                 }
+                let waited = ops.iter().any(|op| op.waited);
                 let (commands, replies): (Vec<_>, Vec<_>) =
                     ops.into_iter().map(|op| (op.command, op.reply)).unzip();
-                let waited = replies.iter().any(Option::is_some);
+                #[cfg(test)]
+                if commands
+                    .iter()
+                    .any(|command| matches!(command, Command::AppendBatch { .. }))
+                {
+                    let pause = worker_pause.lock().take();
+                    if let Some(pause) = pause {
+                        pause.queued.notify_one();
+                        pause.resume.notified().await;
+                    }
+                }
                 let result = inner
                     .propose_as(session, Command::Chain { commands }, waited)
                     .await;
@@ -841,6 +846,9 @@ impl Pipe {
             tx,
             state,
             order: tokio::sync::Mutex::new(()),
+            batch: Arc::new(tokio::sync::Mutex::new(())),
+            #[cfg(test)]
+            pause_batch,
         }
     }
 
@@ -891,8 +899,12 @@ impl Ports {
     /// ports: directly), and wait for its reply. A failed write pipe still
     /// allows lease cleanup, so a background append cannot strand its epoch.
     async fn order(&self, command: Command) -> Result<Response> {
+        self.order_as(command, true).await
+    }
+
+    async fn order_as(&self, command: Command, waited: bool) -> Result<Response> {
         let Some(epoch) = self.epoch.as_deref() else {
-            return self.inner.propose(self.session, command).await;
+            return self.inner.propose_as(self.session, command, waited).await;
         };
         let (reply, answer) = tokio::sync::oneshot::channel();
         {
@@ -909,80 +921,19 @@ impl Ports {
                 }
                 return Err(AgentLoopError::store(reason));
             }
-            let append = matches!(command, Command::Append { .. });
             epoch
                 .pipe
                 .tx
                 .send(Op {
                     command,
+                    waited,
                     reply: Some(reply),
                 })
                 .map_err(|_| AgentLoopError::store("epoch writer stopped"))?;
-            if append {
-                // Its sequence is the authority's to assign; predict again
-                // from its reply.
-                epoch.pipe.state.lock().next = None;
-            }
         }
         answer
             .await
             .map_err(|_| AgentLoopError::store("epoch writer stopped"))?
-    }
-
-    /// Queue a lifecycle event behind this epoch's earlier writes and
-    /// return it with the sequence it will get (see [`Pipe`]).
-    async fn append_in_background(&self, epoch: &Epoch, request: EventRequest) -> Result<Event> {
-        let _order = epoch.pipe.order.lock().await;
-        if let Some(reason) = epoch.pipe.failure() {
-            return Err(AgentLoopError::store(reason));
-        }
-        let next = epoch.pipe.state.lock().next;
-        let sequence = match next {
-            Some(next) => next,
-            None => {
-                self.inner
-                    .read(self.session, |s| s.last_sequence().unwrap_or(0))
-                    .await?
-                    + 1
-            }
-        };
-        let id = EventId::new();
-        let expected = Some((sequence > 1).then_some(sequence - 1));
-        let event = request.clone().into_event(id, sequence);
-        {
-            let mut state = epoch.pipe.state.lock();
-            state.pending.push(event.clone());
-            state.next = Some(sequence + 1);
-        }
-        epoch
-            .pipe
-            .tx
-            .send(Op {
-                command: Command::Append {
-                    session: self.session,
-                    fence: epoch.fence,
-                    event_id: id,
-                    request,
-                    expected,
-                    now_ms: now_ms(),
-                    blobs: false,
-                },
-                reply: None,
-            })
-            .map_err(|_| AgentLoopError::store("epoch writer stopped"))?;
-        Ok(event)
-    }
-
-    /// Background appends of this epoch past `high`, the replica's end.
-    fn pending_after(&self, high: i32) -> Vec<Event> {
-        let Some(epoch) = self.epoch.as_deref() else {
-            return Vec::new();
-        };
-        let mut state = epoch.pipe.state.lock();
-        state
-            .pending
-            .retain(|e| e.sequence.is_some_and(|seq| seq > high));
-        state.pending.clone()
     }
 
     /// Count an appended event; a thread's turn events settle its assignment.
@@ -1039,14 +990,6 @@ impl Ports {
         let store = self.inner.store().map_err(|e| backend(e.to_string()))?;
         crate::prompt_parts::detach(&store, self.session, &mut request).await;
         let started = std::time::Instant::now();
-        if let Some(epoch) = epoch.filter(|_| expected.is_none() && ports::background(&request)) {
-            let event = self
-                .append_in_background(epoch, request)
-                .await
-                .map_err(|e| backend(e.to_string()))?;
-            self.appended(&event, None);
-            return Ok(event);
-        }
         let response = self
             .order(Command::Append {
                 session: self.session,
@@ -1063,7 +1006,6 @@ impl Ports {
             Response::Value { value } => {
                 let event: Event =
                     serde_json::from_value(value).map_err(|e| backend(e.to_string()))?;
-                epoch.inspect(|e| e.pipe.state.lock().next = event.sequence.map(|s| s + 1));
                 self.appended(&event, Some(started));
                 Ok(event)
             }
@@ -1088,7 +1030,7 @@ impl Ports {
     /// session costs a turn its messages, not its log. Read-only ports
     /// (clients, Engine's frontends) see every event.
     /// Events after `after` (see [`window_applied`](Self::window_applied)),
-    /// with this epoch's background appends; `true` when the page stops
+    /// committed events only; `true` when the page stops
     /// short of `limit` with more to read.
     async fn window(&self, after: i32, limit: usize) -> Result<(Vec<Event>, i32, bool)> {
         let (mut events, high, partial) = self.window_applied(after, limit).await?;
@@ -1100,23 +1042,7 @@ impl Ports {
             .resolved(self.session, &mut events)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?;
-        let pending = self.pending_after(high);
-        let Some(last) = pending.last().and_then(|e| e.sequence) else {
-            return Ok((events, high, partial));
-        };
-        if partial {
-            return Ok((events, high.max(last), true));
-        }
-        // This epoch's own background appends read as written.
-        if events.len() <= limit {
-            events.extend(
-                pending
-                    .into_iter()
-                    .filter(|e| e.sequence.is_some_and(|seq| seq > after)),
-            );
-            events.truncate(limit + 1);
-        }
-        Ok((events, high.max(last), false))
+        Ok((events, high, partial))
     }
 
     async fn window_applied(&self, after: i32, limit: usize) -> Result<(Vec<Event>, i32, bool)> {
@@ -1370,6 +1296,7 @@ impl SessionEpoch for Ports {
                     change: WriteOp::Schedule { wake_at },
                     now_ms: now,
                 },
+                waited: false,
                 reply: None,
             })
             .map_err(|_| AgentLoopError::store("epoch writer stopped"))
@@ -1458,6 +1385,9 @@ impl SessionEpoch for Ports {
 
 #[path = "hosting_ports.rs"]
 mod ports;
+
+#[path = "hosting_batches.rs"]
+mod batches;
 
 #[path = "hosting_deltas.rs"]
 mod deltas;

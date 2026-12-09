@@ -46,6 +46,8 @@ pub enum ReturnToV1 {
     /// Left alone: this many sessions live on its data plane, and nothing
     /// moves a session from v2 back to v1.
     HasSessions(i64),
+    /// Acknowledged custody must finish before the org leaves its plane.
+    HasPendingFeed(i64),
     /// Not on a data plane (already v1).
     NotOnDataPlane,
 }
@@ -681,7 +683,12 @@ impl Database {
 
     /// Store a summary unless a newer one is stored.
     pub async fn dp_upsert_session_summary(&self, s: DpSessionSummary<'_>) -> Result<()> {
-        sqlx::query(
+        self.dp_upsert_session_summary_if_new(s).await.map(|_| ())
+    }
+
+    /// Whether this version changed the projection, for replay-safe counters.
+    pub async fn dp_upsert_session_summary_if_new(&self, s: DpSessionSummary<'_>) -> Result<bool> {
+        let result = sqlx::query(
             "INSERT INTO dp_session_summaries
                 (session_id, org_id, data_plane_id, agent_id, session_version, title, status,
                  turns, cost_micros, created_at, last_activity_at)
@@ -693,6 +700,7 @@ impl Database {
                    cost_micros = excluded.cost_micros,
                    last_activity_at = excluded.last_activity_at, updated_at = now()
                WHERE dp_session_summaries.org_id = excluded.org_id
+                 AND dp_session_summaries.history_branch IS NULL
                  AND dp_session_summaries.session_version < excluded.session_version",
         )
         .bind(s.session_id)
@@ -708,7 +716,7 @@ impl Database {
         .bind(s.last_activity_at)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(result.rows_affected() != 0)
     }
 
     /// A v2 session's record follows its data plane summary: idle after a
@@ -845,17 +853,17 @@ impl Database {
         let Some(plane) = plane else {
             return Ok(ReturnToV1::NotOnDataPlane);
         };
-        let sessions: i64 =
-            // A session the data plane refused to create never ran there.
-            sqlx::query_scalar(
-                "SELECT count(*) FROM dp_session_summaries
-                  WHERE org_id = $1 AND status <> 'not_created'",
-            )
-            .bind(org_id)
-                .fetch_one(&mut *tx)
-                .await?;
+        // One statement snapshot cannot observe summaries before a core
+        // commit and custody after it. Workers additionally share this org
+        // row across projection and inbox completion.
+        let (sessions, pending): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM dp_session_summaries WHERE org_id = $1 AND status <> 'not_created'), (SELECT count(*) FROM dp_feed_inbox WHERE org_id = $1)"
+        ).bind(org_id).fetch_one(&mut *tx).await?;
         if sessions > 0 {
             return Ok(ReturnToV1::HasSessions(sessions));
+        }
+        if pending > 0 {
+            return Ok(ReturnToV1::HasPendingFeed(pending));
         }
         sqlx::query("UPDATE dp_orgs SET returned_at = now(), updated_at = now() WHERE org_id = $1")
             .bind(org_id)

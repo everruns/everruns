@@ -6,6 +6,13 @@ use serde::{Deserialize, Serialize};
 /// Existing session fields remain stable within this public API version.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionResponse {
+    #[serde(default, flatten)]
+    pub record: crate::session_record::SessionRecord,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::session_record::empty_configuration"
+    )]
+    pub configuration: serde_json::Value,
     #[serde(default)]
     pub api_version: ApiVersion,
     pub id: SessionId,
@@ -48,6 +55,8 @@ impl From<crate::api::SessionView> for SessionResponse {
         Self {
             api_version: ApiVersion::V1,
             id: view.id,
+            record: view.record,
+            configuration: view.configuration,
             agent: view.agent,
             last_sequence: view.last_sequence,
             inbox: view.inbox,
@@ -93,6 +102,8 @@ mod tests {
             tenant: Some("group-a".into()),
             detached: 1,
             files: Default::default(),
+            record: Default::default(),
+            configuration: serde_json::Value::Null,
         };
         let dto = SessionResponse::from(view);
         let wire = serde_json::to_value(&dto).expect("session JSON");

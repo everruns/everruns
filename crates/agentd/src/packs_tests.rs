@@ -387,3 +387,29 @@ async fn a_listed_sidecar_missing_during_thinning_is_safe_only_after_snapshot_de
         ListedRefs::Thinned
     ));
 }
+
+#[test]
+fn deleted_history_references_still_protect_their_packs() {
+    let session = SessionId::new();
+    let pack = PackId::new(0, 0, 1);
+    let state = serde_json::json!({"sessions":{}, "deleted_history":{(session.to_string()):{"segments":[{"p":pack.to_string()}]}}});
+    assert_eq!(
+        packs_of(&serde_json::to_vec(&state).unwrap()).unwrap(),
+        vec![pack]
+    );
+}
+
+#[tokio::test]
+async fn custody_pins_protect_history_before_any_archived_snapshot_exists() {
+    let store = Store::open("memory://").unwrap();
+    let session = SessionId::new();
+    let retained = pack_with_one(&store, session).await;
+    let orphan = pack_with_one(&store, session).await;
+    store.pin_deleted_history(session, retained).await.unwrap();
+    let window = Duration::from_secs(3600);
+    let later = crate::node::now_ms() + (window + PACK_GRACE).as_millis() as i64 + 60_000;
+    let swept = store.sweep_packs(window, later).await.unwrap();
+    assert_eq!((swept.deleted, swept.kept), (1, 1));
+    assert!(store.load(session, &[retained], 1, 5).await.is_ok());
+    assert!(store.load(session, &[orphan], 1, 5).await.is_err());
+}

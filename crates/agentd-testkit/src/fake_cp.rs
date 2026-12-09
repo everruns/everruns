@@ -44,6 +44,7 @@ pub struct SessionSummary {
 
 #[derive(Default)]
 struct Ledger {
+    mutable_records: Vec<Record>,
     /// Money each org has not been granted yet.
     balances: HashMap<String, i64>,
     grants: BTreeMap<String, IssuedGrant>,
@@ -84,6 +85,10 @@ struct Ledger {
 }
 
 struct Knobs {
+    mutable_enabled: AtomicBool,
+    mutable_gateway: Mutex<Option<String>>,
+    mutable_key: Mutex<Option<everruns_contracts::dataplane_seal::Key>>,
+    mutable_callback_token: Mutex<Option<String>>,
     down: AtomicBool,
     /// Requests to answer as lost, per channel: processed, then a 503.
     /// Decision: one count per channel, so a test that loses replies
@@ -137,6 +142,10 @@ impl FakeCp {
             ledger: Default::default(),
             verifier: Default::default(),
             knobs: Arc::new(Knobs {
+                mutable_enabled: AtomicBool::new(false),
+                mutable_gateway: Mutex::new(None),
+                mutable_key: Mutex::new(None),
+                mutable_callback_token: Mutex::new(None),
                 down: AtomicBool::new(false),
                 lose_allowance_replies: AtomicUsize::new(0),
                 lose_feed_replies: AtomicUsize::new(0),
@@ -154,12 +163,42 @@ impl FakeCp {
             .route("/dp/v1/tenants/{org}/allowances", post(allowance))
             .route("/v1/injected/{name}/mcp", post(injected::serve))
             .route("/dp/v1/feed", post(feed))
+            .route(
+                everruns_agentd::dp::MUTABLE_RECONCILE_PATH,
+                post(mutable_reconcile),
+            )
+            .route(
+                everruns_agentd::dp::FEED_MUTABLE_PATH,
+                post(mutable_feed).get(mutable_ready),
+            )
             .route("/.well-known/jwks.json", axum::routing::get(jwks))
             .route("/v1/platform/auth/token", post(exchange))
             .fallback(api)
             .with_state(cp.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
         Ok(cp)
+    }
+
+    /// Test setup registers the trusted fleet; request bodies contain no URL.
+    pub fn set_mutable_key(&self, key: everruns_contracts::dataplane_seal::Key) {
+        *self.knobs.mutable_key.lock() = Some(key);
+    }
+    pub fn set_mutable_callback_token(&self, token: String) {
+        *self.knobs.mutable_callback_token.lock() = Some(token);
+    }
+    pub fn set_mutable_gateway(&self, url: String) {
+        *self.knobs.mutable_gateway.lock() = Some(url);
+    }
+    pub fn set_mutable_enabled(&self, enabled: bool) {
+        self.knobs.mutable_enabled.store(enabled, Ordering::SeqCst);
+    }
+    pub fn mutable_records(&self) -> serde_json::Result<Vec<serde_json::Value>> {
+        self.ledger
+            .lock()
+            .mutable_records
+            .iter()
+            .map(serde_json::to_value)
+            .collect()
     }
 
     /// Exchanged org tokens live `secs` from now on.
@@ -573,6 +612,28 @@ pub struct TaskTransitionSeen {
     pub targets: Vec<everruns_contracts::dataplane::PushTarget>,
 }
 
+async fn mutable_ready(
+    State(cp): State<FakeCp>,
+    headers: axum::http::HeaderMap,
+) -> Reply<everruns_agentd::dp::LinkCapabilities> {
+    cp.admit(&headers)?;
+    if !cp.knobs.mutable_enabled.load(Ordering::SeqCst) {
+        return Err((StatusCode::NOT_FOUND, "legacy control plane".into()));
+    }
+    Ok(Json(everruns_agentd::dp::LinkCapabilities::control_plane()))
+}
+async fn mutable_feed(
+    State(cp): State<FakeCp>,
+    headers: axum::http::HeaderMap,
+    Json(batch): Json<FeedBatch>,
+) -> Reply<FeedAck> {
+    cp.admit(&headers)?;
+    if !cp.knobs.mutable_enabled.load(Ordering::SeqCst) {
+        return Err((StatusCode::NOT_FOUND, "legacy control plane".into()));
+    }
+    feed(State(cp), headers, Json(batch)).await
+}
+
 async fn feed(
     State(cp): State<FakeCp>,
     headers: axum::http::HeaderMap,
@@ -602,6 +663,9 @@ async fn feed(
             }
             if record.at_unix_ms > 0 {
                 ledger.feed_lags.push(now_ms - record.at_unix_ms);
+            }
+            if record.record.needs_mutable_endpoint() {
+                ledger.mutable_records.push(record.record.clone());
             }
             match record.record {
                 Record::Usage {
@@ -657,6 +721,7 @@ async fn feed(
                     from,
                     to,
                     types,
+                    ..
                 } => {
                     ledger
                         .event_ranges
@@ -679,7 +744,8 @@ async fn feed(
                         .subagents
                         .push((record.org_id.clone(), session_id, origin));
                 }
-                Record::SessionResource { .. }
+                Record::MutableReset { .. }
+                | Record::SessionResource { .. }
                 | Record::Lease { .. }
                 | Record::ScheduleFire { .. }
                 | Record::Health { .. }
@@ -695,4 +761,92 @@ async fn feed(
         incarnation: batch.incarnation,
         stored_through: through,
     }))
+}
+
+async fn mutable_reconcile(
+    State(cp): State<FakeCp>,
+    headers: axum::http::HeaderMap,
+    Json(expected): Json<everruns_agentd::dp::MutableAuthority>,
+) -> Reply<everruns_agentd::dp::MutableAuthority> {
+    cp.admit(&headers)?;
+    if !cp.knobs.mutable_enabled.load(Ordering::SeqCst) {
+        return Err((StatusCode::NOT_FOUND, "legacy control plane".into()));
+    }
+    let base = cp
+        .knobs
+        .mutable_gateway
+        .lock()
+        .clone()
+        .ok_or_else(unavailable)?;
+    let key = cp.knobs.mutable_key.lock().ok_or_else(unavailable)?;
+    let token = cp
+        .knobs
+        .mutable_callback_token
+        .lock()
+        .clone()
+        .or_else(|| cp.knobs.link_token.lock().clone());
+    let url = format!(
+        "{base}/dp/v1/orgs/{}/sessions/{}/mutable-recovery",
+        expected.org, expected.session
+    );
+    let current = mutable_rpc(&url, &key, token.as_deref(), &expected, None).await?;
+    if current != expected {
+        return Err((StatusCode::CONFLICT, "source marker changed".into()));
+    }
+    let request = everruns_contracts::typed_id::EventId::new();
+    let proof = everruns_agentd::dp::MutableRecoveryStep {
+        authority: current.clone(),
+        request,
+        activate: false,
+    };
+    let _ = mutable_rpc(&url, &key, token.as_deref(), &expected, Some(proof.clone())).await?;
+    let activated = mutable_rpc(
+        &url,
+        &key,
+        token.as_deref(),
+        &expected,
+        Some(everruns_agentd::dp::MutableRecoveryStep {
+            activate: true,
+            ..proof
+        }),
+    )
+    .await?;
+    Ok(Json(activated))
+}
+async fn mutable_rpc(
+    url: &str,
+    key: &everruns_contracts::dataplane_seal::Key,
+    token: Option<&str>,
+    authority: &everruns_agentd::dp::MutableAuthority,
+    step: Option<everruns_agentd::dp::MutableRecoveryStep>,
+) -> Result<everruns_agentd::dp::MutableAuthority, (StatusCode, String)> {
+    let call = everruns_agentd::dp::MutableRecoveryCall {
+        expires_unix_ms: chrono::Utc::now().timestamp_millis() + 15_000,
+        step,
+    };
+    let secret = everruns_contracts::dataplane_seal::seal(
+        key,
+        "mutable-recovery",
+        &authority.org,
+        &format!("mutable-recovery/{}", authority.session),
+        1,
+        &serde_json::to_vec(&call).map_err(|_| unavailable())?,
+        everruns_contracts::dataplane_seal::random_nonce(),
+    )
+    .map_err(|_| unavailable())?;
+    let http = reqwest::Client::new();
+    let request = http.post(url).json(&secret);
+    let request = match token {
+        Some(token) => request.bearer_auth(token),
+        None => request,
+    };
+    request
+        .send()
+        .await
+        .map_err(|_| unavailable())?
+        .error_for_status()
+        .map_err(|_| unavailable())?
+        .json()
+        .await
+        .map_err(|_| unavailable())
 }

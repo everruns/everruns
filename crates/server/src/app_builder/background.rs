@@ -658,3 +658,34 @@ pub(super) fn spawn_application_room_dispatch(
         },
     );
 }
+
+/// Acknowledged feed records survive API cancellation and process restarts.
+/// Both development and production start these workers on the background pool.
+pub(super) fn spawn_data_plane_feed(
+    supervisor: &mut TaskSupervisor,
+    db: Arc<StorageBackend>,
+    encryption: Option<Arc<EncryptionService>>,
+    listeners: Vec<Arc<dyn everruns_core::EventListener>>,
+    egress: Arc<dyn everruns_core::EgressService>,
+) {
+    let link = match crate::domains::data_plane::Link::from_env() {
+        Ok(link) => link,
+        Err(error) => {
+            tracing::error!(%error, "data plane feed workers unavailable: invalid link configuration");
+            return;
+        }
+    };
+    let cp =
+        crate::domains::data_plane::ControlPlane::new(db, encryption, link).with_egress(egress);
+    let health = cp.clone();
+    supervisor.spawn(
+        "data_plane_health",
+        RestartPolicy::always_after(Duration::from_secs(1)),
+        move || crate::domains::data_plane::feed_health::run(health.clone()),
+    );
+    supervisor.spawn(
+        "data_plane_feed",
+        RestartPolicy::always_after(Duration::from_secs(1)),
+        move || crate::domains::data_plane::feed_worker::run(cp.clone(), listeners.clone()),
+    );
+}

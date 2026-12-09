@@ -17,6 +17,18 @@ the sweep), `store.rs` (`SegRef`, ranged reads), `sm.rs` (`Shared::flush`),
 `node_restore.rs` (`store_events`), `restore_points.rs` (sidecars beside
 snapshot copies, the legacy retirement marks) and `restore.rs` (pins).
 
+Retained feed history also owns packs after public session deletion. Its private
+custody pins protect them before a new snapshot is archived; archived snapshot
+sidecars include the retained descriptors too. The collector streams those pins
+and keeps them until explicit custody release or erase. Transport acknowledgement
+alone never releases them. This can retain an orphan after a crash between pinning
+and committing a history page, favouring storage over loss of acknowledged data.
+See [standalone lifecycle and feed custody](standalone-lifecycle.md).
+Immutable feed batch manifests have independent permanent pack pins too. Their
+history remains readable after Revert reuses a sequence, after move or deletion,
+and after the source incarnation retires. A missing escrow pack never selects
+the legacy current-history cover fallback. See [event custody](event-custody.md).
+
 What was built differs from the proposal below in three places:
 
 - **Legacy retirement stays for legacy segments.** A compaction that replaces

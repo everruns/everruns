@@ -5,7 +5,12 @@ use super::{Command, Response, ShardState};
 use crate::types::NodeId;
 
 impl ShardState {
-    pub(super) fn apply_protocol_bump(&mut self, version: u32, members: Vec<NodeId>) -> Response {
+    pub(super) fn apply_protocol_bump(
+        &mut self,
+        version: u32,
+        members: Vec<NodeId>,
+        changes: &mut Vec<super::Change>,
+    ) -> Response {
         let mut current: Vec<_> = self.membership.nodes().map(|(id, _)| *id).collect();
         current.sort_unstable();
         if members != current
@@ -16,7 +21,47 @@ impl ShardState {
                 reason: "protocol ratchet precondition changed".into(),
             };
         }
+        if version == 4
+            && self.feed.records.iter().any(|record| {
+                matches!(
+                    &record.record,
+                    crate::dp::Record::Events {
+                        history_branch: None,
+                        ..
+                    }
+                )
+            })
+        {
+            return Response::Rejected { reason:
+                "legacy event pointers must drain before finalizing protocol 4; pause new work and retry finalization".into() };
+        }
+        if version == 4
+            && self.sessions.values().any(|state| {
+                state
+                    .platform
+                    .quota_reauthorization_required
+                    .iter()
+                    .any(|(key, id)| {
+                        state.tenant.is_none()
+                            || state.platform.schedules.get(key).is_none_or(|schedule| {
+                                schedule.id != *id
+                                    || schedule.enabled
+                                    || schedule.deleted_at.is_some()
+                            })
+                    })
+            })
+        {
+            return Response::Rejected {reason:"restored schedule recovery fence is inconsistent; repair before protocol4 finalization".into()};
+        }
         self.active_protocol_version = version;
+        if version == 4 {
+            for (&id, state) in &mut self.sessions {
+                if crate::mutable_recovery::bootstrap(state) {
+                    changes.push(super::Change::Session(id));
+                }
+            }
+            self.schedule_inventory.rebuild(&self.sessions);
+        }
         Response::Ok
     }
 }
@@ -24,10 +69,58 @@ impl ShardState {
 impl Command {
     pub fn minimum_write_protocol(&self) -> u32 {
         match self {
+            Self::ScheduleQuota { .. }
+            | Self::ScheduleAdmission { .. }
+            | Self::ScheduleFence { .. }
+            | Self::ScheduleRestore { .. }
+            | Self::RegisterQuotaShard { .. } => 4,
             Self::BumpProtocol { .. } => 2,
+            Self::CompleteMutableRecovery { .. }
+            | Self::EnableMutableProjection { .. }
+            | Self::AppendBatch { .. }
+            | Self::FeedCustodyReady { .. }
+            | Self::RevertPrepare { .. } => 4,
+            Self::Platform {
+                action: crate::platform::Op::ChannelDelivery { .. },
+                ..
+            } => 4,
+            Self::ImportFork { .. }
+            | Self::FinishFork { .. }
+            | Self::CopyForkCredentials { .. } => crate::session_fork::PROTOCOL,
+            Self::Import { image, .. } | Self::Revert { image, .. }
+                if image
+                    .authority
+                    .records
+                    .contains_key(crate::mutable_recovery::KEY)
+                    || !image.platform.quota_reauthorization_required.is_empty()
+                    || image.platform.channel_delivery
+                    || image.mutable_projection
+                    || image.mutable_catalog_size.is_some()
+                    || image.mutable_baseline_revision > 0
+                    || image.mutation_revision > 0
+                    || image.revert_pending.is_some()
+                    || image.state_revision > 0
+                    || image
+                        .authority
+                        .records
+                        .contains_key(crate::session_fork::RECEIPT) =>
+            {
+                crate::session_fork::PROTOCOL
+            }
             // Unloading a workspace list: a replica of an older build would
             // read the header without its entries as an empty workspace.
             Self::FilesStored { .. } => 3,
+            Self::Group {
+                change: crate::group::GroupOp::Transfer { .. },
+                ..
+            } => 4,
+            Self::DeleteDirectory { .. }
+            | Self::DeleteSession { .. }
+            | Self::AdoptDeleted { .. }
+            | Self::DeletePrepare { .. }
+            | Self::DeleteHistoryPart { .. }
+            | Self::PatchSession { .. }
+            | Self::DeleteScopedRecords { .. } => 4,
             Self::Batch { commands } | Self::Chain { commands } => commands
                 .iter()
                 .map(Self::minimum_write_protocol)

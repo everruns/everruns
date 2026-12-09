@@ -454,11 +454,19 @@ async fn main() -> Result<()> {
                         kept += 1;
                         println!("{name} kept on {plane}: {n} sessions run there");
                     }
+                    ReturnToV1::HasPendingFeed(n) => {
+                        kept += 1;
+                        println!(
+                            "{name} kept on {plane}: {n} acknowledged feed records still need processing"
+                        );
+                    }
                     ReturnToV1::NotOnDataPlane => println!("{name} already on v1"),
                 }
             }
             if kept > 0 {
-                anyhow::bail!("{kept} orgs have sessions on {plane} and stay there");
+                anyhow::bail!(
+                    "{kept} orgs have sessions or pending feed work on {plane} and stay there"
+                );
             }
         }
         other => {

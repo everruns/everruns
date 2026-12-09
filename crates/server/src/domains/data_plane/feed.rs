@@ -1,34 +1,6 @@
-//! `POST /dp/v1/feed`: what the data plane reports back (cp-dp-protocol.md,
-//! "Feed").
-//!
-//! Decisions:
-//! - Each source's feed arrives in order, so a record at or before the
-//!   stored position is a repeat and is skipped without a lookup. A
-//!   restored control plane has lost positions; then the second guards
-//!   hold: usage is journaled once per `attempt_id` (the journal's unique
-//!   source index), and a session summary never replaces a newer version.
-//! - The acknowledgement names the last record stored. A record that fails
-//!   to store ends the batch there, so the data plane sends it again; one
-//!   that keeps failing for minutes is parked and the feed moves past it
-//!   ([`park`]).
-//! - A batch from an older incarnation of a shard than one already heard
-//!   (a node of a shard that was rebuilt, still running somewhere) is
-//!   stored, and flagged: its usage was really spent and is journaled once
-//!   per attempt, and its session summaries carry versions below the
-//!   rebuilt sessions' (`control::turn_finished`), so they change nothing.
-//!   Refusing it would lose that spend.
-//! - Monitoring (knowledge/operations/monitoring.md): a shard's minute
-//!   `Health` report carries no organization and is stored before the
-//!   organization check; finished turns and model calls are tallied per
-//!   batch and added to the minute history once the batch's records are
-//!   stored. A failure there is logged and never refuses the batch.
-//! - A session event the org's policy asked for goes to the control
-//!   plane's listeners (`event_tap.rs`, step 11.5), and to the org's
-//!   warehouse files first when it exports them (`warehouse.rs`).
-//! - A v2 task's transition goes to its webhooks (`task_webhooks.rs`).
-//! - Feed lag (record time to stored) is logged per batch at debug level.
-//!   The gate measures it in the shard suite (`FakeCp::feed_lag`); a metric
-//!   comes with step 10's per-shard dashboards.
+//! Durable, bounded custody of the data-plane feed. Ingest acknowledges only
+//! after the inbox and cursor commit; per-org core/effect workers own retry.
+//! External effects never run on the acknowledgment or monetary transaction.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -44,19 +16,13 @@ use crate::storage::{DpSessionSummary, ShardBatchCounters, ShardMinuteReport};
 #[derive(Default)]
 pub(super) struct WarehouseEvents {
     pub(super) fetched: HashMap<(u64, u32), Vec<serde_json::Value>>,
-    pub(super) enabled: HashMap<i64, bool>,
-    bytes: usize,
 }
 
 #[derive(Default)]
-struct BatchState {
-    counters: ShardBatchCounters,
-    warehouse: WarehouseEvents,
-    known_orgs: HashSet<i64>,
+pub(super) struct BatchState {
+    pub(super) counters: ShardBatchCounters,
+    pub(super) known_orgs: HashSet<i64>,
 }
-
-/// Keep the extra copy of event ranges small across concurrent feed batches.
-const MAX_FETCHED_EVENTS_BYTES: usize = 4 << 20;
 
 #[derive(Default)]
 struct ByteCount(usize);
@@ -72,221 +38,73 @@ impl std::io::Write for ByteCount {
     }
 }
 
-impl WarehouseEvents {
-    fn retain(&mut self, position: (u64, u32), events: Vec<serde_json::Value>) {
-        let remaining = MAX_FETCHED_EVENTS_BYTES.saturating_sub(self.bytes);
-        if remaining == 0 {
-            return;
-        }
-        let mut bytes = ByteCount::default();
-        for event in &events {
-            if serde_json::to_writer(&mut bytes, event).is_err() || bytes.0 > remaining {
-                return;
-            }
-        }
-        self.bytes += bytes.0;
-        self.fetched.insert(position, events);
-    }
-}
+/// Keep request CPU, memory and transaction work bounded even for an
+/// authenticated (and possibly malfunctioning) plane.
+const MAX_INGEST_RECORDS: usize = everruns_contracts::dataplane::FEED_INGEST_MAX_RECORDS;
+const MAX_INGEST_BYTES: usize = everruns_contracts::dataplane::FEED_INGEST_MAX_BYTES;
 
-/// How long one batch is stored for at most (see [`ingest`]).
-const INGEST_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// Store `batch`; the position through which it is stored.
 pub async fn ingest(
     cp: &ControlPlane,
-    budgets: &BudgetService,
-    listeners: &[Arc<dyn EventListener>],
+    _budgets: &BudgetService,
+    _listeners: &[Arc<dyn EventListener>],
     batch: FeedBatch,
 ) -> anyhow::Result<FeedAck> {
     let cursor = batch.source.clone();
-    ingest_inner(cp, budgets, listeners, batch, cursor).await
+    enqueue(cp, batch, cursor).await
 }
 
-/// Authenticated transport scopes source cursors independently of fleet-local
-/// shard labels. Acks keep the original label the fleet uses in its archive.
 pub async fn ingest_authenticated(
     cp: &ControlPlane,
-    budgets: &BudgetService,
-    listeners: &[Arc<dyn EventListener>],
+    _budgets: &BudgetService,
+    _listeners: &[Arc<dyn EventListener>],
     batch: FeedBatch,
     cursor: String,
 ) -> anyhow::Result<FeedAck> {
-    ingest_inner(cp, budgets, listeners, batch, cursor).await
+    enqueue(cp, batch, cursor).await
 }
 
-async fn ingest_inner(
-    cp: &ControlPlane,
-    budgets: &BudgetService,
-    listeners: &[Arc<dyn EventListener>],
-    mut batch: FeedBatch,
-    cursor: String,
-) -> anyhow::Result<FeedAck> {
-    let incarnation = batch.incarnation as i64;
-    if let Some(newest) = cp.db.dp_feed_newest_incarnation(&cursor).await?
-        && newest > incarnation
-    {
-        tracing::warn!(
-            source = %batch.source,
-            incarnation,
-            newest,
-            "feed from a shard incarnation that was rebuilt; storing its usage only once"
+// THREAT[TM-TENANT-028][TM-DOS-060]: custody is bounded and placement-authorized.
+async fn enqueue(cp: &ControlPlane, batch: FeedBatch, cursor: String) -> anyhow::Result<FeedAck> {
+    anyhow::ensure!(
+        batch.records.len() <= MAX_INGEST_RECORDS,
+        "feed record limit exceeded"
+    );
+    let mut bytes = ByteCount::default();
+    serde_json::to_writer(&mut bytes, &batch)?;
+    anyhow::ensure!(bytes.0 <= MAX_INGEST_BYTES, "feed byte limit exceeded");
+    i64::try_from(batch.incarnation)?;
+    let mut prior = None;
+    for record in &batch.records {
+        i64::try_from(record.index)?;
+        if let Record::Events {
+            from,
+            custody: Some(_),
+            ..
+        } = &record.record
+        {
+            super::feed_custody::pointer(&batch, record, *from)?;
+        }
+        let position = (record.index, record.ordinal);
+        anyhow::ensure!(
+            prior.is_none_or(|prior| position > prior),
+            "feed records must be ordered"
         );
+        prior = Some(position);
     }
-    let mut through = cp
-        .db
-        .dp_feed_position(&cursor, incarnation)
-        .await?
-        .map_or((0, 0), |(i, o)| (i as u64, o as u32));
-    let start = through;
-    let deadline = std::time::Instant::now() + INGEST_BUDGET;
-    // The same org often has many records in one batch. Resolve membership
-    // once for records whose persistence depends on the org being present.
-    // Health reports remain best-effort even if their lookup fails.
-    let mut org_ids: HashSet<i64> = HashSet::new();
-    for record in &batch.records {
-        if (record.index, record.ordinal) <= start {
-            continue;
-        }
-        if !matches!(&record.record, Record::Health { .. })
-            && let Some(id) = org_internal(&record.org_id)
-        {
-            org_ids.insert(id);
-        }
-    }
-    let known_orgs = cp
-        .db
-        .dp_live_org_ids_for_plane(&org_ids.into_iter().collect::<Vec<_>>(), &batch.data_plane)
-        .await?;
-    // Keep cursor ordinals intact, but suppress foreign records before storage,
-    // listener delivery and warehouse export. A valid sibling still progresses.
-    for record in &mut batch.records {
-        if !matches!(&record.record, Record::Health { .. })
-            && org_internal(&record.org_id).is_none_or(|id| !known_orgs.contains(&id))
-        {
-            record.org_id.clear();
-        }
-    }
-    // Reuse pointer reads for the warehouse after listener delivery. The
-    // cache lives only for this feed batch, holds export-enabled orgs, and
-    // stops retaining ranges after its byte limit.
-    let mut state = BatchState {
-        known_orgs,
-        ..BatchState::default()
-    };
-    // Decision: a batch is stored for at most `INGEST_BUDGET`, then the
-    // position through what was stored is answered and the shard sends the
-    // rest next. Tapped events are read back from the shard's history
-    // (`Record::Events`), which takes a round trip each; the shard gives a
-    // batch 5 s, and a request it drops mid-batch would hand the events it
-    // had delivered to the listeners again.
-    for record in &batch.records {
-        if (record.index, record.ordinal) <= start {
-            continue;
-        }
-        if std::time::Instant::now() >= deadline {
-            break;
-        }
-        if let Err(error) = store(cp, budgets, listeners, &batch, record, &mut state).await
-            && !park(cp, &batch, &cursor, record, &error).await
-        {
-            break;
-        }
-        through = (record.index, record.ordinal);
-    }
-    if let Err(error) = cp
-        .db
-        .monitoring_add_shard_counters(&batch.source, &batch.data_plane, &state.counters)
-        .await
-    {
-        tracing::warn!(source = %batch.source, %error, "feed counters not added to monitoring");
-    }
-    super::warehouse::export(cp, &batch, start, through, &mut state.warehouse).await?;
-    if through > start {
-        cp.db
-            .dp_set_feed_position(&cursor, incarnation, (through.0 as i64, through.1 as i64))
-            .await?;
-    }
-    if let Some(last) = batch.records.last() {
-        let lag = Utc::now().timestamp_millis() - last.at_unix_ms;
-        tracing::debug!(source = %batch.source, lag_ms = lag, "feed stored");
-    }
+    // Membership and placement are checked once, in bulk, under the same
+    // transaction/row locks as custody. Wrong-owner records still advance
+    // their original ordinals without entering the durable inbox.
+    let records = batch
+        .records
+        .iter()
+        .map(|record| (org_internal(&record.org_id), record.clone()))
+        .collect::<Vec<_>>();
+    let through = cp.db.dp_enqueue_feed(&batch, &cursor, &records).await?;
     Ok(FeedAck {
         source: batch.source,
         incarnation: batch.incarnation,
         stored_through: through,
     })
-}
-
-/// Failures, and the minimum time between the first and the last, before a
-/// record is parked (see [`park`]). The time outlasts the longest a record
-/// is held back on purpose (a subagent waits up to
-/// [`super::subagents::PARENT_WAIT_MS`] for its parent), plus five minutes
-/// for a deploy or a database failover; a record that still fails is
-/// failing on its own content.
-const PARK_AFTER_ATTEMPTS: i32 = 10;
-const PARK_AFTER: std::time::Duration =
-    std::time::Duration::from_millis(super::subagents::PARENT_WAIT_MS as u64 + 5 * 60 * 1000);
-
-/// Count a failure to store `record`; whether it is parked, so the feed
-/// moves past it.
-///
-/// Decision: a record that cannot be stored would hold up every record
-/// behind it on its shard's feed, which is how one subagent naming a
-/// session-local harness stopped a whole shard's usage and summaries. After
-/// [`PARK_AFTER_ATTEMPTS`] failures over at least [`PARK_AFTER`], it is
-/// parked in `dp_feed_failures` (kept, with its error) and the feed goes on.
-/// A failure that cannot itself be recorded (the database is down) parks
-/// nothing, so an outage never skips records.
-async fn park(
-    cp: &ControlPlane,
-    batch: &FeedBatch,
-    cursor: &str,
-    record: &FeedRecord,
-    error: &anyhow::Error,
-) -> bool {
-    let message = format!("{error:#}");
-    let failure = crate::storage::DpFeedFailure {
-        source: cursor,
-        incarnation: batch.incarnation as i64,
-        index: record.index as i64,
-        ordinal: record.ordinal as i64,
-        org_id: org_internal(&record.org_id),
-        kind: record.record.kind(),
-        session_id: record.record.session_id(),
-        error: &message,
-    };
-    match cp
-        .db
-        .dp_feed_record_failed(failure, PARK_AFTER_ATTEMPTS, PARK_AFTER.as_secs_f64())
-        .await
-    {
-        Ok(true) => {
-            tracing::error!(
-                source = %batch.source,
-                index = record.index,
-                ordinal = record.ordinal,
-                kind = record.record.kind(),
-                error = %message,
-                "feed record parked after repeated failures; the feed moves past it"
-            );
-            true
-        }
-        Ok(false) => {
-            tracing::warn!(source = %batch.source, index = record.index, error = %message, "feed record not stored");
-            false
-        }
-        Err(recording) => {
-            tracing::warn!(
-                source = %batch.source,
-                index = record.index,
-                error = %message,
-                %recording,
-                "feed record not stored, and its failure not recorded"
-            );
-            false
-        }
-    }
 }
 
 fn at(ms: i64) -> chrono::DateTime<Utc> {
@@ -295,19 +113,23 @@ fn at(ms: i64) -> chrono::DateTime<Utc> {
         .unwrap_or_else(Utc::now)
 }
 
-async fn store(
+pub(super) async fn store_core(
     cp: &ControlPlane,
     budgets: &BudgetService,
-    listeners: &[Arc<dyn EventListener>],
     batch: &FeedBatch,
     record: &FeedRecord,
     state: &mut BatchState,
+    monitoring_source: &str,
 ) -> anyhow::Result<()> {
     if let Record::Health { .. } = &record.record {
-        if let Err(error) = store_health(cp, batch, record).await {
-            tracing::warn!(source = %batch.source, %error, "shard minute report not stored");
-        }
-        return Ok(());
+        let report_id = format!(
+            "{}:{}:{}:{}:{monitoring_source}",
+            monitoring_source.len(),
+            batch.incarnation,
+            record.index,
+            record.ordinal
+        );
+        return store_health(cp, batch, record, monitoring_source, Some(&report_id), true).await;
     }
     // A record of an org this control plane does not know is dropped: the
     // data plane learns of the org from this control plane only.
@@ -353,16 +175,13 @@ async fn store(
                 c.input_tokens += *input_tokens as i64;
                 c.output_tokens += *output_tokens as i64;
                 c.cost_usd += *cost_micros as f64 / 1_000_000.0;
-                // The session's own budgets may stop it now
-                // (`spend_holds.rs`); never refuses the batch.
-                if let Err(error) = super::spend_holds::refresh(cp, org_id, session_id).await {
-                    tracing::warn!(org_id, session_id, %error, "spend hold not refreshed");
-                }
             }
         }
         Record::Session {
             session_id,
             session_version,
+            history_branch,
+            projection_only,
             agent_id,
             title,
             status,
@@ -372,27 +191,46 @@ async fn store(
             cost_micros,
             last_turn,
         } => {
-            cp.db
-                .dp_upsert_session_summary(DpSessionSummary {
-                    session_id,
-                    org_id,
-                    data_plane_id: &batch.data_plane,
-                    agent_id,
-                    session_version: *session_version as i64,
-                    title,
-                    status,
-                    turns: *turns as i64,
-                    cost_micros: *cost_micros,
-                    created_at: at(*created_unix_ms),
-                    last_activity_at: at(*last_activity_unix_ms),
-                })
+            let new = cp
+                .db
+                .dp_upsert_session_summary_at_branch(
+                    DpSessionSummary {
+                        session_id,
+                        org_id,
+                        data_plane_id: &batch.data_plane,
+                        agent_id,
+                        session_version: i64::try_from(*session_version)?,
+                        title,
+                        status,
+                        turns: *turns as i64,
+                        cost_micros: *cost_micros,
+                        created_at: at(*created_unix_ms),
+                        last_activity_at: at(*last_activity_unix_ms),
+                    },
+                    *history_branch,
+                )
                 .await?;
-            let c = state.counters.entry(org_id, at(*last_activity_unix_ms));
-            match last_turn.as_str() {
-                "completed" => c.turns_completed += 1,
-                "failed" => c.turns_failed += 1,
-                "cancelled" => c.turns_cancelled += 1,
-                _ => {}
+            if !projection_only
+                && cp
+                    .db
+                    .dp_note_feed_summary(
+                        org_id,
+                        session_id,
+                        *history_branch,
+                        i64::try_from(*session_version)?,
+                    )
+                    .await?
+            {
+                let c = state.counters.entry(org_id, at(*last_activity_unix_ms));
+                match last_turn.as_str() {
+                    "completed" => c.turns_completed += 1,
+                    "failed" => c.turns_failed += 1,
+                    "cancelled" => c.turns_cancelled += 1,
+                    _ => {}
+                }
+            }
+            if !new {
+                return Ok(());
             }
             // The session's own record (created by the control plane's
             // `POST /v1/platform/sessions`) shows the same state in every list.
@@ -402,14 +240,31 @@ async fn store(
                     (_, "failed") => "failed",
                     _ => "completed",
                 };
-                cp.db
-                    .dp_apply_session_summary(
-                        org_id,
-                        id.uuid(),
-                        outcome,
-                        at(*last_activity_unix_ms),
-                    )
-                    .await?;
+                if history_branch.is_some() {
+                    // An empty restored history has no terminal outcome.
+                    let outcome = if last_turn.is_empty() && status != "failed" {
+                        ""
+                    } else {
+                        outcome
+                    };
+                    cp.db
+                        .dp_apply_branch_session_summary(
+                            org_id,
+                            id,
+                            outcome,
+                            at(*last_activity_unix_ms),
+                        )
+                        .await?;
+                } else {
+                    cp.db
+                        .dp_apply_session_summary(
+                            org_id,
+                            id.uuid(),
+                            outcome,
+                            at(*last_activity_unix_ms),
+                        )
+                        .await?;
+                }
             }
         }
         Record::SecretRefreshed {
@@ -443,52 +298,34 @@ async fn store(
                 .dp_insert_org_event(org_id, kind, detail, &batch.source, at(record.at_unix_ms))
                 .await?;
         }
-        Record::Event { session_id, event } => {
-            super::event_tap::deliver(cp, listeners, org_id, session_id, event).await?;
-        }
-        Record::Events {
-            session_id,
-            from,
-            to,
-            types,
-        } => {
-            let events = super::event_tap::deliver_range(
-                cp, listeners, org_id, session_id, *from, *to, types,
-            )
-            .await?;
-            let enabled = match state.warehouse.enabled.get(&org_id) {
-                Some(enabled) => *enabled,
-                None => {
-                    let enabled =
-                        super::warehouse::enabled(&super::event_tap::policy(&cp.db, org_id).await?);
-                    state.warehouse.enabled.insert(org_id, enabled);
-                    enabled
-                }
-            };
-            if enabled {
-                state
-                    .warehouse
-                    .retain((record.index, record.ordinal), events);
-            }
-        }
-        Record::TaskTransition {
-            session_id,
-            transition,
-            task,
-            targets,
-        } => {
-            super::task_webhooks::deliver(cp, org_id, session_id, transition, task, targets)
-                .await?;
-        }
+        // External effects are durably retried in a separate lane, after the
+        // projection transaction commits and never on the feed response path.
+        Record::Event { .. } | Record::Events { .. } | Record::TaskTransition { .. } => {}
         Record::SessionResource {
             session_id,
             resource_id,
             resource,
+            stamp,
         } => {
-            super::session_records::resource(cp, org_id, session_id, resource_id, resource).await?;
+            super::session_records::resource_stamped(
+                cp,
+                org_id,
+                session_id,
+                resource_id,
+                resource,
+                *stamp,
+            )
+            .await?;
         }
-        Record::Lease { session_id, lease } => {
-            super::session_records::lease(cp, org_id, session_id, lease).await?;
+        Record::Lease {
+            session_id,
+            lease,
+            stamp,
+        } => {
+            super::session_records::lease_stamped(cp, org_id, session_id, lease, *stamp).await?;
+        }
+        Record::MutableReset { session_id, stamp } => {
+            super::session_records::reset(cp, org_id, session_id, *stamp).await?;
         }
         Record::Subagent { session_id, origin } => {
             super::subagents::record(cp, org_id, session_id, origin, record.at_unix_ms).await?;
@@ -518,10 +355,13 @@ async fn store(
 
 /// A shard's minute report: platform-wide, with per-organization population
 /// for organizations this control plane knows.
-async fn store_health(
+pub(super) async fn store_health(
     cp: &ControlPlane,
     batch: &FeedBatch,
     record: &FeedRecord,
+    monitoring_source: &str,
+    report_id: Option<&str>,
+    accepted: bool,
 ) -> anyhow::Result<()> {
     let Record::Health {
         sessions,
@@ -554,10 +394,15 @@ async fn store_health(
         .iter()
         .filter_map(|org| org_internal(&org.org_id))
         .collect();
-    let known_orgs = cp
-        .db
-        .dp_live_org_ids_for_plane(&ids, &batch.data_plane)
-        .await?;
+    let known_orgs = if accepted {
+        // Placement was checked in the acceptance transaction; only deleted
+        // organizations are removed by the monitoring FK/existence join.
+        ids.iter().copied().collect()
+    } else {
+        cp.db
+            .dp_live_org_ids_for_plane(&ids, &batch.data_plane)
+            .await?
+    };
     let mut known = Vec::with_capacity(orgs.len());
     for o in orgs {
         if let Some(id) = org_internal(&o.org_id)
@@ -573,49 +418,36 @@ async fn store_health(
         }
     }
     let saturate = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
-    let stored = cp
-        .db
-        .monitoring_record_shard_report(&ShardMinuteReport {
-            shard: batch.source.clone(),
-            data_plane: batch.data_plane.clone(),
-            minute: at(*minute_unix_ms),
-            leader: leader.clone(),
-            nodes: *nodes as i32,
-            nodes_answering: *nodes_answering as i32,
-            sessions: i64::from(*sessions),
-            running: i64::from(*running_turns),
-            queued: i64::from(*queued),
-            resumed: i64::from(*resumed_turns),
-            rss_peak_bytes: saturate(*rss_peak_bytes),
-            memory_limit_bytes: saturate(*memory_limit_bytes),
-            cpu_peak_cores: *cpu_peak_cores,
-            cpu_limit_cores: *cpu_limit_cores,
-            admit_p99_ms: *admit_p99_ms as i32,
-            ship_lag_p99_ms: *ship_lag_p99_ms as i32,
-            raft_term: saturate(*term),
-            forwarded: saturate(*forwarded),
-            orgs: known,
-        })
-        .await?;
+    let report = ShardMinuteReport {
+        shard: monitoring_source.to_owned(),
+        data_plane: batch.data_plane.clone(),
+        minute: at(*minute_unix_ms),
+        leader: leader.clone(),
+        nodes: *nodes as i32,
+        nodes_answering: *nodes_answering as i32,
+        sessions: i64::from(*sessions),
+        running: i64::from(*running_turns),
+        queued: i64::from(*queued),
+        resumed: i64::from(*resumed_turns),
+        rss_peak_bytes: saturate(*rss_peak_bytes),
+        memory_limit_bytes: saturate(*memory_limit_bytes),
+        cpu_peak_cores: *cpu_peak_cores,
+        cpu_limit_cores: *cpu_limit_cores,
+        admit_p99_ms: *admit_p99_ms as i32,
+        ship_lag_p99_ms: *ship_lag_p99_ms as i32,
+        raft_term: saturate(*term),
+        forwarded: saturate(*forwarded),
+        orgs: known,
+    };
+    let stored = if let Some(report_id) = report_id {
+        cp.db
+            .monitoring_record_shard_report_fragment(&report, report_id)
+            .await?
+    } else {
+        cp.db.monitoring_record_shard_report(&report).await?
+    };
     if !stored {
         tracing::debug!(source = %batch.source, "shard minute already reported");
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn warehouse_event_cache_has_a_batch_byte_limit() {
-        let mut cache = WarehouseEvents::default();
-        let half = "x".repeat(MAX_FETCHED_EVENTS_BYTES / 2);
-        cache.retain((1, 0), vec![serde_json::json!({ "data": half.clone() })]);
-        assert!(cache.fetched.contains_key(&(1, 0)));
-        cache.retain((2, 0), vec![serde_json::json!({ "data": half })]);
-        assert!(!cache.fetched.contains_key(&(2, 0)));
-        cache.retain((3, 0), vec![serde_json::json!({ "data": "small" })]);
-        assert!(cache.fetched.contains_key(&(3, 0)));
-    }
 }

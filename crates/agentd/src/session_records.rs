@@ -48,7 +48,7 @@ use crate::state::{Change, Command, Response, SessionState};
 const MAX_DREAM_KEY: usize = 512;
 const MAX_DREAM_VALUE: usize = 1024 * 1024;
 /// Resources and leases one session may hold.
-const MAX_RESOURCES: usize = 256;
+pub(crate) const MAX_RESOURCES: usize = 256;
 
 /// A change to a session's records.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -219,7 +219,7 @@ fn lease_due(lease: &LeasedResource, now: DateTime<Utc>, stale_after_seconds: u3
 }
 
 /// What a lease leases.
-fn lease_key(provider: &str, resource_type: &str, external_id: &str) -> String {
+pub(crate) fn lease_key(provider: &str, resource_type: &str, external_id: &str) -> String {
     format!("{provider}\u{1f}{resource_type}\u{1f}{external_id}")
 }
 
@@ -420,6 +420,7 @@ pub(crate) fn apply(
             };
             records.leases.insert(key, lease.clone());
             notices.push(Record::Lease {
+                stamp: None,
                 session_id: session.to_string(),
                 lease: json!(lease),
             });
@@ -477,6 +478,7 @@ pub(crate) fn apply(
                     lease.updated_at = now;
                     let lease = lease.clone();
                     notices.push(Record::Lease {
+                        stamp: None,
                         session_id: session.to_string(),
                         lease: json!(lease),
                     });
@@ -513,6 +515,7 @@ pub(crate) fn apply(
                     lease.updated_at = now;
                     let lease = lease.clone();
                     notices.push(Record::Lease {
+                        stamp: None,
                         session_id: session.to_string(),
                         lease: json!(lease),
                     });
@@ -567,6 +570,7 @@ fn release(
             lease.updated_at = now;
             let lease = lease.clone();
             notices.push(Record::Lease {
+                stamp: None,
                 session_id: session.to_string(),
                 lease: json!(lease),
             });
@@ -585,6 +589,7 @@ fn release(
 
 fn resource_notice(session: SessionId, id: &str, entry: Option<&SessionResourceEntry>) -> Record {
     Record::SessionResource {
+        stamp: None,
         session_id: session.to_string(),
         resource_id: id.to_owned(),
         resource: entry.map(|entry| json!(entry)).unwrap_or(Value::Null),

@@ -135,6 +135,16 @@ where
     Ok(true)
 }
 
+/// Prepare an executor event before cutting bounded atomic batches. The
+/// shard repeats this safely: content references are raw-byte SHA-256 keys.
+pub(crate) async fn offload_event(
+    store: &Store,
+    owner: Option<&str>,
+    request: &mut everruns_core::events::EventRequest,
+) -> anyhow::Result<bool> {
+    offload_field(store, owner, request).await
+}
+
 /// The org a session's blobs belong to (its tenant), as the shard knows it.
 pub type Owners<'a> = &'a (dyn Fn(SessionId) -> Option<String> + Send + Sync);
 
@@ -178,6 +188,29 @@ pub async fn offload(
                 now_ms,
                 seed,
                 blobs: blobs || moved,
+            }
+        }
+        Command::AppendBatch {
+            session,
+            fence,
+            ordinal,
+            batch_id,
+            mut entries,
+            now_ms,
+            mut blobs,
+        } => {
+            for entry in &mut entries {
+                blobs |=
+                    offload_field(store, owners(session).as_deref(), &mut entry.request).await?;
+            }
+            Command::AppendBatch {
+                session,
+                fence,
+                ordinal,
+                batch_id,
+                entries,
+                now_ms,
+                blobs,
             }
         }
         Command::Append {
@@ -250,26 +283,56 @@ fn put_back(value: &mut Value, blobs: &std::collections::HashMap<String, String>
 pub async fn resolve(
     store: &Store,
     owner: Option<&str>,
-    events: &mut [Event],
+    events: &mut Vec<Event>,
 ) -> anyhow::Result<()> {
-    resolve_each(store, owner, events.iter_mut()).await
+    let permit = crate::read_cpu::operation_permit().await?;
+    let store = store.clone();
+    let owner = owner.map(str::to_owned);
+    let mut owned = std::mem::take(events);
+    let runtime = tokio::runtime::Handle::current();
+    let (returned, result) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        // Blob I/O awaits the runtime; all conversion/UTF8/payload rebuilding
+        // runs here. Store hashing/decoding uses a separate CPU admission lane.
+        let result = runtime.block_on(resolve_each(&store, owner.as_deref(), owned.iter_mut()));
+        (owned, result)
+    })
+    .await?;
+    *events = returned;
+    result
 }
 
-/// [`resolve`] over shared events: those that reference a blob are
-/// replaced by resolved copies.
+/// Shared inputs are cloned only on a bounded blocking worker. Plain metadata
+/// and the async caller never clone a potentially jumbo Event or traverse JSON.
 pub async fn resolve_shared(
     store: &Store,
     owner: Option<&str>,
     events: &mut [std::sync::Arc<Event>],
 ) -> anyhow::Result<()> {
-    for event in events.iter_mut() {
-        if holds_reference(event) {
-            let mut copy = (**event).clone();
-            resolve_each(store, owner, std::iter::once(&mut copy)).await?;
-            *event = std::sync::Arc::new(copy);
-        }
+    let permit = crate::read_cpu::operation_permit().await?;
+    let store = store.clone();
+    let owner = owner.map(str::to_owned);
+    let mut owned = events.to_vec(); // Arc clones only.
+    let runtime = tokio::runtime::Handle::current();
+    let (returned, result) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let result = runtime.block_on(async {
+            for event in &mut owned {
+                if holds_reference(event) {
+                    let mut copy = (**event).clone();
+                    resolve_each(&store, owner.as_deref(), std::iter::once(&mut copy)).await?;
+                    *event = std::sync::Arc::new(copy);
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        });
+        (owned, result)
+    })
+    .await?;
+    for (slot, returned) in events.iter_mut().zip(returned) {
+        *slot = returned;
     }
-    Ok(())
+    result
 }
 
 fn holds_reference(event: &Event) -> bool {
@@ -278,6 +341,15 @@ fn holds_reference(event: &Event) -> bool {
     serde_json::to_string(event)
         .map(|text| text.contains(ESCAPED))
         .unwrap_or(false)
+}
+
+/// Caller already owns a bounded blocking-operation permit (event paging).
+pub(crate) async fn resolve_in_worker(
+    store: &Store,
+    owner: Option<&str>,
+    events: &mut [Event],
+) -> anyhow::Result<()> {
+    resolve_each(store, owner, events.iter_mut()).await
 }
 
 async fn resolve_each(
@@ -357,5 +429,28 @@ mod tests {
             .collect();
         put_back(&mut value, &blobs);
         assert_eq!(value["parts"][1]["image"].as_str().unwrap(), big);
+    }
+}
+
+#[cfg(test)]
+mod resolve_cpu_tests {
+    use super::*;
+    use everruns_core::events::{EventContext, InputMessageData};
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_failed_blob_read_restores_the_owned_input_and_propagates_error() {
+        let store = Store::open("memory://").unwrap();
+        let session = SessionId::new();
+        let event = Event::new(
+            session,
+            EventContext::empty(),
+            InputMessageData::new(everruns_core::RuntimeMessage::user(reference(
+                &"a".repeat(64),
+                100,
+            ))),
+        );
+        let mut events = vec![event];
+        let before = serde_json::to_value(&events).unwrap();
+        assert!(resolve(&store, None, &mut events).await.is_err());
+        assert_eq!(serde_json::to_value(&events).unwrap(), before);
     }
 }

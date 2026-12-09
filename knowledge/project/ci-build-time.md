@@ -245,6 +245,19 @@ durable 9.1m to 2-3m.
   Its cancellation left the PR without a verdict despite its other checks
   passing. The commands, selected tests, cache keys, and build parallelism stay
   the same; the larger bound permits completion without excusing test failures.
+  The broad llm-core unit leg also needs sixty minutes: its 14m58s build
+  followed by serial test suites exhausted forty minutes during the 10,000-schedule
+  case, after all 19 install cases and all five recovery cases had passed
+  ([job](https://github.com/everruns/everruns/actions/runs/48253692761/job/148130321663)).
+  Qualification artifact packaging was not reached, leaving the real control-plane
+  custody consumer skipped. The broad facade-cli leg also needs sixty minutes:
+  its forty-minute deadline cancelled the penultimate no-hosted TypeSafe check
+  after 85 passing test summaries; the final OpenAI Decisions suite had not run
+  ([job](https://github.com/everruns/everruns/actions/runs/48354538661/job/148484566091)).
+  Completed compile/check invocations included 10m14s for the facade build and
+  7m48s for bare-facade linting. Provider-engine and host-mcp retain forty minutes.
+  Test selection, assertions, profiles, invocations and serialization are unchanged;
+  additional job time does not turn either cancelled run into a passing verdict.
   The S3 blob backend job (a `save-if: false` consumer of `integration-v2`) found
   neither its Rust nor its sqlx-cli cache, and thirty minutes cancelled it seconds
   after both suites passed
@@ -268,8 +281,16 @@ durable 9.1m to 2-3m.
   with 85 GiB free, yet Android deletion consumed 76–100 seconds. Focused PR groups
   and the largest unit-test shards now skip SDK cleanup when at least 50 GiB is
   available. Smaller images retain their previous cleanup paths, including the
-  extended tooling list for the heaviest shards; the free-space threshold covers
-  cache extraction, build artifacts and temporary linker output together. See
+  extended tooling list for the heaviest shards. The broad focused foundation
+  group requests 100 GiB instead: its runner skipped cleanup at 87 GiB free,
+  restored a 2,568,785,536-byte Rust cache archive, then had only 89 MB left when the
+  agentd library-test linker died with SIGBUS
+  ([job](https://github.com/everruns/everruns/actions/runs/48261963018/job/148158102240)).
+  The earlier passing run used the identical selected Cargo command without that
+  Rust cache restore. Other groups keep the 50 GiB preparation threshold; the
+  existing cleanup paths, cache, profiles and complete selected tests are unchanged.
+  The threshold decides whether to clean installed SDKs, not a guarantee of
+  available capacity after cleanup or a passing runtime result. See
   [disk preparation](../../scripts/ci-prepare-disk.sh). This avoids trading latency
   for the earlier disk-exhaustion failure.
 
@@ -314,6 +335,13 @@ compiling and 251.9s executing library/contracts. Remaining ordinary-PR latency 
 still dominated by Rust compilation; sub-ten-minute whole PR latency is unproven.
 Private database isolation is unchanged. See [concurrency trial](https://github.com/everruns/everruns/actions/runs/38659951614).
 
+The control-plane history custody consumer reuses the qualification executable
+from the existing llm-core invocation and the shared server binary producer. Cargo
+JSON identifies the executable from that invocation; a revision/checksum manifest
+and exact case inventory prevent selecting an older target directory artifact.
+The PostgreSQL consumer performs no Cargo build. Its additional wall time remains
+to be measured in hosted CI; binary reuse alone is not a measured speedup.
+
 ## Success Bar
 
 The agentd mixed-version workflow caches the same dedicated Cargo target directory
@@ -336,3 +364,11 @@ Relevant references:
 - [`knowledge/project/build-artifact-size.md`](build-artifact-size.md) - why the crates compile large in the first place.
 - [`knowledge/project/dismissed-options.md`](dismissed-options.md) - `codegen-units` tuning.
 - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) - the shards, cache keys, and linker wiring.
+
+The full PostgreSQL server leg has a ninety-minute bound after a measured
+[sixty-minute cancellation](https://github.com/everruns/everruns/actions/runs/48382447159/job/148584307129).
+Compilation took 42m28s; all 4,764 server and 81 contract tests passed, then
+163 repository tests passed with steady progress until cancellation. The remaining
+repository suite had no final verdict. Domain retains sixty minutes and durable
+forty; selected tests, assertions, profiles and concurrency are unchanged. Extra
+time permits completion and does not make the cancelled run green.

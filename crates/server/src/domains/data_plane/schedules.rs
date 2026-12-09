@@ -305,32 +305,34 @@ pub async fn record_fire(
     text: &str,
     metadata: &Value,
 ) -> anyhow::Result<()> {
-    // THREAT[TM-TENANT]: only a session of the org the record names.
-    let Ok(session) = session_id.parse::<SessionId>() else {
-        return Ok(());
-    };
-    if cp.db.get_session(org_id, session).await?.is_none() {
-        tracing::warn!(
-            org_id,
-            session_id,
-            "schedule fire for a session not in its org dropped"
-        );
-        return Ok(());
-    }
-    sqlx::query(
-        "INSERT INTO dp_schedule_fires (message_id, org_id, session_id, schedule_id, text, metadata)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (message_id) DO NOTHING",
+    crate::storage::transaction::scope(
+        &cp.db,
+        async {
+            // THREAT[TM-TENANT]: only a session of the org the record names.
+            if super::session_records::owned(cp, org_id, session_id)
+                .await?
+                .is_none()
+            {
+                return Ok(());
+            }
+            sqlx::query(
+                "INSERT INTO dp_schedule_fires (message_id, org_id, session_id, schedule_id, text, metadata)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (message_id) DO NOTHING",
+            )
+            .bind(message_id)
+            .bind(org_id)
+            .bind(session_id)
+            .bind(schedule_id)
+            .bind(text)
+            .bind(metadata)
+            .execute(cp.db.database().tx_pool())
+            .await?;
+            Ok(())
+        },
+        |error| error,
     )
-    .bind(message_id)
-    .bind(org_id)
-    .bind(session_id)
-    .bind(schedule_id)
-    .bind(text)
-    .bind(metadata)
-    .execute(cp.db.pool())
-    .await?;
-    Ok(())
+    .await
 }
 
 /// A fire waiting to be sent.
@@ -344,9 +346,6 @@ pub struct PendingFire {
     pub metadata: Value,
     pub attempts: i32,
 }
-
-/// Fires a retry gives up on: posted nowhere, marked `failed`.
-pub const MAX_FIRE_ATTEMPTS: i32 = 10;
 
 /// Claim up to `limit` unsent fires (a lease, like the scheduler's).
 pub async fn claim_fires(cp: &ControlPlane, limit: i64) -> anyhow::Result<Vec<PendingFire>> {
@@ -378,7 +377,7 @@ pub async fn fire_sent(cp: &ControlPlane, message_id: &str, via: &str) -> anyhow
     )
     .bind(message_id)
     .bind(via)
-    .execute(cp.db.pool())
+    .execute(cp.db.database().tx_pool())
     .await?;
     Ok(())
 }
