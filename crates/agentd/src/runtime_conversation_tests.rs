@@ -6,7 +6,7 @@ use serde_json::json;
 async fn exact_input_actor_and_reply_reference_cross_named_service() {
     let fixture = Fixture::new(
         "messenger",
-        "https://host.example/messenger",
+        "https://93.184.215.14/messenger",
         &[(
             SEND_CONVERSATION_TOOL,
             json!({"status":"delivered","delivery":{"platform":"fixture","channel":"room","message_ref":"receipt"}}),
@@ -24,7 +24,7 @@ async fn exact_input_actor_and_reply_reference_cross_named_service() {
         session,
         binding: Binding {
             name: "messenger".into(),
-            url: "https://host.example/messenger".into(),
+            url: "https://93.184.215.14/messenger".into(),
         },
     };
     let delivery = sender
@@ -75,7 +75,7 @@ async fn refused_or_malformed_receipt_does_not_fall_back_to_local_delivery() {
     ] {
         let f = Fixture::new(
             "messenger",
-            "https://host.example/messenger",
+            "https://93.184.215.14/messenger",
             &[(SEND_CONVERSATION_TOOL, answer)],
         );
         let sender = Sender {
@@ -83,7 +83,7 @@ async fn refused_or_malformed_receipt_does_not_fall_back_to_local_delivery() {
             session: SessionId::new(),
             binding: Binding {
                 name: "messenger".into(),
-                url: "https://host.example/messenger".into(),
+                url: "https://93.184.215.14/messenger".into(),
             },
         };
         assert!(

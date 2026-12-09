@@ -1120,9 +1120,6 @@ jobs:
             -p everruns-agentd -p everruns-agentd-hosted -p everruns-agentd-testkit -p everruns-edge --message-format=json \
             -- --test-threads=1 \
             | tee "$RUNNER_TEMP/agentd-custody-build.jsonl"
-          python3 .github/scripts/ci/agentd_custody_artifact.py \
-            --build-log "$RUNNER_TEMP/agentd-custody-build.jsonl" \
-            --output "$RUNNER_TEMP/agentd-custody-qualification"
           for example in support-agent everruns-support-agent coding-review-agent research-agent incident-commander-agent bashkit-repo-agent code-mode-mcp-agent foreman-agent; do
             unexpected="$(find "examples/$example" -mindepth 1 -maxdepth 1 \
               ! -name .gitignore ! -name Cargo.toml ! -name README.md \
@@ -1248,8 +1245,17 @@ jobs:
 
               ;;
           esac
+      # Cargo builds the targets before executing ordinary tests. A failed
+      # test cannot erase a valid same-invocation process-test executable.
+      - name: Inventory existing agentd qualification executable
+        id: custody_inventory
+        if: "!cancelled() && matrix.shard == 'llm-core' && needs.changes.outputs.rust == 'true'"
+        run: |
+          python3 .github/scripts/ci/agentd_custody_artifact.py \
+            --build-log "$RUNNER_TEMP/agentd-custody-build.jsonl" \
+            --output "$RUNNER_TEMP/agentd-custody-qualification"
       - name: Upload existing agentd qualification executable
-        if: matrix.shard == 'llm-core' && needs.changes.outputs.rust == 'true'
+        if: "!cancelled() && steps.custody_inventory.outcome == 'success'"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agentd-custody-qualification

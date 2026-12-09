@@ -393,6 +393,10 @@ Independent unit suites finish after one fails, so a fixture failure cannot canc
 the producer of the real control-plane process tests. Process qualification can
 consume its same-run, revision-verified artifacts after an unrelated suite fails;
 missing artifacts remain a hard failure. Both exact process cases and every unit
-suite still gate the aggregate result. Explicit cancellation stops qualification.
+suite still gate the aggregate result. A compiled process executable is inventoried
+and exported even if an ordinary test in its producer fails; a missing or invalid
+executable fails inventory, and only a successful inventory is uploaded. This
+uses the original Cargo invocation and leaves the unit failure red. Explicit
+cancellation stops qualification.
 The [workflow policy tests](../../.github/scripts/ci/test_policy.py) preserve those
 failure and cancellation boundaries.

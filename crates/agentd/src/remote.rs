@@ -1134,7 +1134,14 @@ mod batch_protocol_tests {
         };
         let view = delta(&shard, 1, SessionId::new(), None);
         assert_eq!(view.active_protocol, 3);
-        assert_eq!(crate::protocol::MAX_PROTOCOL_VERSION, 4);
+        let current = ShardState {
+            active_protocol_version: crate::protocol::MAX_PROTOCOL_VERSION,
+            ..Default::default()
+        };
+        assert_eq!(
+            delta(&current, 1, SessionId::new(), None).active_protocol,
+            crate::protocol::MAX_PROTOCOL_VERSION
+        );
     }
 
     #[test]
