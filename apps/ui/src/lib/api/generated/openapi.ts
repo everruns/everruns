@@ -13398,6 +13398,11 @@ export interface components {
         headers?: {
           [key: string]: string;
         };
+        /**
+         * @description Controller-owned injected servers may retain native model tool names.
+         *     Every call still routes to its exact namespaced MCP operation.
+         */
+        native_tool_names?: boolean;
         /** @description Provider id used to resolve a user-scoped bearer token. */
         oauth_provider_id?: string | null;
         /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */
@@ -32867,6 +32872,11 @@ export interface components {
       headers?: {
         [key: string]: string;
       };
+      /**
+       * @description Controller-owned injected servers may retain native model tool names.
+       *     Every call still routes to its exact namespaced MCP operation.
+       */
+      native_tool_names?: boolean;
       /** @description Provider id used to resolve a user-scoped bearer token. */
       oauth_provider_id?: string | null;
       /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */

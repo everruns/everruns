@@ -47,6 +47,24 @@ parser=argparse.ArgumentParser();parser.add_argument('mode');parser.add_argument
 a=parser.parse_args(args);root=Path(a.data);root.mkdir(exist_ok=True,parents=True);statefile=root/'mock-state.json';state=json.loads(statefile.read_text()) if statefile.exists() else {'agents':{},'sessions':{},'controller':None,'secret':None};lock=threading.Lock();active=threading.Event();stopping=threading.Event()
 def save(): statefile.write_text(json.dumps(state))
 keys=dict(item.split(':',1) for item in os.environ.get('AGENTD_API_KEYS','').split(',') if item)
+def runtime_tools(agent):
+    if agent.get('capabilities')!=['smoke_recipe'] or loaded is None or os.environ.get('SMOKE_MOCK_DROP_PROJECTION')=='1':return []
+    target=next(item for item in loaded['mappings'] if item['source']=='smoke_recipe')['target']
+    if os.environ.get('SMOKE_MOCK_SKIP_MCP_WITNESS')=='1':
+        return [{'name':'catalog_probe','inputSchema':{'type':'object','properties':{}}}]
+    def rpc(method,params=None,identifier=1):
+        body={'jsonrpc':'2.0','method':method,'params':params or {}}
+        if identifier is not None:body['id']=identifier
+        call=urllib.request.Request(target['server']['url'],data=json.dumps(body).encode(),headers={'Content-Type':'application/json'},method='POST')
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(call,timeout=20) as response:
+            raw=response.read();return json.loads(raw) if raw else None
+    # Auto is stateless2026; a configured older client may initialize instead.
+    if os.environ.get('SMOKE_MOCK_LEGACY_INIT')=='1' or os.environ.get('SMOKE_MOCK_INVALID_INIT')=='1':
+        version='not-a-protocol' if os.environ.get('SMOKE_MOCK_INVALID_INIT')=='1' else '2025-03-26'
+        rpc('initialize',{'protocolVersion':version,'capabilities':{},'clientInfo':{'name':'owned-mock','version':'1'}})
+        rpc('notifications/initialized',identifier=None)
+    return rpc('tools/list')['result']['tools']
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*_):pass
     def reply(self,status,value):
@@ -71,14 +89,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path=='/v1/secrets/smoke-key':state['secret']=body;save();self.reply(200,True);return
         if self.path=='/v1/sessions':
             sid='session-'+str(len(state['sessions']));agent=state['agents'][body['agent_id']].copy()
-            if agent.get('capabilities')==['smoke_recipe']:agent['capabilities']=[{'ref':'injected:smoke_remote','config':{'system_prompt':'operator-owned-smoke-marker'}}]
-            state['sessions'][sid]={'agent':agent,'messages':[]};save();self.reply(int(os.environ.get('SMOKE_MOCK_SESSION_STATUS','201')),{'id':sid});return
+            state['sessions'][sid]={'agent':agent,'messages':[],'runtime_tools':runtime_tools(agent)};save();self.reply(int(os.environ.get('SMOKE_MOCK_SESSION_STATUS','201')),{'id':sid});return
         pieces=self.path.split('/');sid=pieces[3]
         if self.path.endswith('/agent'):self.reply(200,state['sessions'][sid]['agent']);return
         if method=='GET':self.reply(200,{'data':state['sessions'][sid]['messages']});return
         active.set()
         try:
-            secret=state['secret'];req=urllib.request.Request(secret['bind']['base_url']+'/chat/completions',data=b'{"model":"owned"}',headers={'Authorization':'Bearer '+secret['value']},method='POST')
+            secret=state['secret'];agent=state['sessions'][sid]['agent']
+            payload={'model':'owned','messages':[{'role':'system','content':agent.get('instructions','')}],'tools':[]}
+            if agent.get('capabilities')==['smoke_recipe'] and loaded is not None and os.environ.get('SMOKE_MOCK_DROP_PROJECTION')!='1':
+                mapping=next(item for item in loaded['mappings'] if item['source']=='smoke_recipe');target=mapping['target']
+                tools=state['sessions'][sid].get('runtime_tools',[])
+                payload['messages'][0]['content']+='\n'+target['system_prompt']
+                for tool in tools:
+                    name=tool['name'] if target.get('tools')=='native' else 'mcp_'+target['name']+'__'+tool['name']
+                    if os.environ.get('SMOKE_MOCK_WRONG_TOOL')=='1':name+='_other'
+                    if os.environ.get('SMOKE_MOCK_WRONG_SERVER')=='1':name='mcp_other__'+tool['name']
+                    payload['tools'].append({'type':'function','function':{'name':name,'parameters':tool['inputSchema']}})
+            req=urllib.request.Request(secret['bind']['base_url']+'/chat/completions',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+secret['value']},method='POST')
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=20) as response:response.read()
             sequence=len(state['sessions'][sid]['messages'])+1
             state['sessions'][sid]['messages'].append({'id':'msg-'+str(sequence),'sequence':sequence,'role':'agent','content':[{'type':'text','text':'pong-owned-smoke'}]});save();self.reply(200,{'status':'completed','text':'pong-owned-smoke'})

@@ -31,18 +31,40 @@ class HarnessControls(unittest.TestCase):
     def test_explicit_api_identity_and_file_override(self):
         result=smoke.positive(ROOT/'mock_binary.py',self.root/'positive','smoke-operator','file')
         self.assertEqual(result['identity'],'smoke-operator')
+        required=['provider_system_marker','provider_exact_tool','owned_mcp_tools_list','stored_declaration_retained','owned_mcp_initialize_valid_if_observed']
+        self.assertTrue(all(result['catalog_projection'][field] for field in required))
+        self.assertFalse(result['catalog_projection']['owned_mcp_initialize_observed'])
+        original=smoke.child_env
+        for flag,pattern in [('SMOKE_MOCK_DROP_PROJECTION','operator catalog'),
+                             ('SMOKE_MOCK_WRONG_TOOL','operator catalog'),
+                             ('SMOKE_MOCK_WRONG_SERVER','operator catalog'),
+                             ('SMOKE_MOCK_SKIP_MCP_WITNESS','owned MCP tools/list'),
+                             ('SMOKE_MOCK_INVALID_INIT','owned MCP initialize')]:
+            with self.subTest(flag=flag):
+                def broken_projection(home,additions=None):return {**original(home,additions),flag:'1'}
+                with patch.object(smoke,'child_env',broken_projection):
+                    with self.assertRaisesRegex(AssertionError,pattern):
+                        smoke.positive(ROOT/'mock_binary.py',self.root/flag,'smoke-operator','file')
+                receipts=list((self.root/flag).glob('*/cleanup.json'))
+                self.assertTrue(receipts)
+                self.assertTrue(all(json.loads(path.read_text())['owned_alive']==[] for path in receipts))
+        def legacy(home,additions=None):return {**original(home,additions),'SMOKE_MOCK_LEGACY_INIT':'1'}
+        with patch.object(smoke,'child_env',legacy):
+            negotiated=smoke.positive(ROOT/'mock_binary.py',self.root/'legacy-init','smoke-operator','file')
+        self.assertTrue(negotiated['catalog_projection']['owned_mcp_initialize_observed'])
+        self.assertTrue(negotiated['catalog_projection']['owned_mcp_initialize_valid_if_observed'])
     def hosted_env(self,home,additions=None):
         return {**self.original_env(home,additions),'SMOKE_MOCK_HOSTED':'1'}
     def test_hosted_linked_fetch_and_two_authenticated_catalog_requests(self):
         self.original_env=smoke.child_env
         with patch.object(smoke,'child_env',self.hosted_env):
             result=smoke.positive(ROOT/'mock_binary.py',self.root/'positive','dev','linked')
-        self.assertEqual(len([r for r in result['fixture_requests'] if r['method']=='GET']),2)
+        self.assertEqual(len([r for r in result['fixture_requests'] if r['method']=='GET' and r['path']==smoke.CATALOG_PATH]),2)
     def test_hosted_environment_file_bypasses_cp_fetch(self):
         self.original_env=smoke.child_env
         with patch.object(smoke,'child_env',self.hosted_env):
             result=smoke.positive(ROOT/'mock_binary.py',self.root/'positive','dev','env-file')
-        self.assertFalse(any(r['method']=='GET' for r in result['fixture_requests']))
+        self.assertFalse(any(r['method']=='GET' and r['path']==smoke.CATALOG_PATH for r in result['fixture_requests']))
     def test_premature_exit_during_held_turn_is_not_successful_drain(self):
         original=smoke.child_env
         def bad_env(home,additions=None):return {**original(home,additions),'SMOKE_MOCK_FAIL_DRAIN':'1'}

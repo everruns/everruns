@@ -45623,6 +45623,10 @@
                 "type": "string"
               }
             },
+            "native_tool_names": {
+              "type": "boolean",
+              "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation."
+            },
             "oauth_provider_id": {
               "type": [
                 "string",
@@ -80800,6 +80804,10 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "native_tool_names": {
+            "type": "boolean",
+            "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation."
           },
           "oauth_provider_id": {
             "type": [
