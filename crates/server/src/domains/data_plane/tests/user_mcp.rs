@@ -32,7 +32,7 @@ fn server(name: &str, auth: McpServerAuthMode, api_key: Option<&str>) -> AddUser
 /// A Console Chat session whose turn `message` a person sent, the person
 /// with a server that takes their key and one they sign in to.
 async fn chat_turn(cp: &ControlPlane) -> (SessionId, uuid::Uuid) {
-    let chat = super::console_chat(cp).await;
+    let chat = super::console_chat::console_chat(cp).await;
     // A member of the org, whose turns run as their default end user.
     let person = cp.db.create_test_user(uuid::Uuid::now_v7()).await;
     cp.db
