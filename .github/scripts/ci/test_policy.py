@@ -102,6 +102,12 @@ class Policy(unittest.TestCase):
             with self.subTest(shard=shard):
                 self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), 40)
 
+    def test_postgres_budgets_preserve_all_persistence_suites(self):
+        timeout = self.jobs['integration-test']['timeout-minutes']
+        for shard, minutes in [('server', 90), ('domain', 60), ('durable', 40)]:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), minutes)
+
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
         cleanup = load('cache_cleanup')
         def cache(identity, ref):

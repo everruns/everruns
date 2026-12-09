@@ -306,7 +306,7 @@ occurrence on a stale scheduler retry. Admission and input sealing happen before
 this short transaction, so an independent durable admission receipt never waits
 for a second connection held by the handoff. Failed transfers remain eligible for
 retry; attempt counts do not prove that an uncertain admission was rejected.
-The [fault tests](../../crates/server/src/background/session_scheduler/data_plane_fires_tests.rs)
+The [fault tests](../../crates/server/src/background/session_scheduler/data_plane_fires/tests.rs)
 exercise lost admission replies, receipt rollback and concurrent stale claims.
 
 ## Output delivery checkpoints

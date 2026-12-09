@@ -364,3 +364,11 @@ Relevant references:
 - [`knowledge/project/build-artifact-size.md`](build-artifact-size.md) - why the crates compile large in the first place.
 - [`knowledge/project/dismissed-options.md`](dismissed-options.md) - `codegen-units` tuning.
 - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) - the shards, cache keys, and linker wiring.
+
+The full PostgreSQL server leg has a ninety-minute bound after a measured
+[sixty-minute cancellation](https://github.com/everruns/everruns/actions/runs/48382447159/job/148584307129).
+Compilation took 42m28s; all 4,764 server and 81 contract tests passed, then
+163 repository tests passed with steady progress until cancellation. The remaining
+repository suite had no final verdict. Domain retains sixty minutes and durable
+forty; selected tests, assertions, profiles and concurrency are unchanged. Extra
+time permits completion and does not make the cancelled run green.

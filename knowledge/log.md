@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [CI build time](project/ci-build-time.md) reserves server-only PostgreSQL
+  completion headroom after steady repository-test progress reached the old
+  deadline; all persistence suites and other shard budgets remain required.
+
 - [Channels](integrations/channels.md) atomically hand scheduled occurrences
   into reply delivery before provider work starts, preventing stale retries from
   reopening completed output while retaining uncertain admissions for retry.

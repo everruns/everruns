@@ -128,5 +128,4 @@ async fn send_one(
 }
 
 #[cfg(test)]
-#[path = "data_plane_fires_tests.rs"]
 mod tests;
