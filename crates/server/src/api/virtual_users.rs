@@ -340,7 +340,7 @@ async fn update_me(
         &ctx,
         &crate::domains::change_history::mutation_guard::Key::new(
             &ctx,
-            crate::domains::change_history::EntityKind::Actor,
+            crate::domains::change_history::EntityKind::VirtualUser,
             &id.to_string(),
         ),
     )
