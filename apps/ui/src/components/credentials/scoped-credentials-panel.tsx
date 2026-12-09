@@ -31,8 +31,7 @@ import {
 import { AgentSelect } from "@/components/agent/agent-select";
 
 const DESCRIPTIONS: Record<CredentialOwner["scope"], string> = {
-  actor:
-    "Your credentials in this organization. Agents use them only when acting as this actor.",
+  actor: "Your credentials in this organization. Agents use them only when acting as this actor.",
   agent: "Credentials for this agent’s authorized runs, including scheduled work.",
   session: "Credentials for this session and the selected acting identity.",
   organization:
