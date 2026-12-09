@@ -8,6 +8,8 @@ on:
       - 'scripts/agentd/prove_mixed_protocol.py'
       - 'scripts/agentd/prove_runtime_protocol.py'
       - 'scripts/check-agentd-mixed-cache.py'
+      - 'scripts/agentd/clean_mixed_workspace.py'
+      - 'scripts/agentd/test_clean_mixed_workspace.py'
       - 'scripts/agentd/mixed_protocol_baseline.py'
       - 'scripts/agentd/test_verification_proofs.py'
       - '.github/workflows/agentd-mixed-protocol.yml'
@@ -43,7 +45,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Test fail-closed proof controls
-        run: python3 scripts/agentd/test_verification_proofs.py
+        run: |
+          python3 scripts/agentd/test_verification_proofs.py
+          python3 -B scripts/agentd/test_clean_mixed_workspace.py
 
       - name: Check the cached Cargo target
         run: python3 scripts/check-agentd-mixed-cache.py
@@ -89,6 +93,11 @@ jobs:
           set -euo pipefail
           (cd previous-agentd && cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode)
           cp "$CARGO_TARGET_DIR/debug/agentd-testnode" "$RUNNER_TEMP/agentd-old-testnode"
+          old_sha256="$(sha256sum "$RUNNER_TEMP/agentd-old-testnode" | cut -d ' ' -f 1)"
+          python3 scripts/agentd/clean_mixed_workspace.py \
+            --workspace previous-agentd \
+            --expected-revision "${{ steps.baseline.outputs.revision }}" \
+            --old-bin "$RUNNER_TEMP/agentd-old-testnode" --sha256 "$old_sha256"
           cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive
 
       - name: Prove mixed-version rolling upgrade under active turns

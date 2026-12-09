@@ -29,6 +29,10 @@
   both actual direct-threshold controlled restarts; the stalled-peer pressure
   interval and all load, memory, ledger and no-overlap requirements remain.
 
+- [Data plane testing](execution/data-plane-v2/testing.md) stages and verifies
+  the old executable before retiring only its workspace build artifacts, keeping
+  mixed-version builds from reusing old same-version contract metadata.
+
 - [Injected capabilities](execution/injected-capabilities.md) keeps product image
   role commands compatible with older published images while generic binaries
   remain neutral, and scopes typed runtime payloads to the contracts runtime feature.

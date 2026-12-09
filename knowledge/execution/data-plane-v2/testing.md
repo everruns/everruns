@@ -669,6 +669,15 @@ message/session reuse. Only external model/provider responses are simulated.
 retained-KEK rotation. Authoring or formatting these tests does not qualify their
 Rust execution. Mixed4/5 proof remains blocked until the real immutable4 pin exists.
 
+## Mixed-version build artifact provenance
+
+The old executable is staged outside the shared target and hashed before the
+current build. The runner then cleans only explicit workspace package IDs from
+metadata of the pinned, unchanged old checkout. Third-party dependency artifacts
+remain cached. The staged hash is verified again after cleanup. This prevents a
+current crate from compiling against same-version artifacts from the old source;
+ambiguous metadata, source mismatch or failed cleanup stops the proof.
+
 ## Generic and hosted executable composition
 
 The required full-Rust runtime composition CI job consumes same-run generic,

@@ -128,6 +128,7 @@ pub fn engine(
     host: Arc<dyn Host>,
     orgs: Option<crate::host::OrgServices>,
 ) -> everruns::Engine {
+    hosting.set_host_services(host.as_ref());
     hosting.set_capability_registry(host.capability_registry());
     if let Some(catalog) = host.capability_catalog() {
         hosting.set_capability_catalog(catalog);
