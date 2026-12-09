@@ -95,7 +95,8 @@ pub struct RuntimeCli {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SavedScriptsRequest {
-    List,
+    // An empty struct variant makes deny_unknown_fields apply to this body too.
+    List {},
     Save { script: SavedScript },
 }
 
@@ -143,16 +144,52 @@ mod tests {
 
     #[test]
     fn a_script_request_cannot_supply_authority_or_another_operation() {
-        for request in [
-            json!({"operation":"list","agent_id":"other"}),
-            json!({"operation":"list","acting_user":"admin"}),
-            json!({"operation":"execute","arguments":{}}),
+        let list = SavedScriptsRequest::List {};
+        let save = SavedScriptsRequest::Save {
+            script: SavedScript {
+                name: "hello".into(),
+                description: "Print hello".into(),
+                input_schema: None,
+                body: "echo hello".into(),
+            },
+        };
+        for (request, wire) in [
+            (list, json!({"operation":"list"})),
+            (
+                save,
+                json!({"operation":"save","script":{
+                    "name":"hello","description":"Print hello","body":"echo hello"
+                }}),
+            ),
         ] {
-            assert!(serde_json::from_value::<SavedScriptsRequest>(request).is_err());
+            assert_eq!(serde_json::to_value(&request).unwrap(), wire);
+            assert_eq!(
+                serde_json::from_value::<SavedScriptsRequest>(wire.clone()).unwrap(),
+                request
+            );
+            for field in [
+                "agent_id",
+                "organization_id",
+                "actor",
+                "acting_user",
+                "session_id",
+                "input_message_id",
+                "unexpected",
+            ] {
+                let mut forged = wire.clone();
+                forged[field] = json!("other");
+                assert!(
+                    serde_json::from_value::<SavedScriptsRequest>(forged).is_err(),
+                    "{field} must be rejected for {}",
+                    wire["operation"]
+                );
+            }
         }
-        assert_eq!(
-            serde_json::from_value::<SavedScriptsRequest>(json!({"operation":"list"})).unwrap(),
-            SavedScriptsRequest::List
+        assert!(
+            serde_json::from_value::<SavedScriptsRequest>(
+                json!({"operation":"execute","arguments":{}})
+            )
+            .is_err()
         );
     }
 }
