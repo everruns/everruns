@@ -464,12 +464,10 @@ impl EventService {
         // resolver reads `agents.virtual_user_id`), so that identity is the
         // actor. Sessions a person starts carry no resident virtual user;
         // requiring one dropped the events of calls that had already run.
-        // An agent's identity exists from creation, but its principal only
-        // once something used it (an admin authorizing its first service
-        // grant, or its first unattended run). Until then the resolver has no
-        // service login and the call ends in `connection_required`: nothing
-        // acted as the service, so the event records no actor rather than
-        // being refused (EVE-1251).
+        // An agent's identity exists from creation, its principal only once
+        // something used it (first service grant or unattended run). Until
+        // then the call ends in `connection_required`: nothing acted as the
+        // service, so the event records no actor (EVE-1251).
         let acting = match (agent_identity, session.virtual_user_id) {
             (Some(identity_id), _) => self
                 .db
