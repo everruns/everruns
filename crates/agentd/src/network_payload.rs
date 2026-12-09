@@ -87,6 +87,7 @@ async fn admit_weak<O: Send + Sync + 'static>(
     } else {
         1
     };
+    // THREAT[TM-DOS-065]: bound retry work before decoding bulk payloads.
     let Ok(permit) = slots.try_acquire_many_owned(weight) else {
         // Do not poll or materialize a refused body or queue another waiter.
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
