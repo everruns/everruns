@@ -20,6 +20,8 @@
   one service identity, created with it, never shared or rebound, archived and
   restored with it; channels and triggers act as the agent's live identity
   instead of a snapshot.
+- [Data plane testing](execution/data-plane-v2/testing.md) waits for bounded, fleet-authenticated applied tap snapshots on every replica before exercising deferred observer custody; desired directory policy alone is not propagation readiness.
+
 - [Standalone lifecycle](execution/data-plane-v2/standalone-lifecycle.md) binds its node and executor worker lifetime to an owned runtime and exclusive local data-directory lease, preventing overlapping WAL writers during restart or cancellation.
 
 - [Disaster recovery](execution/data-plane-v2/design.md#disaster-recovery) preserves bootstrap membership and current-entry replay positions, backfills only actual WAL authority, and refuses modern replay without a provable base.

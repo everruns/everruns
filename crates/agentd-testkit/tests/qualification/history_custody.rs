@@ -359,8 +359,53 @@ async fn real_cp_history_custody_survives_lifecycle() {
             None,
         )
         .await;
-        status == 200 && body.to_string().contains("turn.completed")
+        status == 200
+            && body["policy"]["events"]
+                .as_array()
+                .is_some_and(|types| types.iter().any(|kind| kind == "turn.completed"))
     })
+    .await;
+    // Desired policy receipt is not applied tap readiness: the tenants poll
+    // commits a separate Taps command on each shard. Observe every replica.
+    let taps_path = format!("/shard/orgs/{org}/taps");
+    for bearer in [None, Some("wrong-custody-fleet-token")] {
+        let mut call = http.get(format!("{gateway}{taps_path}"));
+        if let Some(bearer) = bearer {
+            call = call.bearer_auth(bearer);
+        }
+        assert_eq!(call.send().await.unwrap().status().as_u16(), 401);
+    }
+    until(
+        "observer tap types applied by every actual replica",
+        async || {
+            for shard in [0, 1] {
+                for (node, address) in fleet.addrs(shard) {
+                    let (status, body) = request(
+                        &fleet.http,
+                        Method::GET,
+                        format!("http://{address}{taps_path}"),
+                        None,
+                    )
+                    .await;
+                    if status != 200
+                        || body["shard"] != shard
+                        || body["node"] != node
+                        || !body["applied"].is_u64()
+                        || !body["types"].as_array().is_some_and(|types| {
+                            ["turn.completed", "tool.completed", "session.idled"]
+                                .iter()
+                                .all(|wanted| {
+                                    types.iter().any(|kind| kind.as_str() == Some(*wanted))
+                                })
+                        })
+                    {
+                        return false;
+                    }
+                }
+            }
+            true
+        },
+    )
     .await;
     say(&http, &base, &session, "baseline").await;
     fleet.turns(&session, 1).await;
