@@ -140,33 +140,53 @@ impl EncryptionService {
 
     /// Create from environment variables.
     /// - SECRETS_ENCRYPTION_KEY: Primary key (required)
-    /// - SECRETS_ENCRYPTION_KEY_PREVIOUS: Previous key for rotation (optional)
+    /// - SECRETS_ENCRYPTION_KEY_PREVIOUS: Legacy single previous key (optional)
+    /// - SECRETS_ENCRYPTION_KEYS_PREVIOUS: JSON array of previous keys (optional)
     pub fn from_env() -> Result<Self> {
-        let primary = std::env::var("SECRETS_ENCRYPTION_KEY")
-            .context("SECRETS_ENCRYPTION_KEY environment variable not set")?;
+        let primary = std::env::var("SECRETS_ENCRYPTION_KEY").map_err(|_| {
+            anyhow::anyhow!("SECRETS_ENCRYPTION_KEY must be set to a valid UTF-8 value")
+        })?;
+        let optional = |name| match std::env::var(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                Err(anyhow::anyhow!("{name} must contain a valid UTF-8 value"))
+            }
+        };
+        let previous = optional("SECRETS_ENCRYPTION_KEY_PREVIOUS")?;
+        let previous_keys = optional("SECRETS_ENCRYPTION_KEYS_PREVIOUS")?;
+        Self::from_key_config(&primary, previous.as_deref(), previous_keys.as_deref())
+    }
 
-        let previous_keys: Vec<String> = std::env::var("SECRETS_ENCRYPTION_KEY_PREVIOUS")
-            .ok()
-            .into_iter()
-            .collect();
-
-        let previous_refs: Vec<&str> = previous_keys.iter().map(|s| s.as_str()).collect();
-
-        Self::new(&primary, &previous_refs)
+    // Pure config parser: tests never mutate process environment, and errors
+    // never echo key strings, key IDs, JSON values or chained parser failures.
+    fn from_key_config(
+        primary: &str,
+        previous: Option<&str>,
+        previous_keys: Option<&str>,
+    ) -> Result<Self> {
+        let mut keys = match previous_keys {
+            Some(value) => serde_json::from_str::<Vec<String>>(value).map_err(|_| {
+                anyhow::anyhow!(
+                    "SECRETS_ENCRYPTION_KEYS_PREVIOUS must be a JSON array of versioned keys"
+                )
+            })?,
+            None => Vec::new(),
+        };
+        if let Some(previous) = previous.filter(|value| !value.is_empty()) {
+            keys.push(previous.to_owned());
+        }
+        let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        Self::new(primary, &refs).map_err(|_| {
+            anyhow::anyhow!("Invalid secrets encryption key configuration: check key formats, lengths and duplicate IDs")
+        })
     }
 
     /// Parse a versioned key string in format "key_id:base64_key"
     fn parse_versioned_key(key_str: &str) -> Result<(String, Aes256Gcm)> {
         let parts: Vec<&str> = key_str.splitn(2, ':').collect();
         if parts.len() != 2 {
-            anyhow::bail!(
-                "Invalid key format. Expected 'key_id:base64_key', got: {}",
-                if key_str.len() > 20 {
-                    format!("{}...", &key_str[..20])
-                } else {
-                    key_str.to_string()
-                }
-            );
+            anyhow::bail!("Invalid key format. Expected 'key_id:base64_key'");
         }
 
         let key_id = parts[0].to_string();
@@ -397,11 +417,17 @@ pub struct EncryptedColumn {
     pub id_column: &'static str,
 }
 
-/// Registry of all encrypted columns in the database.
+/// Immutable encrypted wire proofs whose exact bytes are a remote command's
+/// identity. They cannot be re-encrypted in place: retain their original KEKs
+/// for the owning session's lifetime. Coverage includes them, rotation does not.
+pub const IMMUTABLE_ENCRYPTED_COLUMNS: &[(&str, &str)] =
+    &[("dp_input_provenance", "stamp_encrypted")];
+
+/// Registry of re-encryptable at-rest columns in the database.
 ///
 /// **IMPORTANT**: When adding a new encrypted column to the schema:
 /// 1. Add the column with suffix `_encrypted` (convention enforced by tests)
-/// 2. Add an entry here
+/// 2. Register it here, or explicitly as an immutable wire proof above
 /// 3. The test `test_all_encrypted_columns_registered` will fail if you forget
 ///
 /// This list is used by:
@@ -635,6 +661,91 @@ mod tests {
         // But both should decrypt to the same plaintext
         assert_eq!(plaintext, service.decrypt_to_string(&encrypted1).unwrap());
         assert_eq!(plaintext, service.decrypt_to_string(&encrypted2).unwrap());
+    }
+
+    #[test]
+    fn configured_previous_keyring_supports_two_rotations_without_env_mutation() {
+        let v1 = test_key("key-v1");
+        let v2 = test_key("key-v2");
+        let v3 = test_key("key-v3");
+        let old = EncryptionService::from_key_config(&v1, None, None).unwrap();
+        let first = old.encrypt(b"first retained proof").unwrap();
+        let middle = EncryptionService::from_key_config(&v2, Some(&v1), None).unwrap();
+        let second = middle.encrypt(b"second retained proof").unwrap();
+        let plural = serde_json::to_string(&[&v1]).unwrap();
+        let current = EncryptionService::from_key_config(&v3, Some(&v2), Some(&plural)).unwrap();
+        assert_eq!(current.decrypt(&first).unwrap(), b"first retained proof");
+        assert_eq!(current.decrypt(&second).unwrap(), b"second retained proof");
+        assert_eq!(
+            EncryptionService::get_key_id(&current.encrypt(b"new").unwrap()).unwrap(),
+            "key-v3"
+        );
+        let all_previous = serde_json::to_string(&[&v1, &v2]).unwrap();
+        let only_plural =
+            EncryptionService::from_key_config(&v3, None, Some(&all_previous)).unwrap();
+        assert_eq!(
+            only_plural.decrypt(&first).unwrap(),
+            b"first retained proof"
+        );
+        assert_eq!(
+            only_plural.decrypt(&second).unwrap(),
+            b"second retained proof"
+        );
+    }
+
+    #[test]
+    fn keyring_config_keeps_legacy_single_key_and_empty_optional_compatibility() {
+        let primary = test_key("primary");
+        let previous = test_key("previous");
+        let old = EncryptionService::new(&previous, &[])
+            .unwrap()
+            .encrypt(b"old")
+            .unwrap();
+        let legacy =
+            EncryptionService::from_key_config(&primary, Some(&previous), Some("[]")).unwrap();
+        assert_eq!(legacy.decrypt(&old).unwrap(), b"old");
+        assert!(EncryptionService::from_key_config(&primary, Some(""), None).is_ok());
+    }
+
+    #[test]
+    fn invalid_keyring_config_rejects_duplicates_without_echoing_secrets() {
+        let primary = test_key("do-not-log-primary-id");
+        let previous = test_key("do-not-log-previous-id");
+        let duplicates = serde_json::to_string(&[&previous]).unwrap();
+        let cases = [
+            (primary.as_str(), None, Some("do-not-log-json-secret")),
+            (primary.as_str(), None, Some("null")),
+            (primary.as_str(), None, Some("[1]")),
+            (
+                primary.as_str(),
+                None,
+                Some("[\"do-not-log-malformed-key\"]"),
+            ),
+            (primary.as_str(), Some(primary.as_str()), None),
+            (
+                primary.as_str(),
+                Some(previous.as_str()),
+                Some(duplicates.as_str()),
+            ),
+            ("édo-not-log-invalid-format-material", None, None),
+        ];
+        for (primary_value, legacy, plural) in cases {
+            let error = EncryptionService::from_key_config(primary_value, legacy, plural)
+                .err()
+                .expect("invalid config must fail");
+            let text = format!("{error:#}");
+            for secret in [
+                primary.as_str(),
+                previous.as_str(),
+                "do-not-log",
+                primary_value,
+            ] {
+                assert!(
+                    !text.contains(secret),
+                    "configuration errors must not expose key input"
+                );
+            }
+        }
     }
 
     #[test]
@@ -929,6 +1040,15 @@ mod tests {
         let registered: HashSet<(String, String)> = ENCRYPTED_COLUMNS
             .iter()
             .map(|ec| (ec.table.to_string(), ec.column.to_string()))
+            .chain(IMMUTABLE_ENCRYPTED_COLUMNS.iter().map(|(table, column)| {
+                assert!(
+                    !ENCRYPTED_COLUMNS
+                        .iter()
+                        .any(|entry| { entry.table == *table && entry.column == *column }),
+                    "immutable wire proof cannot be a rotation target"
+                );
+                (table.to_string(), column.to_string())
+            }))
             .collect();
 
         // Find unregistered columns

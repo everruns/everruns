@@ -9,7 +9,7 @@ fn fixture(encryption: &EncryptionService) -> EventRow {
     let content = json!([{"type":"text","text":"hello"}]);
     let metadata = json!({"_channel_id":"achn_original","slack_channel":"C_ORIGINAL","slack_ts":"123.4","slack_thread_ts":"123.4"});
     let provenance = json!({"initiator":{"type":"channel","channel_id":"achn_original"}});
-    let stamp = seal(
+    let stamp = seal_unretained(
         encryption,
         Input {
             org: 7,

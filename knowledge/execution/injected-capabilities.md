@@ -380,6 +380,21 @@ CP clients cannot supply the reserved envelope; the public generic gateway does
 not forward caller metadata. Private `/dp/v1` and shard admissions remain link-
 authenticated operator surfaces. The opaque proof is verified even on those paths.
 
+Before sending an input to another journal, CP durably retains one exact encrypted
+stamp per tenant, session and message identity. Its comparison digest covers the
+canonical **full** envelope, including CP provenance: identical and concurrent
+retries reuse the first ciphertext, while changed input or authority conflicts.
+This receipt commits independently of a surrounding request transaction, so an
+uncertain remote admission followed by local rollback cannot reseal the retry.
+The stamp keeps the existing wire shape and requires no DP fingerprint or Raft
+protocol change. It remains immutable for the session lifetime, including after
+soft deletion; hard deletion cascades with its owner. It is an explicit immutable
+exception to at-rest re-encryption: changing bytes would invalidate the remote
+admission's fingerprint, so retained KEKs must remain configured. The SQL owner
+requires a committed same-tenant live session before any external admission.
+See [receipt storage](../../crates/server/src/storage/repositories/data_plane_input_provenance.rs)
+and [retry regressions](../../crates/server/src/domains/messages/trusted_provenance/retry_tests.rs).
+
 Sources: [neutral contract](../../crates/contracts/src/runtime/mcp_conversation.rs),
 [generic adapter](../../crates/agentd/src/runtime_conversation.rs),
 [CP producer/verifier](../../crates/server/src/domains/messages/trusted_provenance/mod.rs),
