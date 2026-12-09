@@ -20,9 +20,13 @@ impl Database {
                 agent.harness_id,
                 agent.status AS agent_status,
                 agent.exposures_suspended,
-                ae.virtual_user_id,
-                ae.owner_principal_id,
-                ae.resolved_owner_user_id,
+                agent.virtual_user_id,
+                -- No identity snapshot: the channel acts as its agent's
+                -- identity now (fixed for the agent's life), falling back to
+                -- the stored owner only before that identity's principal exists.
+                COALESCE(identity_principal.id, ae.owner_principal_id) AS owner_principal_id,
+                CASE WHEN identity_principal.id IS NULL THEN ae.resolved_owner_user_id
+                     ELSE identity_principal.resolved_user_id END AS resolved_owner_user_id,
                 ae.channel_type,
                 ae.channel_config,
                 ae.channel_config_encrypted,
@@ -34,6 +38,10 @@ impl Database {
                 ae.updated_at
             FROM agent_channels AS ae
             JOIN agents AS agent ON agent.id = ae.agent_id
+            LEFT JOIN principals AS identity_principal
+                ON identity_principal.org_id = agent.org_id
+               AND identity_principal.kind = 'virtual_user'
+               AND identity_principal.subject_id = agent.virtual_user_id
             WHERE ae.channel_type = 'discord'
               AND ae.enabled = true
             ORDER BY ae.created_at, ae.id

@@ -399,7 +399,7 @@ async fn oauth_callback_rejects_configuration_changed_after_authorization() {
 }
 
 #[tokio::test]
-async fn identity_oauth_permission_denial_creates_no_identity() {
+async fn identity_oauth_permission_denial_leaves_identity_unconnected() {
     let (mut state, org, server_id, agent_id, _) = identity_oauth_fixture(true).await;
     state.auth.permission_resolver = Arc::new(DenyAllResolver);
 
@@ -408,20 +408,28 @@ async fn identity_oauth_permission_denial_creates_no_identity() {
         .unwrap_err();
 
     assert_eq!(error.0, StatusCode::FORBIDDEN);
+    // The agent's identity exists from creation; a failed start leaves it
+    // without any connection.
+    let identity = state
+        .db
+        .get_agent_by_public_id(org.org_id, &agent_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .virtual_user_id
+        .expect("identity created with the agent");
     assert!(
         state
             .db
-            .get_agent_by_public_id(org.org_id, &agent_id)
+            .list_virtual_user_connections(identity)
             .await
             .unwrap()
-            .unwrap()
-            .virtual_user_id
-            .is_none()
+            .is_empty()
     );
 }
 
 #[tokio::test]
-async fn identity_oauth_discovery_failure_creates_no_identity() {
+async fn identity_oauth_discovery_failure_leaves_identity_unconnected() {
     let (state, org, server_id, agent_id, _) = identity_oauth_fixture(false).await;
 
     let error = begin_identity_oauth(state.clone(), org.clone(), server_id, agent_id.clone())
@@ -429,15 +437,23 @@ async fn identity_oauth_discovery_failure_creates_no_identity() {
         .unwrap_err();
 
     assert_eq!(error.0, StatusCode::BAD_GATEWAY);
+    // The agent's identity exists from creation; a failed start leaves it
+    // without any connection.
+    let identity = state
+        .db
+        .get_agent_by_public_id(org.org_id, &agent_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .virtual_user_id
+        .expect("identity created with the agent");
     assert!(
         state
             .db
-            .get_agent_by_public_id(org.org_id, &agent_id)
+            .list_virtual_user_connections(identity)
             .await
             .unwrap()
-            .unwrap()
-            .virtual_user_id
-            .is_none()
+            .is_empty()
     );
 }
 
@@ -506,7 +522,7 @@ async fn identity_oauth_rejects_insecure_preconfigured_resource() {
 }
 
 #[tokio::test]
-async fn identity_oauth_missing_registration_creates_no_identity() {
+async fn identity_oauth_missing_registration_leaves_identity_unconnected() {
     let (state, org, server_id, agent_id, _) = identity_oauth_fixture(true).await;
     state
         .db
@@ -532,15 +548,23 @@ async fn identity_oauth_missing_registration_creates_no_identity() {
         .unwrap_err();
 
     assert_eq!(error.0, StatusCode::BAD_REQUEST);
+    // The agent's identity exists from creation; a failed start leaves it
+    // without any connection.
+    let identity = state
+        .db
+        .get_agent_by_public_id(org.org_id, &agent_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .virtual_user_id
+        .expect("identity created with the agent");
     assert!(
         state
             .db
-            .get_agent_by_public_id(org.org_id, &agent_id)
+            .list_virtual_user_connections(identity)
             .await
             .unwrap()
-            .unwrap()
-            .virtual_user_id
-            .is_none()
+            .is_empty()
     );
 }
 

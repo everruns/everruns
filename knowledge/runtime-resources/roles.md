@@ -40,7 +40,7 @@ mechanism.
 | Assignment | One role held by one actor or one agent; revoking keeps the row |
 | Rule | Role held by anyone with an active binding for a provider and realm (for example a Slack workspace) |
 
-Storage is in `crates/server/migrations/20261208211906_roles.sql`; the
+Storage is in `crates/server/migrations/20261209010318_roles.sql`; the
 domain is `crates/server/src/domains/roles/`. Nothing is purged: archived sets
 and revoked assignments stay as history (DATA RULE).
 

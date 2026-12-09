@@ -442,11 +442,13 @@ async fn source_owned_channels_are_readonly_but_publication_binding_remains_loca
     .await
     .unwrap_err();
     assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
-    // The runtime service identity is a destination binding, not a portable authored field.
+    // The runtime service identity is a destination binding, not a portable
+    // authored field: echoing it back is a local no-op on a source-owned agent.
+    let identity = agent(&ctx, &id).await.unwrap().service_virtual_user_id;
     run(
         &ctx,
         "update_agent",
-        json!({"id":id,"service_virtual_user_id":null}),
+        json!({"id":id,"service_virtual_user_id":identity}),
     )
     .await
     .unwrap();

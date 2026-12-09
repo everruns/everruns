@@ -191,16 +191,24 @@ pub(super) async fn disconnect(
 }
 
 #[tokio::test]
-async fn get_reports_nothing_until_connect_gives_the_agent_an_identity() {
+async fn get_reports_only_the_identity_until_connect() {
     let github = MockServer::start().await;
     let db = Arc::new(StorageBackend::test_database());
     let ctx = ctx_for(&db, &github, OrgRole::Owner);
     let agent_id = seed_agent(&db).await;
+    let identity = db
+        .get_agent_by_public_id(DEFAULT_ORG_ID, &agent_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .virtual_user_id
+        .expect("identity created with the agent");
 
     assert_eq!(
         status(&ctx, &agent_id).await,
         AgentGitHubStatus {
             view_url: Some(format!("agents/{agent_id}/github")),
+            identity_id: Some(identity.to_string()),
             ..AgentGitHubStatus::default()
         }
     );
@@ -219,7 +227,7 @@ async fn get_reports_nothing_until_connect_gives_the_agent_an_identity() {
     assert!(next_step.contains("Integrations"), "{next_step}");
 
     let after = status(&ctx, &agent_id).await;
-    assert!(after.identity_id.is_some(), "connect creates the identity");
+    assert_eq!(after.identity_id, Some(identity.to_string()));
     assert!(!after.connected && !after.app_created);
 
     let missing = GetAgentGitHub {
@@ -475,7 +483,7 @@ async fn get_suggests_github_accounts_the_org_already_knows() {
     // A fresh agent, not yet connected, sees them all, each login once.
     let agent_id = seed_agent(&db).await;
     let status = status(&ctx, &agent_id).await;
-    assert!(status.identity_id.is_none());
+    assert!(!status.connected);
     assert_eq!(
         status.suggested_owners,
         vec![

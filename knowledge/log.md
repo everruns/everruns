@@ -6,6 +6,11 @@
   steer gate, per-agent restricted tools held for role holders, role-checked
   one-off approvals and recursive assignment.
 
+- [Virtual users](runtime-resources/virtual-users.md): every agent has exactly
+  one service identity, created with it, never shared or rebound, archived and
+  restored with it; channels and triggers act as the agent's live identity
+  instead of a snapshot.
+
 - [Applications](integrations/applications.md) defines per-host PWA installation,
   capability-detected native prompts, bounded offline chat text and durable drafts,
   explicit online sends, login-scoped clearing and mobile qualification across themes,

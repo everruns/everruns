@@ -22,6 +22,13 @@ pub(super) async fn validate_service_account(
                 "Agent requires an active service virtual user",
             ));
         }
+        // One agent, one identity: an existing service account can become a
+        // new agent's identity only while no other agent holds it.
+        if ctx.db.has_agent_with_identity(ctx.org_id(), id).await? {
+            return Err(CommandError::conflict(
+                "This service account is already another agent's identity",
+            ));
+        }
     }
     Ok(())
 }

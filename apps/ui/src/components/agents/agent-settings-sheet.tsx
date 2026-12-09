@@ -40,7 +40,6 @@ import { AgentHealthCheck } from "@/components/agents/agent-health-check";
 import { AgentServiceAccount } from "@/components/agents/agent-service-account";
 import { AgentViewSettingsEditor } from "@/components/agents/agent-view-settings-editor";
 import type { useAgentViewSettings } from "@/hooks/use-agent-view-settings";
-import { isReadOnlyStatus } from "@/lib/entity-lifecycle";
 import type { AgentDraft } from "@/components/agents/use-agent-draft";
 import type { Agent } from "@/lib/api/types";
 import { formatTokens, pluralize } from "@/lib/formatting";
@@ -270,12 +269,7 @@ export function AgentSettingsSheet({
               )}
               {active === "credentials" && <AgentCredentialsPanel agentId={agent.id} />}
               {active === "service" && (
-                <AgentServiceAccount
-                  agentId={agent.id}
-                  value={agent.service_virtual_user_id}
-                  // Built-in agents reject definition edits, but this binding stays editable.
-                  disabled={isReadOnlyStatus(agent.status)}
-                />
+                <AgentServiceAccount agentId={agent.id} value={agent.service_virtual_user_id} />
               )}
               {active === "files" && (
                 <InitialFilesEditor
