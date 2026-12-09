@@ -26,7 +26,8 @@ now shows people only. Agents' own identities stay reachable by id and with
 The console keeps its **Virtual users** page until its redesign.
 
 Fields follow the same naming. An agent's `service_virtual_user_id` is now
-`identity_id`, and so is a session's `virtual_user_id`. The runtime-auth token
+`identity_id`, and so is a session's `virtual_user_id` (CLI flag
+`--identity-id`). The runtime-auth token
 response and a simulated eval user carry `actor_id`. Requests still accept
 the old field names, but responses only use the new ones:
 
