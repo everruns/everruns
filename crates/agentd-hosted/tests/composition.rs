@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 use everruns_agentd::Host;
 #[test]
 fn product_composition_preserves_integrations_without_changing_generic_default() {

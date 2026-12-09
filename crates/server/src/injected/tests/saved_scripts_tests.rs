@@ -113,7 +113,7 @@ async fn saved_script_runtime_service_keeps_signed_authority_and_policy_errors()
         everruns_contracts::runtime::capabilities::injected::InjectedAttach::Always
     );
     let mut package = json!({"capabilities":[]});
-    attach(&mut package, &[definition.clone()]);
+    attach(&mut package, std::slice::from_ref(&definition));
     assert_eq!(
         package["capabilities"][0]["config"]["runtime_services"]["saved_scripts"],
         true

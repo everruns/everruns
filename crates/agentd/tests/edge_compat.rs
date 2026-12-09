@@ -1,5 +1,6 @@
 //! The old entry point remains useful without embedding platform logic.
 #![cfg(unix)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
