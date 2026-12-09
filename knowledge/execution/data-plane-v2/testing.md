@@ -407,16 +407,24 @@ measurements of the remaining uncounted holders.
 
 ## Controlled restart with a stalled peer
 
-The existing memory restart proof has an optional `--stall-s` scenario, invoked
-by the file recovery lane with the existing built node/driver binaries. It pauses
-the driven node that actually crossed the pressure point and announced its
-restart, after capturing that node's current pressure reading and owned process
-identity. It uses SIGSTOP and observes that process in the stopped state, and requires another candidate to remain at the proof's
-existing pressure point for at least 65 seconds without any other replica exiting
-or changing PID. Cleanup sends SIGCONT only to the same process identity. The
-ordinary two controlled restarts, no-overlap and external-work ledger checks must
-then pass. Private run paths and the stall evidence retain the exact PIDs and
-elapsed pressure interval. Production thresholds and restart logic are unchanged.
+The recovery lane runs two distinct existing restart paths with the same built
+node and driver. The ordinary scenario ramps both nodes to the direct 98%
+threshold. The separate `--stall-s` scenario ramps only the lowest driven
+candidate to Emergency pressure, retains catch-up headroom, and waits for that
+node's actual pending announcement below 98%. That proves the existing 30-second
+Emergency timer made the restart due; the proof never substitutes its own timer.
+
+Only after SIGSTOP does the other candidate ramp to the unchanged 98.3% pressure
+point and stay there continuously for at least 65 seconds. Every owned PID must
+remain alive and unchanged during that interval. Leader observations skip the
+known stopped process, preserving the ordinary half-second ballast ramp and the
+600-second scenario budget. Cleanup resumes only the same process identity.
+
+Both scenarios retain 512 MiB, the full load, two actual controlled restarts,
+leadership handoff, no overlap/OOM/crash, and external-work ledger checks.
+Separate artifacts retain each result and logs. The stalled scenario also records
+its Emergency due path, captured node reading, phase elapsed time, owned PID
+identity and resume RSS. Production thresholds and restart logic are unchanged.
 
 ## Gaps
 

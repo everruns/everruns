@@ -22,27 +22,66 @@ def stopped(pid):
         return False
 
 
-def announced_candidate(node, driven, share, threshold, reading):
+def announced_candidate(node, driven, share, threshold, reading, due_path="threshold_98"):
     """The sampled owned node itself crossed pressure and announced a restart."""
     if node not in driven or share < threshold or not isinstance(reading, dict):
         return False
     rss, limit = reading.get("rss"), reading.get("limit")
+    if type(rss) is not int or type(limit) is not int or limit <= 0:
+        return False
+    if due_path == "emergency_30s":
+        # Below direct 98%, pending can only be the product's actual 30-second
+        # Emergency timer. The proof never fabricates that elapsed time.
+        due = 950 * limit <= rss * 1000 < 980 * limit and node == min(driven)
+    else:
+        due = due_path == "threshold_98" and rss * 1000 >= limit * 980
     return (reading.get("pending") is True
             and reading.get("restarting") is False
             and reading.get("behind") is False
-            and type(rss) is int and type(limit) is int and limit > 0
-            and rss * 1000 >= limit * 980)
+            and due)
+
+
+def ballast_threshold(node, driven, paused):
+    """Ramp the lowest candidate alone to Emergency; peers only after SIGSTOP."""
+    if node == min(driven):
+        return 0.0 if paused else 0.95
+    return 0.983 if paused else 0.0
+
+
+def live_leader(nodes, paused_target, read_stats):
+    """Never spend a timeout probing the PID this proof intentionally stopped."""
+    for node in nodes:
+        if node == paused_target:
+            continue
+        reading = read_stats(node)
+        if reading and reading.get("leader") is not None:
+            return reading["leader"]
+    return None
+
+
+def resident_bytes(pid):
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) * 1024
+    except (FileNotFoundError, ProcessLookupError):
+        pass
+    return None
 
 
 class StallGuard:
-    def __init__(self, seconds, pids, target, driven, pressure_threshold, announcement, candidate_share):
+    def __init__(self, seconds, pids, target, driven, pressure_threshold, announcement, candidate_share,
+                 candidate_threshold=None, due_path="threshold_98", phase=None):
+        candidate_threshold = pressure_threshold if candidate_threshold is None else candidate_threshold
         if (seconds < 65 or any(not pid for pid in pids.values())
-                or not announced_candidate(target, driven, candidate_share, pressure_threshold, announcement)):
+                or not announced_candidate(target, driven, candidate_share, candidate_threshold, announcement, due_path)):
             raise ValueError("stall requires >=65 seconds and this owned node's announced pressure restart")
         self.seconds, self.pids, self.target = seconds, dict(pids), target
         self.driven, self.threshold = set(driven), pressure_threshold
         self.announcement = dict(announcement)
         self.candidate_share = candidate_share
+        self.due_path, self.phase = due_path, dict(phase or {})
+        self.resume_observation = None
         self.target_identity = identity(self.pids[target])
         if self.target_identity is None:
             raise RuntimeError("stall target has no live owned process identity")
@@ -94,6 +133,8 @@ class StallGuard:
         if identity(pid) == self.target_identity:
             try:
                 os.kill(pid, signal.SIGCONT)
+                self.resume_observation = {"pid": pid, "process_identity": identity(pid),
+                                           "rss_bytes": resident_bytes(pid)}
             except ProcessLookupError:
                 self.violations.append({"node": self.target, "reason": "owned process exited before resume"})
         else:
@@ -108,5 +149,6 @@ class StallGuard:
             "other_candidate_pressured_seconds": round(self.pressure_seconds, 3),
             "node": self.target, "pid": self.pids[self.target], "owned_pids": self.pids,
             "announced_reading": self.announcement, "candidate_share_before_pause": self.candidate_share,
-            "process_identity": self.target_identity,
+            "process_identity": self.target_identity, "due_path": self.due_path,
+            "emergency_phase": self.phase, "resume_observation": self.resume_observation,
             "violations": self.violations}
