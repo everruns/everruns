@@ -225,8 +225,9 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
 enum Failed {
     /// The data plane answered 4xx: it looked and changed nothing.
     Refused,
-    /// The request never reached a data plane (no connection, no data
-    /// plane for the org).
+    /// The request was not admitted: no connection, no data plane for the
+    /// org, or the gateway turned it away before the shard saw it (408 or
+    /// 429 Busy). It says nothing about an earlier attempt.
     NotSent,
     /// A timeout, a 5xx or an unreadable answer: the shard may have made
     /// the change.
@@ -234,7 +235,16 @@ enum Failed {
 }
 
 fn failed(error: &anyhow::Error) -> Failed {
+    use reqwest::StatusCode;
     match error.downcast_ref::<reqwest::Error>() {
+        Some(e)
+            if matches!(
+                e.status(),
+                Some(StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT)
+            ) =>
+        {
+            Failed::NotSent
+        }
         Some(e) if e.status().is_some_and(|s| s.is_client_error()) => Failed::Refused,
         Some(e) if e.is_connect() => Failed::NotSent,
         Some(_) => Failed::Unknown,
