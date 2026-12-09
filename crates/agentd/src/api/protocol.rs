@@ -57,6 +57,15 @@ fn runtime_ready(
 ) -> bool {
     protocol >= 5 && (in_node || dispatch.runtime_executor_ready(term))
 }
+pub(super) fn routes() -> axum::Router<Arc<Node>> {
+    axum::Router::new()
+        .route("/shard/protocol/finalize", axum::routing::post(finalize))
+        .route(
+            "/shard/runtime-capabilities",
+            axum::routing::get(runtime_capabilities),
+        )
+}
+
 #[cfg(test)]
 mod readiness_tests {
     use super::*;
@@ -70,13 +79,4 @@ mod readiness_tests {
         assert!(!runtime_ready(5, false, &dispatch, 2));
         assert!(runtime_ready(5, true, &dispatch, 2));
     }
-}
-
-pub(super) fn routes() -> axum::Router<Arc<Node>> {
-    axum::Router::new()
-        .route("/shard/protocol/finalize", axum::routing::post(finalize))
-        .route(
-            "/shard/runtime-capabilities",
-            axum::routing::get(runtime_capabilities),
-        )
 }

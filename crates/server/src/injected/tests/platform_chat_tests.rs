@@ -85,9 +85,9 @@ async fn platform_surface_parity_and_runtime_cli_keep_verified_turn_authority() 
         definition.validate().unwrap();
         let mut package =
             json!({"capabilities":[{"ref":"injected:platform_chat","config":{"surface":surface}}]});
-        attach(&mut package, &[definition.clone()]);
+        attach(&mut package, std::slice::from_ref(&definition));
         let projected = package.clone();
-        attach(&mut package, &[definition.clone()]);
+        attach(&mut package, std::slice::from_ref(&definition));
         assert_eq!(
             projected, package,
             "repeated controller attachment must preserve the selected surface"

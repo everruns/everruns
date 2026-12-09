@@ -11,12 +11,14 @@ fn fixture(encryption: &EncryptionService) -> EventRow {
     let provenance = json!({"initiator":{"type":"channel","channel_id":"achn_original"}});
     let stamp = seal(
         encryption,
-        7,
-        session,
-        message,
-        &content,
-        &metadata,
-        &Value::Null,
+        Input {
+            org: 7,
+            session,
+            message,
+            parts: &content,
+            metadata: &metadata,
+            actor: &Value::Null,
+        },
         &provenance,
     )
     .unwrap();
