@@ -4,6 +4,51 @@
  */
 
 export interface paths {
+  "/v1/actors/me": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the authenticated consumer runtime account */
+    get: operations["get_me"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update the runtime user's profile
+     * @description Update the runtime profile without changing management identity or lifecycle.
+     */
+    patch: operations["update_me"];
+    trace?: never;
+  };
+  "/v1/actors/{id}/self-profile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get your organization profile
+     * @description Read your own organization profile.
+     */
+    get: operations["get_own_actor_profile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update your organization profile
+     * @description Update your own organization profile without changing lifecycle.
+     */
+    patch: operations["update_own_actor_profile"];
+    trace?: never;
+  };
   "/v1/application-hosts/{slug}": {
     parameters: {
       query?: never;
@@ -1398,6 +1443,303 @@ export interface paths {
     put?: never;
     /** Email webhook */
     post: operations["email_webhook"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List actors */
+    get: operations["list_virtual_users"];
+    put?: never;
+    /** Create actor */
+    post: operations["create_virtual_user"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get actor */
+    get: operations["get_virtual_user"];
+    put?: never;
+    post?: never;
+    /** Delete actor */
+    delete: operations["delete_virtual_user"];
+    options?: never;
+    head?: never;
+    /** Update actor */
+    patch: operations["update_virtual_user"];
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/bindings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List verified external identity bindings */
+    get: operations["list_bindings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/bindings/{binding_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke an external binding and its runtime self authority */
+    delete: operations["revoke_binding"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/connections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List actor connections */
+    get: operations["list_actor_connections"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/connections/{provider}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create api key connection */
+    post: operations["create_api_key_connection"];
+    /** Delete an actor connection */
+    delete: operations["delete_actor_connection"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/connections/{provider}/authorize": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Start provider setup bound to the authorized virtual user */
+    get: operations["authorize_target_connection"];
+    put?: never;
+    /** Create a target-bound provider setup URL */
+    post: operations["start_target_connection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/connections/{provider}/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verify an actor connection */
+    post: operations["verify_actor_connection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/delete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Destroy actor */
+    post: operations["destroy_virtual_user"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/mcp-servers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the person's own MCP servers */
+    get: operations["list_user_mcp_servers"];
+    put?: never;
+    /**
+     * Add an MCP server for the person
+     * @description Add an MCP server for the person, from the catalog or by URL.
+     */
+    post: operations["add_user_mcp_server"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one of the person's MCP servers */
+    get: operations["get_user_mcp_server"];
+    put?: never;
+    post?: never;
+    /** Remove one of the person's MCP servers and its sign-in */
+    delete: operations["remove_user_mcp_server"];
+    options?: never;
+    head?: never;
+    /**
+     * Update one of the person's MCP servers
+     * @description Rename, enable, disable, set on-demand loading of, or replace the API key of one of the person's MCP servers.
+     */
+    patch: operations["update_user_mcp_server"];
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the tools of one of the person's MCP servers
+     * @description List the tools of one of the person's custom MCP servers, asked live, with their risk labels.
+     */
+    get: operations["list_user_mcp_server_tools"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools/{tool_name}/label": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set the person's risk label for an MCP tool
+     * @description Set or clear the person's risk label for one tool of their custom MCP server.
+     */
+    put: operations["set_user_mcp_tool_label"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/preferences": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List agent-facing preferences */
+    get: operations["list_preferences"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/preferences/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one agent-facing preference */
+    get: operations["get_preference"];
+    /** Set a bounded agent-facing preference */
+    put: operations["set_preference"];
+    post?: never;
+    /** Delete an agent-facing preference */
+    delete: operations["delete_preference"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/actors/{identity_id}/sessions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the actor's recent sessions
+     * @description List recent sessions associated with the authorized actor.
+     */
+    get: operations["list_sessions"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -10621,303 +10963,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/platform/virtual-users": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List virtual users */
-    get: operations["list_virtual_users"];
-    put?: never;
-    /** Create virtual user */
-    post: operations["create_virtual_user"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get virtual user */
-    get: operations["get_virtual_user"];
-    put?: never;
-    post?: never;
-    /** Delete virtual user */
-    delete: operations["delete_virtual_user"];
-    options?: never;
-    head?: never;
-    /** Update virtual user */
-    patch: operations["update_virtual_user"];
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/bindings": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List verified external identity bindings */
-    get: operations["list_bindings"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/bindings/{binding_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** Revoke an external binding and its runtime self authority */
-    delete: operations["revoke_binding"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/connections": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List virtual user connections */
-    get: operations["list_virtual_user_connections"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/connections/{provider}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Create api key connection */
-    post: operations["create_api_key_connection"];
-    /** Delete a virtual user connection */
-    delete: operations["delete_virtual_user_connection"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/connections/{provider}/authorize": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Start provider setup bound to the authorized virtual user */
-    get: operations["authorize_target_connection"];
-    put?: never;
-    /** Create a target-bound provider setup URL */
-    post: operations["start_target_connection"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/connections/{provider}/verify": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Verify a virtual user connection */
-    post: operations["verify_virtual_user_connection"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/delete": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Destroy virtual user */
-    post: operations["destroy_virtual_user"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/mcp-servers": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List the person's own MCP servers */
-    get: operations["list_user_mcp_servers"];
-    put?: never;
-    /**
-     * Add an MCP server for the person
-     * @description Add an MCP server for the person, from the catalog or by URL.
-     */
-    post: operations["add_user_mcp_server"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/mcp-servers/{server_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read one of the person's MCP servers */
-    get: operations["get_user_mcp_server"];
-    put?: never;
-    post?: never;
-    /** Remove one of the person's MCP servers and its sign-in */
-    delete: operations["remove_user_mcp_server"];
-    options?: never;
-    head?: never;
-    /**
-     * Update one of the person's MCP servers
-     * @description Rename, enable, disable, set on-demand loading of, or replace the API key of one of the person's MCP servers.
-     */
-    patch: operations["update_user_mcp_server"];
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/mcp-servers/{server_id}/tools": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * List the tools of one of the person's MCP servers
-     * @description List the tools of one of the person's custom MCP servers, asked live, with their risk labels.
-     */
-    get: operations["list_user_mcp_server_tools"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/mcp-servers/{server_id}/tools/{tool_name}/label": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    /**
-     * Set the person's risk label for an MCP tool
-     * @description Set or clear the person's risk label for one tool of their custom MCP server.
-     */
-    put: operations["set_user_mcp_tool_label"];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/preferences": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List agent-facing preferences */
-    get: operations["list_preferences"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/preferences/{key}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read one agent-facing preference */
-    get: operations["get_preference"];
-    /** Set a bounded agent-facing preference */
-    put: operations["set_preference"];
-    post?: never;
-    /** Delete an agent-facing preference */
-    delete: operations["delete_preference"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/virtual-users/{identity_id}/sessions": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * List the virtual user's recent sessions
-     * @description List recent sessions associated with the authorized virtual user.
-     */
-    get: operations["list_sessions"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v1/platform/workspaces": {
     parameters: {
       query?: never;
@@ -11134,51 +11179,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/virtual-users/me": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read the authenticated consumer runtime account */
-    get: operations["get_me"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    /**
-     * Update the runtime user's profile
-     * @description Update the runtime profile without changing management identity or lifecycle.
-     */
-    patch: operations["update_me"];
-    trace?: never;
-  };
-  "/v1/virtual-users/{id}/self-profile": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Get your organization profile
-     * @description Read your own organization profile.
-     */
-    get: operations["get_own_virtual_user_profile"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    /**
-     * Update your organization profile
-     * @description Update your own organization profile without changing lifecycle.
-     */
-    patch: operations["update_own_virtual_user_profile"];
-    trace?: never;
-  };
   "/v1/work-chat/hosts/{label}": {
     parameters: {
       query?: never;
@@ -11252,6 +11252,65 @@ export interface components {
       /** @description Tool calls to be executed */
       tool_calls: components["schemas"]["ToolCallSummary"][];
     };
+    /** @description Organization-scoped runtime account with its own profile and connections. */
+    Actor: {
+      /**
+       * Format: date-time
+       * @description Archive timestamp.
+       */
+      archived_at?: string | null;
+      /** @description Optional avatar URL for UI surfaces. */
+      avatar_url?: string | null;
+      /**
+       * Format: date-time
+       * @description Creation timestamp.
+       */
+      created_at: string;
+      /**
+       * Format: date-time
+       * @description Delete timestamp.
+       */
+      deleted_at?: string | null;
+      /** @description Optional description shown in management UI. */
+      description?: string | null;
+      effective_owner?: components["schemas"]["PrincipalSummary"] | null;
+      /**
+       * @description External identifier (identity_<32-hex>). Shown as `id` in API.
+       * @example identity_01933b5a000070008000000000000001
+       */
+      id: string;
+      /** @description Default locale for unattended runs. */
+      locale?: string | null;
+      /** @description Display name used when the identity acts autonomously. */
+      name: string;
+      /**
+       * @description Organization that owns the runtime account.
+       * @example org_example
+       */
+      organization_id: string;
+      principal?: components["schemas"]["PrincipalSummary"] | null;
+      /** @description Lifecycle status. */
+      status: components["schemas"]["ActorStatus"];
+      /** @description Default timezone for unattended runs. */
+      timezone?: string | null;
+      /**
+       * Format: date-time
+       * @description Last update timestamp.
+       */
+      updated_at: string;
+      /** @description Immutable runtime account purpose. */
+      usage: components["schemas"]["ActorUsage"];
+    };
+    /**
+     * @description Actor lifecycle status.
+     * @enum {string}
+     */
+    ActorStatus: "active" | "archived" | "deleted";
+    /**
+     * @description Actor is a durable virtual principal.
+     * @enum {string}
+     */
+    ActorUsage: "end_user" | "service";
     /** @description Request to add a participant to a session. */
     AddSessionParticipantRequest: {
       /**
@@ -12413,7 +12472,7 @@ export interface components {
        * @description Sign-ins the latest turn stopped on: an MCP server or connection
        *     nobody is signed in to. Only `GET …/sessions/{id}` reads it. A
        *     published chat shows a Connect button for `subject: user`
-       *     (`POST /v1/virtual-users/me/connections/{provider}/authorize`).
+       *     (`POST /v1/actors/me/connections/{provider}/authorize`).
        */
       sign_in_needed?: components["schemas"]["SignInNeededView"][] | null;
       /**
@@ -15749,6 +15808,33 @@ export interface components {
        */
       usd: number;
     };
+    /** @description Create an organization-scoped runtime account. */
+    CreateActorRequest: {
+      /**
+       * @description Profile image URL.
+       * @example https://example.com/avatar.png
+       */
+      avatar_url?: string | null;
+      /** @description Human-readable description. Safe to render in user-facing messages. */
+      description?: string | null;
+      /**
+       * @description Locale used for agent-facing defaults.
+       * @example en-US
+       */
+      locale?: string | null;
+      /**
+       * @description Human-readable name. Safe to render in user-facing messages.
+       * @example Ops Bot
+       */
+      name: string;
+      /**
+       * @description IANA time zone used for agent-facing defaults.
+       * @example America/Los_Angeles
+       */
+      timezone?: string | null;
+      /** @description Runtime purpose; service accounts may be attached to agents. */
+      usage?: components["schemas"]["ActorUsage"];
+    };
     /** @description Request to create an ingress channel owned by an Agent. */
     CreateAgentChannelRequest: {
       /** @description Transport-specific channel configuration. */
@@ -17148,33 +17234,6 @@ export interface components {
        * @example https://hooks.example.com/everruns/tasks
        */
       url: string;
-    };
-    /** @description Create an organization-scoped runtime account. */
-    CreateVirtualUserRequest: {
-      /**
-       * @description Profile image URL.
-       * @example https://example.com/avatar.png
-       */
-      avatar_url?: string | null;
-      /** @description Human-readable description. Safe to render in user-facing messages. */
-      description?: string | null;
-      /**
-       * @description Locale used for agent-facing defaults.
-       * @example en-US
-       */
-      locale?: string | null;
-      /**
-       * @description Human-readable name. Safe to render in user-facing messages.
-       * @example Ops Bot
-       */
-      name: string;
-      /**
-       * @description IANA time zone used for agent-facing defaults.
-       * @example America/Los_Angeles
-       */
-      timezone?: string | null;
-      /** @description Runtime purpose; service accounts may be attached to agents. */
-      usage?: components["schemas"]["VirtualUserUsage"];
     };
     /** @description Enrolled participant and the installation secret shown once. */
     CreatedApplicationAgentGrant: {
@@ -27981,6 +28040,84 @@ export interface components {
      *     middleware after the handler returns, so handlers don't need to thread the
      *     request URL into every construction site.
      */
+    PaginatedResponse_Actor: {
+      /** @description Array of items returned by the list operation. */
+      data: {
+        /**
+         * Format: date-time
+         * @description Archive timestamp.
+         */
+        archived_at?: string | null;
+        /** @description Optional avatar URL for UI surfaces. */
+        avatar_url?: string | null;
+        /**
+         * Format: date-time
+         * @description Creation timestamp.
+         */
+        created_at: string;
+        /**
+         * Format: date-time
+         * @description Delete timestamp.
+         */
+        deleted_at?: string | null;
+        /** @description Optional description shown in management UI. */
+        description?: string | null;
+        effective_owner?: components["schemas"]["PrincipalSummary"] | null;
+        /**
+         * @description External identifier (identity_<32-hex>). Shown as `id` in API.
+         * @example identity_01933b5a000070008000000000000001
+         */
+        id: string;
+        /** @description Default locale for unattended runs. */
+        locale?: string | null;
+        /** @description Display name used when the identity acts autonomously. */
+        name: string;
+        /**
+         * @description Organization that owns the runtime account.
+         * @example org_example
+         */
+        organization_id: string;
+        principal?: components["schemas"]["PrincipalSummary"] | null;
+        /** @description Lifecycle status. */
+        status: components["schemas"]["ActorStatus"];
+        /** @description Default timezone for unattended runs. */
+        timezone?: string | null;
+        /**
+         * Format: date-time
+         * @description Last update timestamp.
+         */
+        updated_at: string;
+        /** @description Immutable runtime account purpose. */
+        usage: components["schemas"]["ActorUsage"];
+      }[];
+      /**
+       * Format: int32
+       * @description Maximum number of items per page.
+       */
+      limit: number;
+      /** @description Absolute URL for the next page, with `offset` advanced by `limit`. Omitted from the response (field absent) when this is the last page. */
+      next_url?: string | null;
+      /**
+       * Format: int32
+       * @description Current offset (starting position).
+       */
+      offset: number;
+      /** @description Absolute URL for the previous page, with `offset` rolled back by `limit`. Omitted from the response (field absent) when this is the first page. */
+      prev_url?: string | null;
+      /**
+       * Format: int32
+       * @description Total number of items matching the query (across all pages).
+       */
+      total: number;
+    };
+    /**
+     * @description Response wrapper for paginated list endpoints.
+     *     Includes pagination metadata along with the data array.
+     *
+     *     `next_url` and `prev_url` are populated by the [`decorate_pagination_links`]
+     *     middleware after the handler returns, so handlers don't need to thread the
+     *     request URL into every construction site.
+     */
     PaginatedResponse_Session: {
       /** @description Array of items returned by the list operation. */
       data: {
@@ -28263,84 +28400,6 @@ export interface components {
          * @example wsp_01933b5a00007000800000000000001
          */
         workspace_id: string;
-      }[];
-      /**
-       * Format: int32
-       * @description Maximum number of items per page.
-       */
-      limit: number;
-      /** @description Absolute URL for the next page, with `offset` advanced by `limit`. Omitted from the response (field absent) when this is the last page. */
-      next_url?: string | null;
-      /**
-       * Format: int32
-       * @description Current offset (starting position).
-       */
-      offset: number;
-      /** @description Absolute URL for the previous page, with `offset` rolled back by `limit`. Omitted from the response (field absent) when this is the first page. */
-      prev_url?: string | null;
-      /**
-       * Format: int32
-       * @description Total number of items matching the query (across all pages).
-       */
-      total: number;
-    };
-    /**
-     * @description Response wrapper for paginated list endpoints.
-     *     Includes pagination metadata along with the data array.
-     *
-     *     `next_url` and `prev_url` are populated by the [`decorate_pagination_links`]
-     *     middleware after the handler returns, so handlers don't need to thread the
-     *     request URL into every construction site.
-     */
-    PaginatedResponse_VirtualUser: {
-      /** @description Array of items returned by the list operation. */
-      data: {
-        /**
-         * Format: date-time
-         * @description Archive timestamp.
-         */
-        archived_at?: string | null;
-        /** @description Optional avatar URL for UI surfaces. */
-        avatar_url?: string | null;
-        /**
-         * Format: date-time
-         * @description Creation timestamp.
-         */
-        created_at: string;
-        /**
-         * Format: date-time
-         * @description Delete timestamp.
-         */
-        deleted_at?: string | null;
-        /** @description Optional description shown in management UI. */
-        description?: string | null;
-        effective_owner?: components["schemas"]["PrincipalSummary"] | null;
-        /**
-         * @description External identifier (identity_<32-hex>). Shown as `id` in API.
-         * @example identity_01933b5a000070008000000000000001
-         */
-        id: string;
-        /** @description Default locale for unattended runs. */
-        locale?: string | null;
-        /** @description Display name used when the identity acts autonomously. */
-        name: string;
-        /**
-         * @description Organization that owns the runtime account.
-         * @example org_example
-         */
-        organization_id: string;
-        principal?: components["schemas"]["PrincipalSummary"] | null;
-        /** @description Lifecycle status. */
-        status: components["schemas"]["VirtualUserStatus"];
-        /** @description Default timezone for unattended runs. */
-        timezone?: string | null;
-        /**
-         * Format: date-time
-         * @description Last update timestamp.
-         */
-        updated_at: string;
-        /** @description Immutable runtime account purpose. */
-        usage: components["schemas"]["VirtualUserUsage"];
       }[];
       /**
        * Format: int32
@@ -37604,6 +37663,29 @@ export interface components {
       from_revision: number;
       id: string;
     };
+    /** @description Update a runtime account profile or its management lifecycle. */
+    UpdateActorRequest: {
+      /**
+       * @description Profile image URL.
+       * @example https://example.com/avatar.png
+       */
+      avatar_url?: string | null;
+      /**
+       * @description Human-readable description. Safe to render in user-facing messages.
+       * @example Support team member
+       */
+      description?: string | null;
+      /** @description Locale used for agent-facing defaults. */
+      locale?: string | null;
+      /**
+       * @description Human-readable name. Safe to render in user-facing messages.
+       * @example Alex
+       */
+      name?: string | null;
+      status?: components["schemas"]["ActorStatus"] | null;
+      /** @description IANA time zone used for agent-facing defaults. */
+      timezone?: string | null;
+    };
     /** @description Request to update an ingress channel owned by an Agent. */
     UpdateAgentChannelRequest: {
       /** @description Replacement transport-specific channel configuration. */
@@ -38598,29 +38680,6 @@ export interface components {
       enabled?: boolean | null;
       name?: string | null;
     };
-    /** @description Update a runtime account profile or its management lifecycle. */
-    UpdateVirtualUserRequest: {
-      /**
-       * @description Profile image URL.
-       * @example https://example.com/avatar.png
-       */
-      avatar_url?: string | null;
-      /**
-       * @description Human-readable description. Safe to render in user-facing messages.
-       * @example Support team member
-       */
-      description?: string | null;
-      /** @description Locale used for agent-facing defaults. */
-      locale?: string | null;
-      /**
-       * @description Human-readable name. Safe to render in user-facing messages.
-       * @example Alex
-       */
-      name?: string | null;
-      status?: components["schemas"]["VirtualUserStatus"] | null;
-      /** @description IANA time zone used for agent-facing defaults. */
-      timezone?: string | null;
-    };
     UpdateWorkspaceRequest: {
       description?: string | null;
       name?: string | null;
@@ -38779,7 +38838,7 @@ export interface components {
       connected_at?: string | null;
       /**
        * @description Connection provider to pass to the authorize endpoint
-       *     (`/v1/virtual-users/{id}/connections/{provider}/authorize`) when the
+       *     (`/v1/actors/{id}/connections/{provider}/authorize`) when the
        *     server signs in with OAuth.
        */
       provider?: string | null;
@@ -38910,65 +38969,6 @@ export interface components {
        */
       valid: boolean;
     };
-    /** @description Organization-scoped runtime account with its own profile and connections. */
-    VirtualUser: {
-      /**
-       * Format: date-time
-       * @description Archive timestamp.
-       */
-      archived_at?: string | null;
-      /** @description Optional avatar URL for UI surfaces. */
-      avatar_url?: string | null;
-      /**
-       * Format: date-time
-       * @description Creation timestamp.
-       */
-      created_at: string;
-      /**
-       * Format: date-time
-       * @description Delete timestamp.
-       */
-      deleted_at?: string | null;
-      /** @description Optional description shown in management UI. */
-      description?: string | null;
-      effective_owner?: components["schemas"]["PrincipalSummary"] | null;
-      /**
-       * @description External identifier (identity_<32-hex>). Shown as `id` in API.
-       * @example identity_01933b5a000070008000000000000001
-       */
-      id: string;
-      /** @description Default locale for unattended runs. */
-      locale?: string | null;
-      /** @description Display name used when the identity acts autonomously. */
-      name: string;
-      /**
-       * @description Organization that owns the runtime account.
-       * @example org_example
-       */
-      organization_id: string;
-      principal?: components["schemas"]["PrincipalSummary"] | null;
-      /** @description Lifecycle status. */
-      status: components["schemas"]["VirtualUserStatus"];
-      /** @description Default timezone for unattended runs. */
-      timezone?: string | null;
-      /**
-       * Format: date-time
-       * @description Last update timestamp.
-       */
-      updated_at: string;
-      /** @description Immutable runtime account purpose. */
-      usage: components["schemas"]["VirtualUserUsage"];
-    };
-    /**
-     * @description Virtual user lifecycle status.
-     * @enum {string}
-     */
-    VirtualUserStatus: "active" | "archived" | "deleted";
-    /**
-     * @description VirtualUser is a durable virtual principal.
-     * @enum {string}
-     */
-    VirtualUserUsage: "end_user" | "service";
     /** @description Request body for a session voice call (the chat microphone). */
     VoiceCallRequest: {
       /**
@@ -41390,6 +41390,128 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  get_me: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Actor"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  update_me: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateActorRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Actor"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  get_own_actor_profile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Actor"];
+        };
+      };
+    };
+  };
+  update_own_actor_profile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateActorRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Actor"];
+        };
+      };
+    };
+  };
   application_host: {
     parameters: {
       query?: never;
@@ -45147,6 +45269,1084 @@ export interface operations {
       };
       /** @description Intake capacity unavailable; retry delivery */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_virtual_users: {
+    parameters: {
+      query?: {
+        usage?: components["schemas"]["ActorUsage"] | null;
+        search?: string | null;
+        include_archived?: boolean | null;
+        /** @description Zero-based page offset. */
+        offset?: number | null;
+        /** @description Maximum results per page. */
+        limit?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaginatedResponse_Actor"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_virtual_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateActorRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Actor"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  get_virtual_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Actor"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_virtual_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  update_virtual_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateActorRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Actor"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_bindings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  revoke_binding: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        binding_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_actor_connections: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Connection"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Actor not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_api_key_connection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateConnectionRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Connection"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Actor not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_actor_connection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Actor not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  authorize_target_connection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  start_target_connection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OAuthAuthorizeQuery"];
+      };
+    };
+    responses: {
+      /** @description Browser setup created */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionSetupResponse"];
+        };
+      };
+      /** @description Setup not authorized */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  verify_actor_connection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VerifyConnectionResponse"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Actor not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  destroy_virtual_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_user_mcp_servers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `me` or a virtual user id */
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserMcpServersResponse"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  add_user_mcp_server: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `me` or a virtual user id */
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddUserMcpServerRequest"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserMcpServer"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Name already used */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  get_user_mcp_server: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `me` or a virtual user id */
+        identity_id: string;
+        server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserMcpServer"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_user_mcp_server: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `me` or a virtual user id */
+        identity_id: string;
+        server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  update_user_mcp_server: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `me` or a virtual user id */
+        identity_id: string;
+        server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateUserMcpServerRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserMcpServer"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Name already used */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_user_mcp_server_tools: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `me` or a virtual user id */
+        identity_id: string;
+        server_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserMcpServerToolsResponse"];
+        };
+      };
+      /** @description Server was added from the catalog */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_user_mcp_tool_label: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `me` or a virtual user id */
+        identity_id: string;
+        server_id: string;
+        tool_name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetUserMcpToolLabelRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["McpServerTool"];
+        };
+      };
+      /** @description Server was added from the catalog */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Server or tool not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_preferences: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  get_preference: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_preference: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetPreferenceRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  delete_preference: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_sessions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -66695,1084 +67895,6 @@ export interface operations {
       };
     };
   };
-  list_virtual_users: {
-    parameters: {
-      query?: {
-        usage?: components["schemas"]["VirtualUserUsage"] | null;
-        search?: string | null;
-        include_archived?: boolean | null;
-        /** @description Zero-based page offset. */
-        offset?: number | null;
-        /** @description Maximum results per page. */
-        limit?: number | null;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["PaginatedResponse_VirtualUser"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  create_virtual_user: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CreateVirtualUserRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VirtualUser"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  get_virtual_user: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VirtualUser"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  delete_virtual_user: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  update_virtual_user: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["UpdateVirtualUserRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VirtualUser"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  list_bindings: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": unknown;
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  revoke_binding: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        binding_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  list_virtual_user_connections: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Connection"][];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Virtual user not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  create_api_key_connection: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        provider: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CreateConnectionRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Connection"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Virtual user not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  delete_virtual_user_connection: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        provider: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Virtual user not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  authorize_target_connection: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        provider: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      303: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  start_target_connection: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        provider: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["OAuthAuthorizeQuery"];
-      };
-    };
-    responses: {
-      /** @description Browser setup created */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ConnectionSetupResponse"];
-        };
-      };
-      /** @description Setup not authorized */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  verify_virtual_user_connection: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        provider: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VerifyConnectionResponse"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Virtual user not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  destroy_virtual_user: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  list_user_mcp_servers: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description `me` or a virtual user id */
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UserMcpServersResponse"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  add_user_mcp_server: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description `me` or a virtual user id */
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AddUserMcpServerRequest"];
-      };
-    };
-    responses: {
-      /** @description Created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UserMcpServer"];
-        };
-      };
-      /** @description Invalid request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Name already used */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  get_user_mcp_server: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description `me` or a virtual user id */
-        identity_id: string;
-        server_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UserMcpServer"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  remove_user_mcp_server: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description `me` or a virtual user id */
-        identity_id: string;
-        server_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Removed */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  update_user_mcp_server: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description `me` or a virtual user id */
-        identity_id: string;
-        server_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["UpdateUserMcpServerRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UserMcpServer"];
-        };
-      };
-      /** @description Invalid request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Name already used */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  list_user_mcp_server_tools: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description `me` or a virtual user id */
-        identity_id: string;
-        server_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UserMcpServerToolsResponse"];
-        };
-      };
-      /** @description Server was added from the catalog */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  set_user_mcp_tool_label: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description `me` or a virtual user id */
-        identity_id: string;
-        server_id: string;
-        tool_name: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SetUserMcpToolLabelRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["McpServerTool"];
-        };
-      };
-      /** @description Server was added from the catalog */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Server or tool not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  list_preferences: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": unknown;
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  get_preference: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        key: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": unknown;
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  set_preference: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        key: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SetPreferenceRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": unknown;
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  delete_preference: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-        key: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  list_sessions: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        identity_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": unknown;
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
   list_workspaces: {
     parameters: {
       query?: {
@@ -68498,128 +68620,6 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
-      };
-    };
-  };
-  get_me: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VirtualUser"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  update_me: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["UpdateVirtualUserRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VirtualUser"];
-        };
-      };
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  get_own_virtual_user_profile: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Prefixed public identifier */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VirtualUser"];
-        };
-      };
-    };
-  };
-  update_own_virtual_user_profile: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Prefixed public identifier */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["UpdateVirtualUserRequest"];
-      };
-    };
-    responses: {
-      /** @description Success */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VirtualUser"];
-        };
       };
     };
   };

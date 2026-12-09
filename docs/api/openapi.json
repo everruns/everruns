@@ -16,6 +16,167 @@
     }
   ],
   "paths": {
+    "/v1/actors/me": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Read the authenticated consumer runtime account",
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Actor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "patch": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Update the runtime user's profile",
+        "description": "Update the runtime profile without changing management identity or lifecycle.",
+        "operationId": "update_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateActorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Actor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/actors/{id}/self-profile": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Get your organization profile",
+        "description": "Read your own organization profile.",
+        "operationId": "get_own_actor_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Actor"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "patch": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Update your organization profile",
+        "description": "Update your own organization profile without changing lifecycle.",
+        "operationId": "update_own_actor_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateActorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Actor"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/application-hosts/{slug}": {
       "get": {
         "tags": [
@@ -3638,7 +3799,7 @@
     "/v1/connection-providers": {
       "get": {
         "tags": [
-          "virtual-users"
+          "actors"
         ],
         "summary": "List providers available to this runtime",
         "description": "List providers available to this runtime account and endpoint.",
@@ -5762,6 +5923,1349 @@
           "audience": "public",
           "availability": "Self-hosted Platform; automatic processing requires data plane v2 and a configured decision service",
           "group": "models-integrations",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List actors",
+        "operationId": "list_virtual_users",
+        "parameters": [
+          {
+            "name": "usage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ActorUsage"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Zero-based page offset.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum results per page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_Actor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Create actor",
+        "operationId": "create_virtual_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateActorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Actor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Get actor",
+        "operationId": "get_virtual_user",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Actor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "delete": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Delete actor",
+        "operationId": "delete_virtual_user",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "patch": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Update actor",
+        "operationId": "update_virtual_user",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateActorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Actor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/bindings": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List verified external identity bindings",
+        "operationId": "list_bindings",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/bindings/{binding_id}": {
+      "delete": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Revoke an external binding and its runtime self authority",
+        "operationId": "revoke_binding",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "binding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/connections": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List actor connections",
+        "operationId": "list_actor_connections",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Connection"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Actor not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/connections/{provider}": {
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Create api key connection",
+        "operationId": "create_api_key_connection",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Actor not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "delete": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Delete an actor connection",
+        "operationId": "delete_actor_connection",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Actor not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/connections/{provider}/authorize": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Start provider setup bound to the authorized virtual user",
+        "operationId": "authorize_target_connection",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Create a target-bound provider setup URL",
+        "operationId": "start_target_connection",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthAuthorizeQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Browser setup created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionSetupResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Setup not authorized"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/connections/{provider}/verify": {
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Verify an actor connection",
+        "operationId": "verify_actor_connection",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyConnectionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Actor not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/delete": {
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Destroy actor",
+        "operationId": "destroy_virtual_user",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/mcp-servers": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List the person's own MCP servers",
+        "operationId": "list_user_mcp_servers",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "description": "`me` or a virtual user id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMcpServersResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Add an MCP server for the person",
+        "description": "Add an MCP server for the person, from the catalog or by URL.",
+        "operationId": "add_user_mcp_server",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "description": "`me` or a virtual user id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddUserMcpServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMcpServer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Name already used"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Read one of the person's MCP servers",
+        "operationId": "get_user_mcp_server",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "description": "`me` or a virtual user id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMcpServer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "delete": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Remove one of the person's MCP servers and its sign-in",
+        "operationId": "remove_user_mcp_server",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "description": "`me` or a virtual user id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "patch": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Update one of the person's MCP servers",
+        "description": "Rename, enable, disable, set on-demand loading of, or replace the API key of one of the person's MCP servers.",
+        "operationId": "update_user_mcp_server",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "description": "`me` or a virtual user id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserMcpServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMcpServer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Name already used"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List the tools of one of the person's MCP servers",
+        "description": "List the tools of one of the person's custom MCP servers, asked live, with their risk labels.",
+        "operationId": "list_user_mcp_server_tools",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "description": "`me` or a virtual user id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMcpServerToolsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Server was added from the catalog"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools/{tool_name}/label": {
+      "put": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Set the person's risk label for an MCP tool",
+        "description": "Set or clear the person's risk label for one tool of their custom MCP server.",
+        "operationId": "set_user_mcp_tool_label",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "description": "`me` or a virtual user id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tool_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserMcpToolLabelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerTool"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Server was added from the catalog"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Server or tool not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/preferences": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List agent-facing preferences",
+        "operationId": "list_preferences",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/preferences/{key}": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Read one agent-facing preference",
+        "operationId": "get_preference",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "put": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Set a bounded agent-facing preference",
+        "operationId": "set_preference",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPreferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "delete": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Delete an agent-facing preference",
+        "operationId": "delete_preference",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/actors/{identity_id}/sessions": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List the actor's recent sessions",
+        "description": "List recent sessions associated with the authorized actor.",
+        "operationId": "list_sessions",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
           "support": "preview"
         }
       }
@@ -38504,7 +40008,7 @@
     "/v1/platform/user/connection-migrations": {
       "get": {
         "tags": [
-          "virtual-users"
+          "actors"
         ],
         "summary": "List legacy credentials awaiting an organization",
         "description": "List legacy credentials requiring an explicit organization destination.",
@@ -38536,7 +40040,7 @@
     "/v1/platform/user/connection-migrations/{connection_id}": {
       "post": {
         "tags": [
-          "virtual-users"
+          "actors"
         ],
         "summary": "Move a legacy credential into an organization",
         "description": "Move one legacy credential into the selected organization without copying it.",
@@ -38997,1349 +40501,6 @@
                 }
               }
             }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "List virtual users",
-        "operationId": "list_virtual_users",
-        "parameters": [
-          {
-            "name": "usage",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/VirtualUserUsage"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "include_archived",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Zero-based page offset.",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "int32",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum results per page.",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "int32",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PaginatedResponse_VirtualUser"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "post": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Create virtual user",
-        "operationId": "create_virtual_user",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateVirtualUserRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualUser"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Get virtual user",
-        "operationId": "get_virtual_user",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualUser"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "delete": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Delete virtual user",
-        "operationId": "delete_virtual_user",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "patch": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Update virtual user",
-        "operationId": "update_virtual_user",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVirtualUserRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualUser"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/bindings": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "List verified external identity bindings",
-        "operationId": "list_bindings",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/bindings/{binding_id}": {
-      "delete": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Revoke an external binding and its runtime self authority",
-        "operationId": "revoke_binding",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "binding_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/connections": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "List virtual user connections",
-        "operationId": "list_virtual_user_connections",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Connection"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Virtual user not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/connections/{provider}": {
-      "post": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Create api key connection",
-        "operationId": "create_api_key_connection",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateConnectionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Connection"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Virtual user not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "delete": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Delete a virtual user connection",
-        "operationId": "delete_virtual_user_connection",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Virtual user not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/connections/{provider}/authorize": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Start provider setup bound to the authorized virtual user",
-        "operationId": "authorize_target_connection",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "303": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "post": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Create a target-bound provider setup URL",
-        "operationId": "start_target_connection",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OAuthAuthorizeQuery"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Browser setup created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConnectionSetupResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Setup not authorized"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/connections/{provider}/verify": {
-      "post": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Verify a virtual user connection",
-        "operationId": "verify_virtual_user_connection",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VerifyConnectionResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Virtual user not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/delete": {
-      "post": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Destroy virtual user",
-        "operationId": "destroy_virtual_user",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/mcp-servers": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "List the person's own MCP servers",
-        "operationId": "list_user_mcp_servers",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "description": "`me` or a virtual user id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserMcpServersResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "post": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Add an MCP server for the person",
-        "description": "Add an MCP server for the person, from the catalog or by URL.",
-        "operationId": "add_user_mcp_server",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "description": "`me` or a virtual user id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddUserMcpServerRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserMcpServer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "409": {
-            "description": "Name already used"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Read one of the person's MCP servers",
-        "operationId": "get_user_mcp_server",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "description": "`me` or a virtual user id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserMcpServer"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "delete": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Remove one of the person's MCP servers and its sign-in",
-        "operationId": "remove_user_mcp_server",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "description": "`me` or a virtual user id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Removed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "patch": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Update one of the person's MCP servers",
-        "description": "Rename, enable, disable, set on-demand loading of, or replace the API key of one of the person's MCP servers.",
-        "operationId": "update_user_mcp_server",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "description": "`me` or a virtual user id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateUserMcpServerRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserMcpServer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Not found"
-          },
-          "409": {
-            "description": "Name already used"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "List the tools of one of the person's MCP servers",
-        "description": "List the tools of one of the person's custom MCP servers, asked live, with their risk labels.",
-        "operationId": "list_user_mcp_server_tools",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "description": "`me` or a virtual user id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserMcpServerToolsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Server was added from the catalog"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools/{tool_name}/label": {
-      "put": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Set the person's risk label for an MCP tool",
-        "description": "Set or clear the person's risk label for one tool of their custom MCP server.",
-        "operationId": "set_user_mcp_tool_label",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "description": "`me` or a virtual user id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "tool_name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetUserMcpToolLabelRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/McpServerTool"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Server was added from the catalog"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Server or tool not found"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/preferences": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "List agent-facing preferences",
-        "operationId": "list_preferences",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/preferences/{key}": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Read one agent-facing preference",
-        "operationId": "get_preference",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "put": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Set a bounded agent-facing preference",
-        "operationId": "set_preference",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetPreferenceRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "delete": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Delete an agent-facing preference",
-        "operationId": "delete_preference",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/actors/{identity_id}/sessions": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "List the virtual user's recent sessions",
-        "description": "List recent sessions associated with the authorized virtual user.",
-        "operationId": "list_sessions",
-        "parameters": [
-          {
-            "name": "identity_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
           }
         },
         "x-docs": {
@@ -41289,167 +41450,6 @@
         }
       }
     },
-    "/v1/actors/me": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Read the authenticated consumer runtime account",
-        "operationId": "get_me",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualUser"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "patch": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Update the runtime user's profile",
-        "description": "Update the runtime profile without changing management identity or lifecycle.",
-        "operationId": "update_me",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVirtualUserRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualUser"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Permission denied"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/actors/{id}/self-profile": {
-      "get": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Get your organization profile",
-        "description": "Read your own organization profile.",
-        "operationId": "get_own_virtual_user_profile",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Prefixed public identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualUser"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      },
-      "patch": {
-        "tags": [
-          "virtual-users"
-        ],
-        "summary": "Update your organization profile",
-        "description": "Update your own organization profile without changing lifecycle.",
-        "operationId": "update_own_virtual_user_profile",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Prefixed public identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateVirtualUserRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VirtualUser"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "identity-access",
-          "support": "preview"
-        }
-      }
-    },
     "/v1/work-chat/hosts/{label}": {
       "get": {
         "tags": [
@@ -41604,6 +41604,136 @@
             "description": "Tool calls to be executed"
           }
         }
+      },
+      "Actor": {
+        "type": "object",
+        "description": "Organization-scoped runtime account with its own profile and connections.",
+        "required": [
+          "id",
+          "organization_id",
+          "usage",
+          "name",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Archive timestamp."
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional avatar URL for UI surfaces."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation timestamp."
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Delete timestamp."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional description shown in management UI."
+          },
+          "effective_owner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrincipalSummary",
+                "description": "Effective human owner summary derived from the principal lineage."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "External identifier (identity_<32-hex>). Shown as `id` in API.",
+            "example": "identity_01933b5a000070008000000000000001"
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Default locale for unattended runs."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name used when the identity acts autonomously."
+          },
+          "organization_id": {
+            "type": "string",
+            "description": "Organization that owns the runtime account.",
+            "example": "org_example"
+          },
+          "principal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrincipalSummary",
+                "description": "Principal row representing this identity as a durable owner/executor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActorStatus",
+            "description": "Lifecycle status."
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Default timezone for unattended runs."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last update timestamp."
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ActorUsage",
+            "description": "Immutable runtime account purpose."
+          }
+        }
+      },
+      "ActorStatus": {
+        "type": "string",
+        "description": "Actor lifecycle status.",
+        "enum": [
+          "active",
+          "archived",
+          "deleted"
+        ]
+      },
+      "ActorUsage": {
+        "type": "string",
+        "description": "Actor is a durable virtual principal.",
+        "enum": [
+          "end_user",
+          "service"
+        ]
       },
       "AddSessionParticipantRequest": {
         "type": "object",
@@ -49781,6 +49911,55 @@
           }
         }
       },
+      "CreateActorRequest": {
+        "type": "object",
+        "description": "Create an organization-scoped runtime account.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Profile image URL.",
+            "example": "https://example.com/avatar.png"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Human-readable description. Safe to render in user-facing messages."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Locale used for agent-facing defaults.",
+            "example": "en-US"
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable name. Safe to render in user-facing messages.",
+            "example": "Ops Bot"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone used for agent-facing defaults.",
+            "example": "America/Los_Angeles"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ActorUsage",
+            "description": "Runtime purpose; service accounts may be attached to agents."
+          }
+        }
+      },
       "CreateAgentChannelRequest": {
         "type": "object",
         "description": "Request to create an ingress channel owned by an Agent.",
@@ -52214,55 +52393,6 @@
             "type": "string",
             "description": "The URL to POST task terminal-state events to.",
             "example": "https://hooks.example.com/everruns/tasks"
-          }
-        }
-      },
-      "CreateVirtualUserRequest": {
-        "type": "object",
-        "description": "Create an organization-scoped runtime account.",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "avatar_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Profile image URL.",
-            "example": "https://example.com/avatar.png"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-readable description. Safe to render in user-facing messages."
-          },
-          "locale": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Locale used for agent-facing defaults.",
-            "example": "en-US"
-          },
-          "name": {
-            "type": "string",
-            "description": "Human-readable name. Safe to render in user-facing messages.",
-            "example": "Ops Bot"
-          },
-          "timezone": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "IANA time zone used for agent-facing defaults.",
-            "example": "America/Los_Angeles"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/VirtualUserUsage",
-            "description": "Runtime purpose; service accounts may be attached to agents."
           }
         }
       },
@@ -71898,6 +72028,167 @@
           }
         }
       },
+      "PaginatedResponse_Actor": {
+        "type": "object",
+        "description": "Response wrapper for paginated list endpoints.\nIncludes pagination metadata along with the data array.\n\n`next_url` and `prev_url` are populated by the [`decorate_pagination_links`]\nmiddleware after the handler returns, so handlers don't need to thread the\nrequest URL into every construction site.",
+        "required": [
+          "data",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Organization-scoped runtime account with its own profile and connections.",
+              "required": [
+                "id",
+                "organization_id",
+                "usage",
+                "name",
+                "status",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "archived_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Archive timestamp."
+                },
+                "avatar_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Optional avatar URL for UI surfaces."
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Creation timestamp."
+                },
+                "deleted_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Delete timestamp."
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Optional description shown in management UI."
+                },
+                "effective_owner": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PrincipalSummary",
+                      "description": "Effective human owner summary derived from the principal lineage."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "External identifier (identity_<32-hex>). Shown as `id` in API.",
+                  "example": "identity_01933b5a000070008000000000000001"
+                },
+                "locale": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Default locale for unattended runs."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Display name used when the identity acts autonomously."
+                },
+                "organization_id": {
+                  "type": "string",
+                  "description": "Organization that owns the runtime account.",
+                  "example": "org_example"
+                },
+                "principal": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PrincipalSummary",
+                      "description": "Principal row representing this identity as a durable owner/executor."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ActorStatus",
+                  "description": "Lifecycle status."
+                },
+                "timezone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Default timezone for unattended runs."
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Last update timestamp."
+                },
+                "usage": {
+                  "$ref": "#/components/schemas/ActorUsage",
+                  "description": "Immutable runtime account purpose."
+                }
+              }
+            },
+            "description": "Array of items returned by the list operation."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Maximum number of items per page.",
+            "minimum": 0
+          },
+          "next_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absolute URL for the next page, with `offset` advanced by `limit`. Omitted from the response (field absent) when this is the last page."
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Current offset (starting position).",
+            "minimum": 0
+          },
+          "prev_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absolute URL for the previous page, with `offset` rolled back by `limit`. Omitted from the response (field absent) when this is the first page."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Total number of items matching the query (across all pages).",
+            "minimum": 0
+          }
+        }
+      },
       "PaginatedResponse_Session": {
         "type": "object",
         "description": "Response wrapper for paginated list endpoints.\nIncludes pagination metadata along with the data array.\n\n`next_url` and `prev_url` are populated by the [`decorate_pagination_links`]\nmiddleware after the handler returns, so handlers don't need to thread the\nrequest URL into every construction site.",
@@ -72335,167 +72626,6 @@
                   "type": "string",
                   "description": "Workspace this session is attached to (format: wsp_{32-hex}). Owns the\nsession's virtual filesystem. For the default 1:1 case this mirrors the\nsession id, but clients should read it here rather than deriving it.",
                   "example": "wsp_01933b5a00007000800000000000001"
-                }
-              }
-            },
-            "description": "Array of items returned by the list operation."
-          },
-          "limit": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Maximum number of items per page.",
-            "minimum": 0
-          },
-          "next_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Absolute URL for the next page, with `offset` advanced by `limit`. Omitted from the response (field absent) when this is the last page."
-          },
-          "offset": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Current offset (starting position).",
-            "minimum": 0
-          },
-          "prev_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Absolute URL for the previous page, with `offset` rolled back by `limit`. Omitted from the response (field absent) when this is the first page."
-          },
-          "total": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Total number of items matching the query (across all pages).",
-            "minimum": 0
-          }
-        }
-      },
-      "PaginatedResponse_VirtualUser": {
-        "type": "object",
-        "description": "Response wrapper for paginated list endpoints.\nIncludes pagination metadata along with the data array.\n\n`next_url` and `prev_url` are populated by the [`decorate_pagination_links`]\nmiddleware after the handler returns, so handlers don't need to thread the\nrequest URL into every construction site.",
-        "required": [
-          "data",
-          "total",
-          "offset",
-          "limit"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "Organization-scoped runtime account with its own profile and connections.",
-              "required": [
-                "id",
-                "organization_id",
-                "usage",
-                "name",
-                "status",
-                "created_at",
-                "updated_at"
-              ],
-              "properties": {
-                "archived_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time",
-                  "description": "Archive timestamp."
-                },
-                "avatar_url": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Optional avatar URL for UI surfaces."
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "Creation timestamp."
-                },
-                "deleted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time",
-                  "description": "Delete timestamp."
-                },
-                "description": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Optional description shown in management UI."
-                },
-                "effective_owner": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/PrincipalSummary",
-                      "description": "Effective human owner summary derived from the principal lineage."
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "id": {
-                  "type": "string",
-                  "description": "External identifier (identity_<32-hex>). Shown as `id` in API.",
-                  "example": "identity_01933b5a000070008000000000000001"
-                },
-                "locale": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Default locale for unattended runs."
-                },
-                "name": {
-                  "type": "string",
-                  "description": "Display name used when the identity acts autonomously."
-                },
-                "organization_id": {
-                  "type": "string",
-                  "description": "Organization that owns the runtime account.",
-                  "example": "org_example"
-                },
-                "principal": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/PrincipalSummary",
-                      "description": "Principal row representing this identity as a durable owner/executor."
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "status": {
-                  "$ref": "#/components/schemas/VirtualUserStatus",
-                  "description": "Lifecycle status."
-                },
-                "timezone": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Default timezone for unattended runs."
-                },
-                "updated_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "Last update timestamp."
-                },
-                "usage": {
-                  "$ref": "#/components/schemas/VirtualUserUsage",
-                  "description": "Immutable runtime account purpose."
                 }
               }
             },
@@ -89466,6 +89596,61 @@
           }
         }
       },
+      "UpdateActorRequest": {
+        "type": "object",
+        "description": "Update a runtime account profile or its management lifecycle.",
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Profile image URL.",
+            "example": "https://example.com/avatar.png"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Human-readable description. Safe to render in user-facing messages.",
+            "example": "Support team member"
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Locale used for agent-facing defaults."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Human-readable name. Safe to render in user-facing messages.",
+            "example": "Alex"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActorStatus",
+                "description": "Current lifecycle status."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone used for agent-facing defaults."
+          }
+        }
+      },
       "UpdateAgentChannelRequest": {
         "type": "object",
         "description": "Request to update an ingress channel owned by an Agent.",
@@ -91634,61 +91819,6 @@
           }
         }
       },
-      "UpdateVirtualUserRequest": {
-        "type": "object",
-        "description": "Update a runtime account profile or its management lifecycle.",
-        "properties": {
-          "avatar_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Profile image URL.",
-            "example": "https://example.com/avatar.png"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-readable description. Safe to render in user-facing messages.",
-            "example": "Support team member"
-          },
-          "locale": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Locale used for agent-facing defaults."
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-readable name. Safe to render in user-facing messages.",
-            "example": "Alex"
-          },
-          "status": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/VirtualUserStatus",
-                "description": "Current lifecycle status."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "timezone": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "IANA time zone used for agent-facing defaults."
-          }
-        }
-      },
       "UpdateWorkspaceRequest": {
         "type": "object",
         "properties": {
@@ -92243,136 +92373,6 @@
             "example": true
           }
         }
-      },
-      "VirtualUser": {
-        "type": "object",
-        "description": "Organization-scoped runtime account with its own profile and connections.",
-        "required": [
-          "id",
-          "organization_id",
-          "usage",
-          "name",
-          "status",
-          "created_at",
-          "updated_at"
-        ],
-        "properties": {
-          "archived_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "description": "Archive timestamp."
-          },
-          "avatar_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional avatar URL for UI surfaces."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Creation timestamp."
-          },
-          "deleted_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "description": "Delete timestamp."
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional description shown in management UI."
-          },
-          "effective_owner": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PrincipalSummary",
-                "description": "Effective human owner summary derived from the principal lineage."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "type": "string",
-            "description": "External identifier (identity_<32-hex>). Shown as `id` in API.",
-            "example": "identity_01933b5a000070008000000000000001"
-          },
-          "locale": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Default locale for unattended runs."
-          },
-          "name": {
-            "type": "string",
-            "description": "Display name used when the identity acts autonomously."
-          },
-          "organization_id": {
-            "type": "string",
-            "description": "Organization that owns the runtime account.",
-            "example": "org_example"
-          },
-          "principal": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PrincipalSummary",
-                "description": "Principal row representing this identity as a durable owner/executor."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "$ref": "#/components/schemas/VirtualUserStatus",
-            "description": "Lifecycle status."
-          },
-          "timezone": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Default timezone for unattended runs."
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Last update timestamp."
-          },
-          "usage": {
-            "$ref": "#/components/schemas/VirtualUserUsage",
-            "description": "Immutable runtime account purpose."
-          }
-        }
-      },
-      "VirtualUserStatus": {
-        "type": "string",
-        "description": "Virtual user lifecycle status.",
-        "enum": [
-          "active",
-          "archived",
-          "deleted"
-        ]
-      },
-      "VirtualUserUsage": {
-        "type": "string",
-        "description": "VirtualUser is a durable virtual principal.",
-        "enum": [
-          "end_user",
-          "service"
-        ]
       },
       "VoiceCallRequest": {
         "type": "object",
@@ -96583,8 +96583,8 @@
       "x-displayName": "Users"
     },
     {
-      "name": "virtual-users",
-      "x-displayName": "Virtual users"
+      "name": "actors",
+      "x-displayName": "Actors"
     },
     {
       "name": "roles",
@@ -96745,7 +96745,7 @@
       "name": "Identity & access",
       "tags": [
         "users",
-        "virtual-users",
+        "actors",
         "roles",
         "credentials",
         "Organizations",
