@@ -32,6 +32,8 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     );
     let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = reserved.local_addr().unwrap();
+    let grpc_reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let grpc_address = grpc_reserved.local_addr().unwrap();
     let base = format!("http://{address}");
     let token = uuid::Uuid::new_v4().simple().to_string();
     let key = rand::random::<[u8; 32]>();
@@ -101,7 +103,7 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
             base64::engine::general_purpose::STANDARD.encode(key),
         )
         .env("WORKER_GRPC_AUTH_TOKEN", &token)
-        .env("SERVER_GRPC_BIND_ADDR", "127.0.0.1:0")
+        .env("SERVER_GRPC_BIND_ADDR", grpc_address.to_string())
         .env_remove("STORAGE_BLOB_BACKEND")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -109,6 +111,7 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
         .stdout(log.try_clone().unwrap())
         .stderr(log);
     drop(reserved);
+    drop(grpc_reserved);
     let server = command.spawn().unwrap();
     let mut stack = Stack {
         server,
@@ -131,6 +134,53 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
             .is_some_and(|n| n > 0)
     })
     .await;
+
+    // This is the production task worker over the CP's authenticated gRPC
+    // link. DEV_MODE would replace the owned database and forbid v2 hosting.
+    let worker_log = std::fs::File::create(evidence.join("worker.log")).unwrap();
+    let worker_id = format!("runtime5-worker-{}", uuid::Uuid::new_v4().simple());
+    let mut worker_command = Command::new(std::env::var("AGENTD_CUSTODY_WORKER_BIN").unwrap());
+    worker_command.env_clear().current_dir(&evidence);
+    for name in [
+        "PATH",
+        "LD_LIBRARY_PATH",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "TMPDIR",
+        "LANG",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            worker_command.env(name, value);
+        }
+    }
+    let _worker = Gate(
+        worker_command
+            .env("SERVER_GRPC_ADDRESS", format!("http://{grpc_address}"))
+            .env("WORKER_GRPC_AUTH_TOKEN", &token)
+            .env("WORKER_ID", &worker_id)
+            .env("MAX_CONCURRENT_TASKS", "2")
+            .env("CLAIM_BATCH_SIZE", "2")
+            .env("WORKER_POLL_INTERVAL_MS", "50")
+            .env("WORKER_POLL_BACKOFF_MAX_MS", "100")
+            .stdout(worker_log.try_clone().unwrap())
+            .stderr(worker_log)
+            .spawn()
+            .unwrap(),
+    );
+    until(
+        "the actual task worker registered over authenticated gRPC",
+        async || {
+            sql(format!(
+                "SELECT to_json(count(*)) FROM durable_workers WHERE id={} AND accepting_tasks",
+                quoted(&worker_id)
+            ))
+            .await
+            .as_i64()
+                == Some(1)
+        },
+    )
+    .await;
+    checkpoint(&evidence, "runtime5-real-durable-worker-registered");
 
     everruns_core::mcp::trust_controller_origin(&base);
     // This is the actual authenticated producer, not a fixture catalog DTO.

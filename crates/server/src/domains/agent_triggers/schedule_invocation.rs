@@ -32,20 +32,10 @@ pub(super) async fn dispatch_schedule(
         .schedule_config()
         .map_err(|_| CommandError::bad_request("Invalid schedule trigger configuration"))?;
     let fire = manual.as_ref().map(|(fire, _)| *fire);
-    let mut context = json!({
-        "agent": {
-            "id": agent.public_id,
-            "name": agent.name.clone(),
-        },
-        "trigger": {
-            "id": trigger_row.id.to_string(),
-            "type": trigger.trigger_type.to_string(),
-        },
-        "invocation": {
-            "source": if fire.is_some() { super::manual::SOURCE } else { "agent_trigger" },
-            "triggered_at": Utc::now().to_rfc3339(),
-        },
-    });
+    let mut context = event_context(trigger_row, agent);
+    if fire.is_some() {
+        context["invocation"]["source"] = Value::String(super::manual::SOURCE.into());
+    }
     if let Some((_, payload)) = manual {
         context["payload"] = payload;
     }
@@ -82,4 +72,22 @@ pub(super) async fn dispatch_schedule(
         None,
     )
     .await
+}
+
+/// Capture the occurrence's template context once, before a remote admission.
+pub(super) fn event_context(trigger_row: &AgentTriggerRow, agent: &AgentRow) -> Value {
+    json!({
+        "agent": {
+            "id": agent.public_id,
+            "name": agent.name.clone(),
+        },
+        "trigger": {
+            "id": trigger_row.id.to_string(),
+            "type": trigger_row.trigger_type,
+        },
+        "invocation": {
+            "source": "agent_trigger",
+            "triggered_at": Utc::now().to_rfc3339(),
+        },
+    })
 }

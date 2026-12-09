@@ -12,6 +12,19 @@
   records the current provider and runtime gaps, transcript and steering
   requirements, host durability boundaries and staged acceptance gates.
 
+- [Engine sessions](framework/engine-durable-sessions.md) retains dispatched
+  appends through interrupted waits and settles them before cancellation reads
+  the journal, preventing competing terminal events within one valid epoch.
+
+- [Agent triggers](runtime-resources/agent-triggers.md) commits credential-free
+  v2 channel intent and conversation before remote admission, reuses the original
+  input on retry, and commits its completed receipt with host reply custody.
+
+- [CI build time](project/ci-build-time.md) preserves independent process
+  qualification after an unrelated unit failure while keeping both results
+  required and their artifacts bound to the same run.
+
+
 - [Injected capabilities](execution/injected-capabilities.md) retains each CP input's
   exact encrypted provenance stamp before remote admission, preserving concurrent
   retries through request rollback and KEK rotation without changing Raft identity;

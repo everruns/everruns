@@ -24,6 +24,10 @@ pub struct PgChannelStore {
 }
 
 impl PgChannelStore {
+    /// Credential-free producer identity; a prepared task cannot become an
+    /// ordinary channel input if its durable receipt has disappeared.
+    pub(crate) const SCHEDULED_TASK_TARGET_KEY: &'static str = "_scheduled_channel_task";
+
     pub fn new(db: Arc<StorageBackend>) -> Self {
         Self { db }
     }
@@ -195,7 +199,48 @@ impl ChannelStore for PgChannelStore {
                         return Ok(PendingDeliveryHandoff::AlreadyHandedOff);
                     }
                 }
+                let message = pending
+                    .input_message_id
+                    .parse::<everruns_contracts::typed_id::MessageId>()
+                    .ok();
+                let scheduled = if let Some(message) = message {
+                    self.db
+                        .lock_scheduled_channel_handoff(
+                            message,
+                            everruns_contracts::typed_id::SessionId::from_uuid(session),
+                            channel,
+                        )
+                        .await?
+                } else {
+                    None
+                };
+                if let Some(task) = pending.target.extra.get(Self::SCHEDULED_TASK_TARGET_KEY)
+                    && (message.is_none_or(|message| message.uuid().to_string() != *task)
+                        || scheduled.is_none())
+                {
+                    return Err(ChannelError::Other(anyhow::anyhow!(
+                        "prepared channel producer receipt is missing or mismatched"
+                    )));
+                }
+                if fire.is_some() && scheduled.is_some() {
+                    return Err(ChannelError::Other(anyhow::anyhow!(
+                        "ambiguous channel producer receipts"
+                    )));
+                }
+                if scheduled == Some(true) {
+                    return Ok(PendingDeliveryHandoff::AlreadyHandedOff);
+                }
                 self.save_pending(pending, holder, lease).await?;
+                if scheduled == Some(false)
+                    && let Some(message) = message
+                {
+                    self.db
+                        .finish_scheduled_channel_handoff(
+                            message,
+                            everruns_contracts::typed_id::SessionId::from_uuid(session),
+                        )
+                        .await?;
+                }
                 if fire.is_some() {
                     sqlx::query(
                         "UPDATE dp_schedule_fires

@@ -470,7 +470,7 @@ async fn record_duplicate(
     Ok(())
 }
 
-async fn prune(db: &Arc<StorageBackend>, trigger: &AgentTriggerRow) {
+pub(super) async fn prune(db: &Arc<StorageBackend>, trigger: &AgentTriggerRow) {
     if let Err(error) = db
         .database()
         .prune_agent_trigger_delivery_history(trigger.id, 90)

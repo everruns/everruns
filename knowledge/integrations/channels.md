@@ -309,6 +309,10 @@ retry; attempt counts do not prove that an uncertain admission was rejected.
 The [fault tests](../../crates/server/src/background/session_scheduler/data_plane_fires/tests.rs)
 exercise lost admission replies, receipt rollback and concurrent stale claims.
 
+Durable channel-targeted agent triggers use this host handoff with their own
+prepared occurrence receipt. Their transaction and retry contract belongs to
+[Agent Triggers](../runtime-resources/agent-triggers.md#event-pipeline).
+
 ## Output delivery checkpoints
 
 A driver can require host-owned output checkpoints. The shared delivery loop then
