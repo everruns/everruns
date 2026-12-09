@@ -2,6 +2,15 @@
 
 ## 2026-12-09
 
+- [Data plane testing](execution/data-plane-v2/testing.md) drives the Emergency
+  fixture from actual product pressure feedback rather than fractional VmRSS,
+  retaining its real pending timer, below-98% pause bound and both restart gates.
+
+- [CI build time](project/ci-build-time.md) requests additional SDK-cleanup
+  headroom for broad focused foundation tests after a restored Rust cache and
+  selected target graph exhausted disk during linking; other groups retain their
+  existing preparation threshold and all tests remain required.
+
 - [CI build time](project/ci-build-time.md) gives the broad llm-core unit leg a
   bounded sixty-minute budget after its build and passing serial suites exhausted
   forty minutes before qualification artifact packaging; other unit legs keep

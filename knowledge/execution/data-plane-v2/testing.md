@@ -413,7 +413,12 @@ threshold. The separate `--stall-s` scenario ramps only the lowest driven
 candidate to Emergency pressure, retains catch-up headroom, and waits for that
 node's actual pending announcement below 98%. That proves the existing 30-second
 Emergency timer made the restart due; the proof never substitutes its own timer.
-The ballast still targets 95%. Candidate selection follows the product's existing
+The ballast still targets the product's actual 95% reading, rather than stopping
+on fractional VmRSS alone: the product samples whole MiB, so the two can disagree
+at the boundary. The fixture holds once that reading reaches the threshold or a
+real restart is pending; it does not substitute its own timer or raise the product
+threshold. Every increment reserves the strict below-98% bound. Raw RSS bytes and
+actual pressure readings are retained in the timeline. Candidate selection follows the product's existing
 92% Emergency hysteresis floor: an announced node whose reading dipped to949
 permille remains due, rather than losing its brief announcement window to RSS
 rounding or allocator reclamation.

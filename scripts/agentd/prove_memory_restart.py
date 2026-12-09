@@ -73,7 +73,7 @@ if a.out:
     fleet.TOPO = os.path.join(fleet.STATE, "topology.json")
     fleet.EXTRA = os.path.join(fleet.STATE, "extra.json")
 if a.stall_s:
-    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, emergency_exit_permille, identity, live_leader, recovery_headroom_ready
+    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, emergency_ballast_needed, emergency_exit_permille, identity, live_leader, recovery_headroom_ready
 
 
 def interrupted(signum, _frame):
@@ -342,7 +342,7 @@ def run():
                     share = rss / a.limit_mb
                     shares[n] = share
                     peak_share[n] = max(peak_share[n], share)
-                    row["nodes"][n] = {"rss_mb": round(rss), "ballast_mb": ballast.get(n, 0) if n in pressing else 0}
+                    row["nodes"][n] = {"rss_mb": round(rss), "rss_bytes": int(rss * (1 << 20)), "ballast_mb": ballast.get(n, 0) if n in pressing else 0}
                     if rss > a.limit_mb:
                         # What the kubelet does to a container past its limit.
                         fleet.kill(0, n)
@@ -352,6 +352,7 @@ def run():
                         pressing.discard(n)
                         fleet.start(0, n)
                         continue
+                    announcement = None
                     if a.stall_s and stall is None and n == min(driven) and share >= 0.92 and not down:
                         # Separate existing restart paths: normal runs still use 98%;
                         # the stall uses 95% plus the product's 30-second timer, leaving
@@ -361,6 +362,7 @@ def run():
                                 announcement = json.load(response)
                         except Exception:
                             announcement = None
+                        row["nodes"][n]["pressure"] = announcement
                         if announcement and announcement.get("rss", 0) >= announcement.get("limit", 1) * 0.95:
                             if emergency_observed is None:
                                 emergency_observed = time.monotonic()
@@ -378,7 +380,12 @@ def run():
                             stall.pause()
                             print(f"t={t}: SIGSTOP owned Emergency-timer candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
                     threshold = ballast_threshold(n, driven, stall is not None) if a.stall_s else 0.983
-                    if n in pressing and share < threshold and not (stall and stall.active and n == stall.target):
+                    ramp = share < threshold
+                    if a.stall_s and stall is None and n == min(driven):
+                        # VmRSS may round above95% while the product's whole-MiB
+                        # sample is below950permille. Stop on actual feedback.
+                        ramp = emergency_ballast_needed(share, step / a.limit_mb, announcement)
+                    if n in pressing and ramp and not (stall and stall.active and n == stall.target):
                         ballast[n] += step
                         with open(os.path.join(ballast_dir, str(pid)), "w") as f:
                             f.write(str(ballast[n]))

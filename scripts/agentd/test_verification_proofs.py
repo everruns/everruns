@@ -299,6 +299,43 @@ class EmergencyStallPhaseControls(unittest.TestCase):
         self.assertEqual(stall_guard.ballast_threshold(1, driven, True), 0.0)
         self.assertEqual(stall_guard.ballast_threshold(3, driven, True), 0.983)
 
+    def test_actual_ramp_decision_does_not_stop_at_the_recorded_raw_rss_plateau(self):
+        # Actual failed trace: t200.8, rounded VmRSS487MiB, ballast390MiB;
+        # product never logged Emergency or exposed a pending announcement.
+        # Its final exact reading was not retained. Model the source's concrete
+        # whole-MiB boundary:486MiB is949permille even when raw VmRSS rounds487.
+        reading = MemoryRestartStallControls.reading(rss=486 << 20, pending=False)
+        source = ast.parse((HERE / "prove_memory_restart.py").read_text())
+        body = next(node.body for node in ast.walk(source) if isinstance(node, ast.For)
+                    and isinstance(node.target, ast.Name) and node.target.id == "n"
+                    and any(isinstance(item, ast.If) and "n in pressing" in ast.unparse(item.test)
+                            for item in node.body))
+        declarations = []
+        for item in body:
+            if isinstance(item, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("threshold", "ramp") for t in item.targets):
+                declarations.append(item)
+            elif isinstance(item, ast.If) and any(isinstance(child, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == "ramp" for t in child.targets)
+                    for child in item.body):
+                declarations.append(item)
+        decision = next(item.test for item in body if isinstance(item, ast.If) and "n in pressing" in ast.unparse(item.test))
+        namespace = {"a": Mock(stall_s=65, limit_mb=512), "n": 1, "driven": (3, 1),
+                     "stall": None, "share": 487 / 512, "step": 1, "pressing": {1, 3},
+                     "announcement": reading, "ballast_threshold": stall_guard.ballast_threshold,
+                     "emergency_ballast_needed": getattr(stall_guard, "emergency_ballast_needed", None)}
+        exec(compile(ast.Module(body=declarations, type_ignores=[]), "<actual-ramp-decision>", "exec"), namespace)
+        self.assertTrue(eval(compile(ast.Expression(body=decision), "<actual-ramp-condition>", "eval"), namespace))
+
+    def test_emergency_feedback_holds_at_real_threshold_or_pending_and_preserves_bounds(self):
+        reading = MemoryRestartStallControls.reading(rss=486 << 20, pending=False)
+        self.assertTrue(stall_guard.emergency_ballast_needed(487 / 512, 1 / 512, reading))
+        for changes in ({"rss": 487 << 20}, {"pending": True}, {"behind": True}, {"restarting": True}):
+            with self.subTest(changes=changes):
+                self.assertFalse(stall_guard.emergency_ballast_needed(487 / 512, 1 / 512, dict(reading, **changes)))
+        self.assertFalse(stall_guard.emergency_ballast_needed(0.98 - 1 / 512, 1 / 512, reading))
+        self.assertFalse(stall_guard.emergency_ballast_needed(487 / 512, 1 / 512, None))
+        self.assertTrue(stall_guard.emergency_ballast_needed(0.90, 1 / 512, None))
+
     def test_emergency_path_requires_real_pending_below_direct98_and_lowest_node(self):
         reading = MemoryRestartStallControls.reading(rss=487 << 20)
         self.assertTrue(stall_guard.announced_candidate(1, (3, 1), 487 / 512, 0.92,

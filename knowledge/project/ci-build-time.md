@@ -276,8 +276,16 @@ durable 9.1m to 2-3m.
   with 85 GiB free, yet Android deletion consumed 76–100 seconds. Focused PR groups
   and the largest unit-test shards now skip SDK cleanup when at least 50 GiB is
   available. Smaller images retain their previous cleanup paths, including the
-  extended tooling list for the heaviest shards; the free-space threshold covers
-  cache extraction, build artifacts and temporary linker output together. See
+  extended tooling list for the heaviest shards. The broad focused foundation
+  group requests 100 GiB instead: its runner skipped cleanup at 87 GiB free,
+  restored a 2,568,785,536-byte Rust cache archive, then had only 89 MB left when the
+  agentd library-test linker died with SIGBUS
+  ([job](https://github.com/everruns/everruns/actions/runs/48261963018/job/148158102240)).
+  The earlier passing run used the identical selected Cargo command without that
+  Rust cache restore. Other groups keep the 50 GiB preparation threshold; the
+  existing cleanup paths, cache, profiles and complete selected tests are unchanged.
+  The threshold decides whether to clean installed SDKs, not a guarantee of
+  available capacity after cleanup or a passing runtime result. See
   [disk preparation](../../scripts/ci-prepare-disk.sh). This avoids trading latency
   for the earlier disk-exhaustion failure.
 
