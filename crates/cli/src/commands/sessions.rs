@@ -305,7 +305,7 @@ async fn create(
             if let Some(agent) = session.get("agent_id").and_then(|v| v.as_str()) {
                 print_field("Agent", agent);
             }
-            if let Some(identity) = session.get("virtual_user_id").and_then(|v| v.as_str()) {
+            if let Some(identity) = session.get("identity_id").and_then(|v| v.as_str()) {
                 print_field("Identity", identity);
             }
             if let Some(status) = session.get("status").and_then(value_as_status) {
@@ -400,7 +400,7 @@ fn build_create_session_body(args: CreateSessionArgs) -> Result<serde_json::Valu
             body.insert("agent_name".to_string(), serde_json::json!(a));
         }
     }
-    insert_opt_string(&mut body, "virtual_user_id", args.virtual_user_id);
+    insert_opt_string(&mut body, "identity_id", args.virtual_user_id);
     insert_opt_string(&mut body, "title", args.title);
     insert_opt_string(&mut body, "locale", args.locale);
     insert_opt_string(&mut body, "model_id", args.model_id);
@@ -1247,7 +1247,7 @@ mod tests {
 
         assert_eq!(body["harness_name"], "generic");
         assert_eq!(body["agent_id"], "agent_00000000000000000000000000000001");
-        assert_eq!(body["virtual_user_id"], "identity_abc");
+        assert_eq!(body["identity_id"], "identity_abc");
         assert_eq!(body["locale"], "uk-UA");
         assert_eq!(body["system_prompt"], "Be concise");
         assert_eq!(body["tags"], serde_json::json!(["bug"]));

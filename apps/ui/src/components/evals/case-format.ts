@@ -50,7 +50,7 @@ export function draftFromCase(evalCase: EvalCase): CaseDraft {
     doneWhen: user?.done_when ?? "",
     maxTurns: String(user?.max_turns ?? DEFAULT_SIMULATED_TURNS),
     modelId: user?.model_id ?? "",
-    virtualUserId: user?.virtual_user_id ?? "",
+    virtualUserId: user?.actor_id ?? "",
     fixtures: (evalCase.tool_fixtures ?? []).map((f) => ({
       name: f.name,
       description: f.description ?? "",
@@ -94,7 +94,7 @@ export function updateFromDraft(
       done_when: draft.doneWhen.trim() || null,
       max_turns: turns,
       model_id: draft.modelId || null,
-      virtual_user_id: draft.virtualUserId || null,
+      actor_id: draft.virtualUserId || null,
     };
   } else if (conversation.length === 0) {
     return { error: { field: "messages" } };

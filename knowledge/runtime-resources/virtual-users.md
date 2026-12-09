@@ -157,9 +157,14 @@ split identities that agents shared before, recording each in
 People who use agents are **actors** (owner decision, 2026-12-08; no "virtual"
 prefix). The API (`/v1/platform/actors`, `/v1/actors/me`), commands
 (`create_actor` ...), CLI (`everruns actors`) and schema types (`Actor`,
-`ActorUsage`) carry the name. Still to rename: stored values (`virtual_user`
-principal kind, resource scope and change-history kind), `virtual_user_id`
-wire fields, the tables, and the console page (mockups first). The actors list
+`ActorUsage`) carry the name, and so do API fields: an agent's and a session's
+identity is `identity_id`, a person in runtime-auth and eval simulation is
+`actor_id`. Requests still accept the old field names through serde aliases;
+internal protocol payloads (sandbox credentials, execution metadata) keep
+`virtual_user_id` because old and new pods exchange them during a rollout.
+Still to rename: stored values (`virtual_user` principal kind, resource scope
+and change-history kind; they are also the database form, so they need a
+two-step change), the tables, and the console page (mockups first). The actors list
 shows end users only; agent identities need `usage=service`, and application
 and organization identities are never listed.
 

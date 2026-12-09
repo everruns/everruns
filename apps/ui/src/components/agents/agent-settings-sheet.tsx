@@ -231,7 +231,7 @@ export function AgentSettingsSheet({
                         max_output_tokens: "max_output_tokens",
                         mcp: ["mcpServers", "mcp_servers"],
                         plugins: "capabilities",
-                        service: "service_virtual_user_id",
+                        service: "identity_id",
                       } as Record<string, string | string[]>
                     )[active] ?? active)
               }
@@ -269,7 +269,7 @@ export function AgentSettingsSheet({
               )}
               {active === "credentials" && <AgentCredentialsPanel agentId={agent.id} />}
               {active === "service" && (
-                <AgentServiceAccount agentId={agent.id} value={agent.service_virtual_user_id} />
+                <AgentServiceAccount agentId={agent.id} value={agent.identity_id} />
               )}
               {active === "files" && (
                 <InitialFilesEditor

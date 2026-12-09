@@ -15,6 +15,7 @@ pub struct ApplicationParticipant {
     /// Application containing this resource.
     pub application_id: Uuid,
     /// Canonical runtime identity for this participant.
+    #[serde(rename = "identity_id")]
     pub virtual_user_id: Uuid,
     /// Participant kind: person or agent.
     pub kind: String,

@@ -49,7 +49,7 @@ export interface AgentAvatar {
 
 export interface Agent {
   localizations?: EntityLocalizations;
-  service_virtual_user_id?: string | null;
+  identity_id?: string | null;
   id: string;
   /** Addressable name (slug): lowercase alphanumeric and hyphens (e.g. "customer-support") */
   name: string;

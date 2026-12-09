@@ -286,7 +286,7 @@ pub(crate) async fn exchange_identity(
         )
         .map_err(internal)?;
     Ok(Json(
-        json!({"access_token":token,"token_type":"Bearer","expires_in":900,"virtual_user_id":user.id}),
+        json!({"access_token":token,"token_type":"Bearer","expires_in":900,"actor_id":user.id}),
     ))
 }
 pub(crate) async fn account(
@@ -443,7 +443,7 @@ async fn application_manifest(
     }
     let resources = visible;
     Ok(Json(
-        json!({"name":row.name,"description":row.description,"resources":resources,"virtual_user_id":account.id,"public_url":public_url(&row.slug)}),
+        json!({"name":row.name,"description":row.description,"resources":resources,"actor_id":account.id,"public_url":public_url(&row.slug)}),
     ))
 }
 fn internal(error: impl std::fmt::Display) -> StatusCode {

@@ -440,7 +440,7 @@ async fn agents_collaborate_with_durable_deliveries_and_revision_checked_files()
         pending["data"][0]["message"]["id"], message["id"],
         "deliveries use the same reply IDs as room messages"
     );
-    let creator: uuid::Uuid = alice["participant"]["virtual_user_id"]
+    let creator: uuid::Uuid = alice["participant"]["identity_id"]
         .as_str()
         .unwrap()
         .parse()

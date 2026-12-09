@@ -92,7 +92,7 @@ provider, purpose, org, lifetime, and optional invocation/endpoint are explicit.
 
 Keep the existing Agent and Session resource families.
 
-- Agent create/update exposes an explicit `service_virtual_user_id` binding.
+- Agent create/update exposes an explicit `identity_id` binding (the agent's service identity).
   The server checks org, active state, service usage, and management permission.
   It replaces the old agent-identity relation rather than adding a parallel one.
 - Session list supports `source=chat&mine=true`; `mine` refers to the resolved

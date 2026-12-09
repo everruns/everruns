@@ -1457,10 +1457,10 @@ export interface paths {
       cookie?: never;
     };
     /** List actors */
-    get: operations["list_virtual_users"];
+    get: operations["list_actors"];
     put?: never;
     /** Create actor */
-    post: operations["create_virtual_user"];
+    post: operations["create_actor"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1475,15 +1475,15 @@ export interface paths {
       cookie?: never;
     };
     /** Get actor */
-    get: operations["get_virtual_user"];
+    get: operations["get_actor"];
     put?: never;
     post?: never;
     /** Delete actor */
-    delete: operations["delete_virtual_user"];
+    delete: operations["delete_actor"];
     options?: never;
     head?: never;
     /** Update actor */
-    patch: operations["update_virtual_user"];
+    patch: operations["update_actor"];
     trace?: never;
   };
   "/v1/platform/actors/{identity_id}/bindings": {
@@ -1562,7 +1562,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Start provider setup bound to the authorized virtual user */
+    /** Start provider setup bound to the authorized actor */
     get: operations["authorize_target_connection"];
     put?: never;
     /** Create a target-bound provider setup URL */
@@ -1600,7 +1600,7 @@ export interface paths {
     get?: never;
     put?: never;
     /** Destroy actor */
-    post: operations["destroy_virtual_user"];
+    post: operations["destroy_actor"];
     delete?: never;
     options?: never;
     head?: never;
@@ -11443,6 +11443,8 @@ export interface components {
        * @example agent_01933b5a000070008000000000000001
        */
       id: string;
+      /** @description The agent's own identity: the org-scoped service account used when a tool acts as the agent. */
+      identity_id?: string | null;
       /** @description Starter files copied into each new session for this agent. */
       initial_files?: components["schemas"]["InitialFile"][];
       /**
@@ -11513,8 +11515,6 @@ export interface components {
        */
       root_agent_id?: string | null;
       sandbox_policy?: components["schemas"]["SandboxPolicy"] | null;
-      /** @description Org-scoped service account used when a tool acts as the agent. */
-      service_virtual_user_id?: string | null;
       /**
        * @description Optional one-line description in simplified Markdown, shown below the
        *     chat title once the intro is hidden. Wins over the harness value.
@@ -13158,15 +13158,15 @@ export interface components {
        * @description Stable resource identifier.
        */
       id: string;
-      /** @description Participant kind: person or agent. */
-      kind: string;
-      /** @description Human-readable display name. */
-      name: string;
       /**
        * Format: uuid
        * @description Canonical runtime identity for this participant.
        */
-      virtual_user_id: string;
+      identity_id: string;
+      /** @description Participant kind: person or agent. */
+      kind: string;
+      /** @description Human-readable display name. */
+      name: string;
     };
     /** @description One named navigation entry and its explicitly shared resource. */
     ApplicationResource: {
@@ -15999,6 +15999,8 @@ export interface components {
        * @example agent_01933b5a00007000800000000000001
        */
       id?: string | null;
+      /** @description The agent's own identity (service account). */
+      identity_id?: string | null;
       /**
        * @description Starter files copied into each new session for this agent.
        * @example [
@@ -16064,7 +16066,6 @@ export interface components {
        */
       parallel_tool_calls?: boolean | null;
       sandbox_policy?: components["schemas"]["SandboxPolicy"] | null;
-      service_virtual_user_id?: string | null;
       /**
        * @description One-line description in simplified Markdown, shown below the chat title
        *     once the intro is hidden. Wins over the harness value.
@@ -17107,6 +17108,11 @@ export interface components {
         [key: string]: unknown;
       } | null;
       /**
+       * @description Optional resident identity used for unattended/background execution.
+       * @example identity_01933b5a00007000800000000000001
+       */
+      identity_id?: string | null;
+      /**
        * @description Starting files for a new file tree (additive to agent/harness files).
        *     Matching paths override earlier layers. Rejected when attaching workspace_id.
        * @example [
@@ -17144,7 +17150,7 @@ export interface components {
        * @example true
        */
       parallel_tool_calls?: boolean | null;
-      /** @description Fixed Playground end user. Defaults to the caller's linked virtual user. Only valid with source=playground. */
+      /** @description Fixed Playground end user. Defaults to the caller's linked actor. Only valid with source=playground. */
       playground_user_id?: string | null;
       sandbox?: components["schemas"]["SandboxSelection"] | null;
       /**
@@ -17196,11 +17202,6 @@ export interface components {
        *     ]
        */
       tools?: components["schemas"]["ToolDefinition"][];
-      /**
-       * @description Optional resident virtual user used for unattended/background execution.
-       * @example identity_01933b5a00007000800000000000001
-       */
-      virtual_user_id?: string | null;
     };
     /** @description Request to create a skill from SKILL.md content */
     CreateSkillRequest: {
@@ -21884,6 +21885,8 @@ export interface components {
          * @example agent_01933b5a000070008000000000000001
          */
         id: string;
+        /** @description The agent's own identity: the org-scoped service account used when a tool acts as the agent. */
+        identity_id?: string | null;
         /** @description Starter files copied into each new session for this agent. */
         initial_files?: components["schemas"]["InitialFile"][];
         /**
@@ -21954,8 +21957,6 @@ export interface components {
          */
         root_agent_id?: string | null;
         sandbox_policy?: components["schemas"]["SandboxPolicy"] | null;
-        /** @description Org-scoped service account used when a tool acts as the agent. */
-        service_virtual_user_id?: string | null;
         /**
          * @description Optional one-line description in simplified Markdown, shown below the
          *     chat title once the intro is hidden. Wins over the harness value.
@@ -28251,6 +28252,11 @@ export interface components {
          */
         id: string;
         /**
+         * @description Optional resident identity for unattended/background execution.
+         * @example identity_01933b5a00007000800000000000001
+         */
+        identity_id?: string | null;
+        /**
          * @description Starting files for a new file tree (additive to agent/harness files).
          *     Matching paths override earlier layers. Rejected when attaching workspace_id.
          */
@@ -28388,11 +28394,6 @@ export interface components {
          */
         updated_at: string;
         usage?: components["schemas"]["TokenUsage"] | null;
-        /**
-         * @description Optional resident virtual user for unattended/background execution.
-         * @example identity_01933b5a00007000800000000000001
-         */
-        virtual_user_id?: string | null;
         /**
          * @description Workspace this session is attached to (format: wsp_{32-hex}). Owns the
          *     session's virtual filesystem. For the default 1:1 case this mirrors the
@@ -28783,6 +28784,11 @@ export interface components {
          */
         id: string;
         /**
+         * @description Optional resident identity for unattended/background execution.
+         * @example identity_01933b5a00007000800000000000001
+         */
+        identity_id?: string | null;
+        /**
          * @description Starting files for a new file tree (additive to agent/harness files).
          *     Matching paths override earlier layers. Rejected when attaching workspace_id.
          */
@@ -28920,11 +28926,6 @@ export interface components {
          */
         updated_at: string;
         usage?: components["schemas"]["TokenUsage"] | null;
-        /**
-         * @description Optional resident virtual user for unattended/background execution.
-         * @example identity_01933b5a00007000800000000000001
-         */
-        virtual_user_id?: string | null;
         /**
          * @description Workspace this session is attached to (format: wsp_{32-hex}). Owns the
          *     session's virtual filesystem. For the default 1:1 case this mirrors the
@@ -33456,6 +33457,11 @@ export interface components {
        */
       id: string;
       /**
+       * @description Optional resident identity for unattended/background execution.
+       * @example identity_01933b5a00007000800000000000001
+       */
+      identity_id?: string | null;
+      /**
        * @description Starting files for a new file tree (additive to agent/harness files).
        *     Matching paths override earlier layers. Rejected when attaching workspace_id.
        */
@@ -33593,11 +33599,6 @@ export interface components {
        */
       updated_at: string;
       usage?: components["schemas"]["TokenUsage"] | null;
-      /**
-       * @description Optional resident virtual user for unattended/background execution.
-       * @example identity_01933b5a00007000800000000000001
-       */
-      virtual_user_id?: string | null;
       /**
        * @description Workspace this session is attached to (format: wsp_{32-hex}). Owns the
        *     session's virtual filesystem. For the default 1:1 case this mirrors the
@@ -34655,6 +34656,12 @@ export interface components {
     /** @description A model that plays the user for a multistep case. */
     SimulatedUser: {
       /**
+       * @description Actor the simulator speaks as, so the agent sees that end
+       *     user's identity, connections and memory.
+       * @example identity_01933b5a000070008000000000000001
+       */
+      actor_id?: string | null;
+      /**
        * @description When the user stops: the simulator ends the conversation once this
        *     holds. Defaults to "the goal is met or clearly cannot be".
        * @example The agent opened a refund ticket with the right order number.
@@ -34681,12 +34688,6 @@ export interface components {
        * @example Small shop owner charged twice for the Pro plan. Writes short messages. Gives the order number ORD-48213 only when asked.
        */
       persona: string;
-      /**
-       * @description Virtual user the simulator speaks as, so the agent sees that end
-       *     user's identity, connections and memory.
-       * @example identity_01933b5a000070008000000000000001
-       */
-      virtual_user_id?: string | null;
     };
     /** @description Skill entity (API response type) */
     Skill: {
@@ -37744,6 +37745,8 @@ export interface components {
        * @example conversation
        */
       harness_name?: string | null;
+      /** @description The agent's own identity (service account). */
+      identity_id?: string | null;
       /**
        * @description Starter files copied into each new session for this agent.
        * @example [
@@ -37801,7 +37804,6 @@ export interface components {
        */
       parallel_tool_calls?: boolean | null;
       sandbox_policy?: components["schemas"]["SandboxPolicy"] | null;
-      service_virtual_user_id?: string | null;
       /**
        * @description One-line description in simplified Markdown. Outer `None` leaves
        *     unchanged; inner `None` clears.
@@ -38621,6 +38623,11 @@ export interface components {
        */
       goal?: string | null;
       /**
+       * @description Optional resident identity used for unattended/background execution.
+       * @example identity_01933b5a00007000800000000000001
+       */
+      identity_id?: string | null;
+      /**
        * @description Session locale (BCP 47, e.g. `uk-UA`).
        * @example uk-UA
        */
@@ -38643,11 +38650,6 @@ export interface components {
        * @example Updated session title
        */
       title?: string | null;
-      /**
-       * @description Optional resident virtual user used for unattended/background execution.
-       * @example identity_01933b5a00007000800000000000001
-       */
-      virtual_user_id?: string | null;
     };
     /** @description Request to update a skill */
     UpdateSkillRequest: {
@@ -39276,6 +39278,8 @@ export interface components {
        * @example agent_01933b5a000070008000000000000001
        */
       id: string;
+      /** @description The agent's own identity: the org-scoped service account used when a tool acts as the agent. */
+      identity_id?: string | null;
       /** @description Starter files copied into each new session for this agent. */
       initial_files?: components["schemas"]["InitialFile"][];
       /**
@@ -39346,8 +39350,6 @@ export interface components {
        */
       root_agent_id?: string | null;
       sandbox_policy?: components["schemas"]["SandboxPolicy"] | null;
-      /** @description Org-scoped service account used when a tool acts as the agent. */
-      service_virtual_user_id?: string | null;
       /**
        * @description Optional one-line description in simplified Markdown, shown below the
        *     chat title once the intro is hidden. Wins over the harness value.
@@ -40527,6 +40529,11 @@ export interface components {
        */
       id: string;
       /**
+       * @description Optional resident identity for unattended/background execution.
+       * @example identity_01933b5a00007000800000000000001
+       */
+      identity_id?: string | null;
+      /**
        * @description Starting files for a new file tree (additive to agent/harness files).
        *     Matching paths override earlier layers. Rejected when attaching workspace_id.
        */
@@ -40664,11 +40671,6 @@ export interface components {
        */
       updated_at: string;
       usage?: components["schemas"]["TokenUsage"] | null;
-      /**
-       * @description Optional resident virtual user for unattended/background execution.
-       * @example identity_01933b5a00007000800000000000001
-       */
-      virtual_user_id?: string | null;
       /**
        * @description Workspace this session is attached to (format: wsp_{32-hex}). Owns the
        *     session's virtual filesystem. For the default 1:1 case this mirrors the
@@ -45276,7 +45278,7 @@ export interface operations {
       };
     };
   };
-  list_virtual_users: {
+  list_actors: {
     parameters: {
       query?: {
         usage?: components["schemas"]["ActorUsage"] | null;
@@ -45318,7 +45320,7 @@ export interface operations {
       };
     };
   };
-  create_virtual_user: {
+  create_actor: {
     parameters: {
       query?: never;
       header?: never;
@@ -45356,7 +45358,7 @@ export interface operations {
       };
     };
   };
-  get_virtual_user: {
+  get_actor: {
     parameters: {
       query?: never;
       header?: never;
@@ -45392,7 +45394,7 @@ export interface operations {
       };
     };
   };
-  delete_virtual_user: {
+  delete_actor: {
     parameters: {
       query?: never;
       header?: never;
@@ -45426,7 +45428,7 @@ export interface operations {
       };
     };
   };
-  update_virtual_user: {
+  update_actor: {
     parameters: {
       query?: never;
       header?: never;
@@ -45783,7 +45785,7 @@ export interface operations {
       };
     };
   };
-  destroy_virtual_user: {
+  destroy_actor: {
     parameters: {
       query?: never;
       header?: never;
@@ -45822,7 +45824,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description `me` or a virtual user id */
+        /** @description `me` or an actor id */
         identity_id: string;
       };
       cookie?: never;
@@ -45859,7 +45861,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description `me` or a virtual user id */
+        /** @description `me` or an actor id */
         identity_id: string;
       };
       cookie?: never;
@@ -45914,7 +45916,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description `me` or a virtual user id */
+        /** @description `me` or an actor id */
         identity_id: string;
         server_id: string;
       };
@@ -45959,7 +45961,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description `me` or a virtual user id */
+        /** @description `me` or an actor id */
         identity_id: string;
         server_id: string;
       };
@@ -46002,7 +46004,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description `me` or a virtual user id */
+        /** @description `me` or an actor id */
         identity_id: string;
         server_id: string;
       };
@@ -46065,7 +46067,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description `me` or a virtual user id */
+        /** @description `me` or an actor id */
         identity_id: string;
         server_id: string;
       };
@@ -46117,7 +46119,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        /** @description `me` or a virtual user id */
+        /** @description `me` or an actor id */
         identity_id: string;
         server_id: string;
         tool_name: string;
@@ -51493,7 +51495,7 @@ export interface operations {
       query: {
         /** @description session, agent, virtual_user, organization */
         scope: string;
-        /** @description Owner ID, or me for the current virtual user */
+        /** @description Owner ID, or me for the current actor */
         owner_id?: string;
         /** @description user or service */
         usage: string;

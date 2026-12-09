@@ -107,6 +107,7 @@ async fn runtime_command_views_project_records_and_fold_harness_inheritance() {
         "created_at",
         "status",
         "service_virtual_user_id",
+        "identity_id",
     ] {
         assert!(
             runtime.get(field).is_none(),
@@ -127,6 +128,7 @@ async fn runtime_command_views_project_records_and_fold_harness_inheritance() {
     for field in [
         "owner_principal_id",
         "virtual_user_id",
+        "identity_id",
         "created_at",
         "source",
         "activity",

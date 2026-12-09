@@ -110,7 +110,7 @@ fn test_create_session_request_rejects_client_side_mcp_tool_name() {
 
 #[test]
 fn test_update_session_request_clears_virtual_user_when_null() {
-    let json = r#"{"virtual_user_id":null}"#;
+    let json = r#"{"identity_id":null}"#;
     let req: UpdateSessionRequest = serde_json::from_str(json).unwrap();
     assert_eq!(req.virtual_user_id, UpdateField::Clear);
 }

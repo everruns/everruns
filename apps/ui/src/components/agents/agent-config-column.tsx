@@ -331,7 +331,7 @@ export function AgentConfigColumn({
                   sandbox: "sandbox_policy",
                   max_output_tokens: "max_output_tokens",
                   mcp: ["mcpServers", "mcp_servers"],
-                  service: "service_virtual_user_id",
+                  service: "identity_id",
                 } as Record<string, string | string[]>
               )[row.id] ?? row.id
             }

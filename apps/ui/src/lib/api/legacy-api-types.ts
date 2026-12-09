@@ -2822,7 +2822,7 @@ export interface CreateSessionRequest {
   agent_id?: string;
   /** Agent name to work in this session (optional). Mutually exclusive with `agent_id`. */
   agent_name?: string;
-  virtual_user_id?: string;
+  identity_id?: string;
   playground_user_id?: string;
   title?: string;
   locale?: string;

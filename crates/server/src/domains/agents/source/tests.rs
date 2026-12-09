@@ -448,7 +448,7 @@ async fn source_owned_channels_are_readonly_but_publication_binding_remains_loca
     run(
         &ctx,
         "update_agent",
-        json!({"id":id,"service_virtual_user_id":identity}),
+        json!({"id":id,"identity_id":identity}),
     )
     .await
     .unwrap();
