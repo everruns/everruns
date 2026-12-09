@@ -5962,7 +5962,7 @@
         "long": "owner-id",
         "kind": "string",
         "required": false,
-        "help": "Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope."
+        "help": "Agent or session ID, or actor ID (`me` by default); omit for organization scope."
       },
       {
         "field": "scope",
@@ -5973,7 +5973,7 @@
         "choices": [
           "session",
           "agent",
-          "virtual_user",
+          "actor",
           "organization"
         ]
       },
@@ -5998,7 +5998,7 @@
     "examples": [
       {
         "intent": "Declare personal mailbox access without putting a value in the command",
-        "command": "everruns credential-bindings create --scope virtual_user --owner-id me --usage user --name MAIL_TOKEN --label 'Mailbox API' --binding '{\"url\":\"https://mail.example/api\",\"auth\":{\"type\":\"bearer\"}}'"
+        "command": "everruns credential-bindings create --scope actor --owner-id me --usage user --name MAIL_TOKEN --label 'Mailbox API' --binding '{\"url\":\"https://mail.example/api\",\"auth\":{\"type\":\"bearer\"}}'"
       }
     ],
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
@@ -6018,7 +6018,7 @@
         "long": "owner-id",
         "kind": "string",
         "required": false,
-        "help": "Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope."
+        "help": "Agent or session ID, or actor ID (`me` by default); omit for organization scope."
       },
       {
         "field": "scope",
@@ -6029,7 +6029,7 @@
         "choices": [
           "session",
           "agent",
-          "virtual_user",
+          "actor",
           "organization"
         ]
       },
@@ -10211,7 +10211,7 @@
         "long": "service-connection-provider",
         "kind": "string",
         "required": false,
-        "help": "Connection provider whose connection on an agent's service virtual user supplies the service ..."
+        "help": "Connection provider whose connection on an agent's service actor supplies the service credent..."
       },
       {
         "field": "tool_timeout_ms",
@@ -10527,7 +10527,7 @@
         "long": "service-connection-provider",
         "kind": "string",
         "required": false,
-        "help": "Connection provider whose connection on an agent's service virtual user supplies the service ..."
+        "help": "Connection provider whose connection on an agent's service actor supplies the service credent..."
       },
       {
         "field": "status",
@@ -13400,7 +13400,7 @@
         "long": "consumer-id",
         "kind": "string",
         "required": false,
-        "help": "Consumer agent, session, or virtual-user ID; omit for organization scope."
+        "help": "Consumer agent, session, or actor ID; omit for organization scope."
       },
       {
         "field": "consumer_scope",
@@ -13411,7 +13411,7 @@
         "choices": [
           "session",
           "agent",
-          "virtual_user",
+          "actor",
           "organization"
         ]
       },

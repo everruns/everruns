@@ -11292,7 +11292,7 @@
           "agents"
         ],
         "summary": "Revoke agent mcp connection",
-        "description": "Revokes the current caller's user connection or the virtual user's shared service connection for an effective MCP attachment. The attachment configuration remains unchanged.",
+        "description": "Revokes the current caller's user connection or the actor's shared service connection for an effective MCP attachment. The attachment configuration remains unchanged.",
         "operationId": "revoke_agent_mcp_connection",
         "parameters": [
           {
@@ -15432,7 +15432,7 @@
           {
             "name": "scope",
             "in": "query",
-            "description": "session, agent, virtual_user, organization",
+            "description": "session, agent, actor, organization",
             "required": true,
             "schema": {
               "type": "string"
@@ -51360,7 +51360,7 @@
               "string",
               "null"
             ],
-            "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential (currently `github`: the agent's GitHub\nApp installation). Only allowed for MCP hosts that accept that\nprovider's tokens.",
+            "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential (currently `github`: the agent's GitHub\nApp installation). Only allowed for MCP hosts that accept that\nprovider's tokens.",
             "example": "github"
           },
           "tool_timeout_ms": {
@@ -52560,7 +52560,7 @@
               "string",
               "null"
             ],
-            "description": "Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope."
+            "description": "Agent or session ID, or actor ID (`me` by default); omit for organization scope."
           },
           "scope": {
             "$ref": "#/components/schemas/ResourceScope",
@@ -58349,7 +58349,7 @@
               "string",
               "null"
             ],
-            "description": "Consumer agent, session, or virtual-user ID; omit for organization scope."
+            "description": "Consumer agent, session, or actor ID; omit for organization scope."
           },
           "consumer_scope": {
             "$ref": "#/components/schemas/ResourceScope",
@@ -62842,7 +62842,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential instead of an MCP OAuth grant.",
+                  "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential instead of an MCP OAuth grant.",
                   "example": "github"
                 },
                 "status": {
@@ -64548,7 +64548,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential instead of an MCP OAuth grant.",
+                      "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential instead of an MCP OAuth grant.",
                       "example": "github"
                     },
                     "status": {
@@ -67259,7 +67259,7 @@
               "string",
               "null"
             ],
-            "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential instead of an MCP OAuth grant.",
+            "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential instead of an MCP OAuth grant.",
             "example": "github"
           },
           "status": {
@@ -71055,7 +71055,7 @@
               "null"
             ],
             "description": "Legacy setup mode; canonical resource paths capture the target.",
-            "example": "virtual_user"
+            "example": "actor"
           },
           "popup": {
             "type": [
@@ -74137,13 +74137,13 @@
         "description": "Class of principal that can hold permissions or own resources. `system`\nis reserved for platform-internal callers and is never minted via the\npublic API.",
         "enum": [
           "user",
-          "virtual_user",
+          "actor",
           "system"
         ]
       },
       "PrincipalSummary": {
         "type": "object",
-        "description": "Compact view of a principal — id + kind + the subject-id pointer back\ninto the user/virtual-user row. Used wherever a full `Principal`\nwould be redundant (e.g. as a sub-field of a session or audit record).",
+        "description": "Compact view of a principal — id + kind + the subject-id pointer back\ninto the user/actor row. Used wherever a full `Principal`\nwould be redundant (e.g. as a sub-field of a session or audit record).",
         "required": [
           "id",
           "kind"
@@ -75955,7 +75955,7 @@
         "enum": [
           "session",
           "agent",
-          "virtual_user",
+          "actor",
           "organization"
         ]
       },
@@ -79609,7 +79609,7 @@
           },
           "credential": {
             "$ref": "#/components/schemas/SessionSandboxCredential",
-            "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+            "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
           },
           "kind": {
             "$ref": "#/components/schemas/SandboxTargetKind",
@@ -83151,6 +83151,15 @@
           "source"
         ],
         "properties": {
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+            "example": "00000000-0000-0000-0000-000000000001"
+          },
           "connection_id": {
             "type": [
               "string",
@@ -83163,15 +83172,6 @@
           "source": {
             "$ref": "#/components/schemas/SessionSandboxCredentialSource",
             "description": "Identity scope from which the provider credential is resolved."
-          },
-          "virtual_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-            "example": "00000000-0000-0000-0000-000000000001"
           }
         }
       },
@@ -90879,7 +90879,7 @@
               "string",
               "null"
             ],
-            "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential (`github`). An empty string clears it.",
+            "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential (`github`). An empty string clears it.",
             "example": "github"
           },
           "status": {
@@ -93942,7 +93942,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential instead of an MCP OAuth grant.",
+                "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential instead of an MCP OAuth grant.",
                 "example": "github"
               },
               "status": {

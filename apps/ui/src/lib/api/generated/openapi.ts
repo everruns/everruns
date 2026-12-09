@@ -2823,7 +2823,7 @@ export interface paths {
     post?: never;
     /**
      * Revoke agent mcp connection
-     * @description Revokes the current caller's user connection or the virtual user's shared service connection for an effective MCP attachment. The attachment configuration remains unchanged.
+     * @description Revokes the current caller's user connection or the actor's shared service connection for an effective MCP attachment. The attachment configuration remains unchanged.
      */
     delete: operations["revoke_agent_mcp_connection"];
     options?: never;
@@ -16654,7 +16654,7 @@ export interface components {
       name: string;
       protocol_mode?: components["schemas"]["McpProtocolMode"] | null;
       /**
-       * @description Connection provider whose connection on an agent's service virtual user
+       * @description Connection provider whose connection on an agent's service actor
        *     supplies the service credential (currently `github`: the agent's GitHub
        *     App installation). Only allowed for MCP hosts that accept that
        *     provider's tokens.
@@ -17304,7 +17304,7 @@ export interface components {
     };
     /** @description Authorized owner and usage of a credential. Ownership does not grant access to other consumers. */
     CredentialOwnerInput: {
-      /** @description Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope. */
+      /** @description Agent or session ID, or actor ID (`me` by default); omit for organization scope. */
       owner_id?: string | null;
       /** @description Ownership and lifetime scope within the current organization. */
       scope: components["schemas"]["ResourceScope"];
@@ -20452,7 +20452,7 @@ export interface components {
     /** @description Explicit bounded use grant. It does not confer management permission or permission to reshare. */
     GrantCredential: {
       constraints?: components["schemas"]["ResourceConstraints"] | null;
-      /** @description Consumer agent, session, or virtual-user ID; omit for organization scope. */
+      /** @description Consumer agent, session, or actor ID; omit for organization scope. */
       consumer_id?: string | null;
       /** @description Consumer scope; organization grants explicitly opt eligible service agents in. */
       consumer_scope: components["schemas"]["ResourceScope"];
@@ -23019,7 +23019,7 @@ export interface components {
         /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */
         protocol_mode?: components["schemas"]["McpProtocolMode"];
         /**
-         * @description Connection provider whose connection on an agent's service virtual user
+         * @description Connection provider whose connection on an agent's service actor
          *     supplies the service credential instead of an MCP OAuth grant.
          * @example github
          */
@@ -23915,7 +23915,7 @@ export interface components {
         /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */
         protocol_mode?: components["schemas"]["McpProtocolMode"];
         /**
-         * @description Connection provider whose connection on an agent's service virtual user
+         * @description Connection provider whose connection on an agent's service actor
          *     supplies the service credential instead of an MCP OAuth grant.
          * @example github
          */
@@ -25408,7 +25408,7 @@ export interface components {
       /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */
       protocol_mode?: components["schemas"]["McpProtocolMode"];
       /**
-       * @description Connection provider whose connection on an agent's service virtual user
+       * @description Connection provider whose connection on an agent's service actor
        *     supplies the service credential instead of an MCP OAuth grant.
        * @example github
        */
@@ -27500,7 +27500,7 @@ export interface components {
       agent_id?: string | null;
       /**
        * @description Legacy setup mode; canonical resource paths capture the target.
-       * @example virtual_user
+       * @example actor
        */
       mode?: string | null;
       /**
@@ -29290,10 +29290,10 @@ export interface components {
      *     public API.
      * @enum {string}
      */
-    PrincipalKind: "user" | "virtual_user" | "system";
+    PrincipalKind: "user" | "actor" | "system";
     /**
      * @description Compact view of a principal — id + kind + the subject-id pointer back
-     *     into the user/virtual-user row. Used wherever a full `Principal`
+     *     into the user/actor row. Used wherever a full `Principal`
      *     would be redundant (e.g. as a sub-field of a session or audit record).
      */
     PrincipalSummary: {
@@ -30215,7 +30215,7 @@ export interface components {
      * @description Ownership or consumer scope. Ownership determines lifetime, not permission to use a resource.
      * @enum {string}
      */
-    ResourceScope: "session" | "agent" | "virtual_user" | "organization";
+    ResourceScope: "session" | "agent" | "actor" | "organization";
     /** @description Response body for resource stats. */
     ResourceStats: {
       /**
@@ -32172,7 +32172,7 @@ export interface components {
       connection_id?: string | null;
       /**
        * @description Provider credential source. User and Agent bindings are resolved to an
-       *     exact virtual user when the Session starts; organization bindings also
+       *     exact actor when the Session starts; organization bindings also
        *     pin the exact connection.
        */
       credential?: components["schemas"]["SessionSandboxCredential"];
@@ -34086,6 +34086,13 @@ export interface components {
     SessionSandboxCredential: {
       /**
        * Format: uuid
+       * @description Exact actor owner for user, Agent, and organization grants. Stored
+       *     templates and leases written before the actor rename say `virtual_user_id`.
+       * @example 00000000-0000-0000-0000-000000000001
+       */
+      actor_id?: string | null;
+      /**
+       * Format: uuid
        * @description Exact connection for organization grants, which may have several
        *     accounts for one provider.
        * @example 00000000-0000-0000-0000-000000000002
@@ -34093,12 +34100,6 @@ export interface components {
       connection_id?: string | null;
       /** @description Identity scope from which the provider credential is resolved. */
       source: components["schemas"]["SessionSandboxCredentialSource"];
-      /**
-       * Format: uuid
-       * @description Exact virtual-user owner for user, Agent, and organization grants.
-       * @example 00000000-0000-0000-0000-000000000001
-       */
-      virtual_user_id?: string | null;
     };
     /**
      * @description Where a managed Sandbox obtains its provider credential.
@@ -38282,7 +38283,7 @@ export interface components {
       name?: string | null;
       protocol_mode?: components["schemas"]["McpProtocolMode"] | null;
       /**
-       * @description Connection provider whose connection on an agent's service virtual user
+       * @description Connection provider whose connection on an agent's service actor
        *     supplies the service credential (`github`). An empty string clears it.
        * @example github
        */
@@ -39953,7 +39954,7 @@ export interface components {
       /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */
       protocol_mode?: components["schemas"]["McpProtocolMode"];
       /**
-       * @description Connection provider whose connection on an agent's service virtual user
+       * @description Connection provider whose connection on an agent's service actor
        *     supplies the service credential instead of an MCP OAuth grant.
        * @example github
        */
@@ -51493,7 +51494,7 @@ export interface operations {
   list: {
     parameters: {
       query: {
-        /** @description session, agent, virtual_user, organization */
+        /** @description session, agent, actor, organization */
         scope: string;
         /** @description Owner ID, or me for the current actor */
         owner_id?: string;

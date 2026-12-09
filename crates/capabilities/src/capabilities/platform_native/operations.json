@@ -2952,7 +2952,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -3029,6 +3029,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -3041,15 +3050,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -6899,7 +6899,7 @@
           ]
         },
         "service_connection_provider": {
-          "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential (currently `github`: the agent's GitHub\nApp installation). Only allowed for MCP hosts that accept that\nprovider's tokens.",
+          "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential (currently `github`: the agent's GitHub\nApp installation). Only allowed for MCP hosts that accept that\nprovider's tokens.",
           "example": "github",
           "type": [
             "string",
@@ -9048,7 +9048,7 @@
           "description": "Authorized owner and usage of a credential. Ownership does not grant access to other consumers.",
           "properties": {
             "owner_id": {
-              "description": "Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope.",
+              "description": "Agent or session ID, or actor ID (`me` by default); omit for organization scope.",
               "type": [
                 "string",
                 "null"
@@ -9152,7 +9152,7 @@
           "enum": [
             "session",
             "agent",
-            "virtual_user",
+            "actor",
             "organization"
           ],
           "type": "string"
@@ -9890,7 +9890,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -9967,6 +9967,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -9979,15 +9988,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -14395,7 +14395,7 @@
               ]
             },
             "consumer_id": {
-              "description": "Consumer agent, session, or virtual-user ID; omit for organization scope.",
+              "description": "Consumer agent, session, or actor ID; omit for organization scope.",
               "type": [
                 "string",
                 "null"
@@ -14465,7 +14465,7 @@
           "enum": [
             "session",
             "agent",
-            "virtual_user",
+            "actor",
             "organization"
           ],
           "type": "string"
@@ -17459,7 +17459,7 @@
           "description": "Authorized owner and usage of a credential. Ownership does not grant access to other consumers.",
           "properties": {
             "owner_id": {
-              "description": "Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope.",
+              "description": "Agent or session ID, or actor ID (`me` by default); omit for organization scope.",
               "type": [
                 "string",
                 "null"
@@ -17493,7 +17493,7 @@
           "enum": [
             "session",
             "agent",
-            "virtual_user",
+            "actor",
             "organization"
           ],
           "type": "string"
@@ -23316,7 +23316,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -23393,6 +23393,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -23405,15 +23414,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -26905,7 +26905,7 @@
               ]
             },
             "service_connection_provider": {
-              "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential (`github`). An empty string clears it.",
+              "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential (`github`). An empty string clears it.",
               "example": "github",
               "type": [
                 "string",
@@ -30660,7 +30660,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -30737,6 +30737,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -30749,15 +30758,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
