@@ -466,6 +466,9 @@ fn copy_for(
     if super::classifiers::owns(code) {
         return super::classifiers::copy_for(code, status, evidence, agent);
     }
+    if super::agent_reports::owns(code) {
+        return super::agent_reports::copy_for(status, evidence, agent);
+    }
     if super::quality::owns(code) {
         return super::quality::copy_for(status, evidence);
     }

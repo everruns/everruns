@@ -43670,6 +43670,33 @@
           }
         }
       },
+      "AgentProblemReportedData": {
+        "type": "object",
+        "description": "An agent reported a problem with its task or environment.",
+        "required": [
+          "kind",
+          "summary"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProblemKind",
+            "description": "What kind of problem it is."
+          },
+          "summary": {
+            "type": "string",
+            "description": "The agent's description: what failed and what it needs. Written by\nthe agent, so it may quote untrusted input.",
+            "example": "GitHub token returns 401 on every repository read"
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tool the problem concerns, when there is one.",
+            "example": "github_get_file"
+          }
+        }
+      },
       "AgentScript": {
         "type": "object",
         "description": "A saved shell script an agent owns.",
@@ -55131,6 +55158,10 @@
           },
           {
             "$ref": "#/components/schemas/TurnCreditShortfallData"
+          },
+          {
+            "$ref": "#/components/schemas/AgentProblemReportedData",
+            "description": "The agent reported a problem with its task or environment."
           },
           {
             "$ref": "#/components/schemas/SessionStartedData"
@@ -74003,6 +74034,18 @@
             "format": "uuid"
           }
         }
+      },
+      "ProblemKind": {
+        "type": "string",
+        "description": "What kind of problem the agent ran into.",
+        "enum": [
+          "credential",
+          "missing_resource",
+          "tool_failure",
+          "environment",
+          "instructions",
+          "other"
+        ]
       },
       "ProfileResponse": {
         "type": "object",

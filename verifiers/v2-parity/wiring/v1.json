@@ -4334,6 +4334,7 @@
       "outcome": "runs",
       "tools": [
         "report_done",
+        "report_problem",
         "write_todos"
       ]
     },

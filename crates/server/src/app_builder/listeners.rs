@@ -97,6 +97,7 @@ pub(super) fn build(
         Arc::new(listeners::SessionTraceListener::new(db.clone())),
         thread_turns.clone(),
         room_posts.clone(),
+        Arc::new(domains::health_issues::agent_reports::ProblemReportListener::new(db.clone())),
         automatic_titles.clone(),
         Arc::new(domains::agents::view_publication::AgentViewPublication::new(db.clone())),
     ];

@@ -5473,6 +5473,7 @@
       "offered": [
         "query_history",
         "report_done",
+        "report_problem",
         "write_todos"
       ],
       "outcome": "runs",
@@ -5481,6 +5482,7 @@
         "no_reply",
         "query_history",
         "report_done",
+        "report_problem",
         "send_message",
         "write_todos"
       ]

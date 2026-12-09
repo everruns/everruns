@@ -194,7 +194,7 @@ impl Capability for SessionCapability {
         }
 
         Some(format!(
-            "<capability id=\"{}\">\nTitle maintenance is mandatory when automatic titles are enabled. On the first substantive user request, you MUST call `write_session_title` with a concise 3–7 word title for the conversation's primary theme before using any other tool, doing substantive work, or giving a substantive response. Ignore greetings, acknowledgements, and other non-substantive messages. On later turns, if the primary theme materially changes, you MUST call `write_session_title` before using any other tool, doing substantive work, or responding. You MUST NOT update the title for minor subtopics, follow-ups, or implementation details. Calling `write_session_title` updates session metadata only; it does not change project or workspace files and must not be treated as a project-file change.\n</capability>",
+            "<capability id=\"{}\">\nThis session's title is yours to keep: people find the conversation by it. On the first substantive request, call `write_session_title` with a concise 3–7 word title for the conversation's primary theme, early in your work. Skip greetings and acknowledgements. Retitle only when the primary theme changes, not for subtopics, follow-ups or implementation details. The title is session metadata, not a project file change.\n</capability>",
             self.id()
         ))
     }
@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn auto_title_policy_is_opt_in_and_mandatory_when_enabled() {
+    async fn auto_title_policy_is_opt_in() {
         let capability = SessionCapability;
         let ctx = crate::capabilities::SystemPromptContext::without_file_store(SessionId::new());
 
@@ -634,7 +634,7 @@ mod tests {
             .expect("auto-title prompt");
         assert_eq!(
             prompt,
-            "<capability id=\"session\">\nTitle maintenance is mandatory when automatic titles are enabled. On the first substantive user request, you MUST call `write_session_title` with a concise 3–7 word title for the conversation's primary theme before using any other tool, doing substantive work, or giving a substantive response. Ignore greetings, acknowledgements, and other non-substantive messages. On later turns, if the primary theme materially changes, you MUST call `write_session_title` before using any other tool, doing substantive work, or responding. You MUST NOT update the title for minor subtopics, follow-ups, or implementation details. Calling `write_session_title` updates session metadata only; it does not change project or workspace files and must not be treated as a project-file change.\n</capability>"
+            "<capability id=\"session\">\nThis session's title is yours to keep: people find the conversation by it. On the first substantive request, call `write_session_title` with a concise 3–7 word title for the conversation's primary theme, early in your work. Skip greetings and acknowledgements. Retitle only when the primary theme changes, not for subtopics, follow-ups or implementation details. The title is session metadata, not a project file change.\n</capability>"
         );
     }
 

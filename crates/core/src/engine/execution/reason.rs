@@ -483,10 +483,10 @@ impl ReasonAtom {
                 ),
             )
         };
-        let (mut context_messages, volatile_suffix_len) = facts::turn_limit::with_notice(
-            facts::interleave_facts(context_messages, render_facts, supports_clear_at),
-            iteration,
-            turn_agent.max_iterations,
+        let (mut context_messages, volatile_suffix_len) = facts::turn_limit::render(
+            (context_messages, render_facts, supports_clear_at),
+            (iteration, turn_agent.max_iterations),
+            &context.input_message_id,
         );
 
         // 9d. Replay reference-data changes at their recorded positions.

@@ -98,7 +98,11 @@ impl Capability for StatelessTodoListCapability {
     }
 
     fn tools(&self) -> Vec<Box<dyn Tool>> {
-        vec![Box::new(WriteTodosTool), Box::new(super::ReportDoneTool)]
+        vec![
+            Box::new(WriteTodosTool),
+            Box::new(super::ReportDoneTool),
+            Box::new(super::ReportProblemTool),
+        ]
     }
 }
 

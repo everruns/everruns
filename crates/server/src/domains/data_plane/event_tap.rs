@@ -36,6 +36,7 @@ pub const LISTENERS: &[&str] = &[
     "ObserverMatchListener",
     "CustomerTracing",
     "room_posts",
+    crate::domains::health_issues::agent_reports::ProblemReportListener::NAME,
     crate::domains::agents::view_publication::LISTENER,
 ];
 
@@ -51,7 +52,12 @@ pub async fn wanted(
     }
     // Explicit messages from Room agents must reach the same posting listener
     // as v1. The listener checks the live Room membership before posting.
-    let mut types = BTreeSet::from([everruns_contracts::runtime::events::CONVERSATION_MESSAGE]);
+    // An agent's own problem reports open Health issues on the control plane
+    // (`health_issues::agent_reports`); rare, so always asked for.
+    let mut types = BTreeSet::from([
+        everruns_contracts::runtime::events::CONVERSATION_MESSAGE,
+        everruns_contracts::runtime::events::AGENT_PROBLEM_REPORTED,
+    ]);
     // Uncached: called right after an observer changed.
     if db.count_active_observers(org_id).await? > 0 {
         types.extend(crate::domains::observers::OBSERVED_EVENT_TYPES);

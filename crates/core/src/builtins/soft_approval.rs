@@ -156,14 +156,14 @@ pub fn render_approval_block(mode: ApprovalMode) -> Option<String> {
         ApprovalMode::Off => return None,
         ApprovalMode::Auto => return Some(render_auto_block()),
         ApprovalMode::Protective => {
-            "PROTECTIVE — the bar is low. Ask before ANY action that changes \
+            "Protective: the bar is low. Ask before any action that changes \
              state: writing or deleting files, commits and pushes, installing \
              or removing packages, requests with side effects, creating or \
              modifying shared resources, or running a command that is not \
              plainly read-only."
         }
         ApprovalMode::Normal => {
-            "NORMAL — ask only before clearly DANGEROUS actions: destructive or \
+            "Normal: ask only before clearly dangerous actions: destructive or \
              irreversible operations (deleting files or data, dropping records, \
              force-push, history rewrites) and outward-facing ones (pushing, \
              publishing, opening pull requests, sending messages or mail, \
@@ -179,15 +179,14 @@ Soft approval is active at level {level}.\n\
 {threshold}\n\
 \n\
 How to operate:\n\
-- Plan, then BATCH the safe steps and run them without pausing. Do NOT ask \
-before every tool call; read-only inspection never needs approval.\n\
-- At a critical action, STOP: say briefly what you will do, why, and what is \
+- Run the safe steps without pausing; asking before every tool call wears \
+people out, and read-only inspection never needs approval.\n\
+- At a critical action, pause: say briefly what you will do, why, and what is \
 at risk, then call `request_approval` with that action and one short question, \
-and end your turn. That call IS the pause, and the only signal to the user \
+and end your turn. That call is the pause, and the only signal to the user \
 that you are waiting.\n\
-- NEVER announce a critical action and then stop without it. \"Deploying now.\" \
-as your last words reads as a turn that died, not as a question. Ask, or act; \
-never narrate and halt.\n\
+- Do not announce a critical action and then stop without it: \"Deploying now.\" \
+as your last words reads as a turn that died, not as a question. Ask, or act.\n\
 - A plain affirmative (\"yes\", \"go ahead\", \"do it\") is the approval; a \
 negative or hesitant reply is not. Consent is spoken in the conversation.\n\
 - Immediately after they approve, call `record_approval` with what was \
@@ -212,13 +211,13 @@ fn render_auto_block() -> String {
     "<soft_approval>\n\
 Soft approval is active at level auto.\n\
 \n\
-AUTO — an automatic reviewer checks every call that changes something before \
+Auto: an automatic reviewer checks every call that changes something before \
 it runs. It lets routine work through and blocks calls that look risky or \
 unrequested, telling you why.\n\
 \n\
 How to operate:\n\
-- Plan out loud and keep going. Do NOT pause for consent on ordinary work; \
-the reviewer covers it.\n\
+- Keep going on ordinary work without pausing for consent; the reviewer \
+covers it.\n\
 - Ask in the conversation only when you genuinely do not know what the person \
 wants, or when they told you to wait or check with them. Asking means calling \
 `request_approval` with the action and one short question, then ending your turn.\n\
