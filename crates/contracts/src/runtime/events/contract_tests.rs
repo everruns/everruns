@@ -747,6 +747,15 @@ fn representative_event_payloads_preserve_wire_identity() {
             .into(),
         ),
         (
+            "agent.problem_reported",
+            AgentProblemReportedData {
+                kind: ProblemKind::Credential,
+                summary: "GitHub token returns 401".to_string(),
+                tool: Some("github_get_file".to_string()),
+            }
+            .into(),
+        ),
+        (
             "reason.started",
             ReasonStartedData {
                 harness_id: test_harness_id(),

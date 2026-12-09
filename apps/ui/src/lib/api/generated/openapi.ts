@@ -12216,6 +12216,22 @@ export interface components {
       /** @description All tool definitions from capabilities */
       tools: Record<string, unknown>[];
     };
+    /** @description An agent reported a problem with its task or environment. */
+    AgentProblemReportedData: {
+      /** @description What kind of problem it is. */
+      kind: components["schemas"]["ProblemKind"];
+      /**
+       * @description The agent's description: what failed and what it needs. Written by
+       *     the agent, so it may quote untrusted input.
+       * @example GitHub token returns 401 on every repository read
+       */
+      summary: string;
+      /**
+       * @description The tool the problem concerns, when there is one.
+       * @example github_get_file
+       */
+      tool?: string | null;
+    };
     /** @description A saved shell script an agent owns. */
     AgentScript: {
       /**
@@ -18679,6 +18695,7 @@ export interface components {
       | components["schemas"]["TurnCancelledData"]
       | components["schemas"]["TurnCompletionCheckedData"]
       | components["schemas"]["TurnCreditShortfallData"]
+      | components["schemas"]["AgentProblemReportedData"]
       | components["schemas"]["SessionStartedData"]
       | components["schemas"]["SessionActivatedData"]
       | components["schemas"]["SessionIdledData"]
@@ -29109,6 +29126,17 @@ export interface components {
       /** Format: uuid */
       subject_id?: string | null;
     };
+    /**
+     * @description What kind of problem the agent ran into.
+     * @enum {string}
+     */
+    ProblemKind:
+      | "credential"
+      | "missing_resource"
+      | "tool_failure"
+      | "environment"
+      | "instructions"
+      | "other";
     /** @description Response from profile update */
     ProfileResponse: {
       avatar_url?: string | null;

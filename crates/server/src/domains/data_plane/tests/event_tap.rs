@@ -288,6 +288,12 @@ async fn room_conversation_messages_reach_the_posting_listener() {
             .iter()
             .any(|kind| kind == everruns_contracts::runtime::events::CONVERSATION_MESSAGE)
     );
+    // Agents' problem reports open Health issues on the control plane.
+    assert!(
+        wanted
+            .iter()
+            .any(|kind| kind == everruns_contracts::runtime::events::AGENT_PROBLEM_REPORTED)
+    );
     let event = Event::new(
         session,
         EventContext::turn(
