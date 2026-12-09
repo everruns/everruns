@@ -93,6 +93,15 @@ class Policy(unittest.TestCase):
         for group in ['runtime', 'facade']:
             self.assertEqual(expression_value(timeout, {'matrix.group': group}), 40)
 
+    def test_broad_unit_budgets_cover_measured_serial_builds(self):
+        timeout = self.jobs['unit-test']['timeout-minutes']
+        for shard in ['llm-core', 'facade-cli']:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), 60)
+        for shard in ['provider-engine', 'host-mcp']:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), 40)
+
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
         cleanup = load('cache_cleanup')
         def cache(identity, ref):

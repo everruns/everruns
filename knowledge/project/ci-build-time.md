@@ -250,9 +250,14 @@ durable 9.1m to 2-3m.
   case, after all 19 install cases and all five recovery cases had passed
   ([job](https://github.com/everruns/everruns/actions/runs/48253692761/job/148130321663)).
   Qualification artifact packaging was not reached, leaving the real control-plane
-  custody consumer skipped. The other unit legs retain forty minutes. Test
-  selection, assertions, profiles, invocations and serialization are unchanged;
-  additional job time does not turn that cancelled run into a passing verdict.
+  custody consumer skipped. The broad facade-cli leg also needs sixty minutes:
+  its forty-minute deadline cancelled the penultimate no-hosted TypeSafe check
+  after 85 passing test summaries; the final OpenAI Decisions suite had not run
+  ([job](https://github.com/everruns/everruns/actions/runs/48354538661/job/148484566091)).
+  Completed compile/check invocations included 10m14s for the facade build and
+  7m48s for bare-facade linting. Provider-engine and host-mcp retain forty minutes.
+  Test selection, assertions, profiles, invocations and serialization are unchanged;
+  additional job time does not turn either cancelled run into a passing verdict.
   The S3 blob backend job (a `save-if: false` consumer of `integration-v2`) found
   neither its Rust nor its sqlx-cli cache, and thirty minutes cancelled it seconds
   after both suites passed

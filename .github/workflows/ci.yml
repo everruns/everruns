@@ -1006,7 +1006,9 @@ jobs:
     # full run 39749578382, while running those extras with every test passing.
     # llm-core: a 14m58s build plus passing serial suites exhausted 40m in
     # full run 48253692761 before qualification artifact packaging could run.
-    timeout-minutes: ${{ matrix.shard == 'llm-core' && 60 || 40 }}
+    # facade-cli: full run 48354538661 reached 40m after 85 passing test
+    # summaries, during the penultimate isolated integration-feature check.
+    timeout-minutes: ${{ (matrix.shard == 'llm-core' || matrix.shard == 'facade-cli') && 60 || 40 }}
 
 
     # Sharded: ~27 sequential `cargo test` invocations were ~20 min of
