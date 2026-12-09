@@ -38,6 +38,7 @@ import argparse, json, math, os, shutil, signal, subprocess, sys, threading, tim
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
+from memory_restart_stall import recover_before_new_exits
 
 DRIVE = os.environ.get("AGENTD_DRIVE_BIN", os.path.join(
     ROOT, os.environ.get("AGENTD_BIN_DIR", os.path.join("target", "release")), "agentd-drive"))
@@ -129,6 +130,14 @@ def restart_lines(n):
 def stats(n):
     try:
         return fleet.stats(0, n, timeout=1.0)
+    except Exception:
+        return None
+
+
+def pressure_reading(n):
+    try:
+        with urllib.request.urlopen(f"http://{fleet.addr(0, n)}/shard/pressure", timeout=0.5) as response:
+            return json.load(response)
     except Exception:
         return None
 
@@ -297,19 +306,19 @@ def run():
                     leader = lead
                     led_at[lead] = t
                 row = {"t": t, "leader": lead, "nodes": {}}
+                # A higher-id node can already be back when a lower-id node's
+                # exit is sampled. Resolve all previous recoveries first, using
+                # the unchanged leader/applied predicate, rather than counting
+                # overlap against an id-order-dependent stale `down` entry.
+                recovered = recover_before_new_exits(down, leader, stats, pressure_reading)
+                row["recovery_readiness_before_new_exits"] = recovered
+                for node, view in recovered.items():
+                    intervals.append((node, view["down_since"], t))
+                    print(f"t={t}: node {node} back and caught up", flush=True)
                 observations, shares = {}, {}
                 for n in NODES:
                     if n in down:
                         observations[n] = (pid_of(n), None)
-                        st = stats(n)
-                        lead_st = stats(leader) if leader and leader != n else None
-                        # Back once it knows a leader and, unless it leads again itself,
-                        # has caught up with the one that does.
-                        if st and st.get("leader") is not None and (
-                                st.get("leader") == n
-                                or (lead_st and st.get("applied", 0) + 100 >= lead_st.get("applied", 0))):
-                            intervals.append((n, down.pop(n), t))
-                            print(f"t={t}: node {n} back and caught up", flush=True)
                         continue
                     pid = pid_of(n)
                     code = exited(pid) if pid else -1
@@ -321,7 +330,8 @@ def run():
                         if any(m for m in down if m != n):
                             overlap += 1
                         (restarts if controlled else crashes).append(
-                            {"t": t, "node": n, "was_leader": t - led_at.get(n, -1e9) <= LED_WITHIN_S or (bool(a.stall_s) and n == first_leader), "code": code})
+                            {"t": t, "node": n, "was_leader": t - led_at.get(n, -1e9) <= LED_WITHIN_S or (bool(a.stall_s) and n == first_leader), "code": code,
+                             "exit_observed_monotonic": time.monotonic()})
                         print(f"t={t}: node {n} exited ({code}{', controlled' if controlled else ''}); starting it again", flush=True)
                         down[n] = t
                         pressing.discard(n)  # its new process holds no ballast

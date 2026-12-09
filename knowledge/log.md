@@ -2,6 +2,11 @@
 
 ## 2026-12-09
 
+- [Data plane testing](execution/data-plane-v2/testing.md) settles all previous
+  restart recoveries before classifying new exits, retaining readiness evidence
+  without a replica-id ordering bias in the no-overlap check; unchecked startup
+  pressure remains behind until the catch-up observation is available.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) distinguishes the normal
   Raft stop during an enabled memory restart from genuine storage failures and
   panics, preserving fatal-fence priority over a controlled exit.

@@ -278,7 +278,9 @@ impl Pressure {
             memory_shutdown_started: AtomicBool::new(false),
             fenced: AtomicBool::new(false),
             pending_since: Mutex::new(None),
-            behind: AtomicBool::new(false),
+            // The API can answer before bootstrap starts the pressure loop.
+            // A peer must not treat that unchecked startup window as ready.
+            behind: AtomicBool::new(true),
             peer_flags: Mutex::default(),
             actions: crate::prom::Counters::default(),
         }
@@ -1218,11 +1220,42 @@ mod tests {
     }
 
     #[test]
+    fn an_unchecked_voter_does_not_authorize_a_peers_restart() {
+        let candidate = Pressure::new(1000);
+        let voter = Pressure::new(1000);
+        let now = Instant::now();
+        candidate.record_own(985);
+        assert!(voter.own().behind);
+        candidate.peer_flags.lock().insert(2, (voter.own(), now));
+        assert!(!candidate.restart_due_at(true, 1, now));
+        assert!(!candidate.restart_due_at(true, 1, now + ANNOUNCE));
+
+        voter.record_own(100);
+        assert!(voter.own().behind, "RSS alone is not catch-up evidence");
+        candidate
+            .peer_flags
+            .lock()
+            .insert(2, (voter.own(), now + ANNOUNCE));
+        assert!(!candidate.restart_due_at(true, 1, now + ANNOUNCE));
+
+        voter.set_behind(false);
+        assert!(!voter.own().behind);
+        candidate
+            .peer_flags
+            .lock()
+            .insert(2, (voter.own(), now + ANNOUNCE));
+        assert!(candidate.restart_due_at(true, 1, now + ANNOUNCE + Duration::from_secs(1)));
+    }
+
+    #[test]
     fn replicas_hot_together_restart_one_at_a_time() {
         // Three replicas of one shard at 98% in the same second, each asking
         // the others every second: the review's race. Only the lowest id
         // restarts; the others wait while it is down and catching up.
         let nodes: Vec<(NodeId, Pressure)> = (1..=3).map(|id| (id, Pressure::new(1000))).collect();
+        for (_, pressure) in &nodes {
+            pressure.set_behind(false); // All three completed their startup check.
+        }
         let t0 = Instant::now();
         let mut restarted = vec![];
         for tick in 0..20u64 {
