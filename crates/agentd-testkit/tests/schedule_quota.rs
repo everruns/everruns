@@ -46,8 +46,10 @@ async fn two_node_coordinators_on_different_shards_cannot_exceed_the_last_org_sl
     let fleet = Fleet::start().await;
     let a = fleet.create_in("worker", 0).await;
     let b = fleet.create_in("worker", 1).await;
-    let mut policy = TenantPolicy::default();
-    policy.limits = json!({"max_session_schedules_per_org":1});
+    let policy = TenantPolicy {
+        limits: json!({"max_session_schedules_per_org":1}),
+        ..TenantPolicy::default()
+    };
     let configured = fleet
         .propose(
             0,
