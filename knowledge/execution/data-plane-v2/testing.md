@@ -648,8 +648,9 @@ prerequisites. The owner acquires each child before readiness assertions, kills
 and reaps on unwind, and the capture's worker threads are daemon threads.
 
 Main/nightly Rust CI runs this exact case after history custody using the same
-inventoried executable and built server, with a separate owned database and
-evidence directory. Both cases gate the existing job; no second build is added.
+inventoried executable and same-run built server and task worker, with a separate
+owned database and evidence directory. Runtime5 requires the production worker;
+history custody does not. Both cases gate the existing job; no second build is added.
 Repository Guards explicitly installs its policy YAML parser; producing the
 shared executable inventory needs only Python standard-library modules.
 The runtime case retains its eight-minute bound and the history case its
@@ -667,7 +668,22 @@ message/session reuse. Only external model/provider responses are simulated.
 `runtime_conversation::tests` are narrower in-process signed-MCP component tests;
 `domains::messages::trusted_provenance::tests` cover cryptographic binding and
 retained-KEK rotation. Authoring or formatting these tests does not qualify their
-Rust execution. Mixed4/5 proof remains blocked until the real immutable4 pin exists.
+Rust execution. Mixed4/5 qualification requires the immutable merged version4
+baseline and an executed mixed-version proof; a source pin alone does not qualify.
+
+The runtime case also creates a distinct channel with no prior conversation and
+fires its persisted durable schedule. Its authenticated task worker must finish
+the actual schedule task, retaining one terminal receipt and stable canonical
+input, a committed conversation binding, CP provenance and one provider delivery.
+This covers the first channel session's preparation and admission boundary: a
+manual trigger endpoint is exempt from the durable wrapper and cannot prove it.
+The existing bound-session shard-schedule/feed proof remains a separate phase.
+The worker runs against the CP's owned database without dev mode, which would
+substitute a different database and require legacy hosting. Its process and log
+belong to the fixture owner and are cleaned up on unwind; evidence records the
+server and worker hashes with the source revision. See the
+[process fixture](../../../crates/agentd-testkit/tests/qualification/runtime_capabilities.rs)
+and [channel proof](../../../crates/agentd-testkit/tests/qualification/runtime_slack.rs).
 
 ## Mixed-version build artifact provenance
 
