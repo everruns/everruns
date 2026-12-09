@@ -162,14 +162,18 @@ jobs:
           args=(-p "$pkg")
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
           # everruns-server's release build peaks above 16 GiB RAM on
-          # ubuntu-latest (SIGKILL). It fit at -j 2 on Rust 1.96; on 1.100 it
-          # was killed at -j 2 even without LTO at opt-level 1 (main publishes
-          # 2026-12-08/09), so build it one job at a time: the jobserver also
-          # caps rustc's own codegen threads.
+          # ubuntu-latest (SIGKILL). It fit at -j 2 on Rust 1.96; on 1.100 the
+          # everruns_server crate itself is killed at -j 2 (main publishes
+          # 2026-12-08/09). At -j 1 it fits (the jobserver also caps rustc's
+          # codegen threads), but a whole build at -j 1 takes about two hours.
+          # So build at -j 2, and if that fails, finish at -j 1: the
+          # dependencies are done by then and only the big crate is rebuilt.
           if [ "$pkg" = everruns-server ]; then
-            args+=(-j 1)
+            cargo build --locked --release -j 2 "${args[@]}" \
+              || cargo build --locked --release -j 1 "${args[@]}"
+          else
+            cargo build --locked --release "${args[@]}"
           fi
-          cargo build --locked --release "${args[@]}"
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
           if [ "$GROUP" = tools ]; then
