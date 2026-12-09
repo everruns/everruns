@@ -39,9 +39,17 @@ class ProofControls(unittest.TestCase):
             self.assertRegex(revision, r'^[0-9a-f]{40}$')
             self.assertEqual((old, new), (3, 4))
             source.write_text("pub const MAX_PROTOCOL_VERSION: u32 = 5;")
+            revision, old, new = baseline.resolve("previous", "", root)
+            self.assertRegex(revision, r'^[0-9a-f]{40}$')
+            self.assertEqual((old, new), (4, 5))
+            # A merged protocol-four pin qualifies five's baseline. The next
+            # unpinned writer must still refuse a floating or absent revision.
+            unpinned = max(baseline.BASELINES) + 1
+            source.write_text(f"pub const MAX_PROTOCOL_VERSION: u32 = {unpinned + 1};")
             with self.assertRaisesRegex(RuntimeError, "full pinned"):
                 baseline.resolve("previous", "", root)
-            self.assertEqual(baseline.resolve("previous", "a"*40, root), ("a"*40, 4, 5))
+            self.assertEqual(baseline.resolve("previous", "a"*40, root),
+                             ("a"*40, unpinned, unpinned + 1))
             with self.assertRaises(RuntimeError):
                 baseline.resolve("previous", "main", root)
 
