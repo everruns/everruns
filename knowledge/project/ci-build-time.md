@@ -245,6 +245,14 @@ durable 9.1m to 2-3m.
   Its cancellation left the PR without a verdict despite its other checks
   passing. The commands, selected tests, cache keys, and build parallelism stay
   the same; the larger bound permits completion without excusing test failures.
+  The broad llm-core unit leg also needs sixty minutes: its 14m58s build
+  followed by serial test suites exhausted forty minutes during the 10,000-schedule
+  case, after all 19 install cases and all five recovery cases had passed
+  ([job](https://github.com/everruns/everruns/actions/runs/48253692761/job/148130321663)).
+  Qualification artifact packaging was not reached, leaving the real control-plane
+  custody consumer skipped. The other unit legs retain forty minutes. Test
+  selection, assertions, profiles, invocations and serialization are unchanged;
+  additional job time does not turn that cancelled run into a passing verdict.
   The S3 blob backend job (a `save-if: false` consumer of `integration-v2`) found
   neither its Rust nor its sqlx-cli cache, and thirty minutes cancelled it seconds
   after both suites passed

@@ -2,6 +2,11 @@
 
 ## 2026-12-09
 
+- [CI build time](project/ci-build-time.md) gives the broad llm-core unit leg a
+  bounded sixty-minute budget after its build and passing serial suites exhausted
+  forty minutes before qualification artifact packaging; other unit legs keep
+  their existing budget and the cancelled run remains incomplete.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) asks the caught-up prior
   binary to campaign during real mixed-version leader deaths, while retaining
   the bounded elections and actual old-leader turn requirement.
