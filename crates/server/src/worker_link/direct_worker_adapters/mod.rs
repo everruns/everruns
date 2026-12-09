@@ -76,7 +76,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod budget_checker;
-use budget_checker::{DirectBudgetChecker, DirectProviderCredentialStore};
+pub(crate) use budget_checker::DirectBudgetChecker;
+use budget_checker::DirectProviderCredentialStore;
 
 #[derive(Clone)]
 pub struct DirectWorkerAdapters {

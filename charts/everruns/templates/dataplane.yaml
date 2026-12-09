@@ -121,7 +121,6 @@ spec:
         - name: node
           image: {{ include "everruns.shardImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["/app/agentd-hosted"]
           args: ["node", "--shard", "0", "--data", "/data", "--listen", "0.0.0.0:7000"]
           ports:
             - { name: shard, containerPort: 7000 }
@@ -227,7 +226,6 @@ spec:
         - name: executor
           image: {{ include "everruns.shardImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["/app/agentd-hosted"]
           args: ["executor", "--slots", {{ .Values.dataPlane.executor.slots | quote }}, "--listen", "0.0.0.0:7000"]
           ports:
             - { name: http, containerPort: 7000 }
@@ -312,8 +310,7 @@ spec:
         - name: edge
           image: {{ include "everruns.shardImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["/app/everruns-edge"]
-          args: ["--listen", "0.0.0.0:7100", "--control-plane", {{ printf "http://%s:9000" $server | quote }}, "--api-prefix", "/api"]
+          args: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", {{ printf "http://%s:9000" $server | quote }}, "--api-prefix", "/api"]
           ports:
             - { name: http, containerPort: 7100 }
           env:

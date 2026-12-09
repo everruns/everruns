@@ -197,6 +197,7 @@ pub enum ConfigChange {
     /// The tenant's policy, whole.
     Policy(TenantPolicy),
     /// Typed runtime policy; emitted only to a negotiated protocol-5 fleet.
+    #[cfg(feature = "runtime")]
     RuntimePolicy(crate::runtime::runtime_policy::RuntimePolicy),
     /// `of` is `agent`, `secret` or `connection`. Running turns keep the
     /// revision they started with.
@@ -1101,9 +1102,40 @@ pub struct OrgTokenClaims {
 
 #[cfg(test)]
 mod tests {
+
     #![allow(clippy::unwrap_used)]
     use super::*;
     use serde_json::json;
+    #[cfg(not(feature = "runtime"))]
+    #[test]
+    fn runtime_policy_cannot_be_silently_skipped_by_a_lean_reader() {
+        let change = serde_json::json!({"kind": "RuntimePolicy"});
+        let update = super::ConfigUpdate {
+            epoch: 1,
+            version: 1,
+            base_version: 0,
+            changes: vec![change],
+        };
+        assert!(update.required_features().is_err());
+    }
+
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn typed_runtime_policy_requires_the_negotiated_runtime_feature() {
+        let change = super::ConfigChange::RuntimePolicy(Default::default());
+        let wire = change.to_value();
+        assert_eq!(super::ConfigChange::parse(&wire), Some(change));
+        let update = super::ConfigUpdate {
+            epoch: 1,
+            version: 1,
+            base_version: 0,
+            changes: vec![wire],
+        };
+        assert_eq!(
+            update.required_features().unwrap(),
+            [super::INJECTED_RUNTIME_SERVICES].into_iter().collect()
+        );
+    }
 
     #[test]
     fn a_schedule_fire_requires_the_protected_endpoint_without_any_sibling_summary() {

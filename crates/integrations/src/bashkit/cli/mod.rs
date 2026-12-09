@@ -28,7 +28,6 @@ use std::sync::{Mutex, OnceLock};
 
 use async_trait::async_trait;
 use bashkit::ExecResult;
-use serde_json::Value;
 
 mod builtin;
 mod forwarding;
