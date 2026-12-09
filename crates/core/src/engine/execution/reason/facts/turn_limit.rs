@@ -42,8 +42,8 @@ pub(in crate::engine::execution::reason) struct TurnClock {
 }
 
 impl TurnClock {
-    /// Read the clock from the request's history before facts are added.
-    pub(in crate::engine::execution::reason) fn from_history(
+    /// Read the clock from the request's history.
+    fn from_history(
         messages: &[RuntimeMessage],
         input_message_id: &everruns_contracts::typed_id::MessageId,
     ) -> Self {
@@ -140,13 +140,15 @@ fn hours(delta: TimeDelta) -> String {
 }
 
 /// Append the line to interleaved messages and extend their volatile
-/// suffix, which context updates stay in front of.
+/// suffix, which context updates stay in front of. The clock reads the
+/// turn input and the latest user or tool message; interleaved facts are
+/// system messages and do not move it.
 pub(in crate::engine::execution::reason) fn with_notice(
     (mut messages, volatile): (Vec<RuntimeMessage>, usize),
-    iteration: u32,
-    max: usize,
-    clock: TurnClock,
+    (iteration, max): (u32, usize),
+    input_message_id: &everruns_contracts::typed_id::MessageId,
 ) -> (Vec<RuntimeMessage>, usize) {
+    let clock = TurnClock::from_history(&messages, input_message_id);
     let added = append_notice(&mut messages, iteration, max, clock);
     (messages, volatile + added)
 }
