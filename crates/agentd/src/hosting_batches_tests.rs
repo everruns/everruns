@@ -100,6 +100,40 @@ async fn real_ports_publish_only_committed_events_and_ratchet_before_using_batch
             },
         )
     };
+    // Moving compatibility into its own inline path must retain whole-input
+    // validation: an invalid suffix cannot publish the otherwise valid prefix.
+    let mut foreign = activated();
+    foreign.session_id = SessionId::new();
+    assert!(
+        ports
+            .append_committed_batch(vec![activated(), foreign], true)
+            .await
+            .is_err()
+    );
+    let delta = EventRequest::new(
+        session,
+        EventContext::default(),
+        everruns_core::events::OutputMessageDeltaData {
+            turn_id: everruns_contracts::typed_id::TurnId::new(),
+            message_id: MessageId::new(),
+            delta: "live".into(),
+            accumulated: "live".into(),
+            phase: None,
+        },
+    );
+    assert!(matches!(
+        ports
+            .append_committed_batch(vec![activated(), delta], true)
+            .await,
+        Err(EventLogError::InvalidAppend { .. })
+    ));
+    assert!(
+        node.shared.state.read().sessions[&session]
+            .events
+            .is_empty()
+    );
+    assert!(ports.epoch().unwrap().pipe.failure().is_none());
+
     // Advertise/read v4 while the committed format remains3: awaited
     // compatibility appends work and never emit an AppendBatch command.
     let old = ports
