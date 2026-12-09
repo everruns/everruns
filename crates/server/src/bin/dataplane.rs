@@ -30,7 +30,7 @@ USAGE:
     everruns-dataplane rename <data_plane_id> <new_data_plane_id>
     everruns-dataplane reconcile <org_public_id> [--keep | --drop]
     everruns-dataplane move <org_public_id> [<session_id> | --archived]
-    everruns-dataplane move-orgs <data_plane_id> <org_public_id>... [--archived]
+    everruns-dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
     everruns-dataplane check-orgs <org_public_id>... [--archived]
     everruns-dataplane settle-moved <org_public_id>...
     everruns-dataplane to-v1 <data_plane_id> [<org_public_id>...]
@@ -68,8 +68,9 @@ behind is in its report.
 
 `move-orgs` moves a batch of orgs, one after another: each v1 org is enabled
 on the data plane, then every v1 session of it moves as with `move`. Name the
-orgs, or `-` to read them from stdin, one per line (a batch from a list kept
-elsewhere). An org on another data plane, or one that fails, does not stop the
+orgs, `-` to read them from stdin, one per line (a batch from a list kept
+elsewhere), or `all-v1` for every org on no data plane (one sent back with
+`to-v1` is left out). An org on another data plane, or one that fails, does not stop the
 batch; it prints one line per org and exits non-zero if any org or session
 did not move. Running it again picks up what was skipped or failed.
 
@@ -306,6 +307,14 @@ async fn main() -> Result<()> {
                 .filter(|a| a.as_str() != "--archived")
                 .cloned()
                 .collect();
+            let all_v1 = names == ["all-v1"];
+            if all_v1 {
+                names = db.dp_v1_orgs().await?;
+                println!("{} orgs still on v1", names.len());
+                if names.is_empty() {
+                    return Ok(());
+                }
+            }
             if names == ["-"] {
                 let mut text = String::new();
                 std::io::stdin().read_to_string(&mut text)?;

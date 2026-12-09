@@ -1,5 +1,6 @@
 //! Public schedule reads share the session API's policy and choose the
-//! session's authority: PostgreSQL for v1, its shard for v2.
+//! session's authority: PostgreSQL for v1, its shard for v2 (with the
+//! control plane's rows a moved session still has until they are adopted).
 use super::SessionScheduleService;
 use crate::domains::common::*;
 use crate::domains::sessions::SESSION_VIEW;
@@ -32,7 +33,21 @@ pub async fn read_schedules(
             .read(&everruns_contracts::session_commands::SCHEDULES)
             .await
             .map_err(CommandError::internal)?;
-        return serde_json::from_value(value).map_err(|e| CommandError::internal(e.into()));
+        let mut schedules: Vec<SessionSchedule> =
+            serde_json::from_value(value).map_err(|e| CommandError::internal(e.into()))?;
+        // The control plane's schedules of a moved session, until the
+        // sweep adopts them into the shard (`data_plane::schedules`).
+        let cp = crate::domains::data_plane::ControlPlane::from_env(ctx.db.clone());
+        for schedule in
+            crate::domains::data_plane::schedules::not_yet_adopted(&cp, ctx.org_id(), session_id)
+                .await
+                .map_err(CommandError::internal)?
+        {
+            if !schedules.iter().any(|s| s.id == schedule.id) {
+                schedules.push(schedule);
+            }
+        }
+        return Ok(schedules);
     }
     SessionScheduleService::new(ctx.db.clone())
         .list(ctx.org_id(), session_id)

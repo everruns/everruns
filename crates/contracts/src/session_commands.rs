@@ -119,6 +119,15 @@ pub const DEFINITION: SessionCommand = command(
     "definition",
     "the session's agent as edited, run from its next turn",
 );
+/// A change to the session's schedules (`{"action": <shard op>}`): a
+/// person's change from the console (update, delete, run now), a schedule
+/// the control plane held before the session moved, adopted with its id and
+/// times, or whether its replies go to a channel conversation the control
+/// plane holds (its schedules' fires then come back on the feed).
+pub const SCHEDULE_CHANGE: SessionCommand = command(
+    "schedules",
+    "a schedule change, an adopted control-plane schedule, or the session's channel delivery",
+);
 
 /// Event rows in a sequence range, by type or message.
 pub const EVENTS: SessionCommand = read("events", "event rows in a range, by type or message");
@@ -165,6 +174,7 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     SPEND_HOLD,
     MODEL,
     DEFINITION,
+    SCHEDULE_CHANGE,
     EVENTS,
     LOG,
     TRACE,

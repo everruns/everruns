@@ -759,6 +759,11 @@ async fn an_org_without_v2_sessions_goes_back_to_v1_and_can_return() {
             .contains(&empty),
         "a returned org keeps its row, so the default plane does not take it again"
     );
+    let still_v1 = cp.db.dp_v1_orgs().await.unwrap();
+    assert!(
+        !still_v1.contains(&crate::domains::data_plane::org_public(empty)),
+        "`move-orgs all-v1` leaves a returned org alone: {still_v1:?}"
+    );
 
     let row = enable_org(&cp, empty, "dp-1").await.unwrap();
     assert_eq!(row.data_plane_id, "dp-1");

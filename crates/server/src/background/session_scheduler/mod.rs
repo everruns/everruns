@@ -19,6 +19,8 @@
 // active. This closes the gap where the schedule is canceled/deleted directly
 // (not via cancel_task) so the monitor would otherwise stay `running` forever.
 
+mod data_plane_fires;
+
 use super::monitor_probe::{ProbeHost, ProbeOutcome, run_probe};
 use crate::domains::budgets::FireGate;
 use crate::domains::health_issues::background_work;
@@ -121,6 +123,9 @@ pub fn spawn_session_scheduler(
             {
                 everruns_core::report_repeated_failure!(error, error = %e, "Session schedule poll failed");
             }
+            // Fires a data plane sent back for its Slack sessions
+            // (`data_plane::schedules`).
+            data_plane_fires::send(&db, channels.as_ref()).await;
 
             // Orphan sweep: run at most once per ORPHAN_SWEEP_INTERVAL.
             let should_sweep = last_sweep
@@ -130,6 +135,7 @@ pub fn spawn_session_scheduler(
                 let task_registry = DbSessionTaskRegistry::new(db.clone())
                     .with_event_emitter(event_service.clone());
                 reconcile_orphaned_monitors(&db, &task_registry).await;
+                data_plane_fires::sweep(&db).await;
                 last_sweep = Some(std::time::Instant::now());
             }
         }

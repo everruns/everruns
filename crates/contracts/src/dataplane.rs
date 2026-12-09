@@ -692,6 +692,22 @@ pub enum Record {
         session_id: String,
         origin: SubagentOrigin,
     },
+    /// A schedule of a session whose replies go to a channel conversation
+    /// fell due: the shard advanced the schedule and charged the run to it,
+    /// and the control plane admits the message through the channel host
+    /// under `message_id`, so the turn's replies are posted where the
+    /// session is bound (`channel_delivery` on the session's platform
+    /// state). Decision (2026-12-09): a shard that admitted the fire itself
+    /// ran a turn nobody posted; only the control plane holds the channel.
+    ScheduleFire {
+        session_id: String,
+        schedule_id: String,
+        message_id: String,
+        text: String,
+        /// The input's metadata (`source`, `schedule_id`, its origin).
+        #[serde(default)]
+        metadata: Value,
+    },
     OrgEvent {
         /// `budget_exhausted`, `limit_hit`, `suspended`.
         kind: String,
@@ -764,7 +780,8 @@ impl Record {
             | Record::TaskTransition { session_id, .. }
             | Record::SessionResource { session_id, .. }
             | Record::Lease { session_id, .. }
-            | Record::Subagent { session_id, .. } => Some(session_id),
+            | Record::Subagent { session_id, .. }
+            | Record::ScheduleFire { session_id, .. } => Some(session_id),
             _ => None,
         }
     }
@@ -782,6 +799,7 @@ impl Record {
             Record::SessionResource { .. } => "SessionResource",
             Record::Lease { .. } => "Lease",
             Record::Subagent { .. } => "Subagent",
+            Record::ScheduleFire { .. } => "ScheduleFire",
             Record::OrgEvent { .. } => "OrgEvent",
             Record::Health { .. } => "Health",
             Record::Unknown => "Unknown",

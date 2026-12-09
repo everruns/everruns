@@ -54,6 +54,27 @@ pub async fn on_data_plane(cp: &ControlPlane, org_id: i64) -> anyhow::Result<boo
     Ok(cp.db.dp_org(org_id).await?.is_some())
 }
 
+/// Whether `agent` runs on a customer-hosted worker (a pull worker or an
+/// HTTPS endpoint, `custom_workers`). Decision (2026-12-09): its sessions
+/// stay on the control plane in every org. The control plane owns their
+/// intake, leases and events (`knowledge/operations/custom-workers.md`) and
+/// the customer's code runs the turn; on a data plane nothing would hand
+/// it the turn, and the worker would wait for sessions that never come.
+pub async fn runs_on_custom_worker(
+    db: &crate::storage::StorageBackend,
+    agent: Option<AgentId>,
+) -> anyhow::Result<bool> {
+    let Some(agent) = agent else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM custom_workers WHERE agent_id = $1 AND enabled)",
+    )
+    .bind(agent.uuid())
+    .fetch_one(db.pool())
+    .await?)
+}
+
 /// A session's own settings as a layer over its agent, or `None` when it
 /// has none. `capabilities` are the ones its creator named, not the
 /// resolved set the record stores; starter files go with the create
