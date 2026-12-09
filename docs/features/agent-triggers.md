@@ -86,7 +86,14 @@ Anyone who can comment on a public repository can send a GitHub event. Every Git
 {
   "filter": {
     "conditions": [
-      { "path": "github.author_association", "any_of": ["OWNER", "MEMBER", "COLLABORATOR"] }
+      {
+        "path": "github.author_association",
+        "any_of": [
+          "OWNER",
+          "MEMBER",
+          "COLLABORATOR"
+        ]
+      }
     ]
   }
 }

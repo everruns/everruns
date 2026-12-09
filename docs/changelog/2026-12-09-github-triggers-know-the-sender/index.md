@@ -16,7 +16,14 @@ taken only from what the sender wrote, so one filter condition keeps strangers
 out:
 
 ```json
-{ "path": "github.author_association", "any_of": ["OWNER", "MEMBER", "COLLABORATOR"] }
+{
+  "path": "github.author_association",
+  "any_of": [
+    "OWNER",
+    "MEMBER",
+    "COLLABORATOR"
+  ]
+}
 ```
 
 A comment by someone with no relationship to the repository on a member's pull
