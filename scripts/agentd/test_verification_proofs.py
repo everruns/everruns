@@ -47,19 +47,54 @@ class ProofControls(unittest.TestCase):
 
     def test_current_binary_re_election_does_not_count_as_reverse_success(self):
         with patch.object(mixed, "until", side_effect=[2, 3, 3, 1, True]), \
-             patch.object(mixed, "caught_up"), patch.object(mixed.fleet, "kill") as killed, \
+             patch.object(mixed, "caught_up"), patch.object(mixed, "request_old_election") as requested, \
+             patch.object(mixed.fleet, "kill") as killed, \
              patch.object(mixed.fleet, "start") as started:
             attempts = mixed.old_leads_again(1, [2, 3], "new-binary")
             self.assertEqual([x["elected"] for x in attempts], [3, 1])
             self.assertEqual(killed.call_count, 2)
             self.assertEqual(started.call_count, 2)
+            self.assertEqual(requested.call_args_list, [unittest.mock.call(1)] * 2)
 
     def test_a_schedule_that_never_elects_old_fails(self):
         with patch.object(mixed, "until", side_effect=[2, 3] * 12), \
-             patch.object(mixed, "caught_up"), patch.object(mixed.fleet, "kill"), \
-             patch.object(mixed.fleet, "start"):
+             patch.object(mixed, "caught_up"), patch.object(mixed, "request_old_election") as requested, \
+             patch.object(mixed.fleet, "kill") as killed, patch.object(mixed.fleet, "start") as started:
             with self.assertRaisesRegex(AssertionError, "12 real elections"):
                 mixed.old_leads_again(1, [2, 3], "new-binary")
+            self.assertEqual(requested.call_count, 12)
+            self.assertEqual(killed.call_count, 12)
+            self.assertEqual(started.call_count, 12)
+
+    def test_reverse_election_checks_old_catchup_before_kill_and_real_trigger(self):
+        order = []
+        with patch.object(mixed, "until", side_effect=[2, 1, True]), \
+             patch.object(mixed, "caught_up", side_effect=lambda n, peers: order.append(("caught", n))), \
+             patch.object(mixed.fleet, "kill", side_effect=lambda shard, n, sig: order.append(("kill", n))), \
+             patch.object(mixed, "request_old_election", side_effect=lambda n: order.append(("elect", n)), create=True), \
+             patch.object(mixed.fleet, "start", side_effect=lambda shard, n: order.append(("start", n))):
+            attempts = mixed.old_leads_again(1, [2, 3], "new-binary")
+        self.assertEqual(order, [("caught", 1), ("kill", 2), ("elect", 1), ("start", 2), ("caught", 2)])
+        self.assertEqual(attempts, [{"killed_current": 2, "requested_old_election": 1, "elected": 1}])
+
+    def test_old_election_accepts_empty_success_and_sends_real_post(self):
+        response = io.BytesIO(b"")
+        response.status = 200
+        with patch.object(mixed.fleet, "addr", return_value="127.0.0.1:17201"), \
+             patch.object(mixed.urllib.request, "urlopen", return_value=response) as opened:
+            mixed.request_old_election(1)
+        request = opened.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:17201/shard/pressure")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(opened.call_args.kwargs, {"timeout": 10})
+
+    def test_old_election_refusal_fails_without_accepting_current_leadership(self):
+        response = io.BytesIO(b"")
+        response.status = 503
+        with patch.object(mixed.fleet, "addr", return_value="127.0.0.1:17201"), \
+             patch.object(mixed.urllib.request, "urlopen", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+                mixed.request_old_election(1)
 
 
 class ProofProtocolControls(unittest.TestCase):
@@ -296,6 +331,18 @@ class EmergencyStallPhaseControls(unittest.TestCase):
         for line in ("", "permille=949", marker, marker + "permille=919", marker + "permille=980"):
             with self.subTest(line=line):
                 self.assertIsNone(stall_guard.emergency_exit_permille(line))
+
+    def test_actual_ansi_styled_restart_retains_the_strict_emergency_reading(self):
+        # Exact target-node line from the failed CI proof, including SGR styling.
+        styled = (
+            '\x1b[2m2026-12-09T07:57:43.378919Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2meverruns_agentd::pressure\x1b[0m\x1b[2m:\x1b[0m out of '
+            'memory: restarting before the kernel kills this node \x1b[3mshard\x1b[0m\x1b[2m=\x1b[0m0 \x1b[3mnode\x1b[0m\x1b[2m=\x1b[0m1 '
+            '\x1b[3mpermille\x1b[0m\x1b[2m=\x1b[0m951'
+        )
+        self.assertEqual(stall_guard.emergency_exit_permille(styled), 951)
+        for value in (919, 980):
+            with self.subTest(value=value):
+                self.assertIsNone(stall_guard.emergency_exit_permille(styled.replace("951", str(value))))
 
     def test_recovery_headroom_requires_both_readings_and_retains_real_pending(self):
         reading = MemoryRestartStallControls.reading(rss=487 << 20)

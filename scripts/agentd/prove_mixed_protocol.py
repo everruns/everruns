@@ -94,20 +94,35 @@ def live_leader():
     return None
 
 
+def request_old_election(old):
+    # Both pinned prior binaries expose this real Raft election trigger. Its
+    # successful response is empty, so it must not use the JSON-only call().
+    request = urllib.request.Request(
+        f"http://{fleet.addr(0, old)}/shard/pressure", method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        if response.status != 200:
+            raise RuntimeError(f"old voter refused election: HTTP {response.status}")
+
+
 def old_leads_again(old, current, new_binary):
     # OpenRaft 0.9 has no transfer-leader API. Keep the old binary as a voter
-    # and force real elections by killing the current leader. The election
-    # must actually choose the old voter; retrying is bounded and never counts
-    # a current-binary win as success. Every killed member rejoins the quorum.
+    # and force real elections by killing the current leader, then asking the
+    # caught-up old voter to campaign through its existing take-over endpoint.
+    # Random election timers can otherwise select the two current voters for
+    # every attempt. A current win never counts; every killed member rejoins.
     attempts = []
     for _ in range(12):
         leader = until("live current leader", live_leader)
         if leader == old:
             return attempts
         assert leader in current
+        caught_up(old, current)
         fleet.kill(0, leader, signal.SIGKILL)
+        request_old_election(old)
         elected = until("leader after current binary death", live_leader)
-        attempts.append({"killed_current": leader, "elected": elected})
+        attempts.append({"killed_current": leader, "requested_old_election": old, "elected": elected})
+        print(json.dumps({"reverse_election": attempts[-1]}), flush=True)
         os.environ["AGENTD_NODE_BIN"] = new_binary
         fleet.start(0, leader)
         caught_up(leader, [n for n in (1, 2, 3) if n != leader])

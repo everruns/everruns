@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [Data plane testing](execution/data-plane-v2/testing.md) asks the caught-up prior
+  binary to campaign during real mixed-version leader deaths, while retaining
+  the bounded elections and actual old-leader turn requirement.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) settles all previous
   restart recoveries before classifying new exits, retaining readiness evidence
   without a replica-id ordering bias in the no-overlap check; unchecked startup
