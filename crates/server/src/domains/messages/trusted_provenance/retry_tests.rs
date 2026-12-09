@@ -361,3 +361,133 @@ async fn uncommitted_session_cannot_send_an_unowned_external_proof() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+fn supplied_causal_hint(input: &mut Fixture, trace: &str) -> everruns_core::causal::CausalContext {
+    use everruns_core::causal::{CausalContext, TURN_TRACEPARENT_KEY};
+    let mut metadata: Option<std::collections::HashMap<String, Value>> =
+        serde_json::from_value(input.metadata.clone()).unwrap();
+    let context = CausalContext::from_traceparents([trace]);
+    context.write_metadata(&mut metadata);
+    metadata
+        .as_mut()
+        .unwrap()
+        .insert(TURN_TRACEPARENT_KEY.into(), json!(trace));
+    // Exercise the existing CP producer boundary, not an unsanitized input.
+    everruns_core::message::strip_reserved_message_metadata(&mut metadata);
+    assert!(
+        !metadata
+            .as_ref()
+            .unwrap()
+            .contains_key(TURN_TRACEPARENT_KEY)
+    );
+    assert_eq!(CausalContext::from_metadata(metadata.as_ref()), context);
+    input.metadata = serde_json::to_value(metadata).unwrap();
+    context
+}
+
+#[tokio::test]
+async fn sanitized_causal_hint_retry_reuses_cp_stamp_and_original_kernel_admission() {
+    use everruns_core::causal::{CAUSAL_LINKS_KEY, CausalContext};
+    let db = StorageBackend::test_database();
+    let encryption = encryption();
+    for only_telemetry in [false, true] {
+        let mut input = Fixture::new(&db).await;
+        if only_telemetry {
+            input.metadata = Value::Null;
+        }
+        let first_cause = supplied_causal_hint(
+            &mut input,
+            "00-1234567890abcdef1234567890abcdef-1234567890abcdef-01",
+        );
+        let stamp = input.seal(&db, &encryption).await.unwrap();
+        let first = prepare(input.command(stamp.clone()), input.view()).unwrap();
+        let mut retry = input.clone();
+        let retry_cause = supplied_causal_hint(
+            &mut retry,
+            "00-2234567890abcdef1234567890abcdef-2234567890abcdef-01",
+        );
+        assert_ne!(first_cause, retry_cause);
+        assert_ne!(input.metadata, retry.metadata);
+        assert_eq!(
+            input.command(stamp.clone()).fingerprint(),
+            retry.command(stamp.clone()).fingerprint()
+        );
+        let retry_stamp = retry.seal(&db, &encryption).await.unwrap();
+        assert_eq!(
+            retry_stamp, stamp,
+            "CP must use the kernel's telemetry-only intent identity"
+        );
+        let mut view = input.view();
+        view.previous = Some(CommandReceipt {
+            fingerprint: fingerprint_digest(&first.fingerprint),
+            value: first.reply.clone(),
+        });
+        let replay = prepare(retry.command(retry_stamp), view).unwrap();
+        assert!(replay.replay && replay.events.is_empty() && replay.objects.is_empty());
+        assert_eq!(replay.reply, first.reply);
+        let everruns_core::events::EventData::InputMessage(accepted) = &first.events[0].data else {
+            panic!("canonical input event");
+        };
+        assert_eq!(
+            CausalContext::from_metadata(accepted.message.metadata.as_ref()),
+            first_cause
+        );
+        assert_eq!(
+            open(Some(&encryption), input.org, &input.row(&stamp)),
+            Some(input.provenance.clone())
+        );
+        // A metadata map containing only telemetry has the same business intent
+        // as omitted metadata; the original first input remains immutable.
+        let metadata = retry.metadata.as_object_mut().unwrap();
+        metadata.remove(CAUSAL_LINKS_KEY);
+        if metadata.is_empty() {
+            retry.metadata = Value::Null;
+        }
+        assert_eq!(retry.seal(&db, &encryption).await.unwrap(), stamp);
+    }
+}
+
+#[tokio::test]
+async fn telemetry_names_in_business_metadata_or_cp_authority_remain_bound() {
+    let db = StorageBackend::test_database();
+    let encryption = encryption();
+    let mut input = Fixture::new(&db).await;
+    input.metadata["custom"] = json!({"everruns.causal_links":"business-original"});
+    input.provenance["initiator"]["everruns.causal_links"] = json!("authority-original");
+    let original = input.seal(&db, &encryption).await.unwrap();
+    let mut changed = input.clone();
+    changed.metadata["custom"]["everruns.causal_links"] = json!("business-other");
+    conflict(&changed.seal(&db, &encryption).await.unwrap_err());
+    changed = input.clone();
+    changed.provenance["initiator"]["everruns.causal_links"] = json!("authority-other");
+    conflict(&changed.seal(&db, &encryption).await.unwrap_err());
+    assert_eq!(input.seal(&db, &encryption).await.unwrap(), original);
+}
+
+#[tokio::test]
+async fn earlier_exact_input_seal_with_causal_hints_remains_readable() {
+    let db = StorageBackend::test_database();
+    let encryption = encryption();
+    let mut input = Fixture::new(&db).await;
+    supplied_causal_hint(
+        &mut input,
+        "00-1234567890abcdef1234567890abcdef-1234567890abcdef-01",
+    );
+    let legacy = Envelope {
+        domain: DOMAIN.into(),
+        org: input.org,
+        session: input.session,
+        message: input.message,
+        digest: digest(&input.parts, &input.metadata, &input.actor).unwrap(),
+        provenance: input.provenance.clone(),
+    };
+    let plaintext = serde_json::to_vec(&canonical(serde_json::to_value(legacy).unwrap())).unwrap();
+    let stamp = Value::String(B64.encode(encryption.encrypt(&plaintext).unwrap()));
+    let mut row = input.row(&stamp);
+    assert_eq!(
+        open(Some(&encryption), input.org, &row),
+        Some(input.provenance)
+    );
+    row.data["message"]["metadata"]["slack_channel"] = json!("C_OTHER");
+    assert!(open(Some(&encryption), input.org, &row).is_none());
+}
