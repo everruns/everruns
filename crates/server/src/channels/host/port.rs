@@ -258,16 +258,18 @@ impl ChannelSessionPort for ServerChannelPort {
         } = scope(channel)?;
         let session = session_id(session)?;
         let mut message = message;
-        let client_message_id = if scope(channel)?.channel.channel_type == ChannelType::Email {
-            message
-                .metadata
-                .as_ref()
-                .and_then(|m| m.get("email_intake_id"))
-                .and_then(Value::as_str)
-                .and_then(|s| uuid::Uuid::parse_str(s).ok())
-        } else {
-            None
-        };
+        let client_message_id = scope(channel)?.stable_input_id.map(|id| id.uuid()).or(
+            if scope(channel)?.channel.channel_type == ChannelType::Email {
+                message
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.get("email_intake_id"))
+                    .and_then(Value::as_str)
+                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
+            } else {
+                None
+            },
+        );
         // A session schedule's fire keeps the id its budget and invocation
         // records name (`slack::session_schedules`).
         let scheduled_message_id =

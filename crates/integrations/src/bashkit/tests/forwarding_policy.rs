@@ -100,7 +100,18 @@ async fn approval_stops_following_cli_calls() {
         )
         .await;
     assert!(received.lock().unwrap().is_empty());
-    assert!(format!("{result:?}").contains(everruns_contracts::TOOL_APPROVAL_REQUIRED_CODE));
+    let ToolExecutionResult::Success(output) = result else {
+        panic!("expected a structured approval result, got {result:?}")
+    };
+    assert_eq!(
+        output["code"],
+        everruns_contracts::TOOL_APPROVAL_REQUIRED_CODE,
+        "{output:#?}"
+    );
+    assert_eq!(
+        output["tools"]["stopped"]["reason"], "needs_approval",
+        "{output:#?}"
+    );
 }
 #[tokio::test]
 async fn model_tool_cannot_inherit_bash_scope_but_declared_cli_can() {

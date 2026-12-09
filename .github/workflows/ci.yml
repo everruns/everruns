@@ -1034,7 +1034,8 @@ jobs:
     # compilation on one runner (tests themselves are seconds). Four legs
     # split by compile weight; the shared rust-cache key keeps dep reuse.
     strategy:
-      fail-fast: true
+      # Keep the qualification producer running when an independent unit leg fails.
+      fail-fast: false
       matrix:
         shard: [llm-core, provider-engine, host-mcp, facade-cli]
     env:
@@ -1342,7 +1343,9 @@ jobs:
     name: Agentd CP History and Runtime5
     runs-on: ubuntu-latest
     needs: [changes, unit-test, build-binaries]
-    if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
+    # A failed sibling unit suite must not hide independent process qualification.
+    # Missing same-run artifacts still fail this required job; cancellation stops it.
+    if: "!cancelled() && needs.changes.result == 'success' && needs.build-binaries.result == 'success' && (needs.unit-test.result == 'success' || needs.unit-test.result == 'failure') && needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'"
     timeout-minutes: 20
     services:
       postgres:
@@ -1369,6 +1372,11 @@ jobs:
         with:
           name: everruns-server
           path: bin
+      - name: Download shared task worker binary
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: everruns-worker
+          path: bin
       - name: Download inventoried qualification executable
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
@@ -1387,8 +1395,10 @@ jobs:
             --out "$RUNNER_TEMP/agentd-custody-evidence"
       - name: Require real CP Runtime5 injection and external maintenance
         run: |
+          chmod +x bin/everruns-worker
           python3 scripts/agentd/prove_cp_history_custody.py --case runtime5 \
             --server-bin bin/everruns-server --artifact-dir custody-bin \
+            --worker-bin bin/everruns-worker \
             --out "$RUNNER_TEMP/agentd-runtime5-evidence"
       - name: Retain synthetic qualification diagnostics
         if: always()
@@ -1406,6 +1416,7 @@ jobs:
             ${{ runner.temp }}/agentd-runtime5-evidence/command.json
             ${{ runner.temp }}/agentd-runtime5-evidence/qualification.log
             ${{ runner.temp }}/agentd-runtime5-evidence/server.log
+            ${{ runner.temp }}/agentd-runtime5-evidence/worker.log
           if-no-files-found: error
           retention-days: 7
 
