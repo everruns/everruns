@@ -279,6 +279,7 @@ async fn a_refused_move_hands_the_row_back() {
         .unwrap();
     assert!(back.claimed_by.is_none(), "{:?}", back.claimed_by);
     assert!(back.deleted_at.is_none());
+}
 
 #[tokio::test]
 async fn a_schedule_fire_waits_for_its_projection_but_skips_a_deleted_session() {
