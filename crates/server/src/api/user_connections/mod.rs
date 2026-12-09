@@ -336,7 +336,7 @@ pub fn routes(state: AppState) -> Router {
         .merge(
             Router::new()
                 .route(
-                    "/v1/virtual-users/{identity_id}/connections/{provider}/authorize",
+                    "/v1/actors/{identity_id}/connections/{provider}/authorize",
                     get(authorize_target_connection).post(start_target_connection),
                 )
                 .route_layer(axum::middleware::from_fn_with_state(
@@ -353,13 +353,10 @@ pub fn routes(state: AppState) -> Router {
             post(migrate_pending_connection),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/connections/{provider}/authorize",
+            "/v1/platform/actors/{identity_id}/connections/{provider}/authorize",
             get(authorize_target_connection).post(start_target_connection),
         )
-        .route(
-            "/v1/virtual-users/me/mcp-connections",
-            get(list_mcp_connections),
-        )
+        .route("/v1/actors/me/mcp-connections", get(list_mcp_connections))
         .route("/v1/platform/user/connections", get(list_connections))
         .route(
             "/v1/platform/user/mcp-connections",
@@ -437,7 +434,7 @@ pub async fn list_connectors(
 ) -> Json<Vec<ProviderResponse>> {
     list_connectors_for_org(&state, org.org_id).await
 }
-#[utoipa::path(summary = "List providers available to this runtime", description = "List providers available to this runtime account and endpoint.", get, path="/v1/connection-providers", responses((status=200,description="Available connection providers",body=Vec<ProviderResponse>)),tag="virtual-users")]
+#[utoipa::path(summary = "List providers available to this runtime", description = "List providers available to this runtime account and endpoint.", get, path="/v1/connection-providers", responses((status=200,description="Available connection providers",body=Vec<ProviderResponse>)),tag="actors")]
 async fn list_runtime_connectors(
     State(state): State<AppState>,
     account: crate::auth::runtime::RuntimeAccount,

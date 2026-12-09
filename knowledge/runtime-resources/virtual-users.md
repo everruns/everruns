@@ -152,6 +152,17 @@ agent connects its own accounts. The
 split identities that agents shared before, recording each in
 `agent_identity_splits`.
 
+### Naming: actors
+
+People who use agents are **actors** (owner decision, 2026-12-08; no "virtual"
+prefix). The API (`/v1/platform/actors`, `/v1/actors/me`), commands
+(`create_actor` ...), CLI (`everruns actors`) and schema types (`Actor`,
+`ActorUsage`) carry the name. Still to rename: stored values (`virtual_user`
+principal kind, resource scope and change-history kind), `virtual_user_id`
+wire fields, the tables, and the console page (mockups first). The actors list
+shows end users only; agent identities need `usage=service`, and application
+and organization identities are never listed.
+
 ### Who speaks
 
 Two more identities are records of who caused a turn, not runtime accounts a

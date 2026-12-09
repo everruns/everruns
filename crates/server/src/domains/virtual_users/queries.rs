@@ -1,9 +1,9 @@
-// Virtual user query helpers — shared by commands and other domains.
+// Actor query helpers — shared by commands and other domains.
 //
 // No policy checks, no input validation. Pure data access + mapping.
 
 use crate::domains::users::row_to_principal;
-use crate::kernel_imports::{VirtualUser, VirtualUserStatus, contracts::typed_id::VirtualUserId};
+use crate::kernel_imports::{Actor, ActorStatus, contracts::typed_id::VirtualUserId};
 use crate::storage::StorageBackend;
 
 use super::types::VirtualUserRow;
@@ -16,7 +16,7 @@ pub async fn row_to_identity(
     db: &StorageBackend,
     org_id: i64,
     row: VirtualUserRow,
-) -> anyhow::Result<VirtualUser> {
+) -> anyhow::Result<Actor> {
     let principal = db
         .get_principal_by_subject(org_id, "virtual_user", row.id.uuid())
         .await?
@@ -29,13 +29,11 @@ pub async fn row_to_identity(
             .map(|principal| principal.summary()),
         None => None,
     };
-    Ok(VirtualUser {
+    Ok(Actor {
         id: row.id,
         organization_id: everruns_core::org_public_id_from_internal(org_id),
-        usage: crate::domains::virtual_users::record::VirtualUserUsage::try_from(
-            row.usage.as_str(),
-        )
-        .map_err(anyhow::Error::msg)?,
+        usage: crate::domains::virtual_users::record::ActorUsage::try_from(row.usage.as_str())
+            .map_err(anyhow::Error::msg)?,
         name: row.name,
         description: row.description,
         principal: principal.as_ref().map(|principal| principal.summary()),
@@ -43,7 +41,7 @@ pub async fn row_to_identity(
         avatar_url: row.avatar_url,
         locale: row.locale,
         timezone: row.timezone,
-        status: VirtualUserStatus::from(row.status.as_str()),
+        status: ActorStatus::from(row.status.as_str()),
         created_at: row.created_at,
         updated_at: row.updated_at,
         archived_at: row.archived_at,
@@ -55,12 +53,12 @@ pub async fn row_to_identity(
 // Data access helpers
 // ============================================================================
 
-/// Load virtual user by ID, excluding deleted.
+/// Load actor by ID, excluding deleted.
 pub async fn get_by_id(
     db: &StorageBackend,
     org_id: i64,
     id: VirtualUserId,
-) -> anyhow::Result<Option<VirtualUser>> {
+) -> anyhow::Result<Option<Actor>> {
     match db.get_virtual_user(org_id, id).await?.filter(|row| {
         row.status != "deleted" && row.usage != "organization" && row.usage != "application"
     }) {

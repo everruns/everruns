@@ -1,9 +1,9 @@
-// Virtual user domain types — canonical definitions for request shapes.
+// Actor domain types — canonical definitions for request shapes.
 //
 // Storage row types are re-exported from `crate::storage` so domain code
 // has a single import path.
 
-use crate::domains::virtual_users::record::VirtualUserStatus;
+use crate::domains::virtual_users::record::ActorStatus;
 use crate::storage::UpdateField;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -12,11 +12,11 @@ pub use crate::storage::{CreateVirtualUserRow, UpdateVirtualUser, VirtualUserRow
 
 /// Create an organization-scoped runtime account.
 #[derive(Debug, Clone, Deserialize, ToSchema, serde::Serialize)]
-pub struct CreateVirtualUserRequest {
+pub struct CreateActorRequest {
     #[serde(default)]
     /// Runtime purpose; service accounts may be attached to agents.
     #[schema(example = "end_user")]
-    pub usage: crate::domains::virtual_users::record::VirtualUserUsage,
+    pub usage: crate::domains::virtual_users::record::ActorUsage,
     #[schema(example = "Ops Bot")]
     /// Human-readable name. Safe to render in user-facing messages.
     pub name: String,
@@ -35,7 +35,7 @@ pub struct CreateVirtualUserRequest {
 
 /// Update a runtime account profile or its management lifecycle.
 #[derive(Debug, Clone, Deserialize, ToSchema, serde::Serialize)]
-pub struct UpdateVirtualUserRequest {
+pub struct UpdateActorRequest {
     /// Human-readable name. Safe to render in user-facing messages.
     #[schema(example = "Alex")]
     pub name: Option<String>,
@@ -58,12 +58,12 @@ pub struct UpdateVirtualUserRequest {
     /// IANA time zone used for agent-facing defaults.
     pub timezone: UpdateField<String>,
     /// Current lifecycle status.
-    pub status: Option<VirtualUserStatus>,
+    pub status: Option<ActorStatus>,
 }
 
 #[derive(Debug, Clone, Deserialize, IntoParams)]
-pub struct ListVirtualUsersQuery {
-    pub usage: Option<crate::domains::virtual_users::record::VirtualUserUsage>,
+pub struct ListActorsQuery {
+    pub usage: Option<crate::domains::virtual_users::record::ActorUsage>,
     pub search: Option<String>,
     pub include_archived: Option<bool>,
     /// Zero-based page offset.
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn update_virtual_user_request_defaults_to_unchanged() {
-        let req: UpdateVirtualUserRequest = serde_json::from_str("{}").unwrap();
+        let req: UpdateActorRequest = serde_json::from_str("{}").unwrap();
         assert_eq!(req.description, UpdateField::Unchanged);
         assert_eq!(req.avatar_url, UpdateField::Unchanged);
         assert_eq!(req.locale, UpdateField::Unchanged);
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn update_virtual_user_request_supports_clear() {
-        let req: UpdateVirtualUserRequest =
+        let req: UpdateActorRequest =
             serde_json::from_str(r#"{"description":null,"locale":null}"#).unwrap();
         assert_eq!(req.description, UpdateField::Clear);
         assert_eq!(req.locale, UpdateField::Clear);

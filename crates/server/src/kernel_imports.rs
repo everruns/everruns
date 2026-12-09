@@ -49,4 +49,4 @@ pub(crate) mod contracts {
 
 pub(crate) use crate::domains::mcp_servers::record::{McpServer, McpServerStatus};
 pub(crate) use crate::domains::skills::record::{Skill, SkillSourceType, SkillStatus, SkillUsage};
-pub(crate) use crate::domains::virtual_users::record::{VirtualUser, VirtualUserStatus};
+pub(crate) use crate::domains::virtual_users::record::{Actor, ActorStatus};

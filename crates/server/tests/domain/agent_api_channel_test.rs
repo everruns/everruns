@@ -1190,7 +1190,7 @@ async fn an_agent_key_speaks_as_its_application() {
 
     // Hidden from the virtual users list, and archived with its key.
     let listed: Value = server
-        .get("/v1/platform/virtual-users?include_archived=true")
+        .get("/v1/platform/actors?include_archived=true")
         .await
         .assert_status(StatusCode::OK)
         .json();

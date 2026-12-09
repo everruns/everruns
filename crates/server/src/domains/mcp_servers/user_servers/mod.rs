@@ -67,7 +67,7 @@ pub enum UserMcpConnectionStatus {
 pub struct UserMcpServerConnection {
     pub status: UserMcpConnectionStatus,
     /// Connection provider to pass to the authorize endpoint
-    /// (`/v1/virtual-users/{id}/connections/{provider}/authorize`) when the
+    /// (`/v1/actors/{id}/connections/{provider}/authorize`) when the
     /// server signs in with OAuth.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,

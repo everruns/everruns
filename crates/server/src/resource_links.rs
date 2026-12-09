@@ -167,7 +167,7 @@ fn route_for_id(id: &str, map: &serde_json::Map<String, Value>) -> Option<LinkRo
         "agent" => ("v1/platform/agents", format!("agents/{id}")),
         "harness" => ("v1/platform/harnesses", format!("harnesses/{id}")),
         "session" => ("v1/platform/sessions", format!("sessions/{id}/chat")),
-        "identity" => ("v1/platform/virtual-users", format!("virtual-users/{id}")),
+        "identity" => ("v1/platform/actors", format!("virtual-users/{id}")),
         "mcp" => (
             "v1/platform/mcp-servers",
             "settings/mcp-catalog".to_string(),

@@ -488,7 +488,7 @@ async fn sweep(port: u16, context: ServerContext) {
         ),
         (
             format!(
-                "/v1/virtual-users/{}/self-profile",
+                "/v1/actors/{}/self-profile",
                 everruns_contracts::typed_id::VirtualUserId::new()
             ),
             serde_json::json!({"name": "Review profile"}),

@@ -44,10 +44,10 @@ test("searches Talk as and counterparts with keyboard, paging, and stable select
     else if (path.endsWith("/feature-flags")) json = {};
     else if (path.endsWith("/switch-org")) json = { success: true, org_id: orgId };
     else if (path === `/orgs/${orgId}`) json = { id: orgId, name: "Default" };
-    else if (path === "/virtual-users/me" || path === "/virtual-users/person_alice")
+    else if (path === "/actors/me" || path === "/actors/person_alice")
       json = person("person_alice", "Alice Rivers");
-    else if (path === "/virtual-users/person_zara") json = person("person_zara", "Zara Quinn");
-    else if (path === "/virtual-users") {
+    else if (path === "/actors/person_zara") json = person("person_zara", "Zara Quinn");
+    else if (path === "/actors") {
       expect(url.searchParams.get("usage")).toBe("end_user");
       const search = url.searchParams.get("search") ?? "";
       searches.push(search);

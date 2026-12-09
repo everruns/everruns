@@ -323,7 +323,7 @@ async fn agent_trigger_binds_schedule_and_invokes_shared_session() {
     );
 
     server
-        .delete(&format!("/v1/platform/virtual-users/{identity_id}"))
+        .delete(&format!("/v1/platform/actors/{identity_id}"))
         .await
         .assert_status(StatusCode::CONFLICT);
 }

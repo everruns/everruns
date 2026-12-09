@@ -1,6 +1,6 @@
-// Virtual user connection HTTP routes.
-// Sub-resource of virtual users: /v1/platform/virtual-users/{identity_id}/connections/...
-// Mirrors user_connections but scoped to a virtual user instead of a user.
+// Actor connection HTTP routes.
+// Sub-resource of actors: /v1/platform/actors/{identity_id}/connections/...
+// Mirrors user_connections but scoped to an actor instead of a user.
 //
 // THREAT[TM-TOOL-041]: Private end-user grants require self authority; service
 // grants require management policy. Every target is scoped to the authenticated org.
@@ -74,15 +74,15 @@ pub use super::user_connections::{
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route(
-            "/v1/platform/virtual-users/{identity_id}/connections",
+            "/v1/platform/actors/{identity_id}/connections",
             get(list_connections),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/connections/{provider}",
+            "/v1/platform/actors/{identity_id}/connections/{provider}",
             post(create_api_key_connection).delete(delete_connection),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/connections/{provider}/verify",
+            "/v1/platform/actors/{identity_id}/connections/{provider}/verify",
             post(verify_connection),
         )
         .merge(runtime_routes(state.auth.clone()))
@@ -95,15 +95,15 @@ pub fn routes(state: AppState) -> Router {
 fn runtime_routes(auth: AuthState) -> Router<AppState> {
     Router::new()
         .route(
-            "/v1/virtual-users/{identity_id}/connections",
+            "/v1/actors/{identity_id}/connections",
             get(list_connections),
         )
         .route(
-            "/v1/virtual-users/{identity_id}/connections/{provider}",
+            "/v1/actors/{identity_id}/connections/{provider}",
             post(create_api_key_connection).delete(delete_connection),
         )
         .route(
-            "/v1/virtual-users/{identity_id}/connections/{provider}/verify",
+            "/v1/actors/{identity_id}/connections/{provider}/verify",
             post(verify_connection),
         )
         .route_layer(axum::middleware::from_fn_with_state(
@@ -131,8 +131,8 @@ async fn resolve_identity(
 // Handlers
 // ============================================================================
 
-/// GET /v1/platform/virtual-users/:identity_id/connections
-#[utoipa::path(operation_id = "list_virtual_user_connections", summary = "List virtual user connections.", get, path = "/v1/platform/virtual-users/{identity_id}/connections", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = Vec<ConnectionResponse>), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Virtual user not found")), tag = "virtual-users")]
+/// GET /v1/platform/actors/:identity_id/connections
+#[utoipa::path(operation_id = "list_actor_connections", summary = "List actor connections.", get, path = "/v1/platform/actors/{identity_id}/connections", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = Vec<ConnectionResponse>), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Actor not found")), tag = "actors")]
 pub async fn list_connections(
     org: RuntimeAccount,
     State(state): State<AppState>,
@@ -164,8 +164,8 @@ pub async fn list_connections(
     Ok(Json(connections))
 }
 
-/// POST /v1/platform/virtual-users/:identity_id/connections/:provider
-#[utoipa::path(summary = "Create api key connection.", post, path = "/v1/platform/virtual-users/{identity_id}/connections/{provider}", params(("identity_id" = String, Path),("provider" = String, Path)), request_body = CreateApiKeyConnectionRequest, responses((status = 201, description = "Success", body = ConnectionResponse), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Virtual user not found")), tag = "virtual-users")]
+/// POST /v1/platform/actors/:identity_id/connections/:provider
+#[utoipa::path(summary = "Create api key connection.", post, path = "/v1/platform/actors/{identity_id}/connections/{provider}", params(("identity_id" = String, Path),("provider" = String, Path)), request_body = CreateApiKeyConnectionRequest, responses((status = 201, description = "Success", body = ConnectionResponse), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Actor not found")), tag = "actors")]
 pub async fn create_api_key_connection(
     org: RuntimeAccount,
     State(state): State<AppState>,
@@ -262,8 +262,8 @@ pub async fn create_api_key_connection(
     ))
 }
 
-/// DELETE /v1/platform/virtual-users/:identity_id/connections/:provider
-#[utoipa::path(operation_id = "delete_virtual_user_connection", summary = "Delete a virtual user connection.", delete, path = "/v1/platform/virtual-users/{identity_id}/connections/{provider}", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Virtual user not found")), tag = "virtual-users")]
+/// DELETE /v1/platform/actors/:identity_id/connections/:provider
+#[utoipa::path(operation_id = "delete_actor_connection", summary = "Delete an actor connection.", delete, path = "/v1/platform/actors/{identity_id}/connections/{provider}", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Actor not found")), tag = "actors")]
 pub async fn delete_connection(
     org: RuntimeAccount,
     State(state): State<AppState>,
@@ -289,8 +289,8 @@ pub async fn delete_connection(
     }
 }
 
-/// POST /v1/platform/virtual-users/:identity_id/connections/:provider/verify
-#[utoipa::path(operation_id = "verify_virtual_user_connection", summary = "Verify a virtual user connection.", post, path = "/v1/platform/virtual-users/{identity_id}/connections/{provider}/verify", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 200, description = "Success", body = VerifyConnectionResponse), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Virtual user not found")), tag = "virtual-users")]
+/// POST /v1/platform/actors/:identity_id/connections/:provider/verify
+#[utoipa::path(operation_id = "verify_actor_connection", summary = "Verify an actor connection.", post, path = "/v1/platform/actors/{identity_id}/connections/{provider}/verify", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 200, description = "Success", body = VerifyConnectionResponse), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Actor not found")), tag = "actors")]
 pub async fn verify_connection(
     org: RuntimeAccount,
     State(state): State<AppState>,

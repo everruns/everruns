@@ -1,32 +1,32 @@
 ---
-title: everruns virtual-users
-description: "Runtime accounts for consumers or services. CLI reference for everruns virtual-users: usage, flags and examples."
+title: everruns actors
+description: "People who use agents (end users), each with their own connections and profile. CLI reference for everruns actors: usage, flags and examples."
 sidebar:
-  label: virtual-users
+  label: actors
 appliesTo: [platform, cloud]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->
 
-Runtime accounts for consumers or services.
+People who use agents (end users), each with their own connections and profile.
 
 | Command | What it does |
 |---|---|
-| [`virtual-users create`](#virtual-users-create) | Create a new virtual user (org-scoped runtime account for a consumer or service). |
-| [`virtual-users delete`](#virtual-users-delete) | Archive a virtual user (soft delete). |
-| [`virtual-users destroy`](#virtual-users-destroy) | Permanently delete a virtual user. |
-| [`virtual-users get`](#virtual-users-get) | Get a single virtual user by ID. |
-| [`virtual-users list`](#virtual-users-list) | List virtual users by usage and search. |
-| [`virtual-users update`](#virtual-users-update) | Update a virtual user. |
-| [`virtual-users self-profile get`](#virtual-users-self-profile-get) | Read your own organization profile. |
-| [`virtual-users self-profile update`](#virtual-users-self-profile-update) | Update your own organization profile without changing lifecycle. |
+| [`actors create`](#actors-create) | Create a new actor (org-scoped runtime account for a consumer or service). |
+| [`actors delete`](#actors-delete) | Archive an actor (soft delete). |
+| [`actors destroy`](#actors-destroy) | Permanently delete an actor. |
+| [`actors get`](#actors-get) | Get a single actor by ID. |
+| [`actors list`](#actors-list) | List actors by usage and search. |
+| [`actors update`](#actors-update) | Update an actor. |
+| [`actors self-profile get`](#actors-self-profile-get) | Read your own organization profile. |
+| [`actors self-profile update`](#actors-self-profile-update) | Update your own organization profile without changing lifecycle. |
 
-## virtual-users create
+## actors create
 
-Create a new virtual user (org-scoped runtime account for a consumer or service).
+Create a new actor (org-scoped runtime account for a consumer or service).
 
 ```bash
-everruns virtual-users create [OPTIONS] --name <name>
+everruns actors create [OPTIONS] --name <name>
 ```
 
 | Flag | Description |
@@ -36,7 +36,7 @@ everruns virtual-users create [OPTIONS] --name <name>
 | `--locale <LOCALE>` | Locale used for agent-facing defaults. |
 | `--name <NAME>` | Required. Human-readable name. |
 | `--timezone <TIMEZONE>` | IANA time zone used for agent-facing defaults. |
-| `--usage <USAGE>` | VirtualUser is a durable virtual principal. One of `end_user`, `service`. |
+| `--usage <USAGE>` | Actor is a durable virtual principal. One of `end_user`, `service`. |
 
 Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
 
@@ -44,34 +44,15 @@ Example:
 
 ```bash
 # Create a service account for unattended agent runs
-everruns virtual-users create --name ops-bot --usage service --description 'Runs the nightly triage' --reason 'Dedicated identity for nightly triage'
+everruns actors create --name ops-bot --usage service --description 'Runs the nightly triage' --reason 'Dedicated identity for nightly triage'
 ```
 
-## virtual-users delete
+## actors delete
 
-Archive a virtual user (soft delete). Can be restored.
-
-```bash
-everruns virtual-users delete [OPTIONS] [ID]
-```
-
-| Flag | Description |
-|---|---|
-| `--id <ID>` | Prefixed public identifier. |
-
-Example:
+Archive an actor (soft delete). Can be restored.
 
 ```bash
-# Archive a virtual user that is no longer needed; it can be restored
-everruns virtual-users delete identity_01h9 --reason 'Integration decommissioned'
-```
-
-## virtual-users destroy
-
-Permanently delete a virtual user.
-
-```bash
-everruns virtual-users destroy [OPTIONS] [ID]
+everruns actors delete [OPTIONS] [ID]
 ```
 
 | Flag | Description |
@@ -81,16 +62,35 @@ everruns virtual-users destroy [OPTIONS] [ID]
 Example:
 
 ```bash
-# Permanently remove a virtual user
-everruns virtual-users destroy identity_01h9 --reason 'Integration decommissioned'
+# Archive an actor that is no longer needed; it can be restored
+everruns actors delete identity_01h9 --reason 'Integration decommissioned'
 ```
 
-## virtual-users get
+## actors destroy
 
-Get a single virtual user by ID.
+Permanently delete an actor.
 
 ```bash
-everruns virtual-users get [OPTIONS] [ID]
+everruns actors destroy [OPTIONS] [ID]
+```
+
+| Flag | Description |
+|---|---|
+| `--id <ID>` | Prefixed public identifier. |
+
+Example:
+
+```bash
+# Permanently remove an actor
+everruns actors destroy identity_01h9 --reason 'Integration decommissioned'
+```
+
+## actors get
+
+Get a single actor by ID.
+
+```bash
+everruns actors get [OPTIONS] [ID]
 ```
 
 | Flag | Description |
@@ -102,16 +102,16 @@ Output: one JSON object. Read fields with jq; nested settings stay nested, such 
 Example:
 
 ```bash
-# Show a virtual user's profile and status
-everruns virtual-users get identity_01h9
+# Show an actor's profile and status
+everruns actors get identity_01h9
 ```
 
-## virtual-users list
+## actors list
 
-List virtual users by usage and search. Supports pagination (limit/offset) and include_archived.
+List actors by usage and search. Supports pagination (limit/offset) and include_archived.
 
 ```bash
-everruns virtual-users list [OPTIONS]
+everruns actors list [OPTIONS]
 ```
 
 | Flag | Description |
@@ -128,15 +128,15 @@ Example:
 
 ```bash
 # Find service accounts by name
-everruns virtual-users list --usage service --search ops
+everruns actors list --usage service --search ops
 ```
 
-## virtual-users update
+## actors update
 
-Update a virtual user. Only provided fields are changed.
+Update an actor. Only provided fields are changed.
 
 ```bash
-everruns virtual-users update [OPTIONS] [ID]
+everruns actors update [OPTIONS] [ID]
 ```
 
 | Flag | Description |
@@ -154,16 +154,16 @@ Output: one JSON object. Read fields with jq; nested settings stay nested, such 
 Example:
 
 ```bash
-# Change a virtual user's display name
-everruns virtual-users update identity_01h9 --name triage-bot --reason 'Match the team naming'
+# Change an actor's display name
+everruns actors update identity_01h9 --name triage-bot --reason 'Match the team naming'
 ```
 
-## virtual-users self-profile get
+## actors self-profile get
 
 Read your own organization profile.
 
 ```bash
-everruns virtual-users self-profile get [OPTIONS] --id <id>
+everruns actors self-profile get [OPTIONS] --id <id>
 ```
 
 | Flag | Description |
@@ -176,15 +176,15 @@ Example:
 
 ```bash
 # Read the organization profile bound to your signed-in account
-everruns virtual-users self-profile get --id identity_01h9
+everruns actors self-profile get --id identity_01h9
 ```
 
-## virtual-users self-profile update
+## actors self-profile update
 
 Update your own organization profile without changing lifecycle.
 
 ```bash
-everruns virtual-users self-profile update [OPTIONS] --id <id>
+everruns actors self-profile update [OPTIONS] --id <id>
 ```
 
 | Flag | Description |
@@ -203,5 +203,5 @@ Example:
 
 ```bash
 # Set your own organization profile timezone without management authority
-everruns virtual-users self-profile update --id identity_01h9 --timezone Europe/London --reason 'Use my local timezone'
+everruns actors self-profile update --id identity_01h9 --timezone Europe/London --reason 'Use my local timezone'
 ```

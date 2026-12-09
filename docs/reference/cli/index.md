@@ -36,6 +36,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 
 | Group | What it manages |
 |---|---|
+| [`actors`](/reference/cli/actors/) | People who use agents (end users), each with their own connections and profile. |
 | [`agent-skill`](/reference/cli/agent-skill/) | The Everruns skill for coding agents, as shipped with this CLI |
 | [`agents`](/reference/cli/agents/) | Agent definitions and their configuration |
 | [`applications`](/reference/cli/applications/) | Published workspaces with Chats, Rooms, shared Memory and one audience. |
@@ -80,5 +81,4 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | [`tracing`](/reference/cli/tracing/) | Customer tracing destinations and routing. |
 | [`user`](/reference/cli/user/) | Your own account settings. |
 | [`users`](/reference/cli/users/) | People in the current organization. |
-| [`virtual-users`](/reference/cli/virtual-users/) | Runtime accounts for consumers or services. |
 | [`workspaces`](/reference/cli/workspaces/) | Durable working areas holding the files agents work on. |

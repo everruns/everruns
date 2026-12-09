@@ -116,18 +116,18 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
     let token = JwtService::new(config.jwt)
         .generate_runtime_token(DEFAULT_ORG_ID, account.id, endpoint.clone(), binding)
         .unwrap();
-    let (status, me) = send(&router, &token, "GET", "/v1/virtual-users/me", Value::Null).await;
+    let (status, me) = send(&router, &token, "GET", "/v1/actors/me", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["id"], account.id.to_string());
     assert_eq!(me["usage"], "end_user");
-    let path = format!("/v1/virtual-users/{}", account.id);
+    let path = format!("/v1/actors/{}", account.id);
     // A runtime credential keeps self-service but never acquires Platform API authority.
     assert_eq!(
         send(
             &router,
             &token,
             "GET",
-            &format!("/v1/platform/virtual-users/{}", account.id),
+            &format!("/v1/platform/actors/{}", account.id),
             Value::Null
         )
         .await
@@ -153,15 +153,9 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(
-            &router,
-            &token,
-            "GET",
-            "/v1/platform/virtual-users",
-            Value::Null
-        )
-        .await
-        .0,
+        send(&router, &token, "GET", "/v1/platform/actors", Value::Null)
+            .await
+            .0,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
@@ -170,7 +164,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
             &token,
             "GET",
             &format!(
-                "/v1/virtual-users/{}",
+                "/v1/actors/{}",
                 everruns_contracts::typed_id::VirtualUserId::new()
             ),
             Value::Null
@@ -222,7 +216,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
             &token,
             "GET",
             &format!(
-                "/v1/virtual-users/{}/connections",
+                "/v1/actors/{}/connections",
                 everruns_contracts::typed_id::VirtualUserId::from_uuid(Uuid::new_v4())
             ),
             Value::Null
@@ -236,7 +230,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
         &router,
         &token,
         "POST",
-        "/v1/virtual-users/me/mcp-servers",
+        "/v1/actors/me/mcp-servers",
         json!({"name":"notes","url":"https://notes.example.com/mcp","auth_mode":"oauth"}),
     )
     .await;
@@ -254,7 +248,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed["data"][0]["name"], "notes");
     let server_path = format!(
-        "/v1/virtual-users/me/mcp-servers/{}",
+        "/v1/actors/me/mcp-servers/{}",
         added["id"].as_str().unwrap()
     );
     let (status, disabled) = send(
@@ -288,7 +282,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
             &token,
             "GET",
             &format!(
-                "/v1/virtual-users/{}/mcp-servers",
+                "/v1/actors/{}/mcp-servers",
                 everruns_contracts::typed_id::VirtualUserId::new()
             ),
             Value::Null
@@ -317,7 +311,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
             .unwrap()
     );
     assert_eq!(
-        send(&router, &token, "GET", "/v1/virtual-users/me", Value::Null)
+        send(&router, &token, "GET", "/v1/actors/me", Value::Null)
             .await
             .0,
         StatusCode::UNAUTHORIZED
@@ -328,23 +322,20 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
 async fn management_survives_runtime_archive_and_listing_is_filtered_and_paginated() {
     let server = crate::test_harness::TestServer::in_memory().await;
     server.get("/v1/agents").await.assert_status(StatusCode::OK);
-    server
-        .get("/v1/virtual-users")
-        .await
-        .assert_status(StatusCode::OK);
+    server.get("/v1/actors").await.assert_status(StatusCode::OK);
     let me: Value = server
-        .get("/v1/virtual-users/me")
+        .get("/v1/actors/me")
         .await
         .assert_status(StatusCode::OK)
         .json();
     let id = me["id"].as_str().unwrap();
     server
-        .delete(&format!("/v1/platform/virtual-users/{id}"))
+        .delete(&format!("/v1/platform/actors/{id}"))
         .await
         .assert_status(StatusCode::NO_CONTENT);
     server
         .patch(
-            &format!("/v1/platform/virtual-users/{id}"),
+            &format!("/v1/platform/actors/{id}"),
             json!({"status":"active"}),
         )
         .await
@@ -352,7 +343,7 @@ async fn management_survives_runtime_archive_and_listing_is_filtered_and_paginat
     for name in ["paged-alex", "paged-sam"] {
         server
             .post(
-                "/v1/platform/virtual-users",
+                "/v1/platform/actors",
                 json!({"name":name,"usage":"end_user"}),
             )
             .await
@@ -360,20 +351,20 @@ async fn management_survives_runtime_archive_and_listing_is_filtered_and_paginat
     }
     server
         .post(
-            "/v1/platform/virtual-users",
+            "/v1/platform/actors",
             json!({"name":"paged-service","usage":"service"}),
         )
         .await
         .assert_status(StatusCode::CREATED);
     let page: Value = server
-        .get("/v1/platform/virtual-users?usage=end_user&search=paged&limit=1")
+        .get("/v1/platform/actors?usage=end_user&search=paged&limit=1")
         .await
         .assert_status(StatusCode::OK)
         .json();
     assert_eq!(page["total"], 2);
     assert_eq!(page["data"].as_array().unwrap().len(), 1);
     let second: Value = server
-        .get("/v1/platform/virtual-users?usage=end_user&search=paged&limit=1&offset=1")
+        .get("/v1/platform/actors?usage=end_user&search=paged&limit=1&offset=1")
         .await
         .assert_status(StatusCode::OK)
         .json();

@@ -8,7 +8,7 @@
 // `user_mcp` configuration must have `manage` on (and `allow_custom_urls` for a
 // server added by URL), and the person is the turn's verified initiating
 // virtual user, looked up from the input message. The operations are the same
-// self-service ones `/v1/virtual-users/me/mcp-servers` runs, so the tools never
+// self-service ones `/v1/actors/me/mcp-servers` runs, so the tools never
 // need, and never get, organization management authority.
 //
 // Decision: like the *use* layer, a turn without an initiating person

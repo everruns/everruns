@@ -311,7 +311,7 @@ export class PageChangeReviewController {
   beforeWrite = async (method: string, endpoint: string): Promise<ObservedWrite | undefined> => {
     const epoch = this.epoch;
     const resource =
-      ["/v1/platform/users/me", "/v1/virtual-users/me"].includes(endpoint) &&
+      ["/v1/platform/users/me", "/v1/actors/me"].includes(endpoint) &&
       method.toUpperCase() === "PATCH"
         ? [...this.forms.values()].find(
             (form) =>

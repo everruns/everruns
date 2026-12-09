@@ -83,7 +83,7 @@ const GROUPS: &[(&str, &str, &str, &[&str])] = &[
         "Manage organizations, members, end users, invitations and connected identities.",
         &[
             "users",
-            "virtual-users",
+            "actors",
             "roles",
             "credentials",
             "Organizations",
@@ -589,7 +589,7 @@ mod tests {
                 "verify_connection",
             ),
             (
-                "/v1/platform/virtual-users/{identity_id}/sessions",
+                "/v1/platform/actors/{identity_id}/sessions",
                 "get",
                 "list_sessions",
             ),

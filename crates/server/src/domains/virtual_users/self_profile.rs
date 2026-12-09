@@ -1,6 +1,6 @@
 //! Console self-service uses the same entity lock and journal as management.
-use super::record::VirtualUser;
-use super::types::UpdateVirtualUserRequest;
+use super::record::Actor;
+use super::types::UpdateActorRequest;
 use crate::domains::common::*;
 use everruns_core::Policy;
 use serde::{Deserialize, Serialize};
@@ -26,30 +26,30 @@ pub async fn owns(ctx: &Ctx, id: &str) -> bool {
 
 /// Read the active organization profile bound to the signed-in account.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
-pub struct GetOwnVirtualUserProfile {
+pub struct GetOwnActorProfile {
     pub id: String,
 }
-#[command(name = "get_own_virtual_user_profile", http = plain, tag = "virtual-users", summary = "Get your organization profile", category = "virtual_users", description = "Read your own organization profile.", method = "GET", path = "/v1/virtual-users/{id}/self-profile", policy = OWN_PROFILE, cli = CliRoute::new(&["virtual-users", "self-profile"], "get").with_examples(&[CliExample::new("Read the organization profile bound to your signed-in account", "everruns virtual-users self-profile get --id identity_01h9")]))]
-impl Command for GetOwnVirtualUserProfile {
-    type Output = VirtualUser;
+#[command(name = "get_own_actor_profile", http = plain, tag = "actors", summary = "Get your organization profile", category = "actors", description = "Read your own organization profile.", method = "GET", path = "/v1/actors/{id}/self-profile", policy = OWN_PROFILE, cli = CliRoute::new(&["actors", "self-profile"], "get").with_examples(&[CliExample::new("Read the organization profile bound to your signed-in account", "everruns actors self-profile get --id identity_01h9")]))]
+impl Command for GetOwnActorProfile {
+    type Output = Actor;
     async fn execute(self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
         if !owns(ctx, &self.id).await {
             return Err(CommandError::not_found("Profile"));
         }
-        super::GetVirtualUser { id: self.id }.execute(ctx).await
+        super::GetActor { id: self.id }.execute(ctx).await
     }
 }
 
 /// Update the signed-in organization profile without changing its lifecycle.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
-pub struct UpdateOwnVirtualUserProfile {
+pub struct UpdateOwnActorProfile {
     pub id: String,
     #[serde(flatten)]
-    pub req: UpdateVirtualUserRequest,
+    pub req: UpdateActorRequest,
 }
-#[command(name = "update_own_virtual_user_profile", http = plain, request_body(UpdateVirtualUserRequest), tag = "virtual-users", summary = "Update your organization profile", category = "virtual_users", description = "Update your own organization profile without changing lifecycle.", method = "PATCH", path = "/v1/virtual-users/{id}/self-profile", policy = OWN_PROFILE, cli = CliRoute::new(&["virtual-users", "self-profile"], "update").with_examples(&[CliExample::new("Set your own organization profile timezone without management authority", "everruns virtual-users self-profile update --id identity_01h9 --timezone Europe/London --reason 'Use my local timezone'")]))]
-impl Command for UpdateOwnVirtualUserProfile {
-    type Output = VirtualUser;
+#[command(name = "update_own_actor_profile", http = plain, request_body(UpdateActorRequest), tag = "actors", summary = "Update your organization profile", category = "actors", description = "Update your own organization profile without changing lifecycle.", method = "PATCH", path = "/v1/actors/{id}/self-profile", policy = OWN_PROFILE, cli = CliRoute::new(&["actors", "self-profile"], "update").with_examples(&[CliExample::new("Set your own organization profile timezone without management authority", "everruns actors self-profile update --id identity_01h9 --timezone Europe/London --reason 'Use my local timezone'")]))]
+impl Command for UpdateOwnActorProfile {
+    type Output = Actor;
     async fn execute(self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
         if !owns(ctx, &self.id).await {
             return Err(CommandError::not_found("Profile"));
@@ -68,7 +68,7 @@ impl Command for UpdateOwnVirtualUserProfile {
             return Err(CommandError::bad_request("Invalid name"));
         }
         // Share validation and storage; authority is the proved self binding above.
-        super::UpdateVirtualUserCmd {
+        super::UpdateActorCmd {
             id: self.id,
             req: self.req,
         }

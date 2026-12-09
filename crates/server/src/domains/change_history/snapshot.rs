@@ -203,7 +203,7 @@ pub(super) async fn read(ctx: &Ctx, kind: EntityKind, entity_ref: &str) -> Optio
         && crate::domains::virtual_users::self_profile::owns(ctx, entity_ref).await
     {
         let text = dispatch(
-            "get_own_virtual_user_profile",
+            "get_own_actor_profile",
             serde_json::json!({"id":entity_ref}),
             ctx,
         )
@@ -571,7 +571,7 @@ pub fn restore_command(kind: EntityKind) -> Option<(&'static str, &'static str)>
         EntityKind::Plugin => ("update_plugin", "id"),
         EntityKind::PluginMarketplace => ("update_plugin_marketplace", "id"),
         EntityKind::Workspace => ("update_workspace", "workspace_id"),
-        EntityKind::VirtualUser => ("update_virtual_user", "id"),
+        EntityKind::VirtualUser => ("update_actor", "id"),
         EntityKind::RoleSet => ("update_role_set", "id"),
         EntityKind::Observer => ("update_observer", "observer_id"),
         EntityKind::ModelPreset => ("update_model_preset", "id"),

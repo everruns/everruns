@@ -361,7 +361,7 @@ pub struct AgentSessionView {
     /// Sign-ins the latest turn stopped on: an MCP server or connection
     /// nobody is signed in to. Only `GET …/sessions/{id}` reads it. A
     /// published chat shows a Connect button for `subject: user`
-    /// (`POST /v1/virtual-users/me/connections/{provider}/authorize`).
+    /// (`POST /v1/actors/me/connections/{provider}/authorize`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_in_needed: Option<Vec<crate::domains::sessions::sign_in::SignInNeededView>>,
 }

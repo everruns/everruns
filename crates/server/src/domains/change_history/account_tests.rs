@@ -273,25 +273,21 @@ async fn console_self_profile_shares_management_history_and_guards_without_manag
         None,
     )
     .with_permission_resolver(Arc::new(SelfServicePermissions));
-    assert!(
-        command("get_virtual_user", json!({"id":id}), &ctx)
-            .await
-            .is_err()
-    );
+    assert!(command("get_actor", json!({"id":id}), &ctx).await.is_err());
     assert!(
         command(
-            "update_virtual_user",
+            "update_actor",
             json!({"id":id,"name":"Forbidden management write"}),
             &ctx
         )
         .await
         .is_err()
     );
-    let original = command("get_own_virtual_user_profile", json!({"id":id}), &ctx)
+    let original = command("get_own_actor_profile", json!({"id":id}), &ctx)
         .await
         .unwrap();
     command(
-        "update_own_virtual_user_profile",
+        "update_own_actor_profile",
         json!({"id":id,"name":"Reviewed profile","locale":"fr-FR"}),
         &ctx,
     )
@@ -308,7 +304,7 @@ async fn console_self_profile_shares_management_history_and_guards_without_manag
     )
     .await
     .unwrap();
-    let restored = command("get_own_virtual_user_profile", json!({"id":id}), &ctx)
+    let restored = command("get_own_actor_profile", json!({"id":id}), &ctx)
         .await
         .unwrap();
     assert_eq!(restored["name"], original["name"]);
@@ -324,7 +320,7 @@ async fn console_self_profile_shares_management_history_and_guards_without_manag
     );
     assert!(
         command(
-            "update_own_virtual_user_profile",
+            "update_own_actor_profile",
             json!({"id":id,"status":"archived"}),
             &ctx
         )
@@ -334,9 +330,9 @@ async fn console_self_profile_shares_management_history_and_guards_without_manag
     let mut stranger = ctx.clone();
     stranger.caller.user_id = Some(uuid::Uuid::from_u128(43));
     for (name, params) in [
-        ("get_own_virtual_user_profile", json!({"id":id})),
+        ("get_own_actor_profile", json!({"id":id})),
         (
-            "update_own_virtual_user_profile",
+            "update_own_actor_profile",
             json!({"id":id,"name":"Forbidden"}),
         ),
         ("list_entity_history", json!({"entity_ref":id})),
@@ -347,7 +343,7 @@ async fn console_self_profile_shares_management_history_and_guards_without_manag
     read_only.caller.read_only = true;
     assert!(
         command(
-            "update_own_virtual_user_profile",
+            "update_own_actor_profile",
             json!({"id":id,"name":"Forbidden"}),
             &read_only
         )

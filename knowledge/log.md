@@ -2,6 +2,9 @@
 
 ## 2026-12-09
 
+- [Virtual users](runtime-resources/virtual-users.md): "Naming: actors": API,
+  commands, CLI and schema types say actor; the list shows people only.
+
 - [Virtual users](runtime-resources/virtual-users.md): "Who speaks": each agent
   key has an application identity that speaks its key-only turns without being
   a person; GitHub trigger deliveries record the sender as an end user with

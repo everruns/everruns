@@ -188,7 +188,7 @@ async fn a_failed_history_write_rolls_the_change_back() {
     let name = unique("never");
     let response = command(
         &server,
-        "create_virtual_user",
+        "create_actor",
         vec![],
         json!({ "params": { "name": name }, "reason": marker }),
     )

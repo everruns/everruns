@@ -1,5 +1,363 @@
 [
   {
+    "wire_name": "create_actor",
+    "path": [
+      "actors"
+    ],
+    "verb": "create",
+    "description": "Create a new actor (org-scoped runtime account for a consumer or service).",
+    "method": "POST",
+    "http_path": "/v1/platform/actors",
+    "args": [
+      {
+        "field": "avatar_url",
+        "long": "avatar-url",
+        "kind": "string",
+        "required": false,
+        "help": "Profile image URL."
+      },
+      {
+        "field": "description",
+        "long": "description",
+        "kind": "string",
+        "required": false,
+        "help": "Human-readable description."
+      },
+      {
+        "field": "locale",
+        "long": "locale",
+        "kind": "string",
+        "required": false,
+        "help": "Locale used for agent-facing defaults."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": true,
+        "help": "Human-readable name."
+      },
+      {
+        "field": "timezone",
+        "long": "timezone",
+        "kind": "string",
+        "required": false,
+        "help": "IANA time zone used for agent-facing defaults."
+      },
+      {
+        "field": "usage",
+        "long": "usage",
+        "kind": "string",
+        "required": false,
+        "help": "Actor is a durable virtual principal.",
+        "choices": [
+          "end_user",
+          "service"
+        ]
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Create a service account for unattended agent runs",
+        "command": "everruns actors create --name ops-bot --usage service --description 'Runs the nightly triage' --reason 'Dedicated identity for nightly triage'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "delete_actor",
+    "path": [
+      "actors"
+    ],
+    "verb": "delete",
+    "description": "Archive an actor (soft delete). Can be restored.",
+    "method": "DELETE",
+    "http_path": "/v1/platform/actors/{identity_id}",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Archive an actor that is no longer needed; it can be restored",
+        "command": "everruns actors delete identity_01h9 --reason 'Integration decommissioned'"
+      }
+    ]
+  },
+  {
+    "wire_name": "destroy_actor",
+    "path": [
+      "actors"
+    ],
+    "verb": "destroy",
+    "description": "Permanently delete an actor.",
+    "method": "POST",
+    "http_path": "/v1/platform/actors/{identity_id}/delete",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Permanently remove an actor",
+        "command": "everruns actors destroy identity_01h9 --reason 'Integration decommissioned'"
+      }
+    ]
+  },
+  {
+    "wire_name": "get_actor",
+    "path": [
+      "actors"
+    ],
+    "verb": "get",
+    "description": "Get a single actor by ID.",
+    "method": "GET",
+    "http_path": "/v1/platform/actors/{identity_id}",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Show an actor's profile and status",
+        "command": "everruns actors get identity_01h9"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "list_actors",
+    "path": [
+      "actors"
+    ],
+    "verb": "list",
+    "description": "List actors by usage and search. Supports pagination (limit/offset) and include_archived.",
+    "method": "GET",
+    "http_path": "/v1/platform/actors",
+    "args": [
+      {
+        "field": "include_archived",
+        "long": "include-archived",
+        "kind": "boolean",
+        "required": false,
+        "help": "Include archived runtime accounts."
+      },
+      {
+        "field": "limit",
+        "long": "limit",
+        "kind": "integer",
+        "required": false,
+        "help": "Maximum results per page, capped at the platform pagination limit."
+      },
+      {
+        "field": "offset",
+        "long": "offset",
+        "kind": "integer",
+        "required": false,
+        "help": "Zero-based page offset."
+      },
+      {
+        "field": "search",
+        "long": "search",
+        "kind": "string",
+        "required": false,
+        "help": "Search runtime names and descriptions."
+      },
+      {
+        "field": "usage",
+        "long": "usage",
+        "kind": "string",
+        "required": false
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Find service accounts by name",
+        "command": "everruns actors list --usage service --search ops"
+      }
+    ],
+    "output": "one page as {data, total, offset, limit}. Read the items with jq '.data[]'; page with --offset and --limit."
+  },
+  {
+    "wire_name": "get_own_actor_profile",
+    "path": [
+      "actors",
+      "self-profile"
+    ],
+    "verb": "get",
+    "description": "Read your own organization profile.",
+    "method": "GET",
+    "http_path": "/v1/actors/{id}/self-profile",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "kind": "string",
+        "required": true
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Read the organization profile bound to your signed-in account",
+        "command": "everruns actors self-profile get --id identity_01h9"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "update_own_actor_profile",
+    "path": [
+      "actors",
+      "self-profile"
+    ],
+    "verb": "update",
+    "description": "Update your own organization profile without changing lifecycle.",
+    "method": "PATCH",
+    "http_path": "/v1/actors/{id}/self-profile",
+    "args": [
+      {
+        "field": "avatar_url",
+        "long": "avatar-url",
+        "kind": "string",
+        "required": false,
+        "help": "Profile image URL."
+      },
+      {
+        "field": "description",
+        "long": "description",
+        "kind": "string",
+        "required": false,
+        "help": "Human-readable description."
+      },
+      {
+        "field": "id",
+        "long": "id",
+        "kind": "string",
+        "required": true
+      },
+      {
+        "field": "locale",
+        "long": "locale",
+        "kind": "string",
+        "required": false,
+        "help": "Locale used for agent-facing defaults."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": false,
+        "help": "Human-readable name."
+      },
+      {
+        "field": "status",
+        "long": "status",
+        "kind": "string",
+        "required": false
+      },
+      {
+        "field": "timezone",
+        "long": "timezone",
+        "kind": "string",
+        "required": false,
+        "help": "IANA time zone used for agent-facing defaults."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Set your own organization profile timezone without management authority",
+        "command": "everruns actors self-profile update --id identity_01h9 --timezone Europe/London --reason 'Use my local timezone'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "update_actor",
+    "path": [
+      "actors"
+    ],
+    "verb": "update",
+    "description": "Update an actor. Only provided fields are changed.",
+    "method": "PATCH",
+    "http_path": "/v1/platform/actors/{identity_id}",
+    "args": [
+      {
+        "field": "id",
+        "long": "id",
+        "position": 1,
+        "kind": "string",
+        "required": true,
+        "help": "Prefixed public identifier."
+      },
+      {
+        "field": "avatar_url",
+        "long": "avatar-url",
+        "kind": "string",
+        "required": false,
+        "help": "Profile image URL."
+      },
+      {
+        "field": "description",
+        "long": "description",
+        "kind": "string",
+        "required": false,
+        "help": "Human-readable description."
+      },
+      {
+        "field": "locale",
+        "long": "locale",
+        "kind": "string",
+        "required": false,
+        "help": "Locale used for agent-facing defaults."
+      },
+      {
+        "field": "name",
+        "long": "name",
+        "kind": "string",
+        "required": false,
+        "help": "Human-readable name."
+      },
+      {
+        "field": "status",
+        "long": "status",
+        "kind": "string",
+        "required": false
+      },
+      {
+        "field": "timezone",
+        "long": "timezone",
+        "kind": "string",
+        "required": false,
+        "help": "IANA time zone used for agent-facing defaults."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Change an actor's display name",
+        "command": "everruns actors update identity_01h9 --name triage-bot --reason 'Match the team naming'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
     "wire_name": "analyze_agent",
     "path": [
       "agents"
@@ -20068,364 +20426,6 @@
       {
         "intent": "Read your own account display name independently of the active organization",
         "command": "everruns users profile get --id 00000000-0000-0000-0000-000000000001"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "create_virtual_user",
-    "path": [
-      "virtual-users"
-    ],
-    "verb": "create",
-    "description": "Create a new virtual user (org-scoped runtime account for a consumer or service).",
-    "method": "POST",
-    "http_path": "/v1/platform/virtual-users",
-    "args": [
-      {
-        "field": "avatar_url",
-        "long": "avatar-url",
-        "kind": "string",
-        "required": false,
-        "help": "Profile image URL."
-      },
-      {
-        "field": "description",
-        "long": "description",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable description."
-      },
-      {
-        "field": "locale",
-        "long": "locale",
-        "kind": "string",
-        "required": false,
-        "help": "Locale used for agent-facing defaults."
-      },
-      {
-        "field": "name",
-        "long": "name",
-        "kind": "string",
-        "required": true,
-        "help": "Human-readable name."
-      },
-      {
-        "field": "timezone",
-        "long": "timezone",
-        "kind": "string",
-        "required": false,
-        "help": "IANA time zone used for agent-facing defaults."
-      },
-      {
-        "field": "usage",
-        "long": "usage",
-        "kind": "string",
-        "required": false,
-        "help": "VirtualUser is a durable virtual principal.",
-        "choices": [
-          "end_user",
-          "service"
-        ]
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Create a service account for unattended agent runs",
-        "command": "everruns virtual-users create --name ops-bot --usage service --description 'Runs the nightly triage' --reason 'Dedicated identity for nightly triage'"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "delete_virtual_user",
-    "path": [
-      "virtual-users"
-    ],
-    "verb": "delete",
-    "description": "Archive a virtual user (soft delete). Can be restored.",
-    "method": "DELETE",
-    "http_path": "/v1/platform/virtual-users/{identity_id}",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Archive a virtual user that is no longer needed; it can be restored",
-        "command": "everruns virtual-users delete identity_01h9 --reason 'Integration decommissioned'"
-      }
-    ]
-  },
-  {
-    "wire_name": "destroy_virtual_user",
-    "path": [
-      "virtual-users"
-    ],
-    "verb": "destroy",
-    "description": "Permanently delete a virtual user.",
-    "method": "POST",
-    "http_path": "/v1/platform/virtual-users/{identity_id}/delete",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Permanently remove a virtual user",
-        "command": "everruns virtual-users destroy identity_01h9 --reason 'Integration decommissioned'"
-      }
-    ]
-  },
-  {
-    "wire_name": "get_virtual_user",
-    "path": [
-      "virtual-users"
-    ],
-    "verb": "get",
-    "description": "Get a single virtual user by ID.",
-    "method": "GET",
-    "http_path": "/v1/platform/virtual-users/{identity_id}",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Show a virtual user's profile and status",
-        "command": "everruns virtual-users get identity_01h9"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "list_virtual_users",
-    "path": [
-      "virtual-users"
-    ],
-    "verb": "list",
-    "description": "List virtual users by usage and search. Supports pagination (limit/offset) and include_archived.",
-    "method": "GET",
-    "http_path": "/v1/platform/virtual-users",
-    "args": [
-      {
-        "field": "include_archived",
-        "long": "include-archived",
-        "kind": "boolean",
-        "required": false,
-        "help": "Include archived runtime accounts."
-      },
-      {
-        "field": "limit",
-        "long": "limit",
-        "kind": "integer",
-        "required": false,
-        "help": "Maximum results per page, capped at the platform pagination limit."
-      },
-      {
-        "field": "offset",
-        "long": "offset",
-        "kind": "integer",
-        "required": false,
-        "help": "Zero-based page offset."
-      },
-      {
-        "field": "search",
-        "long": "search",
-        "kind": "string",
-        "required": false,
-        "help": "Search runtime names and descriptions."
-      },
-      {
-        "field": "usage",
-        "long": "usage",
-        "kind": "string",
-        "required": false
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Find service accounts by name",
-        "command": "everruns virtual-users list --usage service --search ops"
-      }
-    ],
-    "output": "one page as {data, total, offset, limit}. Read the items with jq '.data[]'; page with --offset and --limit."
-  },
-  {
-    "wire_name": "get_own_virtual_user_profile",
-    "path": [
-      "virtual-users",
-      "self-profile"
-    ],
-    "verb": "get",
-    "description": "Read your own organization profile.",
-    "method": "GET",
-    "http_path": "/v1/virtual-users/{id}/self-profile",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "kind": "string",
-        "required": true
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Read the organization profile bound to your signed-in account",
-        "command": "everruns virtual-users self-profile get --id identity_01h9"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "update_own_virtual_user_profile",
-    "path": [
-      "virtual-users",
-      "self-profile"
-    ],
-    "verb": "update",
-    "description": "Update your own organization profile without changing lifecycle.",
-    "method": "PATCH",
-    "http_path": "/v1/virtual-users/{id}/self-profile",
-    "args": [
-      {
-        "field": "avatar_url",
-        "long": "avatar-url",
-        "kind": "string",
-        "required": false,
-        "help": "Profile image URL."
-      },
-      {
-        "field": "description",
-        "long": "description",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable description."
-      },
-      {
-        "field": "id",
-        "long": "id",
-        "kind": "string",
-        "required": true
-      },
-      {
-        "field": "locale",
-        "long": "locale",
-        "kind": "string",
-        "required": false,
-        "help": "Locale used for agent-facing defaults."
-      },
-      {
-        "field": "name",
-        "long": "name",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable name."
-      },
-      {
-        "field": "status",
-        "long": "status",
-        "kind": "string",
-        "required": false
-      },
-      {
-        "field": "timezone",
-        "long": "timezone",
-        "kind": "string",
-        "required": false,
-        "help": "IANA time zone used for agent-facing defaults."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Set your own organization profile timezone without management authority",
-        "command": "everruns virtual-users self-profile update --id identity_01h9 --timezone Europe/London --reason 'Use my local timezone'"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "update_virtual_user",
-    "path": [
-      "virtual-users"
-    ],
-    "verb": "update",
-    "description": "Update a virtual user. Only provided fields are changed.",
-    "method": "PATCH",
-    "http_path": "/v1/platform/virtual-users/{identity_id}",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      },
-      {
-        "field": "avatar_url",
-        "long": "avatar-url",
-        "kind": "string",
-        "required": false,
-        "help": "Profile image URL."
-      },
-      {
-        "field": "description",
-        "long": "description",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable description."
-      },
-      {
-        "field": "locale",
-        "long": "locale",
-        "kind": "string",
-        "required": false,
-        "help": "Locale used for agent-facing defaults."
-      },
-      {
-        "field": "name",
-        "long": "name",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable name."
-      },
-      {
-        "field": "status",
-        "long": "status",
-        "kind": "string",
-        "required": false
-      },
-      {
-        "field": "timezone",
-        "long": "timezone",
-        "kind": "string",
-        "required": false,
-        "help": "IANA time zone used for agent-facing defaults."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Change a virtual user's display name",
-        "command": "everruns virtual-users update identity_01h9 --name triage-bot --reason 'Match the team naming'"
       }
     ],
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
