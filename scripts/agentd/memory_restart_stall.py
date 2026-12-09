@@ -51,6 +51,21 @@ def ballast_threshold(node, driven, paused):
     return 0.983 if paused else 0.0
 
 
+def emergency_ballast_needed(share, step_share, reading):
+    """Target the product's 95% reading, reserving the strict below-98% bound."""
+    if share + step_share >= 0.98:
+        return False
+    if not isinstance(reading, dict):
+        return share < 0.95
+    rss, limit = reading.get("rss"), reading.get("limit")
+    if type(rss) is not int or type(limit) is not int or limit <= 0:
+        return share < 0.95
+    return (rss > 0 and reading.get("pending") is False
+            and reading.get("behind") is False
+            and reading.get("restarting") is False
+            and rss * 1000 < 950 * limit)
+
+
 def live_leader(nodes, paused_target, read_stats):
     """Never spend a timeout probing the PID this proof intentionally stopped."""
     for node in nodes:

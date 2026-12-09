@@ -962,7 +962,8 @@ jobs:
 
       - name: Free space for selected Rust tests
         run: |
-          bash scripts/ci-prepare-disk.sh
+          bash scripts/ci-prepare-disk.sh \
+            --min-free-gib "${{ matrix.group == 'foundation' && 100 || 50 }}"
 
       - uses: dtolnay/rust-toolchain@1.96.0
 
