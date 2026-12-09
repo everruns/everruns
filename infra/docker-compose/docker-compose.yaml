@@ -220,7 +220,6 @@ services:
   # ==========================================================================
   agentd:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
-    entrypoint: ["/app/agentd-hosted"]
     command: ["node", "--shard", "0", "--node", "1", "--data", "/data", "--listen", "0.0.0.0:7000"]
     environment: &agentd-env
       AGENTD_TOPOLOGY: /etc/agentd/topology.json
@@ -256,7 +255,6 @@ services:
 
   executor:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
-    entrypoint: ["/app/agentd-hosted"]
     command: ["executor", "--id", "4294967296", "--listen", "0.0.0.0:7001"]
     environment: *agentd-env
     configs:
@@ -270,8 +268,7 @@ services:
 
   edge:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
-    entrypoint: ["/app/everruns-edge"]
-    command: ["--listen", "0.0.0.0:7100", "--control-plane", "http://server:9000", "--api-prefix", "/api"]
+    command: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", "http://server:9000", "--api-prefix", "/api"]
     environment: *agentd-env
     configs:
       - source: agentd_topology

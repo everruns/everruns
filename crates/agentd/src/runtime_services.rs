@@ -267,7 +267,7 @@ pub(crate) fn attach(
             )) as Arc<dyn everruns_core::tools::Tool>);
         }
     }
-    let mut backends =
+    let backends =
         crate::runtime_queries::attach(backends, material.clone(), session, knowledge, spend);
     let mut backends =
         crate::runtime_conversation::attach(backends, material.clone(), session, conversation);
