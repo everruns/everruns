@@ -14,6 +14,7 @@ mod file_voice_data;
 mod llm_data;
 mod llm_request;
 mod message_data;
+mod problem_data;
 mod reaction_data;
 mod reason_data;
 mod sandbox_lifecycle_data;
@@ -28,6 +29,7 @@ pub use file_voice_data::*;
 pub use llm_data::*;
 pub use llm_request::*;
 pub use message_data::*;
+pub use problem_data::*;
 pub use reaction_data::*;
 pub use reason_data::*;
 pub use sandbox_lifecycle_data::*;
@@ -74,6 +76,8 @@ pub const TURN_COMPLETION_CHECKED: &str = "turn.completion_checked";
 /// The provider refused a request for lack of credits, and the runtime
 /// retried smaller, waited for credits, resumed, or gave up.
 pub const TURN_CREDIT_SHORTFALL: &str = "turn.credit_shortfall";
+/// The agent reported a problem with its task or environment (`report_problem`).
+pub const AGENT_PROBLEM_REPORTED: &str = "agent.problem_reported";
 
 // Atom lifecycle events
 pub const REASON_STARTED: &str = "reason.started";
@@ -214,6 +218,7 @@ pub const VALID_EVENT_TYPES: &[&str] = &[
     TURN_CANCELLED,
     TURN_COMPLETION_CHECKED,
     TURN_CREDIT_SHORTFALL,
+    AGENT_PROBLEM_REPORTED,
     REASON_STARTED,
     REASON_COMPLETED,
     REASON_RECOVERED,
@@ -706,6 +711,8 @@ pub enum EventData {
     TurnCancelled(TurnCancelledData),
     TurnCompletionChecked(TurnCompletionCheckedData),
     TurnCreditShortfall(TurnCreditShortfallData),
+    /// The agent reported a problem with its task or environment.
+    AgentProblemReported(AgentProblemReportedData),
 
     // Session events
     SessionStarted(SessionStartedData),
@@ -927,6 +934,7 @@ event_data_kinds! {
     TurnCancelled(TurnCancelledData) = TURN_CANCELLED,
     TurnCompletionChecked(TurnCompletionCheckedData) = TURN_COMPLETION_CHECKED,
     TurnCreditShortfall(TurnCreditShortfallData) = TURN_CREDIT_SHORTFALL,
+    AgentProblemReported(AgentProblemReportedData) = AGENT_PROBLEM_REPORTED,
 
     // Atom lifecycle events
     ReasonStarted(ReasonStartedData) = REASON_STARTED,
@@ -1038,6 +1046,7 @@ impl_from_event_data! {
     TurnCancelledData => TurnCancelled,
     TurnCompletionCheckedData => TurnCompletionChecked,
     TurnCreditShortfallData => TurnCreditShortfall,
+    AgentProblemReportedData => AgentProblemReported,
     ReasonStartedData => ReasonStarted,
     ReasonCompletedData => ReasonCompleted,
     ReasonRecoveredData => ReasonRecovered,

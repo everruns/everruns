@@ -16,6 +16,7 @@ const FINDING_SEVERITY: Record<string, FindingSeverity> = {
   "session.repeated_tool_calls": "medium",
   "session.spend_spike": "medium",
   "session.context_bloat": "medium",
+  "session.agent_reported_problem": "medium",
   "agent.unattended_spend_spike": "medium",
   "observer.pass_rate_low": "medium",
 };
@@ -46,6 +47,7 @@ const FINDING_KIND: Record<string, string> = {
   "session.repeated_tool_calls": "Repeated calls",
   "session.spend_spike": "Spend spike",
   "session.context_bloat": "Context growth",
+  "session.agent_reported_problem": "Agent report",
   "agent.unattended_spend_spike": "Spend spike",
   "observer.pass_rate_low": "Quality drop",
 };

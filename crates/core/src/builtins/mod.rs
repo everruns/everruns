@@ -68,6 +68,7 @@ pub mod progress_guard;
 pub mod prompt_caching;
 pub mod prompt_canary_guardrail;
 pub mod report_done;
+pub mod report_problem;
 pub mod self_budget;
 pub mod skills;
 pub mod skills_scoped;
@@ -198,6 +199,7 @@ pub use prompt_canary_guardrail::{
     REASON_CODE_SYSTEM_PROMPT_LEAK,
 };
 pub use report_done::ReportDoneTool;
+pub use report_problem::ReportProblemTool;
 pub use self_budget::{SELF_BUDGET_CAPABILITY_ID, SelfBudgetCapability};
 pub use skills::{SKILLS_CAPABILITY_ID, Skills, SkillsCapability};
 pub use skills_scoped::{
