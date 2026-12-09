@@ -7599,7 +7599,7 @@ export interface paths {
     /** Get a role set and its roles */
     get: operations["get_role_set"];
     /**
-     * Replace a role set's name, description, steering default and roles
+     * Replace a role set
      * @description Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.
      */
     put: operations["update_role_set"];
@@ -7624,7 +7624,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Give a role of a role set to an actor (a person) or an agent
+     * Assign a role
      * @description Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.
      */
     post: operations["assign_role"];

@@ -28710,7 +28710,7 @@
         "tags": [
           "roles"
         ],
-        "summary": "Replace a role set's name, description, steering default and roles",
+        "summary": "Replace a role set",
         "description": "Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.",
         "operationId": "update_role_set",
         "parameters": [
@@ -28784,7 +28784,7 @@
         "tags": [
           "roles"
         ],
-        "summary": "Give a role of a role set to an actor (a person) or an agent",
+        "summary": "Assign a role",
         "description": "Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.",
         "operationId": "assign_role",
         "parameters": [
