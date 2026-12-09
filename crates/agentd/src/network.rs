@@ -19,6 +19,10 @@ use serde::de::DeserializeOwned;
 use crate::catchup::CatchUp;
 use crate::types::{LogId, NodeId, Raft, TypeConfig, Vote};
 
+#[path = "network_payload.rs"]
+mod payload;
+pub use payload::AdmissionOwner;
+
 /// Most bytes of log entries one append carries.
 pub(crate) const APPEND_BUDGET_BYTES: usize = 256 * 1024;
 
@@ -347,9 +351,7 @@ impl Isolation {
     pub fn serve(
         &self,
         listener: std::net::TcpListener,
-        raft: Raft,
-        catchup: Arc<CatchUp>,
-        token: crate::node_control::LinkToken,
+        router: axum::Router,
     ) -> anyhow::Result<()> {
         let Some(runtime) = &self.runtime else {
             anyhow::bail!("raft shares the node's listener");
@@ -357,9 +359,7 @@ impl Isolation {
         let _entered = runtime.enter();
         let listener = tokio::net::TcpListener::from_std(listener)?;
         runtime.spawn(async move {
-            if let Err(error) =
-                axum::serve(listener, router(raft, catchup, token).into_make_service()).await
-            {
+            if let Err(error) = axum::serve(listener, router.into_make_service()).await {
                 tracing::error!(%error, "raft listener stopped");
             }
         });
@@ -375,35 +375,43 @@ impl Drop for Isolation {
     }
 }
 
-/// Raft's routes. Their state is the Raft handle and what this node heard
-/// from its leader (`catchup.rs`), so a listener on Raft's own threads holds
-/// nothing that keeps the node alive.
+/// Raft's routes and their admission lifetime. The listener keeps a weak
+/// Node reference; only dispatched RPCs retain the Node and its WAL/runtime.
+/// The caller must keep the owner until it stops serving this node.
 pub fn router(
-    raft: Raft,
-    catchup: Arc<CatchUp>,
+    node: &Arc<crate::node::Node>,
     token: crate::node_control::LinkToken,
-) -> axum::Router {
+) -> (axum::Router, AdmissionOwner) {
     use axum::routing::{get, post};
-    axum::Router::new()
-        .route("/raft/protocol", get(|| async { "ok" }))
+    let (admission, owner) = payload::new(node);
+    let slots = admission.slots.clone();
+    let bulk = axum::Router::new()
         .route("/raft/append", post(append))
-        .route("/raft/vote", post(vote))
         .route("/raft/snapshot", post(snapshot))
-        // Decision: no body limit. A snapshot chunk is 16 MB and an append
-        // of 256 entries can be as large; axum's default 2 MB refused them.
-        // Moving these routes off the client router (#5440) dropped the
-        // layer that lifted it, so a follower that fell behind could never
-        // take a snapshot again: it stayed 25 000 entries behind for 70
-        // minutes in EKS run 43803384547 (`prove_rejoin_under_load.py`).
-        // The shard's network is trusted.
+        .layer(axum::middleware::from_fn_with_state(
+            admission,
+            payload::admit,
+        ));
+    let router = axum::Router::new()
+        .merge(bulk)
+        .route("/raft/protocol", get(|| async { "ok" }))
+        .route("/raft/vote", post(vote))
+        // Individual valid snapshots and first oversized log entries must
+        // still make progress. Aggregate decoded bulk work is bounded by
+        // admission before either body extractor runs; votes stay ungated.
         .layer(axum::extract::DefaultBodyLimit::disable())
-        .with_state((raft, catchup))
+        .with_state((node.raft.clone(), node.catchup.clone()))
+        .layer(axum::middleware::from_fn_with_state(
+            slots,
+            payload::running,
+        ))
         .layer(axum::middleware::from_fn(protocol_header))
-        // THREAT[TM-AUTH-043]: Raft RPC is protected on either listener.
+        // THREAT[TM-AUTH-043]: authenticate before consuming admission.
         .layer(axum::middleware::from_fn_with_state(
             token,
             crate::node_control::require_peer_token,
-        ))
+        ));
+    (router, owner)
 }
 
 async fn protocol_header(
@@ -423,12 +431,17 @@ type RaftState = axum::extract::State<(Raft, Arc<CatchUp>)>;
 
 async fn append(
     axum::extract::State((raft, catchup)): RaftState,
+    axum::Extension(ticket): axum::Extension<payload::Ticket>,
     axum::Json(rpc): axum::Json<AppendEntriesRequest<TypeConfig>>,
-) -> impl axum::response::IntoResponse {
-    if let Some(commit) = rpc.leader_commit {
-        catchup.heard(commit.index);
-    }
-    axum::Json(raft.append_entries(rpc).await)
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    payload::dispatch(ticket, async move {
+        if let Some(commit) = rpc.leader_commit {
+            catchup.heard(commit.index);
+        }
+        axum::Json(raft.append_entries(rpc).await).into_response()
+    })
+    .await
 }
 
 async fn vote(
@@ -441,8 +454,10 @@ async fn vote(
 async fn snapshot(
     axum::extract::State((raft, catchup)): RaftState,
     headers: axum::http::HeaderMap,
+    axum::Extension(ticket): axum::Extension<payload::Ticket>,
     data: axum::body::Bytes,
-) -> Result<impl axum::response::IntoResponse, (axum::http::StatusCode, String)> {
+) -> Result<axum::response::Response, (axum::http::StatusCode, String)> {
+    use axum::response::IntoResponse;
     let chunk: SnapshotChunk = headers
         .get(SNAPSHOT_HEADER)
         .and_then(|value| value.to_str().ok())
@@ -453,17 +468,21 @@ async fn snapshot(
                 "missing snapshot chunk header".into(),
             )
         })?;
-    if let Some(last) = chunk.meta.last_log_id {
-        catchup.heard(last.index);
-    }
+    let last = chunk.meta.last_log_id;
     let rpc = InstallSnapshotRequest::<TypeConfig> {
         vote: chunk.vote,
         meta: chunk.meta,
         offset: chunk.offset,
-        data: data.to_vec(),
+        data: Vec::from(data),
         done: chunk.done,
     };
-    Ok(axum::Json(raft.install_snapshot(rpc).await))
+    Ok(payload::dispatch(ticket, async move {
+        if let Some(last) = last {
+            catchup.heard(last.index);
+        }
+        axum::Json(raft.install_snapshot(rpc).await).into_response()
+    })
+    .await)
 }
 
 #[cfg(test)]

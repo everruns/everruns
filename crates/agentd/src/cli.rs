@@ -1131,16 +1131,13 @@ pub(crate) async fn serve_node_with_gateway(
     gateway.set_link_token(shard_token.as_ref().map(ToString::to_string));
     let _ = node.gateway.set(gateway.clone());
     let offset = node.cfg.raft_port_offset;
+    let (raft_router, _raft_admission_owner) = crate::network::router(&node, shard_token.clone());
     let raft = if offset == 0 {
-        crate::network::router(node.raft.clone(), node.catchup.clone(), shard_token.clone())
+        raft_router
     } else {
         let raft_listen = SocketAddr::new(listen.ip(), listen.port().saturating_add(offset));
-        node.raft_threads.serve(
-            raft_listener(raft_listen)?,
-            node.raft.clone(),
-            node.catchup.clone(),
-            shard_token.clone(),
-        )?;
+        node.raft_threads
+            .serve(raft_listener(raft_listen)?, raft_router)?;
         tracing::info!(shard, node = id, %raft_listen, "raft listening");
         axum::Router::new()
     };

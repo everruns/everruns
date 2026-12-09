@@ -112,7 +112,18 @@ and threads (`--raft-port-offset`, deployed as port 7001 beside 7000; every memb
 use the same offset), so client load does not delay it. A stall that lasts means the host is
 oversubscribed: give the shards more CPU or move shards to another host.
 Non-success Raft HTTP responses surface as network errors with their status;
-they do not appear as JSON decode failures.
+they do not appear as JSON decode failures. Append and snapshot requests share
+receiver admission before body extraction: two appends may run, or one snapshot
+chunk exclusively. Excess bulk requests return retryable 503 without reading
+their bodies; votes and protocol probes stay outside this admission. Accepted
+body readers retain only a slot and weak node reference in the cancellable HTTP
+future. After parsing, dispatched RPCs retain their slot and actual node through
+completion even if their HTTP waiter disconnects. Stopping the serving owner
+closes all new Raft RPCs and refuses parsed requests not yet dispatched. Standalone
+runtime teardown still joins its workers and blocking writes before releasing
+its directory lease. This bounds concurrently decoded bulk work, not total
+connection memory, individual legacy entry size, or total process RSS. See
+[`network_payload.rs`](../../../crates/agentd/src/network_payload.rs).
 
 ## A node that rejoins far behind
 
