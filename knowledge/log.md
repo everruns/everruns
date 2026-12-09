@@ -12,6 +12,10 @@
   records the current provider and runtime gaps, transcript and steering
   requirements, host durability boundaries and staged acceptance gates.
 
+- [Engine sessions](framework/engine-durable-sessions.md) requires recovery
+  fixtures to end the old writer before abandoning its epoch; mock phases are
+  bounded so an invalid process-death simulation cannot hang the whole suite.
+
 - [CI build time](project/ci-build-time.md) exports a valid process-test
   executable after ordinary producer tests fail, preserving exact same-run
   inventory and the required failing unit result.
