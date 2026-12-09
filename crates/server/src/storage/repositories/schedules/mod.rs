@@ -302,6 +302,8 @@ impl Database {
                       OR claimed_at IS NULL
                       OR claimed_at < NOW() - ($3 * INTERVAL '1 second')
                   )
+                  -- Data plane v2 adopting the row into a shard; never aged out.
+                  AND claimed_by IS DISTINCT FROM '{SESSION_SCHEDULE_ADOPTION_CLAIM}'
                 ORDER BY next_trigger_at ASC
                 LIMIT $2
                 FOR UPDATE SKIP LOCKED

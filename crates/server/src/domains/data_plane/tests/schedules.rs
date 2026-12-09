@@ -138,3 +138,45 @@ async fn a_shards_schedule_fire_is_kept_once_until_sent() {
             .unwrap();
     assert_eq!(via.as_deref(), Some("channel"));
 }
+
+/// A move whose answer was lost keeps its claim: the control plane's
+/// scheduler never fires a row the adoption holds, however old the claim,
+/// since the shard may already own the schedule.
+#[tokio::test]
+async fn the_scheduler_never_takes_a_row_the_adoption_holds() {
+    let (cp, _, _) = control_plane().await;
+    let id = v2_session(&cp).await;
+    let service = SessionScheduleService::new(cp.db.clone());
+    let due = service
+        .create(
+            ORG,
+            id,
+            "held".into(),
+            None,
+            Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+            "UTC".into(),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE session_schedules
+            SET next_trigger_at = NOW() - INTERVAL '1 minute',
+                claimed_by = $2, claimed_at = NOW() - INTERVAL '1 hour'
+          WHERE id = $1",
+    )
+    .bind(due.id.uuid())
+    .bind(dp_schedules::ADOPTION)
+    .execute(cp.db.pool())
+    .await
+    .unwrap();
+
+    let claimed = cp
+        .db
+        .claim_due_session_schedules("scheduler-1", 100)
+        .await
+        .unwrap();
+    assert!(
+        claimed.iter().all(|row| row.id != due.id),
+        "a stale adoption claim is not the scheduler's to take"
+    );
+}
