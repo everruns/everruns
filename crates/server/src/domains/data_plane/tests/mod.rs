@@ -24,8 +24,8 @@ mod allowance_caps;
 mod allowance_period_cas;
 mod attachments;
 mod capabilities;
-mod schedules;
 mod feed_custody;
+mod schedules;
 mod storage_batches;
 
 const ORG: i64 = 2;
