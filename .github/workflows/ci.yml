@@ -1079,6 +1079,9 @@ jobs:
           cargo test -p everruns-core --all-features -- --test-threads=1
           # Offline tool behavior, fixed-code reproduction, and presentation tests.
           # Live model quality is checked separately with provider credentials.
+          # In-process installs share process/cgroup pressure readings. Serialize
+          # this same complete suite so independent installs do not count one
+          # another's resident memory against their fixture budget.
           cargo test -p everruns-support-agent -p everruns-coding-review-agent \
             -p everruns-research-agent -p everruns-incident-commander-agent \
             -p everruns-framework-support-agent -p everruns-bashkit-repo-agent \
@@ -1090,6 +1093,7 @@ jobs:
             -p serve-example-ag-ui -p serve-example-a2a -p serve-example-agentcore \
             -p serve-example-agentcore-workspace -p serve-example-celld \
             -p everruns-agentd -p everruns-agentd-testkit --message-format=json \
+            -- --test-threads=1 \
             | tee "$RUNNER_TEMP/agentd-custody-build.jsonl"
           python3 .github/scripts/ci/agentd_custody_artifact.py \
             --build-log "$RUNNER_TEMP/agentd-custody-build.jsonl" \
