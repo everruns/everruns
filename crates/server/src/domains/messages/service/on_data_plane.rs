@@ -88,6 +88,7 @@ pub(super) async fn create(
             };
             let actor = serde_json::to_value(&req.external_actor)?;
             let envelope = super::super::trusted_provenance::seal(
+                db.as_ref(),
                 encryption,
                 super::super::trusted_provenance::Input {
                     org: ctx.org_id,
@@ -98,7 +99,8 @@ pub(super) async fn create(
                     actor: &actor,
                 },
                 provenance,
-            )?;
+            )
+            .await?;
             metadata.insert(
                 everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY.into(),
                 envelope,

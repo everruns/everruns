@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [Injected capabilities](execution/injected-capabilities.md) retains each CP input's
+  exact encrypted provenance stamp before remote admission, preserving concurrent
+  retries through request rollback and KEK rotation without changing Raft identity.
+
 - [CI build time](project/ci-build-time.md) bounds the server image compiler's
   concurrency after a release-library SIGKILL without changing its release profile.
 

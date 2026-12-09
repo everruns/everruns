@@ -82,8 +82,12 @@ async fn an_older_gateway_keeps_the_single_operation_path_and_empty_imports_send
         org: org_public(ORG),
         session: SessionId::new(),
     };
+    // Org setup may already discover runtime support while publishing its
+    // catalog. Measure only this import's discovery and storage requests.
+    let before = seen.lock().capability_reads;
     StorageSeeder::new(&plane).finish().await.unwrap();
     assert!(seen.lock().commands.is_empty());
+    assert_eq!(seen.lock().capability_reads, before);
     let mut seeder = StorageSeeder::new(&plane);
     for i in 0..10 {
         seeder.value(format!("key-{i}"), "v".into()).await.unwrap();
@@ -98,5 +102,8 @@ async fn an_older_gateway_keeps_the_single_operation_path_and_empty_imports_send
             .count(),
         10
     );
-    assert_eq!(seen.lock().capability_reads, 1);
+    assert_eq!(seen.lock().capability_reads, before + 1);
+    StorageSeeder::new(&plane).finish().await.unwrap();
+    assert_eq!(seen.lock().capability_reads, before + 1);
+    assert_eq!(seen.lock().commands.len(), 10);
 }
