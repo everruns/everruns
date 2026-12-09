@@ -28575,7 +28575,8 @@
         "tags": [
           "roles"
         ],
-        "summary": "List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule",
+        "summary": "List a holder's roles",
+        "description": "List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule.",
         "operationId": "list_holder_roles",
         "parameters": [
           {
@@ -28645,7 +28646,8 @@
         "tags": [
           "roles"
         ],
-        "summary": "Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm)",
+        "summary": "Create a role set",
+        "description": "Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm).",
         "operationId": "create_role_set",
         "responses": {
           "201": {

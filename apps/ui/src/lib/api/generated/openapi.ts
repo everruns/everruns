@@ -7552,7 +7552,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule */
+    /**
+     * List a holder's roles
+     * @description List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule.
+     */
     get: operations["list_holder_roles"];
     put?: never;
     post?: never;
@@ -7575,7 +7578,10 @@ export interface paths {
      */
     get: operations["list_role_sets"];
     put?: never;
-    /** Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm) */
+    /**
+     * Create a role set
+     * @description Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm).
+     */
     post: operations["create_role_set"];
     delete?: never;
     options?: never;
