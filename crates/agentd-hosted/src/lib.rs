@@ -1,5 +1,4 @@
 //! Product composition is outside the generic storage/execution runtime.
-use everruns_agentd::Host;
 use std::sync::Arc;
 /// The Everruns deployment's native capability implementations. Platform chat,
 /// scripts and dynamic MCP authorities are injected by the control plane.

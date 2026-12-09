@@ -6,7 +6,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::McpServerActsAs;
 use everruns_core::connection_services::UserConnectionResolver;
 use parking_lot::Mutex;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::connections;
 use crate::providers::OrgMaterial;

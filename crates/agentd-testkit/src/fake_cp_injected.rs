@@ -53,6 +53,10 @@ impl FakeCp {
     /// The fake CP is an explicit operator producer for new generic adapters.
     /// These are contract fixtures; real canonical handlers are qualified by
     /// the separately owned CP-process test, not by this answer ledger.
+    ///
+    /// # Panics
+    /// Panics if the static fixture definition cannot be decoded.
+    #[allow(clippy::expect_used)]
     pub fn runtime_catalog(
         &self,
     ) -> everruns_contracts::runtime::capability_catalog::CapabilityCatalog {
@@ -61,7 +65,7 @@ impl FakeCp {
                 "name":name,"description":"Fixture service","server":{"url":self.server_url(name)},
                 "tools":"native","runtime_services":runtime,
             }))
-            .unwrap()
+            .expect("valid static injected capability fixture")
         };
         let platform = def(
             "platform_chat",
@@ -98,6 +102,8 @@ impl FakeCp {
             always: vec![scripts],
         }
     }
+    /// Panics if the fallback fixture definition cannot be decoded.
+    #[allow(clippy::expect_used)]
     fn runtime_definition(&self, name: &str) -> InjectedCapabilityDefinition {
         let catalog = self.runtime_catalog();
         catalog
@@ -110,7 +116,7 @@ impl FakeCp {
                 serde_json::from_value(
                     json!({"name":name,"description":name,"server":{"url":self.server_url(name)}}),
                 )
-                .unwrap()
+                .expect("valid fallback injected capability fixture")
             })
     }
     /// The URLs of its injected servers, by name, as a create carries them
@@ -333,7 +339,14 @@ impl Tool for Call {
         match self.tool.as_str() {
             everruns_contracts::runtime::mcp_discovery::TURN_MCP_TOOL => {
                 let context: everruns_contracts::runtime::mcp_discovery::TurnMcpContext =
-                    serde_json::from_value(arguments.clone()).unwrap();
+                    match serde_json::from_value(arguments.clone()) {
+                        Ok(context) => context,
+                        Err(error) => {
+                            return ToolExecutionResult::tool_error(format!(
+                                "invalid turn MCP context: {error}"
+                            ));
+                        }
+                    };
                 let personal = self.session.claims.act.is_some()
                     && context
                         .capabilities
