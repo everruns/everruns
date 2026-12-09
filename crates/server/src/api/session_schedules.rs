@@ -198,6 +198,29 @@ pub async fn update_schedule(
         (None, None, None, None) => Some(true),
         _ => req.enabled,
     };
+    require_platform_chat_owner(&state, &org, session_id).await?;
+    if let Some(message) = invalid_change(&req) {
+        return Err(ErrorResponse::new(message).into_response(StatusCode::BAD_REQUEST));
+    }
+    let mut change = serde_json::Map::new();
+    if let Some(enabled) = enabled {
+        change.insert("enabled".into(), serde_json::json!(enabled));
+    }
+    if let Some(ends_at) = req.ends_at {
+        change.insert("ends_at".into(), serde_json::json!(ends_at));
+    }
+    if let Some(max_runs) = req.max_runs {
+        change.insert("max_runs".into(), serde_json::json!(max_runs));
+    }
+    if let Some(budget) = req.budget_usd {
+        change.insert("budget_usd".into(), serde_json::json!(budget));
+    }
+    let op = serde_json::json!({"op": "update_schedule", "id": schedule_id, "change": change});
+    if let Some(value) = shard_change(&state, org.org_id, session_id, op).await? {
+        let schedule = shard_schedule(value)?;
+        let urls = UrlBuilder::from_auth_config(&state.auth.config);
+        return Ok(Json(urls.wrap(schedule)));
+    }
     get_schedule_in_session(
         &state,
         org.org_id,
@@ -206,7 +229,6 @@ pub async fn update_schedule(
         "update schedule parent",
     )
     .await?;
-    require_platform_chat_owner(&state, &org, session_id).await?;
 
     let schedule = match state
         .schedule_service
@@ -255,6 +277,14 @@ pub async fn delete_schedule(
     Path((session_id, schedule_id)): Path<(SessionId, ScheduleId)>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     authorize(&state, &org, &SESSION_MANAGE)?;
+    require_platform_chat_owner(&state, &org, session_id).await?;
+    let op = serde_json::json!({"op": "update_schedule", "id": schedule_id, "change": {"deleted": true}});
+    if shard_change(&state, org.org_id, session_id, op)
+        .await?
+        .is_some()
+    {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     get_schedule_in_session(
         &state,
         org.org_id,
@@ -263,7 +293,6 @@ pub async fn delete_schedule(
         "delete schedule parent",
     )
     .await?;
-    require_platform_chat_owner(&state, &org, session_id).await?;
 
     let deleted = state
         .schedule_service
@@ -296,6 +325,13 @@ pub async fn trigger_schedule(
     Path((session_id, schedule_id)): Path<(SessionId, ScheduleId)>,
 ) -> ApiResult<WithUrls<SessionSchedule>> {
     authorize(&state, &org, &SESSION_MANAGE)?;
+    require_platform_chat_owner(&state, &org, session_id).await?;
+    let op = serde_json::json!({"op": "trigger_schedule", "id": schedule_id});
+    if let Some(value) = shard_change(&state, org.org_id, session_id, op).await? {
+        let schedule = shard_schedule(value["schedule"].clone())?;
+        let urls = UrlBuilder::from_auth_config(&state.auth.config);
+        return Ok(Json(urls.wrap(schedule)));
+    }
     get_schedule_in_session(
         &state,
         org.org_id,
@@ -304,7 +340,6 @@ pub async fn trigger_schedule(
         "trigger schedule parent",
     )
     .await?;
-    require_platform_chat_owner(&state, &org, session_id).await?;
 
     let schedule = state
         .schedule_service
@@ -363,6 +398,57 @@ async fn require_platform_chat_owner(
         .into_response(StatusCode::FORBIDDEN));
     }
     Ok(())
+}
+
+/// A person's change the service refuses before it reaches any store.
+fn invalid_change(req: &UpdateScheduleRequest) -> Option<String> {
+    let now = chrono::Utc::now();
+    if req.ends_at.flatten().is_some_and(|at| at <= now) {
+        return Some("ends_at must be in the future".to_string());
+    }
+    if req.max_runs.flatten().is_some_and(|runs| runs < 1) {
+        return Some("max_runs must be at least 1".to_string());
+    }
+    if let Some(limit) = req.budget_usd
+        && (!limit.is_finite() || limit <= 0.0)
+    {
+        return Some("budget_usd must be a positive amount in USD".to_string());
+    }
+    None
+}
+
+/// A change to a v2 session's schedule goes to its shard, its only schedule
+/// store (`data_plane::schedules`). `None` for a v1 session, or for a
+/// schedule the shard does not hold (the control plane's row, until the
+/// sweep adopts it, or no schedule at all): the control plane's path
+/// answers those.
+async fn shard_change(
+    state: &AppState,
+    org_id: i64,
+    session_id: SessionId,
+    op: serde_json::Value,
+) -> Result<Option<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let cp = crate::domains::data_plane::ControlPlane::from_env(state.db.clone());
+    let on_plane =
+        crate::domains::data_plane::sessions::runs_on_data_plane(&cp, org_id, session_id)
+            .await
+            .log_internal_error_json("read the schedule's plane")?;
+    if !on_plane {
+        return Ok(None);
+    }
+    match crate::domains::data_plane::schedules::change(&cp, org_id, session_id, op).await {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if crate::domains::data_plane::schedules::not_found(&error) => Ok(None),
+        Err(error) => Err::<_, anyhow::Error>(error)
+            .map(Some)
+            .log_internal_error_json("change the schedule on the data plane"),
+    }
+}
+
+fn shard_schedule(
+    value: serde_json::Value,
+) -> Result<SessionSchedule, (StatusCode, Json<ErrorResponse>)> {
+    serde_json::from_value(value).log_internal_error_json("read the data plane's schedule")
 }
 
 async fn get_schedule_in_session(

@@ -64,6 +64,7 @@ pub mod org_settings;
 pub mod outbox;
 pub mod providers;
 pub mod sandboxes;
+pub mod schedules;
 pub mod session_plane;
 pub mod session_records;
 pub mod sessions;

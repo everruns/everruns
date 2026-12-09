@@ -334,6 +334,89 @@ fn a_due_schedule_fires_once_and_moves_on() {
     assert_eq!(state.sessions[&session].last_sequence().unwrap_or(0), head);
 }
 
+/// A session whose replies go to a channel conversation: its fire goes on
+/// the feed for the control plane to admit through the channel host, under
+/// the occurrence id, and the schedule moves on as if admitted here.
+#[test]
+fn a_channel_sessions_fire_goes_to_the_control_plane() {
+    let (mut state, session) = session();
+    let schedule = create(&mut state, session, Some("*/5 * * * *"), None);
+    let set = apply(&mut state, session, Op::ChannelDelivery { on: true }, T0);
+    assert!(matches!(set, Response::Value { .. }), "{set:?}");
+    assert!(state.sessions[&session].platform.channel_delivery);
+    let head = state.sessions[&session].last_sequence().unwrap_or(0);
+    let due = schedule.next_trigger_at.unwrap().timestamp_millis();
+
+    let fired = fire(&mut state, session, schedule.id, due, due + 10);
+    assert_eq!(fired["fired"], true, "{fired}");
+    assert_eq!(
+        state.sessions[&session].last_sequence().unwrap_or(0),
+        head,
+        "nothing is admitted here"
+    );
+    let delegated: Vec<_> = state
+        .feed
+        .records
+        .iter()
+        .filter_map(|r| match &r.record {
+            everruns_contracts::dataplane::Record::ScheduleFire {
+                session_id,
+                schedule_id,
+                message_id,
+                text,
+                metadata,
+            } => Some((
+                session_id.clone(),
+                schedule_id.clone(),
+                message_id.clone(),
+                text.clone(),
+                metadata.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(delegated.len(), 1, "one fire on the feed");
+    let (s, id, message, text, metadata) = &delegated[0];
+    assert_eq!(s, &session.to_string());
+    assert_eq!(id, &schedule.id.to_string());
+    assert_eq!(message, &occurrence_id(&schedule).to_string());
+    assert_eq!(text, "check the queue");
+    assert_eq!(metadata["source"], "schedule");
+    assert_eq!(metadata["schedule_id"], schedule.id.to_string());
+    assert!(
+        metadata
+            .get(everruns_contracts::message_origin::MESSAGE_ORIGIN_METADATA_KEY)
+            .is_some(),
+        "{metadata}"
+    );
+    let after = stored(&state, session, schedule.id);
+    assert_eq!(after.trigger_count, 1);
+    assert_eq!(
+        after.next_trigger_at.unwrap().timestamp_millis(),
+        due + 5 * 60_000
+    );
+
+    // The same fire again: nothing more on the feed.
+    let again = fire(&mut state, session, schedule.id, due, due + 900);
+    assert_eq!(again["fired"], false);
+    let count = state
+        .feed
+        .records
+        .iter()
+        .filter(|r| r.record.kind() == "ScheduleFire")
+        .count();
+    assert_eq!(count, 1);
+
+    // Turned off, the shard admits its fires again.
+    apply(&mut state, session, Op::ChannelDelivery { on: false }, T0);
+    let next = after.next_trigger_at.unwrap().timestamp_millis();
+    assert_eq!(
+        fire(&mut state, session, schedule.id, next, next)["fired"],
+        true
+    );
+    assert!(state.sessions[&session].last_sequence().unwrap_or(0) > head);
+}
+
 #[test]
 fn a_one_shot_fires_and_stops() {
     let (mut state, session) = session();

@@ -493,6 +493,24 @@ async fn store(
         Record::Subagent { session_id, origin } => {
             super::subagents::record(cp, org_id, session_id, origin, record.at_unix_ms).await?;
         }
+        Record::ScheduleFire {
+            session_id,
+            schedule_id,
+            message_id,
+            text,
+            metadata,
+        } => {
+            super::schedules::record_fire(
+                cp,
+                org_id,
+                session_id,
+                schedule_id,
+                message_id,
+                text,
+                metadata,
+            )
+            .await?;
+        }
         Record::Health { .. } | Record::Unknown => {}
     }
     Ok(())

@@ -108,6 +108,14 @@ pub struct Platform {
     /// offload, snapshot or move cannot make another card consume it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_claim: Option<ApprovalClaim>,
+    /// Its replies go to a channel conversation (Slack) the control plane
+    /// holds: a schedule's fire goes on the feed
+    /// ([`everruns_contracts::dataplane::Record::ScheduleFire`])
+    /// for the control plane to admit through the channel host, instead of
+    /// being admitted here, where its turn's replies would reach no one.
+    /// Set by the control plane ([`Op::ChannelDelivery`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub channel_delivery: bool,
 }
 
 /// One host-authorized approval, identified by its canonical request position.
@@ -223,6 +231,9 @@ pub enum Op {
     FireSchedule { id: ScheduleId, due_ms: i64 },
     /// Fire `id` now on a person's request; its next time stays.
     TriggerSchedule { id: ScheduleId },
+    /// Whether the session's replies go to a channel conversation the
+    /// control plane holds ([`Platform::channel_delivery`]).
+    ChannelDelivery { on: bool },
     /// A detached tool call's record or events (`detach.rs`).
     Call(crate::detach::CallOp),
     /// A change to the session's tasks (`tasks.rs`).
@@ -551,6 +562,15 @@ impl ShardState {
                 value: json!({ "agent_ref": state.platform.agent_ref }),
             };
         }
+        if let Op::ChannelDelivery { on } = op {
+            if state.platform.channel_delivery != on {
+                state.platform.channel_delivery = on;
+                changes.push(Change::Session(session));
+            }
+            return Response::Value {
+                value: json!({ "channel_delivery": on }),
+            };
+        }
         if let Op::Sender { message, user } = op {
             state.platform.senders.record(message, user);
             changes.push(Change::Session(session));
@@ -559,6 +579,8 @@ impl ShardState {
             };
         }
         let now = at(now_ms);
+        let org = state.tenant.clone();
+        let mut notices = Vec::new();
         let schedules = &mut state.platform.schedules;
         let response = match op {
             Op::CreateSchedule { schedule } => {
@@ -628,7 +650,16 @@ impl ShardState {
                 if !live(&schedule) || due != Some(due_ms) {
                     return not_fired("not due");
                 }
-                fire(state, session, schedule, now_ms, seed, changes, true)
+                fire(
+                    state,
+                    session,
+                    schedule,
+                    now_ms,
+                    seed,
+                    changes,
+                    &mut notices,
+                    true,
+                )
             }
             Op::TriggerSchedule { id } => {
                 let Some(schedule) = schedules.get(&id.to_string()).cloned() else {
@@ -637,7 +668,16 @@ impl ShardState {
                 if schedule.deleted_at.is_some() {
                     return no_schedule();
                 }
-                fire(state, session, schedule, now_ms, seed, changes, false)
+                fire(
+                    state,
+                    session,
+                    schedule,
+                    now_ms,
+                    seed,
+                    changes,
+                    &mut notices,
+                    false,
+                )
             }
             Op::Call(_)
             | Op::Task(_)
@@ -647,11 +687,18 @@ impl ShardState {
             | Op::Records(_)
             | Op::Subagent { .. }
             | Op::Sender { .. }
-            | Op::Agent { .. } => {
+            | Op::Agent { .. }
+            | Op::ChannelDelivery { .. } => {
                 return Response::Ok;
             }
         };
         changes.push(Change::Session(session));
+        if let Some(org) = org {
+            let index = self.last_applied.map_or(0, |l| l.index);
+            for record in notices {
+                self.feed.push(index, &org, now_ms, record);
+            }
+        }
         response
     }
 }
@@ -705,6 +752,7 @@ fn record(
 /// Admit `schedule`'s occurrence into `state` and, when `advance`, move it
 /// to its next time. A manual trigger (`advance` false) keeps the next time
 /// and still counts as a run.
+#[allow(clippy::too_many_arguments)]
 fn fire(
     state: &mut SessionState,
     session: SessionId,
@@ -712,6 +760,7 @@ fn fire(
     now_ms: i64,
     seed: EventId,
     changes: &mut Vec<Change>,
+    notices: &mut Vec<everruns_contracts::dataplane::Record>,
     advance: bool,
 ) -> Response {
     use everruns::hosting::spi::session_commands::SessionCommand;
@@ -747,23 +796,42 @@ fn fire(
     fired.trigger_count = fired.trigger_count.saturating_add(1);
     let mut input = everruns_core::InputMessage::user(schedule.description.clone());
     fired.fire_origin().write(&mut input.metadata);
-    let mut message = everruns_core::host::AcceptedTurnInput::new(input).into_message();
-    message.id = occurrence;
-    // Every replica builds the same message: no clock but the command's.
-    message.created_at = now;
-    let admit = SessionCommand::Admit {
-        message: Box::new(message),
-        cancelled: false,
-        context: None,
-    };
-    let refused = match state.command(session, admit, now_ms, seed) {
-        Ok((_, events)) => {
-            for event in events {
-                changes.push(Change::Event(session, Arc::new(event)));
-            }
-            None
+    let refused = if state.platform.channel_delivery {
+        // The control plane admits it through the channel host under this
+        // id (`Platform::channel_delivery`); the run counts from here.
+        let mut metadata = serde_json::Map::new();
+        metadata.insert("source".into(), json!("schedule"));
+        metadata.insert("schedule_id".into(), json!(schedule.id.to_string()));
+        for (key, value) in input.metadata.iter().flatten() {
+            metadata.insert(key.clone(), value.clone());
         }
-        Err(reason) => Some(reason),
+        notices.push(everruns_contracts::dataplane::Record::ScheduleFire {
+            session_id: session.to_string(),
+            schedule_id: schedule.id.to_string(),
+            message_id: occurrence.to_string(),
+            text: schedule.description.clone(),
+            metadata: serde_json::Value::Object(metadata),
+        });
+        None
+    } else {
+        let mut message = everruns_core::host::AcceptedTurnInput::new(input).into_message();
+        message.id = occurrence;
+        // Every replica builds the same message: no clock but the command's.
+        message.created_at = now;
+        let admit = SessionCommand::Admit {
+            message: Box::new(message),
+            cancelled: false,
+            context: None,
+        };
+        match state.command(session, admit, now_ms, seed) {
+            Ok((_, events)) => {
+                for event in events {
+                    changes.push(Change::Event(session, Arc::new(event)));
+                }
+                None
+            }
+            Err(reason) => Some(reason),
+        }
     };
     let due_ms = schedule.next_trigger_at.map(|t| t.timestamp_millis());
     if refused.is_none() {

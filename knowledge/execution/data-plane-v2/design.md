@@ -2002,6 +2002,22 @@ org-wide schedule cap and schedule budgets (11.6), a subagent running
 another agent of the org, blueprints and forks, saved-script triggers,
 cancelling or answering a task from the API, and push configs.
 
+One schedule store per v2 session (2026-12-09,
+`crates/server/src/domains/data_plane/schedules.rs`). A session moved from v1
+kept its schedules in the control plane's table: the control plane fired
+them, but the agent's `list_schedules` and the console read only the shard,
+and the console's pause, delete and run-now reached only the control plane's
+rows. Now the control plane's sweep adopts each such schedule into the shard
+under its id (times, runs and budget kept) and marks its own row deleted
+(`moved_to_data_plane`); the console's changes are shard commands
+(`schedules` session command). A session bound to a Slack conversation is
+marked on its shard (`channel_delivery`) before its schedules move: its
+fires come back on the feed (`Record::ScheduleFire`) and the control plane
+admits them through the channel host, so the replies are posted. A shard
+that admitted them itself ran turns nobody saw. Sessions of an agent on a
+customer-hosted worker stay on the control plane in every org: the worker
+leases them there.
+
 **11.5 Channels, observers, trace exports and the warehouse.** A channel
 (Slack and the others) creates its session as for any org and then talks
 to it through the control plane's `/dp/v1/orgs/{org}/sessions/{id}/...`
