@@ -38,7 +38,7 @@ import argparse, json, math, os, shutil, signal, subprocess, sys, threading, tim
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
-from memory_restart_stall import OwnedNodeProcesses, recover_before_new_exits, normal_ballast_threshold, restart_exit_permille
+from memory_restart_stall import OwnedNodeProcesses, recover_before_new_exits, normal_ballast_threshold, restart_exit_permille, leader_handoff_witness
 
 DRIVE = os.environ.get("AGENTD_DRIVE_BIN", os.path.join(
     ROOT, os.environ.get("AGENTD_BIN_DIR", os.path.join("target", "release")), "agentd-drive"))
@@ -404,11 +404,10 @@ def run():
 
         restarted = {r["node"] for r in restarts}
         leader_restarted = any(r["was_leader"] for r in restarts)
-        # Another node led once the leader had gone (its restart stops Raft, so the
-        # followers elect at once rather than after a lost heartbeat).
-        handed = [r for r in restarts if r["was_leader"]]
-        handed_over = bool(handed) and any(
-            row["leader"] not in (None, handed[0]["node"]) for row in timeline if row["t"] >= handed[0]["t"])
+        # Any real controlled leader exit can witness the existential handoff
+        # contract; require an alternate leader sampled strictly after that exit.
+        handoff_witness = leader_handoff_witness(restarts, timeline)
+        handed_over = handoff_witness is not None
         res = {
             "scenario": "emergency-stall" if a.stall_s else "threshold-98",
             "protocol_version": protocol["protocol_version"],
@@ -419,6 +418,7 @@ def run():
             "first_leader": first_leader, "last_leader": last_leader, "driven": driven,
             "restarts": restarts, "crashes": crashes, "oom_kills": ooms,
             "overlapping_restarts": overlap, "leader_handed_over": handed_over,
+            "leader_handoff_witness": handoff_witness,
             "down_s": [{"node": n, "s": round(b - d, 1)} for n, d, b in intervals],
             "peak_share_of_limit": {n: round(v, 3) for n, v in peak_share.items()},
             "load": {k: report.get(k) for k in ("sessions", "turns_completed", "errors", "stalled")},

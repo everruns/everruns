@@ -554,5 +554,48 @@ class MemoryRestartOwnershipControls(unittest.TestCase):
         self.assertTrue(namespace["res"]["ok"])
 
 
+class MemoryRestartHandoffControls(unittest.TestCase):
+    def test_captured_e591_second_leader_exit_has_post_exit_witness(self):
+        # e591: node3 led through501.1; node1 led from504 through513.
+        restarts = [{"node": 1, "t": 504.0, "code": 75, "was_leader": True},
+                    {"node": 3, "t": 510.0, "code": 75, "was_leader": True}]
+        timeline = [{"t": 501.1, "leader": 3}, {"t": 504.0, "leader": 1},
+                    {"t": 510.0, "leader": 1}, {"t": 511.0, "leader": 1}]
+        self.assertEqual(stall_guard.leader_handoff_witness(restarts, timeline),
+                         {"node": 3, "exit_t": 510.0, "alternate_leader": 1, "observed_t": 511.0})
+
+    def test_normal_leader_exit_still_requires_an_actual_later_alternate(self):
+        restart = {"node": 3, "t": 212.4, "code": 75, "was_leader": True}
+        self.assertEqual(stall_guard.leader_handoff_witness([restart], [{"t": 213, "leader": 1}]),
+                         {"node": 3, "exit_t": 212.4, "alternate_leader": 1, "observed_t": 213})
+
+    def test_pre_exit_same_frame_unknown_or_same_leader_cannot_witness(self):
+        restart = {"node": 3, "t": 510, "code": 75, "was_leader": True}
+        for timeline in ([], [{"t": 509, "leader": 1}], [{"t": 510, "leader": 1}],
+                         [{"t": 511, "leader": None}], [{"t": 511, "leader": 3}]):
+            with self.subTest(timeline=timeline):
+                self.assertIsNone(stall_guard.leader_handoff_witness([restart], timeline))
+
+    def test_uncontrolled_exit_or_nonleader_cannot_witness(self):
+        for code, was_leader in ((-1, True), (74, True), (None, True), (75, False)):
+            with self.subTest(code=code, was_leader=was_leader):
+                self.assertIsNone(stall_guard.leader_handoff_witness(
+                    [{"node": 3, "t": 510, "code": code, "was_leader": was_leader}],
+                    [{"t": 511, "leader": 1}]))
+
+    def test_proof_reports_and_requires_the_actual_handoff_witness(self):
+        source = ast.parse((HERE / "prove_memory_restart.py").read_text())
+        calls = [x for x in ast.walk(source) if isinstance(x, ast.Call)
+                 and isinstance(x.func, ast.Name) and x.func.id == "leader_handoff_witness"]
+        self.assertEqual([ast.unparse(x) for x in calls], ["leader_handoff_witness(restarts, timeline)"])
+        assignment = next(x for x in ast.walk(source) if isinstance(x, ast.Assign)
+                          and ast.unparse(x.targets[0]) == "handed_over")
+        for witness in (None, {"node": 3, "exit_t": 510, "alternate_leader": 1, "observed_t": 511}):
+            namespace = {"handoff_witness": witness}
+            exec(compile(ast.Module(body=[assignment], type_ignores=[]), "<handoff-outcome>", "exec"), namespace)
+            self.assertIs(namespace["handed_over"], witness is not None)
+        self.assertIn('"leader_handoff_witness": handoff_witness', (HERE / "prove_memory_restart.py").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

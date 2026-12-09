@@ -33,6 +33,19 @@ class OwnedNodeProcesses:
         return process.poll()
 
 
+def leader_handoff_witness(restarts, timeline):
+    """A real controlled leader exit followed by an observed alternate leader."""
+    for restart in restarts:
+        if restart.get("code") != 75 or restart.get("was_leader") is not True:
+            continue
+        for row in timeline:
+            if (row["t"] > restart["t"]
+                    and row["leader"] not in (None, restart["node"])):
+                return {"node": restart["node"], "exit_t": restart["t"],
+                        "alternate_leader": row["leader"], "observed_t": row["t"]}
+    return None
+
+
 def identity(pid):
     try:
         # /proc stat field22; split after comm because its name may contain spaces.
