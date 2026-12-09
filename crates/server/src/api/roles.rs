@@ -4,7 +4,8 @@
 use crate::api::command_http::CommandRouterExt;
 use crate::api::state::ApiState;
 use crate::domains::roles::{
-    AssignRole, CreateRoleSet, DeleteRoleSet, GetRoleSet, ListHolderRoles, ListRoleSets,
+    AssignRole, CreateRoleSet, DeleteRoleSet, GetRoleSet, ListHolderRoles, ListRoleHolders,
+    ListRoleSets,
     RemoveRole, UpdateRoleSet,
 };
 use axum::Router;
@@ -14,6 +15,7 @@ pub fn routes(state: ApiState) -> Router {
         .command::<ListRoleSets>()
         .command::<CreateRoleSet>()
         .command::<GetRoleSet>()
+        .command::<ListRoleHolders>()
         .command::<UpdateRoleSet>()
         .command::<DeleteRoleSet>()
         .command::<AssignRole>()

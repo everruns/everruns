@@ -46,10 +46,13 @@ one set, so a support agent and a coding agent can use different sets.
 | `can_assign` | Roles a holder may give to or take from others |
 | `rules` | Everyone with an active identity for this provider and realm holds the role |
 
-Manage sets with `everruns roles create-set`, `update-set`, `sets` and
-`delete-set`, and holders with `everruns roles assign`, `remove` and `of`
-(API: `/v1/platform/role-sets`). Org admins manage everything; a holder can
-assign what their roles allow, also by asking the agent.
+In the console, **Identities > Roles** lists the role sets, their roles and
+who holds them, and an agent's **Access** tab picks its set, its own roles and
+the tools only some roles may use. From the command line, manage sets with
+`everruns roles create-set`, `update-set`, `sets` and `delete-set`, and holders
+with `everruns roles assign`, `remove`, `holders` and `of` (API:
+`/v1/platform/role-sets`). Org admins manage everything; a holder can assign
+what their roles allow, also by asking the agent.
 
 ## Agent config
 

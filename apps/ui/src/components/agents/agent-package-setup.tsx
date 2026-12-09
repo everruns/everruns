@@ -198,7 +198,7 @@ function SetupForm({ agentId, orgId }: { agentId: string; orgId: string }) {
             {ui("Channels and triggers")}
           </Link>
           {data.service_identity_id && (
-            <Link href={`/virtual-users/${data.service_identity_id}`} className="block underline">
+            <Link href={`/identities/${data.service_identity_id}`} className="block underline">
               {ui("Service account")}
             </Link>
           )}
@@ -216,7 +216,7 @@ function SetupForm({ agentId, orgId }: { agentId: string; orgId: string }) {
                     {worker.service_identity_id && (
                       <Link
                         className="block underline"
-                        href={`/virtual-users/${worker.service_identity_id}`}
+                        href={`/identities/${worker.service_identity_id}`}
                       >
                         {ui("Service account")}
                       </Link>

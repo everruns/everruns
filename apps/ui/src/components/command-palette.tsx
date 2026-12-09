@@ -24,7 +24,7 @@ import { Search, CornerDownLeft, ArrowUp, ArrowDown } from "lucide-react";
 const CATEGORY_LABELS: Record<SearchResultCategory, string> = {
   navigation: "Pages",
   agent: "Agents",
-  virtual_user: "Virtual Users",
+  virtual_user: "Actors",
   session: "Sessions",
   harness: "Harnesses",
   skill: "Skills",

@@ -61,7 +61,7 @@ test("preview prefers the latest assistant text and empty chats stay empty", () 
   expect(playgroundStatus(session({ activity: "failed" }))).toBe("failed");
 });
 
-test("starter initials come from the effective owner, not the virtual user", () => {
+test("starter initials come from the effective owner, not the actor", () => {
   expect(principalDisplayName({ id: "p", kind: "user", metadata: { name: "  " } })).toBeNull();
   expect(nameInitials("Mykola Chaliy")).toBe("MC");
   expect(nameInitials("Alex")).toBe("AL");

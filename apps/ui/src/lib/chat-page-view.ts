@@ -28,7 +28,10 @@ const resources: Record<string, { type: string; roots: string[] }> = {
     type: "web_search",
     roots: ["web-search", "web-search-accounts", "web-search-defaults"],
   },
-  "virtual-users": { type: "virtual_user", roots: ["identities", "identity", "virtual-users"] },
+  identities: {
+    type: "virtual_user",
+    roots: ["actors", "identities", "identity", "virtual-users", "role-sets"],
+  },
   knowledge: {
     type: "knowledge_collection",
     roots: ["knowledge", "knowledge-collections", "knowledge-indexes", "knowledge-indexers"],
@@ -55,6 +58,7 @@ const resources: Record<string, { type: string; roots: string[] }> = {
 const reserved = new Set([
   "new",
   "all",
+  "roles",
   "examples",
   "edit",
   "setup",

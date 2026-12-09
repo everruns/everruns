@@ -1,5 +1,5 @@
 /**
- * New Playground chat: pick an Agent or harness, virtual user, and optional
+ * New Playground chat: pick an Agent or harness, actor, and optional
  * Agent Sandbox before creating the session. Those bindings stay fixed
  * for the session lifetime (knowledge/ui/information-architecture.md).
  *

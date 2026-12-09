@@ -85,4 +85,8 @@ approvals take the verified org-token subject, sent to the shard with the
 - Agent-to-agent delegation has no role setting yet: a child session answers
   from its own turn records. A configurable inherit-or-own setting is a
   follow-up.
-- The console UI waits for approved mockups.
+- Console: Identities (route `/identities`, tabs Actors and Roles) and the
+  agent page's Access tab, which writes the `roles` capability config. Actor
+  cards show assigned roles only; a rule-given role shows where the actor's
+  bindings are known (`list_holder_roles`). `list_role_holders` backs the
+  per-set holder lists.

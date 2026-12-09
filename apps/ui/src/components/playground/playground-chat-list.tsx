@@ -88,7 +88,7 @@ function SubjectChip({ id }: { id?: string | null }) {
     return <FactChip icon={<UserRound className="size-3 opacity-60" />}>—</FactChip>;
   }
   return (
-    <FactChip href={`/virtual-users/${id}`} icon={<UserRound className="size-3 opacity-60" />}>
+    <FactChip href={`/identities/${id}`} icon={<UserRound className="size-3 opacity-60" />}>
       {data?.name ?? id}
     </FactChip>
   );

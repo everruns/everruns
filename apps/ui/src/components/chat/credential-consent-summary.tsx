@@ -16,7 +16,7 @@ function text(value: unknown): string {
 const SCOPES: Record<string, string> = {
   session: "This session",
   agent: "Agent",
-  virtual_user: "Virtual user",
+  virtual_user: "Actor",
   organization: "Organization",
 };
 
@@ -95,7 +95,7 @@ export function CredentialConsentSummary({ value }: { value: unknown }) {
                   ? ui("Use requires an explicit organization access grant.")
                   : scope === "virtual_user"
                     ? ui(
-                        "Reusable across agents when acting as this exact virtual user in this organization.",
+                        "Reusable across agents when acting as this exact actor in this organization.",
                       )
                     : ui("Available only to the authorized acting identity in this session.")}
             </p>
