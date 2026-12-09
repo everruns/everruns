@@ -198,7 +198,7 @@ pub(super) async fn resume(
         target.channel_id != prepared.channel_id || target.binding_key != prepared.binding_key
     }) {
         return Err(CommandError::forbidden(
-            "The prepared trigger target changed; the occurrence cannot be rebound".into(),
+            "The prepared trigger target changed; the occurrence cannot be rebound",
         ));
     }
     let channels = channels.ok_or_else(|| {
