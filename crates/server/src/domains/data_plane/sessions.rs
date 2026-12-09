@@ -71,7 +71,7 @@ pub async fn runs_on_custom_worker(
         "SELECT EXISTS(SELECT 1 FROM custom_workers WHERE agent_id = $1 AND enabled)",
     )
     .bind(agent.uuid())
-    .fetch_one(db.pool())
+    .fetch_one(db.database().tx_pool())
     .await?)
 }
 

@@ -99,7 +99,7 @@ pub(super) async fn validate(
     })
 }
 
-fn conversation(binding_key: &str) -> Result<SlackConversation, CommandError> {
+pub(super) fn conversation(binding_key: &str) -> Result<SlackConversation, CommandError> {
     SlackConversation::parse(binding_key).ok_or_else(|| {
         CommandError::bad_request(
             "target_binding_key must be slack:user:{user_id} or slack:channel:{channel_id}",
@@ -109,7 +109,7 @@ fn conversation(binding_key: &str) -> Result<SlackConversation, CommandError> {
 
 /// The agent's own live, enabled Slack channel `channel_id`. Another tenant's
 /// or another agent's channel reads as not found.
-async fn own_slack_channel(
+pub(super) async fn own_slack_channel(
     db: &StorageBackend,
     encryption: Option<&Arc<EncryptionService>>,
     org_id: i64,

@@ -842,3 +842,203 @@ async fn one_message_larger_than_the_budget_is_still_kept() {
     let kept = history.load(session_id).await.expect("load");
     assert_eq!(kept.len(), 1, "the newest message survives on its own");
 }
+
+/// Dispatches a write to an authority that continues after its RPC waiter is
+/// dropped, as a control-plane append can. The gate fixes the race ordering.
+struct InFlightAppend {
+    log: Arc<InMemoryEventLog>,
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+    event_type: &'static str,
+    fail: bool,
+}
+
+impl InFlightAppend {
+    fn new(event_type: &'static str, fail: bool) -> Self {
+        Self {
+            log: Arc::new(InMemoryEventLog::new()),
+            entered: Arc::default(),
+            release: Arc::default(),
+            event_type,
+            fail,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl EventReader for InFlightAppend {
+    async fn read_page(&self, request: EventReadRequest) -> Result<EventPage, EventLogError> {
+        self.log.read_page(request).await
+    }
+}
+
+#[async_trait::async_trait]
+impl EventLog for InFlightAppend {
+    async fn append(&self, request: EventRequest) -> Result<Event, EventLogError> {
+        if request.event_type != self.event_type {
+            return self.log.append(request).await;
+        }
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let (log, entered, release, fail) = (
+            self.log.clone(),
+            self.entered.clone(),
+            self.release.clone(),
+            self.fail,
+        );
+        tokio::spawn(async move {
+            entered.notify_one();
+            release.notified().await;
+            let result = if fail {
+                Err(EventLogError::InvalidAppend {
+                    detail: "authority refused this append".into(),
+                })
+            } else {
+                log.append(request).await
+            };
+            let _ = send.send(result);
+        });
+        receive.await.expect("authority returns its result")
+    }
+
+    async fn append_conditional(
+        &self,
+        request: EventRequest,
+        expected: Option<i32>,
+    ) -> Result<Event, EventLogError> {
+        self.log.append_conditional(request, expected).await
+    }
+
+    fn durability(&self) -> EventDurability {
+        EventDurability::CrashDurable
+    }
+}
+
+fn completed_turn(session_id: SessionId) -> EventRequest {
+    EventRequest::new(
+        session_id,
+        EventContext::empty(),
+        crate::events::TurnCompletedData {
+            turn_id: TurnId::new(),
+            ..Default::default()
+        },
+    )
+}
+
+#[tokio::test]
+async fn a_dropped_terminal_waiter_remains_owned_until_the_authority_finishes() {
+    for batching in [false, true] {
+        let session_id = SessionId::new();
+        let log = Arc::new(InFlightAppend::new("turn.completed", false));
+        let terminal = completed_turn(session_id);
+        let EventData::TurnCompleted(data) = &terminal.data else {
+            unreachable!();
+        };
+        log.log
+            .append(EventRequest::new(
+                session_id,
+                EventContext::empty(),
+                crate::events::TurnStartedData {
+                    turn_id: data.turn_id,
+                    input_message_id: MessageId::new(),
+                    input_content: None,
+                    agent_id: None,
+                    agent_name: None,
+                    agent_description: None,
+                    origin: None,
+                },
+            ))
+            .await
+            .unwrap();
+        let sink = Arc::new(SeenSink::default());
+        let emitter = HostEventEmitter::new(log.clone(), sink.clone());
+        if batching {
+            emitter.enable_committed_batches();
+            emitter.emit(held_lifecycle(session_id)).await.unwrap();
+        }
+        let pending = tokio::spawn({
+            let emitter = emitter.clone();
+            async move { emitter.emit(terminal).await }
+        });
+        log.entered.notified().await;
+        pending.abort();
+        assert!(pending.await.unwrap_err().is_cancelled());
+
+        // This is the driver's barrier before reading the turn for cancel.
+        // It must not decide that the still-running completion is absent.
+        let stored = emitter.wait_stored(session_id);
+        tokio::pin!(stored);
+        assert!(futures::poll!(&mut stored).is_pending());
+        log.release.notify_one();
+        stored.await.unwrap();
+        emitter.flush().await.unwrap();
+
+        let expected = if batching {
+            vec!["session.activated", "turn.completed"]
+        } else {
+            vec!["turn.completed"]
+        };
+        assert_eq!(sink.types(), expected);
+        let journal = log
+            .read_page(EventReadRequest::new(
+                session_id,
+                EventReadLimit::new(100).unwrap(),
+            ))
+            .await
+            .unwrap()
+            .events;
+        assert_eq!(journal.len(), expected.len() + 1);
+        assert!(
+            crate::host::TurnLogFold::from_events(journal).is_none(),
+            "the driver's cancellation decision sees the committed terminal"
+        );
+    }
+}
+
+#[tokio::test]
+async fn dropping_a_barrier_while_it_settles_a_background_commit_keeps_tracking_it() {
+    let session_id = SessionId::new();
+    let log = Arc::new(InFlightAppend::new("reason.started", false));
+    let sink = Arc::new(SeenSink::default());
+    let emitter = HostEventEmitter::new(log.clone(), sink.clone());
+    emitter.enable_committed_batches();
+    emitter.emit(reason_started(session_id)).await.unwrap();
+    log.entered.notified().await;
+    {
+        let barrier = emitter.emit(completed_turn(session_id));
+        tokio::pin!(barrier);
+        assert!(futures::poll!(&mut barrier).is_pending());
+    }
+    let stored = emitter.wait_stored(session_id);
+    tokio::pin!(stored);
+    assert!(futures::poll!(&mut stored).is_pending());
+    log.release.notify_one();
+    stored.await.unwrap();
+    emitter.flush().await.unwrap();
+    assert_eq!(sink.types(), ["reason.started"]);
+    assert_eq!(committed(&log.log, session_id).await, 1);
+}
+
+#[tokio::test]
+async fn an_interrupted_append_failure_keeps_failing_the_cancellation_barrier() {
+    let session_id = SessionId::new();
+    let log = Arc::new(InFlightAppend::new("turn.completed", true));
+    let sink = Arc::new(SeenSink::default());
+    let emitter = HostEventEmitter::new(log.clone(), sink.clone());
+    emitter.enable_committed_batches();
+    let pending = tokio::spawn({
+        let emitter = emitter.clone();
+        async move { emitter.emit(completed_turn(session_id)).await }
+    });
+    log.entered.notified().await;
+    pending.abort();
+    assert!(pending.await.unwrap_err().is_cancelled());
+    log.release.notify_one();
+    for _ in 0..2 {
+        let error = emitter.wait_stored(session_id).await.unwrap_err();
+        assert!(error.to_string().contains("authority refused this append"));
+        assert!(emitter.flush().await.is_err());
+    }
+    assert!(emitter.emit(completed_turn(session_id)).await.is_err());
+    assert!(sink.types().is_empty());
+    assert_eq!(committed(&log.log, session_id).await, 0);
+}

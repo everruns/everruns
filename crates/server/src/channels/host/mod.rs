@@ -126,6 +126,8 @@ pub struct ServerChannelScope {
     pub session_tags: Vec<String>,
     /// The HTTP request, for log correlation of the turn it starts.
     pub request_id: Option<String>,
+    /// Server-owned durable input identity; never read from caller metadata.
+    pub stable_input_id: Option<everruns_contracts::typed_id::MessageId>,
     /// Client hints the channel's sessions declare (Slack's approval cards).
     pub session_hints: Option<HashMap<String, Value>>,
     /// Set for a channel whose speakers join its sessions: each sender becomes
@@ -144,6 +146,7 @@ impl ServerChannelScope {
             runtime_subject: None,
             session_tags: Vec::new(),
             request_id: None,
+            stable_input_id: None,
             session_hints: None,
             participant_thread_key: None,
         }

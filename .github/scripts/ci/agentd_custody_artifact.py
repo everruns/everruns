@@ -65,6 +65,9 @@ def check_policy(root=ROOT):
     bootstrap = next(step for step in jobs["repo-guards"]["steps"] if step.get("name") == "Install source scanner and policy parser")
     if bootstrap.get("timeout-minutes") != 5 or "python3-yaml" not in bootstrap.get("run", "") or "python3 -c 'import yaml'" not in bootstrap.get("run", ""):
         raise RuntimeError("repository guards must explicitly install and verify the policy parser")
+    workers = [step for step in custody["steps"] if step.get("name") == "Download shared task worker binary"]
+    if len(workers) != 1 or workers[0].get("if") or workers[0].get("continue-on-error") or not workers[0].get("uses", "").startswith("actions/download-artifact@") or workers[0].get("with") != {"name": "everruns-worker", "path": "bin"}:
+        raise RuntimeError("runtime5 requires exactly its same-run task worker artifact")
     invocations = {}
     for step in custody["steps"]:
         script = step.get("run", "").replace("\\\n", " ")
@@ -75,7 +78,7 @@ def check_policy(root=ROOT):
             if step.get("if") or step.get("continue-on-error"):
                 raise RuntimeError("both custody cases must be unconditional required steps")
             flags = tokens[2:]
-            if len(flags) != 8 or len(set(flags[::2])) != 4:
+            if len(flags) not in (8, 10) or len(flags) % 2 or len(set(flags[::2])) * 2 != len(flags):
                 raise RuntimeError("custody invocation must select exactly one explicit case and owned output")
             options = dict(zip(flags[::2], flags[1::2]))
             selected = options.get("--case")
@@ -83,6 +86,8 @@ def check_policy(root=ROOT):
                 raise RuntimeError("both exact custody cases must run once")
             expected = {"--case": selected, "--server-bin": "bin/everruns-server", "--artifact-dir": "custody-bin",
                         "--out": "$RUNNER_TEMP/agentd-" + ("custody" if selected == "history" else "runtime5") + "-evidence"}
+            if selected == "runtime5":
+                expected["--worker-bin"] = "bin/everruns-worker"
             if options != expected:
                 raise RuntimeError("custody invocation contract has wrong artifact, case or evidence")
             invocations[selected] = options
@@ -98,6 +103,8 @@ def check_policy(root=ROOT):
         for filename in ("report.json", "command.json", "qualification.log", "server.log"):
             if output + "/" + filename not in diagnostics["with"]["path"]:
                 raise RuntimeError("both cases must retain separate diagnostics")
+    if "agentd-runtime5-evidence/worker.log" not in diagnostics["with"]["path"]:
+        raise RuntimeError("runtime5 must retain its owned worker diagnostics")
     runner = (root / "scripts/agentd/prove_cp_history_custody.py").read_text()
     tree = ast.parse(runner)
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}

@@ -2,7 +2,8 @@
 """Run the existing qualification executable against a fresh disposable CP database.
 
 No Cargo invocation. Inputs: DATABASE_URL to a PostgreSQL role allowed to CREATE
-DATABASE; --server-bin and either --qualification-bin or --artifact-dir. This
+DATABASE; --server-bin and either --qualification-bin or --artifact-dir. Runtime5
+also requires the already-built --worker-bin. This
 creates and drops only its own random database. --out must not already exist.
 """
 import argparse
@@ -67,9 +68,17 @@ def run(options):
     server = Path(options.server_bin).resolve()
     if not server.is_file() or not os.access(server, os.X_OK):
         raise RuntimeError("--server-bin must name the already-built executable")
+    worker_path = Path(options.worker_bin) if options.worker_bin else None
+    if worker_path is not None and worker_path.is_symlink():
+        raise RuntimeError("--worker-bin must name a regular already-built executable")
+    worker = worker_path.resolve() if worker_path is not None else None
+    if options.case == "runtime5" and worker is None:
+        raise RuntimeError("runtime5 requires the already-built --worker-bin")
+    if worker is not None and (not worker.is_file() or not os.access(worker, os.X_OK)):
+        raise RuntimeError("--worker-bin must name the already-built executable")
+    current = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if options.artifact_dir:
         artifact = Path(options.artifact_dir).resolve()
-        current = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         binary = validate_artifact(artifact, case, current)
     else:
         binary = Path(options.qualification_bin).resolve()
@@ -96,9 +105,15 @@ def run(options):
         "CARGO_MANIFEST_DIR": str(ROOT / "crates/agentd-testkit"),
         "RUST_BACKTRACE": "1",
     }
+    if worker is not None:
+        environment["AGENTD_CUSTODY_WORKER_BIN"] = str(worker)
     (output / "home").mkdir(mode=0o700)
     command = [str(binary), "--ignored", "--exact", case, "--nocapture", "--test-threads=1"]
-    (output / "command.json").write_text(json.dumps({"command": command, "case": case, "required_cases": 1, "timeout_seconds": timeout_seconds}, indent=2) + "\n")
+    executables = {"server": {"path": str(server), "sha256": hashlib.sha256(server.read_bytes()).hexdigest()}}
+    if worker is not None:
+        executables["worker"] = {"path": str(worker), "sha256": hashlib.sha256(worker.read_bytes()).hexdigest()}
+    (output / "command.json").write_text(json.dumps({"command": command, "case": case, "required_cases": 1, "timeout_seconds": timeout_seconds,
+        "revision": current, "executables": executables}, indent=2) + "\n")
     process = None
     created = False
     try:
@@ -150,6 +165,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=sorted(CASES), default="history")
     parser.add_argument("--server-bin", required=True)
+    parser.add_argument("--worker-bin", help="already-built same-source task worker; required for runtime5")
     selected = parser.add_mutually_exclusive_group(required=True)
     selected.add_argument("--qualification-bin")
     selected.add_argument("--artifact-dir")

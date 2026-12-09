@@ -388,3 +388,11 @@ Compilation took 42m28s; all 4,764 server and 81 contract tests passed, then
 repository suite had no final verdict. Domain retains sixty minutes and durable
 forty; selected tests, assertions, profiles and concurrency are unchanged. Extra
 time permits completion and does not make the cancelled run green.
+
+Independent unit suites finish after one fails, so a fixture failure cannot cancel
+the producer of the real control-plane process tests. Process qualification can
+consume its same-run, revision-verified artifacts after an unrelated suite fails;
+missing artifacts remain a hard failure. Both exact process cases and every unit
+suite still gate the aggregate result. Explicit cancellation stops qualification.
+The [workflow policy tests](../../.github/scripts/ci/test_policy.py) preserve those
+failure and cancellation boundaries.
