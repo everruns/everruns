@@ -4,7 +4,33 @@ import os
 from pathlib import Path
 import re
 import signal
+import subprocess
 import time
+
+
+class OwnedNodeProcesses:
+    """Keep node Popen handles within this proof, including their actual status."""
+    def __init__(self):
+        self.children = {}
+
+    def __enter__(self):
+        self.original = subprocess.Popen
+        def spawn(args, *positional, **options):
+            process = self.original(args, *positional, **options)
+            if isinstance(args, (list, tuple)) and len(args) > 1 and args[1] == "node":
+                self.children[process.pid] = process
+            return process
+        subprocess.Popen = spawn
+        return self
+
+    def __exit__(self, *_error):
+        subprocess.Popen = self.original
+
+    def exited(self, pid):
+        process = self.children.get(pid)
+        if process is None:
+            raise RuntimeError("missing owned node process handle")
+        return process.poll()
 
 
 def identity(pid):
@@ -77,8 +103,8 @@ def live_leader(nodes, paused_target, read_stats):
     return None
 
 
-def emergency_exit_permille(log):
-    """Confirm the actual restart's own reading, after the paused PID resumes."""
+def restart_exit_permille(log):
+    """Read the actual product restart's own memory reading."""
     for line in reversed(log.splitlines()):
         # Tracing styles field names, separators and values independently in CI.
         line = re.sub(r"\x1b\[[0-9;]*m", "", line)
@@ -87,8 +113,18 @@ def emergency_exit_permille(log):
         match = re.search(r"\bpermille=(\d+)\b", line)
         if match:
             value = int(match[1])
-            return value if 920 <= value < 980 else None
+            return value
     return None
+
+
+def emergency_exit_permille(log):
+    value = restart_exit_permille(log)
+    return value if value is not None and 920 <= value < 980 else None
+
+
+def normal_ballast_threshold(node, driven, recovered):
+    """Reserve handoff headroom until the first actual restart has caught up."""
+    return 0.983 if node == driven[0] or driven[0] in recovered else 0.90
 
 
 def recovery_headroom_ready(share, reading):

@@ -2,6 +2,11 @@
 
 ## 2026-12-09
 
+- [Data plane testing](execution/data-plane-v2/testing.md) retains owned child
+  exit statuses and reserves normal-scenario handoff headroom before requiring
+  both actual direct-threshold controlled restarts; the stalled-peer pressure
+  interval and all load, memory, ledger and no-overlap requirements remain.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) distinguishes
   hydration/acquisition wait from apply timing and lock-held duration, so
   throughput changes cannot be mistaken for a uniform queue-wait improvement.
