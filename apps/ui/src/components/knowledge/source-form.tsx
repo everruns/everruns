@@ -6,7 +6,7 @@ import { sourceDraftSchema, isPublicDraftLocation } from "@/components/chat-mode
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useOrg } from "@/providers/org-provider";
-import { listVirtualUsers } from "@/lib/api/identities";
+import { listVirtualUsers } from "@/lib/api/virtual-users";
 import { addKnowledgeSource } from "@/lib/api/knowledge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
