@@ -201,6 +201,18 @@ def check_product_image(root):
             raise RuntimeError('Compose must preserve the published image role command contract')
     release = yaml.safe_load((root / '.github/workflows/docker-publish.yml').read_text())['jobs']['build-binaries']
     command = next(step['run'] for step in release['steps'] if step.get('name') == 'Build release binaries')
+    if release.get('timeout-minutes') != "${{ matrix.group == 'server' && 180 || 120 }}":
+        raise RuntimeError('server image deadline must be bounded to 180 minutes; other groups retain 120')
+    observed_server = '''if [ "$GROUP" = server ]; then
+  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
+else
+  cargo build --locked --release "${args[@]}"
+fi'''
+    normalized = '\n'.join(line.strip() for line in command.splitlines())
+    if '\n'.join(line.strip() for line in observed_server.splitlines()) not in normalized:
+        raise RuntimeError('server image must observe its unchanged production release command')
+    if 'if [ "$pkg" = everruns-server ]; then\nargs+=(-j 1)\nfi' not in normalized:
+        raise RuntimeError('server release compiler must retain one jobserver slot')
     ordered = [
         'cargo tree --locked -p everruns-agentd --edges normal,features --prefix none',
         'python3 .github/scripts/ci/runtime_composition.py --check-tree',

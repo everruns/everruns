@@ -380,6 +380,12 @@ CP clients cannot supply the reserved envelope; the public generic gateway does
 not forward caller metadata. Private `/dp/v1` and shard admissions remain link-
 authenticated operator surfaces. The opaque proof is verified even on those paths.
 
+Messages and channel-host admissions use the same placement-gated sealer, including
+scheduled channel inputs under their stable occurrence identity. The channel port
+supplies its server-authored origin and participant provenance; an old message
+stamp is removed before binding, while host-owned origin and sanitized causal
+context remain with the input. Channel streams retain no control-plane reference.
+
 Before sending an input to another journal, CP durably retains one exact encrypted
 stamp per tenant, session and message identity. Its comparison digest covers the
 canonical **full** envelope, including CP provenance: identical and concurrent

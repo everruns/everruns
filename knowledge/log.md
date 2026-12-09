@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [CI build time](project/ci-build-time.md) gives only the server image group
+  bounded deadline headroom and owned compiler progress/cancellation diagnostics
+  after an observed two-hour timeout, preserving release settings and checks.
+
 - [Injected capabilities](execution/injected-capabilities.md) retains each CP input's
   exact encrypted provenance stamp before remote admission, preserving concurrent
   retries through request rollback and KEK rotation without changing Raft identity;
