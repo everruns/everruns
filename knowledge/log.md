@@ -12,6 +12,10 @@
   records the current provider and runtime gaps, transcript and steering
   requirements, host durability boundaries and staged acceptance gates.
 
+- [Data plane testing](execution/data-plane-v2/testing.md) distinguishes the
+  upstream actor rename cutover from the current actor-aware rolling proof;
+  pre-rename protocol3 evidence does not cover its changed principal writer.
+
 - [Threat model](security/threat-model.md) records credential-free durable
   channel preparation, current authority checks and atomic producer custody.
 
