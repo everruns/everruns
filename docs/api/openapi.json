@@ -28570,6 +28570,287 @@
         }
       }
     },
+    "/v1/platform/role-holders/{holder}/roles": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule",
+        "operationId": "list_holder_roles",
+        "parameters": [
+          {
+            "name": "holder",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HeldRole"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/role-sets": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "List the organization's role sets and their roles",
+        "description": "List the organization's role sets and their roles. An agent uses one through its `roles` capability.",
+        "operationId": "list_role_sets",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoleSet"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm)",
+        "operationId": "create_role_set",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleSet"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/role-sets/{id}": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Get a role set and its roles",
+        "operationId": "get_role_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleSet"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "put": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Replace a role set's name, description, steering default and roles",
+        "description": "Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.",
+        "operationId": "update_role_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleSet"
+                }
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "delete": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Archive a role set",
+        "description": "Archive a role set. Agents that still name it hold no role and nobody may steer them until they name another set.",
+        "operationId": "delete_role_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/role-sets/{id}/assignments": {
+      "post": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Give a role of a role set to an actor (a person) or an agent",
+        "description": "Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.",
+        "operationId": "assign_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/role-sets/{id}/assignments/remove": {
+      "post": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Take an assigned role from an actor or an agent",
+        "description": "Take an assigned role from an actor or an agent. A role a rule gives stays until the rule or the binding goes.",
+        "operationId": "remove_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/rooms": {
       "get": {
         "tags": [
@@ -59073,6 +59354,32 @@
           }
         }
       },
+      "HeldRole": {
+        "type": "object",
+        "description": "A role an actor or an agent holds.",
+        "required": [
+          "role_set_id",
+          "role_set",
+          "role",
+          "source"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "role_set": {
+            "type": "string"
+          },
+          "role_set_id": {
+            "type": "string",
+            "description": "The role set's id (`roleset_...`)."
+          },
+          "source": {
+            "type": "string",
+            "description": "`assigned`, or the rule that gives it (`rule:slack/T024BE7LD`)."
+          }
+        }
+      },
       "HostedToolCallData": {
         "type": "object",
         "description": "Data for the `tool.hosted_call` event (EVE-1115).\n\nA provider-executed tool (OpenAI hosted `web_search`) changed state inside\nthe model's response. Informational: nothing was dispatched, and there is\nno matching `tool.started` / `tool.completed` or tool-result message.",
@@ -75776,6 +76083,117 @@
           "high"
         ],
         "example": "low"
+      },
+      "RoleDefinition": {
+        "type": "object",
+        "description": "One role of a set.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "can_assign": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles of the same set that holders may assign and remove."
+          },
+          "can_steer": {
+            "type": "boolean",
+            "description": "Whether holders may give the agent work (start turns)."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the role is for, shown to people and to the agent."
+          },
+          "name": {
+            "type": "string",
+            "description": "Role name, unique in its set (any case).",
+            "example": "Maintainer"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleRule"
+            },
+            "description": "Rules that give the role without an assignment."
+          }
+        }
+      },
+      "RoleRule": {
+        "type": "object",
+        "description": "A rule that gives a role to everyone with an active binding of this\nprovider and realm: `slack` + a workspace's team id, `everruns` + the org\nid for console members, `github` + an owner.",
+        "required": [
+          "provider",
+          "realm"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Binding provider, e.g. `slack`.",
+            "example": "slack"
+          },
+          "realm": {
+            "type": "string",
+            "description": "Binding realm, e.g. a Slack team id.",
+            "example": "T024BE7LD"
+          }
+        }
+      },
+      "RoleSet": {
+        "type": "object",
+        "description": "A named set of roles an agent picks through its `roles` capability.",
+        "required": [
+          "id",
+          "name",
+          "everyone_steers",
+          "roles",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "everyone_steers": {
+            "type": "boolean",
+            "description": "Whether people holding no role of the set may give the agent work."
+          },
+          "id": {
+            "type": "string",
+            "description": "Prefixed public identifier (`roleset_...`)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleDefinition"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "Room": {
         "type": "object",
@@ -96124,6 +96542,10 @@
       "x-displayName": "Virtual users"
     },
     {
+      "name": "roles",
+      "x-displayName": "Roles"
+    },
+    {
       "name": "credentials",
       "x-displayName": "Credentials"
     },
@@ -96279,6 +96701,7 @@
       "tags": [
         "users",
         "virtual-users",
+        "roles",
         "credentials",
         "Organizations",
         "organization invitations"
