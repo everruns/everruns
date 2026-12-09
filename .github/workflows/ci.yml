@@ -1019,7 +1019,7 @@ jobs:
       DOCS_SNIPPETS_ONLY: ${{ needs.changes.outputs.rust != 'true' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.changes.outputs.revision }}
 
@@ -1048,11 +1048,11 @@ jobs:
 
       - name: Install Rust toolchain
         if: env.DOCS_SNIPPETS_ONLY != 'true' || matrix.shard == 'facade-cli'
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
 
       - name: Cache Rust
         if: env.DOCS_SNIPPETS_ONLY != 'true' || matrix.shard == 'facade-cli'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           shared-key: "unit-v2"
           # Heaviest shard writes the key; the others restore it (see `integration`).
