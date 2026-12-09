@@ -9,7 +9,7 @@ import type {
 } from "./types";
 
 export async function getUserConnections(): Promise<UserConnection[]> {
-  const response = await api.get<UserConnection[]>("/v1/virtual-users/me/connections");
+  const response = await api.get<UserConnection[]>("/v1/actors/me/connections");
   return response.data;
 }
 
@@ -17,7 +17,7 @@ export async function getUserMcpConnections(cursor?: string): Promise<UserMcpCon
   const params = new URLSearchParams({ limit: "50" });
   if (cursor) params.set("cursor", cursor);
   const response = await api.get<UserMcpConnectionsResponse>(
-    `/v1/virtual-users/me/mcp-connections?${params.toString()}`,
+    `/v1/actors/me/mcp-connections?${params.toString()}`,
   );
   return response.data;
 }
@@ -32,7 +32,7 @@ export async function createApiKeyConnection(
   apiKey: string,
   extraFields?: Record<string, string>,
 ): Promise<UserConnection> {
-  const response = await api.post<UserConnection>(`/v1/virtual-users/me/connections/${provider}`, {
+  const response = await api.post<UserConnection>(`/v1/actors/me/connections/${provider}`, {
     api_key: apiKey,
     ...extraFields,
   });
@@ -40,12 +40,12 @@ export async function createApiKeyConnection(
 }
 
 export async function deleteUserConnection(provider: string): Promise<void> {
-  await api.delete(`/v1/virtual-users/me/connections/${encodeURIComponent(provider)}`);
+  await api.delete(`/v1/actors/me/connections/${encodeURIComponent(provider)}`);
 }
 
 export async function verifyConnection(provider: string): Promise<VerifyConnectionResponse> {
   const response = await api.post<VerifyConnectionResponse>(
-    `/v1/virtual-users/me/connections/${provider}/verify`,
+    `/v1/actors/me/connections/${provider}/verify`,
   );
   return response.data;
 }

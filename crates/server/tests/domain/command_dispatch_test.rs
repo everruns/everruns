@@ -28,7 +28,7 @@ async fn connection_command_matches_console_virtual_user_connections() {
     let server = TestServer::in_memory().await;
     // Resolve through the console before seeding the same runtime account.
     server
-        .get("/v1/virtual-users/me/connections")
+        .get("/v1/actors/me/connections")
         .await
         .assert_status(StatusCode::OK);
     let runtime_user = server
@@ -56,7 +56,7 @@ async fn connection_command_matches_console_virtual_user_connections() {
         .expect("seed runtime connection");
 
     let console: Value = server
-        .get("/v1/virtual-users/me/connections")
+        .get("/v1/actors/me/connections")
         .await
         .assert_status(StatusCode::OK)
         .json();

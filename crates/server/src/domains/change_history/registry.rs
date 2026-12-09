@@ -352,7 +352,7 @@ impl EntityKind {
             Self::Plugin => ("get_plugin", "id"),
             Self::PluginMarketplace => ("get_plugin_marketplace", "id"),
             Self::Workspace => ("get_workspace", "workspace_id"),
-            Self::VirtualUser => ("get_virtual_user", "id"),
+            Self::VirtualUser => ("get_actor", "id"),
             Self::RoleSet => ("get_role_set", "id"),
             Self::Observer => ("get_observer", "observer_id"),
             Self::ModelPreset => ("get_model_preset", "id"),
@@ -682,14 +682,12 @@ pub fn declared(name: &str) -> Change {
         "update_workspace" => on(K::Workspace, Updated, ID),
         "delete_workspace" => on(K::Workspace, Deleted, Param("workspace_id")),
 
-        "create_virtual_user" => on(K::VirtualUser, Created, ID),
+        "create_actor" => on(K::VirtualUser, Created, ID),
         "create_role_set" => on(K::RoleSet, Created, ID),
         "update_role_set" | "assign_role" | "remove_role" => on(K::RoleSet, Updated, Param("id")),
         "delete_role_set" => on(K::RoleSet, Deleted, Param("id")),
-        "update_virtual_user" | "update_own_virtual_user_profile" => {
-            on(K::VirtualUser, Updated, ID)
-        }
-        "delete_virtual_user" | "destroy_virtual_user" => on(K::VirtualUser, Deleted, Param("id")),
+        "update_actor" | "update_own_actor_profile" => on(K::VirtualUser, Updated, ID),
+        "delete_actor" | "destroy_actor" => on(K::VirtualUser, Deleted, Param("id")),
 
         "create_observer" => on(K::Observer, Created, ID),
         "update_observer" => on(K::Observer, Updated, ID),

@@ -17,7 +17,7 @@ export function VirtualUserSessions({ identityId }: { identityId: string }) {
     queryKey: ["virtual-user-sessions", identityId, currentOrg?.public_id],
     enabled: !!currentOrg,
     queryFn: async () =>
-      (await api.get<{ data: Session[] }>(`/v1/platform/virtual-users/${identityId}/sessions`)).data
+      (await api.get<{ data: Session[] }>(`/v1/platform/actors/${identityId}/sessions`)).data
         .data,
   });
   if (query.isLoading) return <p>{ui("Loading sessions…")}</p>;

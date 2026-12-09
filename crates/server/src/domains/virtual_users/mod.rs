@@ -1,4 +1,4 @@
-// Virtual user domain — commands, queries, types.
+// Actor domain — commands, queries, types.
 //
 // See knowledge/foundations/domains.md for the pattern.
 
@@ -48,12 +48,12 @@ pub async fn connection_target(
         db.default_virtual_user(caller.org_id, uid).await?.id
     } else {
         raw.parse()
-            .map_err(|_| CommandError::bad_request("Invalid virtual user ID"))?
+            .map_err(|_| CommandError::bad_request("Invalid actor ID"))?
     };
     let v = db
         .get_virtual_user(caller.org_id, id)
         .await?
-        .ok_or_else(|| CommandError::not_found("Virtual user"))?;
+        .ok_or_else(|| CommandError::not_found("Actor"))?;
     if v.status != "active" {
         return Err(CommandError::forbidden("Runtime account is not active"));
     }

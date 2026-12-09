@@ -133,7 +133,7 @@ or headers; the person adds those in Settings.
   [Loading tools on demand](/features/mcp/#loading-tools-on-demand)). Turning
   off **Load tools on demand** on a server in **Settings > My MCP servers**
   (`deferred: false` when adding or updating it under
-  `/v1/platform/virtual-users/{id}/mcp-servers`)
+  `/v1/platform/actors/{id}/mcp-servers`)
   lists its tools at the start of every turn instead. Servers added for one
   conversation only always load on demand.
 

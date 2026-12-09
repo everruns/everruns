@@ -355,7 +355,7 @@ impl RestoreEntityRevision {
                     "Self-service cannot restore lifecycle. Choose profile fields only.",
                 ));
             }
-            "update_own_virtual_user_profile"
+            "update_own_actor_profile"
         } else {
             command
         };

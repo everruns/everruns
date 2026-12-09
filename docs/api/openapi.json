@@ -39007,7 +39007,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users": {
+    "/v1/platform/actors": {
       "get": {
         "tags": [
           "virtual-users"
@@ -39148,7 +39148,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}": {
+    "/v1/platform/actors/{identity_id}": {
       "get": {
         "tags": [
           "virtual-users"
@@ -39276,7 +39276,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/bindings": {
+    "/v1/platform/actors/{identity_id}/bindings": {
       "get": {
         "tags": [
           "virtual-users"
@@ -39317,7 +39317,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/bindings/{binding_id}": {
+    "/v1/platform/actors/{identity_id}/bindings/{binding_id}": {
       "delete": {
         "tags": [
           "virtual-users"
@@ -39361,7 +39361,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/connections": {
+    "/v1/platform/actors/{identity_id}/connections": {
       "get": {
         "tags": [
           "virtual-users"
@@ -39410,7 +39410,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/connections/{provider}": {
+    "/v1/platform/actors/{identity_id}/connections/{provider}": {
       "post": {
         "tags": [
           "virtual-users"
@@ -39519,7 +39519,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/connections/{provider}/authorize": {
+    "/v1/platform/actors/{identity_id}/connections/{provider}/authorize": {
       "get": {
         "tags": [
           "virtual-users"
@@ -39619,7 +39619,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/connections/{provider}/verify": {
+    "/v1/platform/actors/{identity_id}/connections/{provider}/verify": {
       "post": {
         "tags": [
           "virtual-users"
@@ -39673,7 +39673,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/delete": {
+    "/v1/platform/actors/{identity_id}/delete": {
       "post": {
         "tags": [
           "virtual-users"
@@ -39709,7 +39709,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/mcp-servers": {
+    "/v1/platform/actors/{identity_id}/mcp-servers": {
       "get": {
         "tags": [
           "virtual-users"
@@ -39812,7 +39812,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/mcp-servers/{server_id}": {
+    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}": {
       "get": {
         "tags": [
           "virtual-users"
@@ -39983,7 +39983,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/mcp-servers/{server_id}/tools": {
+    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools": {
       "get": {
         "tags": [
           "virtual-users"
@@ -40042,7 +40042,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/mcp-servers/{server_id}/tools/{tool_name}/label": {
+    "/v1/platform/actors/{identity_id}/mcp-servers/{server_id}/tools/{tool_name}/label": {
       "put": {
         "tags": [
           "virtual-users"
@@ -40119,7 +40119,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/preferences": {
+    "/v1/platform/actors/{identity_id}/preferences": {
       "get": {
         "tags": [
           "virtual-users"
@@ -40160,7 +40160,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/preferences/{key}": {
+    "/v1/platform/actors/{identity_id}/preferences/{key}": {
       "get": {
         "tags": [
           "virtual-users"
@@ -40308,7 +40308,7 @@
         }
       }
     },
-    "/v1/platform/virtual-users/{identity_id}/sessions": {
+    "/v1/platform/actors/{identity_id}/sessions": {
       "get": {
         "tags": [
           "virtual-users"
@@ -41289,7 +41289,7 @@
         }
       }
     },
-    "/v1/virtual-users/me": {
+    "/v1/actors/me": {
       "get": {
         "tags": [
           "virtual-users"
@@ -41364,7 +41364,7 @@
         }
       }
     },
-    "/v1/virtual-users/{id}/self-profile": {
+    "/v1/actors/{id}/self-profile": {
       "get": {
         "tags": [
           "virtual-users"
@@ -43835,7 +43835,7 @@
             "items": {
               "$ref": "#/components/schemas/SignInNeededView"
             },
-            "description": "Sign-ins the latest turn stopped on: an MCP server or connection\nnobody is signed in to. Only `GET …/sessions/{id}` reads it. A\npublished chat shows a Connect button for `subject: user`\n(`POST /v1/virtual-users/me/connections/{provider}/authorize`)."
+            "description": "Sign-ins the latest turn stopped on: an MCP server or connection\nnobody is signed in to. Only `GET …/sessions/{id}` reads it. A\npublished chat shows a Connect button for `subject: user`\n(`POST /v1/actors/me/connections/{provider}/authorize`)."
           },
           "status": {
             "type": "string",
@@ -92006,7 +92006,7 @@
               "string",
               "null"
             ],
-            "description": "Connection provider to pass to the authorize endpoint\n(`/v1/virtual-users/{id}/connections/{provider}/authorize`) when the\nserver signs in with OAuth."
+            "description": "Connection provider to pass to the authorize endpoint\n(`/v1/actors/{id}/connections/{provider}/authorize`) when the\nserver signs in with OAuth."
           },
           "status": {
             "$ref": "#/components/schemas/UserMcpConnectionStatus"

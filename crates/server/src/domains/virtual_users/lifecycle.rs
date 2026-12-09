@@ -37,10 +37,10 @@ pub(crate) async fn ensure_identity_for_agent(
     let identity = db
         .get_virtual_user(org_id, identity_id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("Virtual user not found"))?;
+        .ok_or_else(|| anyhow::anyhow!("Actor not found"))?;
     if identity.status != "active" || identity.usage != "service" {
         anyhow::bail!(
-            "Virtual user {} is not active and cannot own new agent work",
+            "Actor {} is not active and cannot own new agent work",
             identity_id
         );
     }

@@ -4,9 +4,9 @@
 use crate::api::state::ApiState;
 use crate::auth::runtime::RuntimeAccount;
 use crate::auth::{AuthState, ResolvedOrg};
-use crate::domains::virtual_users::record::VirtualUser;
+use crate::domains::virtual_users::record::Actor;
 use crate::domains::virtual_users::types::{
-    CreateVirtualUserRequest, ListVirtualUsersQuery, UpdateVirtualUserRequest,
+    CreateActorRequest, ListActorsQuery, UpdateActorRequest,
 };
 use crate::domains::virtual_users::{
     VIRTUAL_USER_DANGEROUS, VIRTUAL_USER_MANAGE, VIRTUAL_USER_VIEW,
@@ -26,47 +26,44 @@ use crate::domains::common::Command;
 
 pub fn routes(state: ApiState) -> Router {
     Router::new()
-        .command::<crate::domains::virtual_users::self_profile::GetOwnVirtualUserProfile>()
-        .command::<crate::domains::virtual_users::self_profile::UpdateOwnVirtualUserProfile>()
+        .command::<crate::domains::virtual_users::self_profile::GetOwnActorProfile>()
+        .command::<crate::domains::virtual_users::self_profile::UpdateOwnActorProfile>()
+        .route("/v1/platform/actors/config", get(virtual_user_config))
+        .route("/v1/actors/me", get(get_me).patch(update_me))
         .route(
-            "/v1/platform/virtual-users/config",
-            get(virtual_user_config),
-        )
-        .route("/v1/virtual-users/me", get(get_me).patch(update_me))
-        .route(
-            "/v1/platform/virtual-users/{identity_id}/sessions",
+            "/v1/platform/actors/{identity_id}/sessions",
             get(list_sessions),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/bindings",
+            "/v1/platform/actors/{identity_id}/bindings",
             get(list_bindings),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/bindings/{binding_id}",
+            "/v1/platform/actors/{identity_id}/bindings/{binding_id}",
             axum::routing::delete(revoke_binding),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/preferences",
+            "/v1/platform/actors/{identity_id}/preferences",
             get(list_preferences),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/preferences/{key}",
+            "/v1/platform/actors/{identity_id}/preferences/{key}",
             get(get_preference)
                 .put(set_preference)
                 .delete(delete_preference),
         )
         .route(
-            "/v1/platform/virtual-users",
+            "/v1/platform/actors",
             post(create_virtual_user).get(list_virtual_users),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}",
+            "/v1/platform/actors/{identity_id}",
             get(get_virtual_user)
                 .patch(update_virtual_user)
                 .delete(delete_virtual_user),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/delete",
+            "/v1/platform/actors/{identity_id}/delete",
             post(destroy_virtual_user),
         )
         .merge(super::user_mcp_servers::routes())
@@ -79,23 +76,20 @@ pub fn routes(state: ApiState) -> Router {
 fn runtime_routes(auth: AuthState) -> Router<ApiState> {
     Router::new()
         .route(
-            "/v1/virtual-users/{identity_id}",
+            "/v1/actors/{identity_id}",
             get(get_virtual_user).patch(update_me_by_id),
         )
+        .route("/v1/actors/{identity_id}/bindings", get(list_bindings))
         .route(
-            "/v1/virtual-users/{identity_id}/bindings",
-            get(list_bindings),
-        )
-        .route(
-            "/v1/virtual-users/{identity_id}/bindings/{binding_id}",
+            "/v1/actors/{identity_id}/bindings/{binding_id}",
             axum::routing::delete(revoke_binding),
         )
         .route(
-            "/v1/virtual-users/{identity_id}/preferences",
+            "/v1/actors/{identity_id}/preferences",
             get(list_preferences),
         )
         .route(
-            "/v1/virtual-users/{identity_id}/preferences/{key}",
+            "/v1/actors/{identity_id}/preferences/{key}",
             get(get_preference)
                 .put(set_preference)
                 .delete(delete_preference),
@@ -107,8 +101,8 @@ fn runtime_routes(auth: AuthState) -> Router<ApiState> {
 async fn update_me_by_id(
     account: RuntimeAccount,
     state: State<ApiState>,
-    Json(req): Json<UpdateVirtualUserRequest>,
-) -> Result<Json<VirtualUser>, (StatusCode, Json<ErrorResponse>)> {
+    Json(req): Json<UpdateActorRequest>,
+) -> Result<Json<Actor>, (StatusCode, Json<ErrorResponse>)> {
     update_me(account, state, Json(req)).await
 }
 
@@ -127,7 +121,7 @@ pub(crate) async fn require_self(
     let target = parts
         .uri
         .path()
-        .split("/virtual-users/")
+        .split("/actors/")
         .nth(1)
         .and_then(|s| s.split('/').next());
     if !target.is_some_and(|id| account.permits_self(id)) {
@@ -154,25 +148,25 @@ pub async fn virtual_user_config(
     Json(ResourceConfigResponse { policies })
 }
 
-#[utoipa::path(summary = "Create virtual user.", post, path = "/v1/platform/virtual-users",  request_body = CreateVirtualUserRequest, responses((status = 201, description = "Success", body = VirtualUser), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Create actor.", post, path = "/v1/platform/actors",  request_body = CreateActorRequest, responses((status = 201, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub async fn create_virtual_user(
     org: ResolvedOrg,
     State(state): State<ApiState>,
-    Json(req): Json<CreateVirtualUserRequest>,
-) -> Result<(StatusCode, Json<VirtualUser>), (StatusCode, Json<ErrorResponse>)> {
+    Json(req): Json<CreateActorRequest>,
+) -> Result<(StatusCode, Json<Actor>), (StatusCode, Json<ErrorResponse>)> {
     state
         .dispatcher(&org)
-        .run_created(crate::domains::virtual_users::CreateVirtualUser(req))
+        .run_created(crate::domains::virtual_users::CreateActor(req))
         .await
 }
 
-#[utoipa::path(summary = "List virtual users.", get, path = "/v1/platform/virtual-users", params(ListVirtualUsersQuery), responses((status = 200, description = "Success", body = PaginatedResponse<VirtualUser>), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "List actors.", get, path = "/v1/platform/actors", params(ListActorsQuery), responses((status = 200, description = "Success", body = PaginatedResponse<Actor>), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub async fn list_virtual_users(
     org: ResolvedOrg,
     State(state): State<ApiState>,
-    Query(query): Query<ListVirtualUsersQuery>,
-) -> Result<Json<PaginatedResponse<VirtualUser>>, (StatusCode, Json<ErrorResponse>)> {
-    let result = crate::domains::virtual_users::ListVirtualUsers {
+    Query(query): Query<ListActorsQuery>,
+) -> Result<Json<PaginatedResponse<Actor>>, (StatusCode, Json<ErrorResponse>)> {
+    let result = crate::domains::virtual_users::ListActors {
         usage: query.usage,
         search: query.search,
         include_archived: query.include_archived.unwrap_or(false),
@@ -189,12 +183,12 @@ pub async fn list_virtual_users(
     )))
 }
 
-#[utoipa::path(summary = "Get virtual user.", get, path = "/v1/platform/virtual-users/{identity_id}", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = VirtualUser), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Get actor.", get, path = "/v1/platform/actors/{identity_id}", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub async fn get_virtual_user(
     account: RuntimeAccount,
     State(state): State<ApiState>,
     Path(identity_id): Path<String>,
-) -> Result<Json<VirtualUser>, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<Json<Actor>, (StatusCode, Json<ErrorResponse>)> {
     if account.permits_self(&identity_id) {
         return get_me(account, State(state)).await;
     }
@@ -203,17 +197,17 @@ pub async fn get_virtual_user(
     })?;
     state
         .dispatcher(org)
-        .run(crate::domains::virtual_users::GetVirtualUser { id: identity_id })
+        .run(crate::domains::virtual_users::GetActor { id: identity_id })
         .await
 }
 
-#[utoipa::path(summary = "Update virtual user.", patch, path = "/v1/platform/virtual-users/{identity_id}", params(("identity_id" = String, Path)), request_body = UpdateVirtualUserRequest, responses((status = 200, description = "Success", body = VirtualUser), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Update actor.", patch, path = "/v1/platform/actors/{identity_id}", params(("identity_id" = String, Path)), request_body = UpdateActorRequest, responses((status = 200, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub async fn update_virtual_user(
     account: RuntimeAccount,
     State(state): State<ApiState>,
     Path(identity_id): Path<String>,
-    Json(req): Json<UpdateVirtualUserRequest>,
-) -> Result<Json<VirtualUser>, (StatusCode, Json<ErrorResponse>)> {
+    Json(req): Json<UpdateActorRequest>,
+) -> Result<Json<Actor>, (StatusCode, Json<ErrorResponse>)> {
     // Management lifecycle changes always use management policy, including one's own account.
     if account.management.is_none() {
         if !account.permits_self(&identity_id) {
@@ -226,14 +220,14 @@ pub async fn update_virtual_user(
     let org = account.management.as_ref().unwrap();
     state
         .dispatcher(org)
-        .run(crate::domains::virtual_users::UpdateVirtualUserCmd {
+        .run(crate::domains::virtual_users::UpdateActorCmd {
             id: identity_id,
             req,
         })
         .await
 }
 
-#[utoipa::path(summary = "Delete virtual user.", delete, path = "/v1/platform/virtual-users/{identity_id}", params(("identity_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Delete actor.", delete, path = "/v1/platform/actors/{identity_id}", params(("identity_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub async fn delete_virtual_user(
     org: ResolvedOrg,
     State(state): State<ApiState>,
@@ -241,11 +235,11 @@ pub async fn delete_virtual_user(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     state
         .dispatcher(&org)
-        .run_no_content(crate::domains::virtual_users::DeleteVirtualUser { id: identity_id })
+        .run_no_content(crate::domains::virtual_users::DeleteActor { id: identity_id })
         .await
 }
 
-#[utoipa::path(summary = "Destroy virtual user.", post, path = "/v1/platform/virtual-users/{identity_id}/delete", params(("identity_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Destroy actor.", post, path = "/v1/platform/actors/{identity_id}/delete", params(("identity_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub async fn destroy_virtual_user(
     org: ResolvedOrg,
     State(state): State<ApiState>,
@@ -253,7 +247,7 @@ pub async fn destroy_virtual_user(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     state
         .dispatcher(&org)
-        .run_no_content(crate::domains::virtual_users::DestroyVirtualUser { id: identity_id })
+        .run_no_content(crate::domains::virtual_users::DestroyActor { id: identity_id })
         .await
 }
 
@@ -269,7 +263,7 @@ pub(crate) async fn authorized_profile(
         return Err(ErrorResponse::new("Self-service only").into_response(StatusCode::FORBIDDEN));
     };
     let id = raw.parse().map_err(|_| {
-        ErrorResponse::new("Invalid virtual user ID").into_response(StatusCode::BAD_REQUEST)
+        ErrorResponse::new("Invalid actor ID").into_response(StatusCode::BAD_REQUEST)
     })?;
     VIRTUAL_USER_MANAGE
         .evaluate_with(
@@ -288,15 +282,15 @@ pub(crate) async fn authorized_profile(
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
         .ok_or_else(|| {
-            ErrorResponse::new("Virtual user not found").into_response(StatusCode::NOT_FOUND)
+            ErrorResponse::new("Actor not found").into_response(StatusCode::NOT_FOUND)
         })?;
     Ok(id)
 }
-#[utoipa::path(summary = "Read the authenticated consumer runtime account.", get, path = "/v1/virtual-users/me",   responses((status = 200, description = "Success", body = VirtualUser), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Read the authenticated consumer runtime account.", get, path = "/v1/actors/me",   responses((status = 200, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn get_me(
     org: RuntimeAccount,
     State(state): State<ApiState>,
-) -> Result<Json<VirtualUser>, (StatusCode, Json<ErrorResponse>)> {
+) -> Result<Json<Actor>, (StatusCode, Json<ErrorResponse>)> {
     let id = org.id;
     crate::domains::virtual_users::queries::get_by_id(&state.db, org.org_id, id)
         .await
@@ -305,22 +299,20 @@ async fn get_me(
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
         .map(Json)
-        .ok_or_else(|| {
-            ErrorResponse::new("Virtual user not found").into_response(StatusCode::NOT_FOUND)
-        })
+        .ok_or_else(|| ErrorResponse::new("Actor not found").into_response(StatusCode::NOT_FOUND))
 }
-#[utoipa::path(summary = "Update the runtime user's profile", description = "Update the runtime profile without changing management identity or lifecycle.", patch, path = "/v1/virtual-users/me",  request_body = UpdateVirtualUserRequest, responses((status = 200, description = "Success", body = VirtualUser), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Update the runtime user's profile", description = "Update the runtime profile without changing management identity or lifecycle.", patch, path = "/v1/actors/me",  request_body = UpdateActorRequest, responses((status = 200, description = "Success", body = Actor), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn update_me(
     org: RuntimeAccount,
     State(state): State<ApiState>,
-    Json(mut req): Json<UpdateVirtualUserRequest>,
-) -> Result<Json<VirtualUser>, (StatusCode, Json<ErrorResponse>)> {
+    Json(mut req): Json<UpdateActorRequest>,
+) -> Result<Json<Actor>, (StatusCode, Json<ErrorResponse>)> {
     let id = org.id;
     if let Some(management) = &org.management {
         return state
             .dispatcher(management)
             .run(
-                crate::domains::virtual_users::self_profile::UpdateOwnVirtualUserProfile {
+                crate::domains::virtual_users::self_profile::UpdateOwnActorProfile {
                     id: id.to_string(),
                     req,
                 },
@@ -348,7 +340,7 @@ async fn update_me(
         &ctx,
         &crate::domains::change_history::mutation_guard::Key::new(
             &ctx,
-            crate::domains::change_history::EntityKind::VirtualUser,
+            crate::domains::change_history::EntityKind::Actor,
             &id.to_string(),
         ),
     )
@@ -397,7 +389,7 @@ async fn update_me(
         })?;
     get_me(org, State(state)).await
 }
-#[utoipa::path(summary = "List verified external identity bindings.", get, path = "/v1/platform/virtual-users/{identity_id}/bindings", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "List verified external identity bindings.", get, path = "/v1/platform/actors/{identity_id}/bindings", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn list_bindings(
     org: RuntimeAccount,
     State(state): State<ApiState>,
@@ -414,7 +406,7 @@ async fn list_bindings(
         })?;
     Ok(Json(serde_json::json!({"data":bindings})))
 }
-#[utoipa::path(summary = "List agent-facing preferences.", get, path = "/v1/platform/virtual-users/{identity_id}/preferences", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "List agent-facing preferences.", get, path = "/v1/platform/actors/{identity_id}/preferences", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn list_preferences(
     org: RuntimeAccount,
     State(state): State<ApiState>,
@@ -433,7 +425,7 @@ async fn list_preferences(
         serde_json::json!({"data":rows.into_iter().map(preference_response).collect::<Vec<_>>()}),
     ))
 }
-#[utoipa::path(summary = "Read one agent-facing preference.", get, path = "/v1/platform/virtual-users/{identity_id}/preferences/{key}", params(("identity_id" = String, Path),("key" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Read one agent-facing preference.", get, path = "/v1/platform/actors/{identity_id}/preferences/{key}", params(("identity_id" = String, Path),("key" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn get_preference(
     org: RuntimeAccount,
     State(state): State<ApiState>,
@@ -452,7 +444,7 @@ async fn get_preference(
         ErrorResponse::new("Preference not found").into_response(StatusCode::NOT_FOUND)
     })
 }
-#[utoipa::path(summary = "Set a bounded agent-facing preference.", put, path = "/v1/platform/virtual-users/{identity_id}/preferences/{key}", params(("identity_id" = String, Path),("key" = String, Path)), request_body = crate::api::user_preferences::SetPreferenceRequest, responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Set a bounded agent-facing preference.", put, path = "/v1/platform/actors/{identity_id}/preferences/{key}", params(("identity_id" = String, Path),("key" = String, Path)), request_body = crate::api::user_preferences::SetPreferenceRequest, responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn set_preference(
     org: RuntimeAccount,
     State(state): State<ApiState>,
@@ -480,7 +472,7 @@ async fn set_preference(
         })?;
     Ok(Json(preference_response(row)))
 }
-#[utoipa::path(summary = "Delete an agent-facing preference.", delete, path = "/v1/platform/virtual-users/{identity_id}/preferences/{key}", params(("identity_id" = String, Path),("key" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Delete an agent-facing preference.", delete, path = "/v1/platform/actors/{identity_id}/preferences/{key}", params(("identity_id" = String, Path),("key" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn delete_preference(
     org: RuntimeAccount,
     State(state): State<ApiState>,
@@ -498,7 +490,7 @@ async fn delete_preference(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(summary = "Revoke an external binding and its runtime self authority.", delete, path = "/v1/platform/virtual-users/{identity_id}/bindings/{binding_id}", params(("identity_id" = String, Path),("binding_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Revoke an external binding and its runtime self authority.", delete, path = "/v1/platform/actors/{identity_id}/bindings/{binding_id}", params(("identity_id" = String, Path),("binding_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn revoke_binding(
     org: RuntimeAccount,
     State(state): State<ApiState>,
@@ -526,7 +518,7 @@ fn preference_response(row: crate::storage::VirtualUserPreferenceRow) -> serde_j
     serde_json::json!({"key":row.key,"value":serde_json::from_str::<serde_json::Value>(&row.value).unwrap_or(serde_json::Value::Null),"created_at":row.created_at,"updated_at":row.updated_at})
 }
 
-#[utoipa::path(summary = "List the virtual user's recent sessions", description = "List recent sessions associated with the authorized virtual user.", get, path = "/v1/platform/virtual-users/{identity_id}/sessions", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "List the actor's recent sessions", description = "List recent sessions associated with the authorized actor.", get, path = "/v1/platform/actors/{identity_id}/sessions", params(("identity_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn list_sessions(
     org: RuntimeAccount,
     State(state): State<ApiState>,

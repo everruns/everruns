@@ -18,18 +18,18 @@ export async function listVirtualUsers(
   if (options.usage) params.set("usage", options.usage);
   if (options.search) params.set("search", options.search);
   const response = await api.get<PaginatedResponse<VirtualUser>>(
-    `/v1/platform/virtual-users?${params}`,
+    `/v1/platform/actors?${params}`,
   );
   return response.data;
 }
 
 export async function getVirtualUser(identityId: string): Promise<VirtualUser> {
-  const response = await api.get<VirtualUser>(`/v1/platform/virtual-users/${identityId}`);
+  const response = await api.get<VirtualUser>(`/v1/platform/actors/${identityId}`);
   return response.data;
 }
 
 export async function createVirtualUser(request: CreateVirtualUserRequest): Promise<VirtualUser> {
-  const response = await api.post<VirtualUser>("/v1/platform/virtual-users", request);
+  const response = await api.post<VirtualUser>("/v1/platform/actors", request);
   return response.data;
 }
 
@@ -38,16 +38,16 @@ export async function updateVirtualUser(
   request: UpdateVirtualUserRequest,
 ): Promise<VirtualUser> {
   const response = await api.patch<VirtualUser>(
-    `/v1/platform/virtual-users/${identityId}`,
+    `/v1/platform/actors/${identityId}`,
     request,
   );
   return response.data;
 }
 
 export async function deleteVirtualUser(identityId: string): Promise<void> {
-  await api.delete(`/v1/platform/virtual-users/${identityId}`);
+  await api.delete(`/v1/platform/actors/${identityId}`);
 }
 
 export async function destroyVirtualUser(identityId: string): Promise<void> {
-  await api.post(`/v1/platform/virtual-users/${identityId}/delete`);
+  await api.post(`/v1/platform/actors/${identityId}/delete`);
 }

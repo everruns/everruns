@@ -4,7 +4,7 @@
 // (`/v1/platform/agents/{agent_id}/github`, `.../github/connect`) are these commands
 // served by the generic HTTP adapter, the `everruns agents github` CLI and MCP
 // `execute` run the same commands, and the identity-scoped routes in
-// `api::github_apps` (`/v1/platform/virtual-users/{id}/connections/github/app`) call the
+// `api::github_apps` (`/v1/platform/actors/{id}/connections/github/app`) call the
 // functions below. Only the GitHub redirects (manifest and setup callbacks)
 // stay hand-written: they are browser redirects that carry none of our auth.
 //

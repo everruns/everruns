@@ -20080,7 +20080,7 @@
     "verb": "create",
     "description": "Create a new virtual user (org-scoped runtime account for a consumer or service).",
     "method": "POST",
-    "http_path": "/v1/platform/virtual-users",
+    "http_path": "/v1/platform/actors",
     "args": [
       {
         "field": "avatar_url",
@@ -20145,7 +20145,7 @@
     "verb": "delete",
     "description": "Archive a virtual user (soft delete). Can be restored.",
     "method": "DELETE",
-    "http_path": "/v1/platform/virtual-users/{identity_id}",
+    "http_path": "/v1/platform/actors/{identity_id}",
     "args": [
       {
         "field": "id",
@@ -20171,7 +20171,7 @@
     "verb": "destroy",
     "description": "Permanently delete a virtual user.",
     "method": "POST",
-    "http_path": "/v1/platform/virtual-users/{identity_id}/delete",
+    "http_path": "/v1/platform/actors/{identity_id}/delete",
     "args": [
       {
         "field": "id",
@@ -20197,7 +20197,7 @@
     "verb": "get",
     "description": "Get a single virtual user by ID.",
     "method": "GET",
-    "http_path": "/v1/platform/virtual-users/{identity_id}",
+    "http_path": "/v1/platform/actors/{identity_id}",
     "args": [
       {
         "field": "id",
@@ -20224,7 +20224,7 @@
     "verb": "list",
     "description": "List virtual users by usage and search. Supports pagination (limit/offset) and include_archived.",
     "method": "GET",
-    "http_path": "/v1/platform/virtual-users",
+    "http_path": "/v1/platform/actors",
     "args": [
       {
         "field": "include_archived",
@@ -20278,7 +20278,7 @@
     "verb": "get",
     "description": "Read your own organization profile.",
     "method": "GET",
-    "http_path": "/v1/virtual-users/{id}/self-profile",
+    "http_path": "/v1/actors/{id}/self-profile",
     "args": [
       {
         "field": "id",
@@ -20304,7 +20304,7 @@
     "verb": "update",
     "description": "Update your own organization profile without changing lifecycle.",
     "method": "PATCH",
-    "http_path": "/v1/virtual-users/{id}/self-profile",
+    "http_path": "/v1/actors/{id}/self-profile",
     "args": [
       {
         "field": "avatar_url",
@@ -20370,7 +20370,7 @@
     "verb": "update",
     "description": "Update a virtual user. Only provided fields are changed.",
     "method": "PATCH",
-    "http_path": "/v1/platform/virtual-users/{identity_id}",
+    "http_path": "/v1/platform/actors/{identity_id}",
     "args": [
       {
         "field": "id",
