@@ -35,6 +35,21 @@ fn canonical(v: Value) -> Value {
         other => other,
     }
 }
+// Match the shared admission kernel's business identity. These two top-level
+// keys are telemetry hints, never authority; do not strip arbitrary reserved
+// metadata, nested keys, or anything from the CP provenance object.
+fn intent_metadata(metadata: &Value) -> Value {
+    let Some(mut values) = metadata.as_object().cloned() else {
+        return metadata.clone();
+    };
+    values.remove(everruns_core::causal::CAUSAL_LINKS_KEY);
+    values.remove(everruns_core::causal::TURN_TRACEPARENT_KEY);
+    if values.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(values)
+    }
+}
 fn digest(parts: &Value, metadata: &Value, actor: &Value) -> anyhow::Result<Vec<u8>> {
     Ok(Sha256::digest(serde_json::to_vec(&canonical(
         json!({"parts":parts,"metadata":metadata,"external_actor":actor}),
@@ -57,11 +72,13 @@ fn plaintext(input: Input<'_>, provenance: &Value) -> anyhow::Result<Vec<u8>> {
         org: input.org,
         session: input.session,
         message: input.message,
-        digest: digest(input.parts, input.metadata, input.actor)?,
+        digest: digest(input.parts, &intent_metadata(input.metadata), input.actor)?,
         provenance: provenance.clone(),
     };
-    // The receipt compares the FULL envelope, including its CP authority, and
-    // canonicalizes every object so insertion order cannot change a retry.
+    // The receipt compares the FULL envelope, including its CP authority. Its
+    // input digest uses the kernel's telemetry-free business identity; the
+    // first canonical event still retains its original validated causal hints.
+    // Canonicalize every object so insertion order cannot change a retry.
     let plaintext = serde_json::to_vec(&canonical(serde_json::to_value(&envelope)?))?;
     anyhow::ensure!(
         plaintext.len() <= MAX_ENVELOPE_BYTES / 2,
@@ -146,8 +163,12 @@ pub(crate) fn open(
         && envelope.org == org
         && envelope.session == row.session_id
         && envelope.message == message_id
-        && envelope.digest
-            == digest(&message["content"], &metadata, &message["external_actor"]).ok()?)
+        && (envelope.digest
+            == digest(&message["content"], &intent_metadata(&metadata), &message["external_actor"]).ok()?
+            // Keep earlier exact-input seals readable; their authenticated
+            // digest also binds business metadata and all CP authority.
+            || envelope.digest
+                == digest(&message["content"], &metadata, &message["external_actor"]).ok()?))
     .then_some(envelope.provenance)
 }
 #[cfg(test)]

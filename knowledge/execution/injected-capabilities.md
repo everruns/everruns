@@ -383,7 +383,13 @@ authenticated operator surfaces. The opaque proof is verified even on those path
 Before sending an input to another journal, CP durably retains one exact encrypted
 stamp per tenant, session and message identity. Its comparison digest covers the
 canonical **full** envelope, including CP provenance: identical and concurrent
-retries reuse the first ciphertext, while changed input or authority conflicts.
+retries reuse the first ciphertext, while changed business input or authority
+conflicts. The input metadata projection excludes only the two top-level shared
+causal telemetry keys, matching the admission kernel; changed valid trace hints
+therefore replay the first immutable input and its original causal context.
+Nested business metadata and the entire CP provenance object remain bound.
+Earlier exact-input seals remain readable; this CP projection changes no DP/Raft
+fingerprint behavior.
 This receipt commits independently of a surrounding request transaction, so an
 uncertain remote admission followed by local rollback cannot reseal the retry.
 The stamp keeps the existing wire shape and requires no DP fingerprint or Raft
