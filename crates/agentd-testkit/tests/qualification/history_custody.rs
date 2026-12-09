@@ -226,7 +226,9 @@ async fn real_cp_history_custody_survives_lifecycle() {
     cp.dp_key = Some(DpKey(key));
     cp.jwks_url = None;
     let mut fleet = Fleet::start_with_cp(Some(cp)).await;
-    fleet.executor(1);
+    // This executor runs the CP-created provider connection, whose empty
+    // LlmSim key is still sealed with this fixture's plane key.
+    fleet.executor(1).set_dp_key(key);
     for shard in [0, 1] {
         for version in [2, 3, 4] {
             let (status, value) = request(
@@ -263,6 +265,8 @@ async fn real_cp_history_custody_survives_lifecycle() {
         .env("DATABASE_URL", database)
         .env("HTTP_ADDR", address.to_string())
         .env("AUTH_MODE", "none")
+        // Controller service definitions use the configured API origin.
+        .env("AUTH_BASE_URL", format!("{base}/api"))
         // Rollout overrides take grades; enable observer effects in this dev fixture.
         .env("FEATURE_OBSERVERS", "dev")
         .env("DEPLOYMENT_GRADE", "dev")
