@@ -109,7 +109,47 @@ jobs:
           shared-key: "shard-drill-release"
 
       - name: Build release test node and driver
-        run: cargo build --release -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive
+        run: cargo build --locked --release -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive
+
+      - name: Identify recovery binaries
+        if: matrix.mode == 'file'
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, shutil, subprocess
+          output = pathlib.Path(os.environ['RUNNER_TEMP']) / 'agentd-drill-binaries'
+          output.mkdir()
+          def sha(path):
+              with path.open('rb') as source:
+                  return hashlib.file_digest(source, 'sha256').hexdigest()
+          binaries = []
+          for name in ['agentd-testnode', 'agentd-drive']:
+              source = pathlib.Path('target/release') / name
+              copied = output / name
+              shutil.copy2(source, copied)
+              expected = sha(source)
+              assert sha(copied) == expected
+              binaries.append({'name': name, 'sha256': expected, 'bytes': copied.stat().st_size})
+          git = lambda *args: subprocess.check_output(['git', *args], text=True).strip()
+          manifest = {
+              'source': git('rev-parse', 'HEAD'), 'tree': git('rev-parse', 'HEAD^{tree}'),
+              'cargo_lock_sha256': sha(pathlib.Path('Cargo.lock')),
+              'rustc': subprocess.check_output(['rustc', '--version'], text=True).strip(),
+              'command': ['cargo', 'build', '--locked', '--release', '-p', 'everruns-agentd-testkit', '--bin', 'agentd-testnode', '--bin', 'agentd-drive'],
+              'build_environment': {name: os.environ.get(name) for name in ['CARGO_INCREMENTAL', 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS', 'CARGO_PROFILE_RELEASE_LTO', 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS', 'CARGO_PROFILE_RELEASE_DEBUG']},
+              'binaries': binaries,
+          }
+          (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+          PY
+
+      - name: Retain identified recovery binaries
+        if: matrix.mode == 'file'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-drill-binaries
+          path: ${{ runner.temp }}/agentd-drill-binaries
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 1
 
       - name: Start S3-compatible store
         if: matrix.mode != 'file'
