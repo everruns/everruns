@@ -101,7 +101,9 @@ impl Ports {
         waited: bool,
     ) -> std::result::Result<Vec<Event>, EventLogError> {
         if self.epoch.is_none() || self.inner.batch_protocol(self.session) < 4 {
-            return self.append_batch_owned(requests, waited, false).await;
+            // The Engine can await this lane deep inside a Reason call. Keep
+            // the atomic preparation poll frame off that inline legacy path.
+            return self.append_compatibility_batch(requests).await;
         }
         // Wait for admission in the cancellable caller, so canceled queued
         // callers cannot accumulate detached tasks retaining their requests.
@@ -121,7 +123,7 @@ impl Ports {
         let ports = self.clone();
         tokio::spawn(async move {
             let _guard = guard;
-            ports.append_batch_owned(requests, waited, true).await
+            ports.append_batch_owned(requests, waited).await
         })
         .await
         .map_err(|error| EventLogError::Backend {
@@ -129,40 +131,53 @@ impl Ports {
         })?
     }
 
-    async fn append_batch_owned(
-        &self,
-        requests: Vec<EventRequest>,
-        waited: bool,
-        atomic: bool,
-    ) -> std::result::Result<Vec<Event>, EventLogError> {
-        let backend = |detail: String| EventLogError::Backend { detail };
+    fn validate_batch(&self, requests: &[EventRequest]) -> std::result::Result<(), EventLogError> {
         // Validate the whole input before even the compatibility lane can
         // append a prefix. Sink-only events never enter the authority.
-        for request in &requests {
+        for request in requests {
             self.scope(request.session_id)
-                .map_err(|e| backend(e.to_string()))?;
+                .map_err(|error| EventLogError::Backend {
+                    detail: error.to_string(),
+                })?;
             if request.is_ephemeral() {
                 return Err(EventLogError::InvalidAppend {
                     detail: "ephemeral events are sink-only".into(),
                 });
             }
         }
+        Ok(())
+    }
+
+    async fn append_compatibility_batch(
+        &self,
+        requests: Vec<EventRequest>,
+    ) -> std::result::Result<Vec<Event>, EventLogError> {
+        self.validate_batch(&requests)?;
+        // Old voters must never receive the new command. Compatibility
+        // keeps EventLog's documented prefix-on-failure behavior, and
+        // every returned event still has a real committed sequence.
+        let mut events = Vec::with_capacity(requests.len());
+        for request in requests {
+            events.push(Ports::append(self, request, None).await?);
+        }
+        Ok(events)
+    }
+
+    async fn append_batch_owned(
+        &self,
+        requests: Vec<EventRequest>,
+        waited: bool,
+    ) -> std::result::Result<Vec<Event>, EventLogError> {
+        if self.inner.batch_protocol(self.session) < 4
+            || requests.iter().any(EventRequest::is_dreaming_metadata)
+        {
+            return self.append_compatibility_batch(requests).await;
+        }
+        self.validate_batch(&requests)?;
         if requests.is_empty() {
             return Ok(Vec::new());
         }
-        if !atomic
-            || self.inner.batch_protocol(self.session) < 4
-            || requests.iter().any(EventRequest::is_dreaming_metadata)
-        {
-            // Old voters must never receive the new command. Compatibility
-            // keeps EventLog's documented prefix-on-failure behavior, and
-            // every returned event still has a real committed sequence.
-            let mut events = Vec::with_capacity(requests.len());
-            for request in requests {
-                events.push(Ports::append(self, request, None).await?);
-            }
-            return Ok(events);
-        }
+        let backend = |detail: String| EventLogError::Backend { detail };
         let epoch = self.epoch().map_err(|e| backend(e.to_string()))?;
         let mut events = Vec::with_capacity(requests.len());
         let mut requests = requests.into_iter();
