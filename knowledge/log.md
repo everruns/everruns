@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [Data plane testing](execution/data-plane-v2/testing.md) distinguishes the normal
+  Raft stop during an enabled memory restart from genuine storage failures and
+  panics, preserving fatal-fence priority over a controlled exit.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) follows the existing
   Emergency hysteresis when selecting an announced stalled-restart candidate,
   and releases synthetic peer ballast only after the complete pressure hold.

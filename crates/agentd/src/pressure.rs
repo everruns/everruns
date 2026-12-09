@@ -248,6 +248,7 @@ pub struct Pressure {
     hot_since: Mutex<Option<Instant>>,
     /// This node asked to restart itself.
     restarting: AtomicBool,
+    memory_shutdown_started: AtomicBool,
     /// This node fenced itself after Raft stopped on a fatal error.
     fenced: AtomicBool,
     /// Since when this node's restart has been due and announced.
@@ -274,6 +275,7 @@ impl Pressure {
             feed_refused: AtomicU64::new(0),
             hot_since: Mutex::new(None),
             restarting: AtomicBool::new(false),
+            memory_shutdown_started: AtomicBool::new(false),
             fenced: AtomicBool::new(false),
             pending_since: Mutex::new(None),
             behind: AtomicBool::new(false),
@@ -397,6 +399,17 @@ impl Pressure {
 
     pub fn restarting(&self) -> bool {
         self.restarting.load(Ordering::Relaxed)
+    }
+
+    /// A normal stop is expected only once the enabled memory-restart path
+    /// actually starts Raft shutdown, not merely after restart admission.
+    fn fatal_requires_fence(&self, fatal: &openraft::error::Fatal<NodeId>) -> bool {
+        !(matches!(fatal, openraft::error::Fatal::Stopped)
+            && self.memory_shutdown_started.load(Ordering::Relaxed))
+    }
+
+    fn begin_fence(&self, fatal: &openraft::error::Fatal<NodeId>) -> bool {
+        self.fatal_requires_fence(fatal) && !self.fenced.swap(true, Ordering::Relaxed)
     }
 
     pub fn level(&self) -> Level {
@@ -553,7 +566,7 @@ impl Node {
     /// stopped, and the `node` binary exits with [`FENCE_EXIT`] so the
     /// orchestrator restarts it; a test fleet, sharing one process, counts.
     fn fence(&self, fatal: &openraft::error::Fatal<NodeId>) {
-        if self.pressure.fenced.swap(true, Ordering::Relaxed) {
+        if !self.pressure.begin_fence(fatal) {
             return;
         }
         self.pressure.actions.inc(&[("action", "fence")]);
@@ -586,8 +599,18 @@ impl Node {
         if self.is_leader() {
             self.hand_over().await;
         }
+        self.pressure
+            .memory_shutdown_started
+            .store(true, Ordering::Relaxed);
         if let Err(error) = self.raft.shutdown().await {
             tracing::warn!(%error, "raft did not stop cleanly");
+        }
+        let running_state = self.raft.metrics().borrow().running_state.clone();
+        if let Err(fatal) = running_state
+            && self.pressure.fatal_requires_fence(&fatal)
+        {
+            self.fence(&fatal);
+            return;
         }
         RESTART.notify_one();
     }
@@ -1052,6 +1075,86 @@ mod tests {
         assert!(!p.restart_due_at(true, 1, t0), "at 98%, announced first");
         assert!(p.restart_due_at(true, 1, t0 + ANNOUNCE), "then restarts");
         assert_eq!(p.actions.get(&[("action", "emergency")]), 1);
+    }
+
+    fn admitted_memory_restart() -> Pressure {
+        let pressure = Pressure::new(1000);
+        pressure.record_own(985);
+        let now = Instant::now();
+        assert!(!pressure.restart_due_at(true, 1, now));
+        assert!(pressure.own().pending);
+        assert!(!pressure.restarting());
+        assert!(pressure.restart_due_at(true, 1, now + ANNOUNCE));
+        assert!(pressure.restarting());
+        pressure
+    }
+
+    #[test]
+    fn normal_raft_stop_is_expected_only_after_memory_shutdown_starts() {
+        use openraft::error::Fatal;
+        let ordinary = Pressure::new(1000);
+        assert!(ordinary.begin_fence(&Fatal::Stopped));
+        assert!(!ordinary.begin_fence(&Fatal::Stopped), "fence only once");
+
+        let pending = Pressure::new(1000);
+        pending.record_own(985);
+        assert!(!pending.restart_due_at(true, 1, Instant::now()));
+        assert!(pending.own().pending);
+        assert!(
+            pending.begin_fence(&Fatal::Stopped),
+            "pending is not admitted"
+        );
+
+        let admitted = admitted_memory_restart();
+        assert!(
+            admitted.begin_fence(&Fatal::Stopped),
+            "admission without actual shutdown must still fence"
+        );
+
+        let restarting = admitted_memory_restart();
+        restarting
+            .memory_shutdown_started
+            .store(true, Ordering::Relaxed);
+        assert!(!restarting.begin_fence(&Fatal::Stopped));
+        assert!(!restarting.fenced.load(Ordering::Relaxed));
+        assert!(!restarting.begin_fence(&Fatal::Stopped));
+        assert!(
+            restarting.begin_fence(&Fatal::Panicked),
+            "expected stop cannot hide a later panic"
+        );
+    }
+
+    #[test]
+    fn storage_failure_and_panic_still_fence_during_memory_restart() {
+        use openraft::error::Fatal;
+        let failures = [
+            Fatal::Panicked,
+            Fatal::StorageError(openraft::StorageError::from_io_error(
+                openraft::ErrorSubject::Store,
+                openraft::ErrorVerb::Write,
+                std::io::Error::from_raw_os_error(libc::EIO),
+            )),
+            Fatal::StorageError(openraft::StorageError::from_io_error(
+                openraft::ErrorSubject::Store,
+                openraft::ErrorVerb::Write,
+                std::io::Error::from_raw_os_error(libc::ENOSPC),
+            )),
+        ];
+        for fatal in failures {
+            let restarting = admitted_memory_restart();
+            restarting
+                .memory_shutdown_started
+                .store(true, Ordering::Relaxed);
+            assert!(!restarting.begin_fence(&Fatal::Stopped));
+            assert!(restarting.fatal_requires_fence(&fatal));
+            assert!(restarting.begin_fence(&fatal), "must fence {fatal:?}");
+            assert!(restarting.fenced.load(Ordering::Relaxed));
+            assert!(!restarting.begin_fence(&fatal), "fence only once");
+            assert!(
+                restarting.fatal_requires_fence(&fatal),
+                "an already-latched fatal must still block the restart notification"
+            );
+        }
     }
 
     /// A node at its threshold still waits for every voter and a free
