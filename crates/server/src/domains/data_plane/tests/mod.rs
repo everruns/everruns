@@ -65,8 +65,8 @@ struct Seen {
     check_refused: Option<String>,
     /// Refuse every session create (HTTP 503).
     create_refused: bool,
-    /// Hold each session create this long before answering.
-    create_delay: Option<std::time::Duration>,
+    /// Routing fixture's explicit create/message rendezvous.
+    create_gate: Option<Arc<routing::CreateGate>>,
     /// Answer this many messages "session not found" (HTTP 404), as a
     /// gateway does for a session its shard has not created yet.
     unknown_session_answers: u32,
@@ -124,9 +124,9 @@ async fn stub() -> (String, Stub) {
         Path(org): Path<String>,
         Json(body): Json<Value>,
     ) -> (axum::http::StatusCode, Json<Value>) {
-        let delay = seen.lock().create_delay;
-        if let Some(delay) = delay {
-            tokio::time::sleep(delay).await;
+        let gate = seen.lock().create_gate.clone();
+        if let Some(gate) = gate {
+            gate.hold_create().await;
         }
         let mut seen = seen.lock();
         if seen.create_refused {
@@ -161,7 +161,7 @@ async fn stub() -> (String, Stub) {
     ) -> (axum::http::StatusCode, Json<Value>) {
         let mut seen = seen.lock();
         if seen.unknown_session_answers > 0 {
-            seen.unknown_session_answers -= 1;
+            routing::answer_unknown_session(&mut seen);
             return (
                 axum::http::StatusCode::NOT_FOUND,
                 Json(json!({ "error": "session not found" })),
