@@ -281,6 +281,49 @@ async fn a_refused_move_hands_the_row_back() {
     assert!(back.deleted_at.is_none());
 }
 
+/// A lost answer (500), then the gateway turning the retry away (429 Busy):
+/// the retry never reached the shard, so it says nothing about the first
+/// attempt and the row stays held. The next sweep moves it.
+#[tokio::test]
+async fn a_busy_retry_keeps_a_held_move() {
+    let (cp, seen, _) = control_plane().await;
+    let id = v2_session(&cp).await;
+    let service = SessionScheduleService::new(cp.db.clone());
+    let row = service
+        .create(
+            ORG,
+            id,
+            "busy".into(),
+            None,
+            Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+            "UTC".into(),
+        )
+        .await
+        .unwrap();
+    seen.lock().schedule_answers.extend([500, 429]);
+
+    for _ in 0..2 {
+        assert_eq!(dp_schedules::sweep(&cp).await.unwrap(), (0, 0));
+        let held = cp
+            .db
+            .get_session_schedule(ORG, row.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(held.claimed_by.as_deref(), Some(dp_schedules::ADOPTION));
+        assert!(held.deleted_at.is_none());
+    }
+
+    assert_eq!(dp_schedules::sweep(&cp).await.unwrap(), (0, 1));
+    let moved = cp
+        .db
+        .get_session_schedule(ORG, row.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(moved.stop_reason.as_deref(), Some(dp_schedules::MOVED));
+}
+
 #[tokio::test]
 async fn a_schedule_fire_waits_for_its_projection_but_skips_a_deleted_session() {
     use everruns_contracts::typed_id::{MessageId, SessionId};
