@@ -7,12 +7,12 @@ time, leadership moves, and no turn is lost (75k verifier point U13).
 1. One shard (3 nodes, 2 executors), each node with `--limit-mb` as its
    memory limit, runs `--sessions` `worker` sessions through `--turns`
    turns, with the work tool's ledger.
-2. Under that load the leader and one follower are driven toward their
-   limit together: the test node binary holds as much ballast memory as the
-   proof asks (`AGENTD_BALLAST_DIR`, testnode.rs), raised a step at a time
-   until the node reads 98.3%. The shard passes through Full, Shedding and
-   Emergency on the way, and each node's controlled restart is due at 98%
-   (`pressure.rs`, level 4).
+2. Under that load the leader is driven to 98.3%; its driven follower keeps
+   an RSS target of 90% during leadership handoff and catch-up. Only after the
+   leader's actual controlled exit and the existing caught-up observation does
+   the follower ramp to 98.3%. Both exits must log their actual reading at least
+   98%. The test node's synthetic ballast (`AGENTD_BALLAST_DIR`, testnode.rs)
+   changes a step at a time; production thresholds are unchanged.
 3. A node that exits with 75 is started again from its disk, as
    Kubernetes does. A node whose resident set passes its limit is killed
    and counted, as the kernel would (`shard_soak.py` does the same).
@@ -20,7 +20,7 @@ The optional stall scenario exercises the separate existing 95% + 30-second
 Emergency restart path for the lowest driven candidate. It ramps that candidate
 alone, waits for the node's real pending announcement below 98%, then SIGSTOPs it.
 Only then does the peer ramp to 98.3%, staying there for at least 65 seconds
-before SIGCONT. The direct 98% scenario remains unchanged without --stall-s.
+before SIGCONT. Without --stall-s, both serial restarts use the direct 98% path.
 
 4. When the load is done, `agentd-drive check` with the ledger: each
    message completed once, sequences dense.
@@ -38,12 +38,11 @@ import argparse, json, math, os, shutil, signal, subprocess, sys, threading, tim
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
-from memory_restart_stall import recover_before_new_exits
+from memory_restart_stall import OwnedNodeProcesses, recover_before_new_exits, normal_ballast_threshold, restart_exit_permille
 
 DRIVE = os.environ.get("AGENTD_DRIVE_BIN", os.path.join(
     ROOT, os.environ.get("AGENTD_BIN_DIR", os.path.join("target", "release")), "agentd-drive"))
 RESTART_EXIT = 75  # memwatch::RESTART_EXIT
-RESTART_LINE = "restarting before the kernel kills this node"
 NODES = (1, 2, 3)
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -106,25 +105,8 @@ def pid_of(n):
 
 
 def exited(pid):
-    """None while the process runs, else its exit code (-1: reaped elsewhere,
-    code unknown)."""
-    try:
-        done, status = os.waitpid(pid, os.WNOHANG)
-    except ChildProcessError:
-        try:
-            os.kill(pid, 0)
-            return None
-        except ProcessLookupError:
-            return -1
-    return os.waitstatus_to_exitcode(status) if done else None
-
-
-def restart_lines(n):
-    try:
-        with open(os.path.join(fleet.STATE, "logs", f"c0n{n}.log"), errors="replace") as f:
-            return f.read().count(RESTART_LINE)
-    except FileNotFoundError:
-        return 0
+    """Poll the retained owned child; never infer an exit code from its log."""
+    return node_processes.exited(pid)
 
 
 def stats(n):
@@ -236,10 +218,10 @@ def run():
         print(json.dumps({"t": round(time.time() - t0), "leader": first_leader, "driving": driven}), flush=True)
         ballast = {n: 0 for n in driven}
         pressing = set(driven)
-        seen_lines = {n: restart_lines(n) for n in NODES}
         restarts, crashes, ooms = [], [], []
         down = {}        # node -> t it went down; cleared once it answers and caught up
         intervals = []   # (node, down t, back t)
+        recovered_once = set()
         overlap = 0
         leader = first_leader
         # When each node last led: a leader restarting for memory hands leadership
@@ -314,6 +296,8 @@ def run():
                 row["recovery_readiness_before_new_exits"] = recovered
                 for node, view in recovered.items():
                     intervals.append((node, view["down_since"], t))
+                    if any(r["node"] == node for r in restarts):
+                        recovered_once.add(node)
                     print(f"t={t}: node {node} back and caught up", flush=True)
                 observations, shares = {}, {}
                 for n in NODES:
@@ -324,14 +308,14 @@ def run():
                     code = exited(pid) if pid else -1
                     observations[n] = (pid, code)
                     if code is not None:
-                        lines = restart_lines(n)
-                        controlled = code == RESTART_EXIT or (code == -1 and lines > seen_lines[n])
-                        seen_lines[n] = lines
+                        controlled = code == RESTART_EXIT
+                        with open(os.path.join(fleet.STATE, "logs", f"c0n{n}.log"), errors="replace") as log:
+                            exit_permille = restart_exit_permille(log.read())
                         if any(m for m in down if m != n):
                             overlap += 1
                         (restarts if controlled else crashes).append(
                             {"t": t, "node": n, "was_leader": t - led_at.get(n, -1e9) <= LED_WITHIN_S or (bool(a.stall_s) and n == first_leader), "code": code,
-                             "exit_observed_monotonic": time.monotonic()})
+                             "exit_observed_monotonic": time.monotonic(), "restart_permille": exit_permille})
                         print(f"t={t}: node {n} exited ({code}{', controlled' if controlled else ''}); starting it again", flush=True)
                         down[n] = t
                         pressing.discard(n)  # its new process holds no ballast
@@ -379,7 +363,8 @@ def run():
                                                before_resume=prepare_recovery_headroom)
                             stall.pause()
                             print(f"t={t}: SIGSTOP owned Emergency-timer candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
-                    threshold = ballast_threshold(n, driven, stall is not None) if a.stall_s else 0.983
+                    threshold = (ballast_threshold(n, driven, stall is not None) if a.stall_s
+                                 else normal_ballast_threshold(n, driven, recovered_once))
                     ramp = share < threshold
                     if a.stall_s and stall is None and n == min(driven):
                         # VmRSS may round above95% while the product's whole-MiB
@@ -451,7 +436,9 @@ def run():
                 res["stall"]["ok"] &= exit_permille is not None
         res["ok"] = (set(driven) <= restarted and overlap == 0 and leader_restarted and handed_over
                      and not crashes and not ooms and bool(check.get("ok"))
-                     and (report.get("errors") or 0) == 0 and (not a.stall_s or res["stall"]["ok"]))
+                     and (report.get("errors") or 0) == 0 and (not a.stall_s or res["stall"]["ok"])
+                     and (bool(a.stall_s) or all(r["restart_permille"] is not None
+                                               and r["restart_permille"] >= 980 for r in restarts)))
         res["errors"] = report.get("errors") or 0
         json.dump({**res, "timeline": timeline}, open(os.path.join(fleet.STATE, "memory_restart.json"), "w"), indent=1)
         print(json.dumps(res, indent=1))
@@ -485,4 +472,5 @@ def run():
                                         raise RuntimeError("owned load reader did not stop after its driver was killed")
 
 
-run()
+with OwnedNodeProcesses() as node_processes:
+    run()

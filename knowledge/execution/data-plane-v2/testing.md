@@ -408,8 +408,14 @@ measurements of the remaining uncounted holders.
 ## Controlled restart with a stalled peer
 
 The recovery lane runs two distinct existing restart paths with the same built
-node and driver. The ordinary scenario ramps both nodes to the direct 98%
-threshold. The separate `--stall-s` scenario ramps only the lowest driven
+node and driver. The ordinary scenario drives both nodes through the direct 98%
+threshold in sequence. The future successor's synthetic RSS target stays at 90% until
+its first peer has actually exited 75 and satisfied the existing caught-up
+observation, reserving headroom for the leadership transition rather than pinning
+both processes at a synthetic cliff. It then ramps to the unchanged 98.3% target;
+each actual controlled exit must log at least 980 permille. Node process handles
+retain the real exit status; a restart announcement cannot substitute for exit 75.
+The separate `--stall-s` scenario ramps only the lowest driven
 candidate to Emergency pressure, retains catch-up headroom, and waits for that
 node's actual pending announcement below 98%. That proves the existing 30-second
 Emergency timer made the restart due; the proof never substitutes its own timer.

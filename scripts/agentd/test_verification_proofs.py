@@ -484,5 +484,75 @@ class EmergencyStallPhaseControls(unittest.TestCase):
             self.assertEqual(report["resume_observation"], {"pid": 101, "process_identity": "owned", "rss_bytes": 500 << 20})
 
 
+class MemoryRestartOwnershipControls(unittest.TestCase):
+    @staticmethod
+    def proof_function(name, namespace):
+        source = ast.parse((HERE / "prove_memory_restart.py").read_text())
+        function = next(x for x in source.body if isinstance(x, ast.FunctionDef) and x.name == name)
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "<memory-proof>", "exec"), namespace)
+        return namespace[name]
+
+    def test_owned_handle_retains_actual_exit_status_instead_of_unknown_reap(self):
+        process = Mock(pid=303)
+        process.poll.side_effect = [None, 75]
+        owned = stall_guard.OwnedNodeProcesses()
+        owned.children[303] = process
+        exited = self.proof_function("exited", {"node_processes": owned})
+        self.assertIsNone(exited(303))
+        self.assertEqual(exited(303), 75)
+        self.assertEqual(process.poll.call_count, 2)
+
+    def test_unknown_process_cannot_infer75_from_a_restart_announcement(self):
+        exited = self.proof_function("exited", {"node_processes": stall_guard.OwnedNodeProcesses()})
+        with self.assertRaisesRegex(RuntimeError, "missing owned"):
+            exited(303)
+
+    def test_scoped_node_handles_survive_another_spawn_and_factory_is_restored(self):
+        first, second, driver = Mock(pid=301), Mock(pid=303), Mock(pid=999)
+        factory = Mock(side_effect=[first, second, driver])
+        with patch.object(stall_guard.subprocess, "Popen", factory):
+            with stall_guard.OwnedNodeProcesses() as owned:
+                self.assertIs(stall_guard.subprocess.Popen(["testnode", "node"]), first)
+                self.assertIs(stall_guard.subprocess.Popen(["testnode", "node"]), second)
+                self.assertIs(stall_guard.subprocess.Popen(["drive", "load"]), driver)
+                self.assertIs(owned.children[301], first)
+                self.assertIs(owned.children[303], second)
+                self.assertNotIn(999, owned.children)
+            self.assertIs(stall_guard.subprocess.Popen, factory)
+            with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                with stall_guard.OwnedNodeProcesses():
+                    raise RuntimeError("cancelled")
+            self.assertIs(stall_guard.subprocess.Popen, factory)
+
+    def test_actual503mib_peer_sample_keeps_handoff_headroom_until_first_recovers(self):
+        # F063: t210.6 raw527167488B then537346048B during leadership change.
+        share = 527167488 / (512 << 20)
+        self.assertLess(share, 0.983)  # Old feedback requested another MiB here.
+        self.assertGreater(share, stall_guard.normal_ballast_threshold(1, (3, 1), set()))
+        self.assertEqual(stall_guard.normal_ballast_threshold(3, (3, 1), set()), 0.983)
+        self.assertEqual(stall_guard.normal_ballast_threshold(1, (3, 1), {1}), 0.90)
+        self.assertEqual(stall_guard.normal_ballast_threshold(1, (3, 1), {3}), 0.983)
+        self.assertEqual(stall_guard.normal_ballast_threshold(2, (1, 2), set()), 0.90)
+        self.assertEqual(stall_guard.normal_ballast_threshold(2, (1, 2), {1}), 0.983)
+
+    def test_normal_pass_requires_both_actual_direct_threshold_exit_readings(self):
+        from types import SimpleNamespace
+        source = ast.parse((HERE / "prove_memory_restart.py").read_text())
+        assignment = next(x for x in ast.walk(source) if isinstance(x, ast.Assign)
+                          and ast.unparse(x.targets[0]) == "res['ok']")
+        namespace = dict(driven=(3, 1), restarted={3, 1}, overlap=0, leader_restarted=True,
+                         handed_over=True, crashes=[], ooms=[], check={"ok": True},
+                         report={"errors": 0}, a=SimpleNamespace(stall_s=0))
+        for reading, expected in [(980, True), (984, True), (979, False), (949, False), (None, False)]:
+            with self.subTest(reading=reading):
+                namespace.update(res={}, restarts=[{"restart_permille": 984}, {"restart_permille": reading}])
+                exec(compile(ast.Module(body=[assignment], type_ignores=[]), "<normal-outcome>", "exec"), namespace)
+                self.assertIs(namespace["res"]["ok"], expected)
+        namespace.update(a=SimpleNamespace(stall_s=65), res={"stall": {"ok": True}},
+                         restarts=[{"restart_permille": 949}, {"restart_permille": 951}])
+        exec(compile(ast.Module(body=[assignment], type_ignores=[]), "<stall-outcome>", "exec"), namespace)
+        self.assertTrue(namespace["res"]["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
