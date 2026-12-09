@@ -22,8 +22,7 @@ export function LinkedIdentities({ identityId }: { identityId: string }) {
     queryKey: key,
     enabled: !!currentOrg,
     queryFn: async () =>
-      (await api.get<{ data: Binding[] }>(`/v1/platform/actors/${identityId}/bindings`)).data
-        .data,
+      (await api.get<{ data: Binding[] }>(`/v1/platform/actors/${identityId}/bindings`)).data.data,
   });
   const unlink = useMutation({
     mutationFn: async (binding: string) =>

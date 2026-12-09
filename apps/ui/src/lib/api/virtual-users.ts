@@ -17,9 +17,7 @@ export async function listVirtualUsers(
   });
   if (options.usage) params.set("usage", options.usage);
   if (options.search) params.set("search", options.search);
-  const response = await api.get<PaginatedResponse<VirtualUser>>(
-    `/v1/platform/actors?${params}`,
-  );
+  const response = await api.get<PaginatedResponse<VirtualUser>>(`/v1/platform/actors?${params}`);
   return response.data;
 }
 
@@ -37,10 +35,7 @@ export async function updateVirtualUser(
   identityId: string,
   request: UpdateVirtualUserRequest,
 ): Promise<VirtualUser> {
-  const response = await api.patch<VirtualUser>(
-    `/v1/platform/actors/${identityId}`,
-    request,
-  );
+  const response = await api.patch<VirtualUser>(`/v1/platform/actors/${identityId}`, request);
   return response.data;
 }
 

@@ -5,9 +5,7 @@ import { api } from "./client";
 import type { UserConnection, VerifyConnectionResponse } from "./types";
 
 export async function listIdentityConnections(identityId: string): Promise<UserConnection[]> {
-  const response = await api.get<UserConnection[]>(
-    `/v1/platform/actors/${identityId}/connections`,
-  );
+  const response = await api.get<UserConnection[]>(`/v1/platform/actors/${identityId}/connections`);
   return response.data;
 }
 
