@@ -2,6 +2,9 @@
 
 ## 2026-12-09
 
+- [Threat model](security/threat-model.md) records credential-free durable
+  channel preparation, current authority checks and atomic producer custody.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) requires the same-run
   authenticated task worker to execute a first durable channel occurrence,
   preserving its stable input, committed binding and provider delivery evidence.
