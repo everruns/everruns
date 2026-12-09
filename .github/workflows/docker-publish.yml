@@ -167,6 +167,13 @@ jobs:
           if [ "$pkg" = everruns-server ]; then
             args+=(-j 2)
           fi
+          # The tools group (migrate, reencrypt-secrets, the dataplane admin
+          # CLI) still hit that SIGKILL at -j 2 (main publishes 2026-12-08/09).
+          # They are one-shot admin commands where speed does not matter, so
+          # they build without LTO at opt-level 1, which needs far less memory.
+          if [ "$GROUP" = tools ]; then
+            export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+          fi
           cargo build --locked --release "${args[@]}"
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
