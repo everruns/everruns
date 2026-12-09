@@ -194,6 +194,42 @@ class MemoryRestartStallControls(unittest.TestCase):
 
 
 class EmergencyStallPhaseControls(unittest.TestCase):
+    def test_recovery_before_new_exits_is_independent_of_replica_id_order(self):
+        for previous, exiting in ((3, 1), (1, 3)):
+            with self.subTest(previous=previous, exiting=exiting):
+                down = {previous: 166.8}
+                views = {previous: {"leader": 2, "applied": 1000},
+                         2: {"leader": 2, "applied": 1050}}
+                ready = {"rss": 100, "limit": 1000, "pending": False,
+                         "behind": False, "restarting": False}
+                recovered = stall_guard.recover_before_new_exits(down, 2, views.get, lambda _: ready)
+                self.assertFalse(any(node != exiting for node in down))
+                self.assertEqual(recovered[previous]["down_since"], 166.8)
+                self.assertEqual(recovered[previous]["applied"], 1000)
+                self.assertEqual(recovered[previous]["observed_leader_applied"], 1050)
+                self.assertEqual(recovered[previous]["pressure"], ready)
+
+    def test_unready_previous_replica_still_counts_as_an_overlap(self):
+        for state in (None, {"leader": None, "applied": 1000},
+                      {"leader": 2, "applied": 899}):
+            with self.subTest(state=state):
+                down = {3: 166.8}
+                views = {3: state, 2: {"leader": 2, "applied": 1000}}
+                self.assertEqual(stall_guard.recover_before_new_exits(down, 2, views.get, lambda _: None), {})
+                self.assertTrue(any(node != 1 for node in down))
+                self.assertEqual(down, {3: 166.8})
+
+    def test_early_startup_pressure_cannot_clear_a_restarting_replica(self):
+        for pressure in (None, {"rss": 0, "behind": False, "restarting": False},
+                         {"rss": 100, "behind": True, "restarting": False},
+                         {"rss": 100, "behind": False, "restarting": True}):
+            with self.subTest(pressure=pressure):
+                down = {3: 166.8}
+                views = {3: {"leader": 2, "applied": 1000}, 2: {"leader": 2, "applied": 1050}}
+                self.assertEqual(stall_guard.recover_before_new_exits(
+                    down, 2, views.get, lambda _: pressure), {})
+                self.assertEqual(down, {3: 166.8})
+
     def test_peer_ballast_waits_until_lowest_candidate_is_actually_paused(self):
         driven = (3, 1)
         self.assertEqual(stall_guard.ballast_threshold(1, driven, False), 0.95)

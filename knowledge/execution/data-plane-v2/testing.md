@@ -434,6 +434,16 @@ known stopped process, preserving the ordinary half-second ballast ramp and the
 
 Both scenarios retain 512 MiB, the full load, two actual controlled restarts,
 leadership handoff, no overlap/OOM/crash, and external-work ledger checks.
+Each sample reconciles all previously restarting replicas before classifying new
+exits, using the unchanged leader/applied readiness predicate. A caught-up
+higher-id replica must not remain artificially down just because a lower-id exit
+was visited first. The sample retains the readiness observations used to clear it;
+an unreachable or insufficiently applied replica still counts against overlap.
+Recovery also requires a nonzero sampled pressure reading with catch-up and
+restart flags clear. A node initially advertises itself as behind until the
+pressure loop copies its actual catch-up state, closing the pre-bootstrap
+false-ready window. The proof retains that pressure observation alongside applied
+indices and monotonic observation times.
 Separate artifacts retain each result and logs. The stalled scenario also records
 its Emergency due path, captured node reading, phase elapsed time, owned PID
 identity and resume RSS. Production pressure thresholds are unchanged. Once an

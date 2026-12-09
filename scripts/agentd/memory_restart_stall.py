@@ -85,6 +85,29 @@ def recovery_headroom_ready(share, reading):
             and reading.get("behind") is False)
 
 
+def recover_before_new_exits(down, leader, read_stats, read_pressure):
+    """Settle every previous restart before classifying this sample's exits."""
+    recovered = {}
+    for node in tuple(down):
+        state = read_stats(node)
+        leader_state = read_stats(leader) if leader and leader != node else None
+        if state and state.get("leader") is not None and (
+                state.get("leader") == node
+                or (leader_state and state.get("applied", 0) + 100 >= leader_state.get("applied", 0))):
+            pressure = read_pressure(node)
+            if (not isinstance(pressure, dict) or type(pressure.get("rss")) is not int
+                    or pressure["rss"] <= 0 or pressure.get("behind") is not False
+                    or pressure.get("restarting") is not False):
+                continue
+            recovered[node] = {"down_since": down.pop(node),
+                               "leader": state["leader"], "applied": state.get("applied", 0),
+                               "observed_leader_applied": leader_state.get("applied", 0) if leader_state else None,
+                               "pressure": {key: pressure.get(key) for key in (
+                                   "rss", "limit", "pending", "restarting", "behind")},
+                               "observed_monotonic": time.monotonic()}
+    return recovered
+
+
 def resident_bytes(pid):
     try:
         for line in Path(f"/proc/{pid}/status").read_text().splitlines():
