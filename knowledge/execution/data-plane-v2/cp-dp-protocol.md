@@ -162,7 +162,7 @@ than a constant 4 MiB promise. `CP_FEED_SPOOL_DIR` optionally selects the tempor
 filesystem; errors, cancellation and disk-full release temporary resources and
 retain unfinished custody. Temporary spooling is not durable history ownership.
 
-Source: `crates/server/src/domains/data_plane/feed_custody.rs`, `feed_page.rs`
+Source: `crates/server/src/domains/data_plane/feed_custody.rs`, `feed_page/mod.rs`
 and `storage/repositories/data_plane_feed_inbox.rs`.
 
 ## Types

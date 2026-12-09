@@ -120,7 +120,7 @@ impl ArchiveWriter {
                 let payload = std::mem::replace(&mut self.pending, Vec::with_capacity(PART));
                 self.upload
                     .as_mut()
-                    .expect("active upload")
+                    .ok_or_else(|| anyhow::anyhow!("Health archive upload is not active"))?
                     .put_part(payload.into())
                     .await?;
             }
@@ -154,13 +154,13 @@ impl ArchiveWriter {
         if !self.pending.is_empty() {
             self.upload
                 .as_mut()
-                .expect("active upload")
+                .ok_or_else(|| anyhow::anyhow!("Health archive upload is not active"))?
                 .put_part(std::mem::take(&mut self.pending).into())
                 .await?;
         }
         self.upload
             .as_mut()
-            .expect("active upload")
+            .ok_or_else(|| anyhow::anyhow!("Health archive upload is not active"))?
             .complete()
             .await?;
         self.upload = None;
@@ -445,11 +445,7 @@ impl Node {
                 Ok(Bytes::from_static(b"}"))
             }));
         let response = cp
-            .post(&self.http, "/dp/v1/feed")
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(reqwest::header::CONTENT_LENGTH, content_length)
-            .body(reqwest::Body::wrap_stream(body))
-            .timeout(Duration::from_secs(60))
+            .post_feed_archive(&self.http, content_length, reqwest::Body::wrap_stream(body))
             .send()
             .await?;
         anyhow::ensure!(

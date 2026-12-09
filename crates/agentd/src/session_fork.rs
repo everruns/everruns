@@ -780,11 +780,11 @@ async fn fork(
             metadata,
             child,
             Snapshot {
-                messages: messages,
-                files: files,
-                values: values,
-                secrets: secrets,
-                receipt: receipt,
+                messages,
+                files,
+                values,
+                secrets,
+                receipt,
             },
             crate::node::now_ms(),
         )

@@ -34,7 +34,7 @@ impl Shared {
     ) -> Option<anyhow::Result<EventPage>> {
         let permit = match crate::read_cpu::operation_permit().await {
             Ok(permit) => permit,
-            Err(error) => return Some(Err(error.into())),
+            Err(error) => return Some(Err(error)),
         };
         let shared = self.clone();
         let runtime = tokio::runtime::Handle::current();

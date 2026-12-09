@@ -251,5 +251,4 @@ fn decode(reader: impl Read, max_row: Option<u64>) -> anyhow::Result<SessionEven
 }
 
 #[cfg(test)]
-#[path = "feed_page_tests.rs"]
 mod tests_file;

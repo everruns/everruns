@@ -91,6 +91,20 @@ impl ControlPlane {
         }
     }
 
+    /// Stream an unchanged archived feed envelope through the authenticated link.
+    pub(crate) fn post_feed_archive(
+        &self,
+        http: &reqwest::Client,
+        content_length: u64,
+        body: reqwest::Body,
+    ) -> reqwest::RequestBuilder {
+        self.post(http, "/dp/v1/feed")
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::CONTENT_LENGTH, content_length)
+            .body(body)
+            .timeout(Duration::from_secs(60))
+    }
+
     /// A request to the control plane at `path`, with the link's token.
     pub fn post(&self, http: &reqwest::Client, path: &str) -> reqwest::RequestBuilder {
         let request = http.post(format!("{}{path}", self.url));
@@ -346,6 +360,9 @@ const FEED_BATCH: usize = 256;
 /// How often a refused tenant asks again.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 
+/// Incarnation, primary feed position and its immutable archived population.
+type PendingHealthArchive = (u64, (u64, u32), crate::store::feed_replay::HealthArchiveRef);
+
 #[derive(Default)]
 pub struct ControlLink {
     pub(crate) mutable_probe: tokio::sync::Mutex<Option<Instant>>,
@@ -361,8 +378,7 @@ pub struct ControlLink {
     /// A feed delivery is in flight.
     delivering: std::sync::atomic::AtomicBool,
     pub(crate) health_retry: Mutex<(u32, Option<Instant>)>,
-    pub(crate) health_archive:
-        Mutex<Option<(u64, (u64, u32), crate::store::feed_replay::HealthArchiveRef)>>,
+    pub(crate) health_archive: Mutex<Option<PendingHealthArchive>>,
 }
 
 impl Node {

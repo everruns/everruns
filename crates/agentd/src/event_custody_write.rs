@@ -53,10 +53,12 @@ impl Node {
         let seal = match seal {
             Some(seal) => seal,
             None => {
-                let digest = self.build_event_custody(&records, incarnation).await?;
-                let start = (records[0].index, records[0].ordinal);
-                let last = records.last().unwrap();
+                let (Some(first), Some(last)) = (records.first(), records.last()) else {
+                    anyhow::bail!("feed custody prefix is empty");
+                };
+                let start = (first.index, first.ordinal);
                 let through = (last.index, last.ordinal);
+                let digest = self.build_event_custody(&records, incarnation).await?;
                 let (response, _) = self
                     .propose(Command::FeedCustodyReady {
                         incarnation,
