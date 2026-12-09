@@ -4319,6 +4319,66 @@
         "write_todos"
       ]
     },
+    "roles": {
+      "installed": [
+        "extension:CodeExecutionJournal",
+        "extension:CodeExecutionStore",
+        "extension:CredentialInvocation",
+        "extension:DecisionModelExecutorExt",
+        "extension:ExecutionServicesExt",
+        "extension:KnowledgeRuntimeExt",
+        "extension:McpCallIdentity",
+        "extension:PlatformStoreExt",
+        "extension:ResourceOwnerOrg",
+        "extension:RuntimeArtifactFileSystem",
+        "extension:SandboxWorkspaceSyncExt",
+        "extension:SavedScripts",
+        "extension:SessionMutatorExt",
+        "extension:SessionSpendReaderExt",
+        "extension:SessionSqlDbStoreExt",
+        "service:AgentStore",
+        "service:BudgetChecker",
+        "service:CapabilityRegistry",
+        "service:ConnectionResolver",
+        "service:DecisionsService",
+        "service:EgressService",
+        "service:EventEmitter",
+        "service:LeasedResourceStore",
+        "service:MessageRetriever",
+        "service:OrgId",
+        "service:ProviderCredentialStore",
+        "service:ReasoningEffortHandle",
+        "service:SessionCreationAuthority",
+        "service:SessionFileSystem",
+        "service:SessionResourceRegistry",
+        "service:SessionScheduleStore",
+        "service:SessionStorageStore",
+        "service:SessionStore",
+        "service:SessionTaskRegistry",
+        "service:SubagentSessionDelegate",
+        "service:ToolRegistry",
+        "service:UtilityLlmService"
+      ],
+      "offered": [
+        "query_history",
+        "roles_assign",
+        "roles_current",
+        "roles_list",
+        "roles_remove"
+      ],
+      "outcome": "runs",
+      "tools": [
+        "get_current_time",
+        "no_reply",
+        "query_history",
+        "roles_assign",
+        "roles_current",
+        "roles_list",
+        "roles_remove",
+        "send_message",
+        "write_todos"
+      ]
+    },
     "sandbox_desktop": {
       "installed": [
         "extension:CodeExecutionJournal",
