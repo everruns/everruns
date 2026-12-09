@@ -69,16 +69,20 @@ for (const theme of ["light", "dark"] as const) {
     });
     const data = fleet();
     const requested: string[] = [];
-    const pageErrors: string[] = [];
+    const runtimeErrors: string[] = [];
     try {
       await context.addCookies([
         { name: "everruns_theme", value: theme, url: baseURL! },
         { name: "everruns_org", value: DEFAULT_ORG_ID, url: baseURL! },
       ]);
       const page = await context.newPage();
-      page.on("pageerror", (error) => pageErrors.push(error.message));
+      page.on("pageerror", (error) => runtimeErrors.push(error.message));
+      page.on("console", (message) => {
+        if (message.type() === "error") runtimeErrors.push(message.text());
+      });
       await mockKnowledgeApi(page, { layout: "classic", role: "owner" });
       // Later handlers override the fixture's broad /api/v1 route.
+      await page.route("**/api/v1/platform/agent-examples", (route) => route.fulfill({ json: [] }));
       await page.route(`**/api/v1/platform/orgs/${DEFAULT_ORG_ID}`, (route) =>
         route.fulfill({
           json: {
@@ -178,7 +182,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(view.getByRole("button", { name: SHARDS[1], exact: true })).toBeVisible();
       await expect(view.getByRole("heading", { name: SHARDS[1], exact: true })).toBeVisible();
       await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
-      expect(pageErrors).toEqual([]);
+      expect(runtimeErrors).toEqual([]);
     } finally {
       await context.close();
     }

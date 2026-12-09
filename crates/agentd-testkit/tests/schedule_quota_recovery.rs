@@ -13,8 +13,10 @@ async fn setup() -> (Fleet, String, String) {
     let fleet = Fleet::start().await;
     let a = fleet.create_in("worker", 1).await;
     let b = fleet.create_in("worker", 0).await;
-    let mut policy = TenantPolicy::default();
-    policy.limits = json!({"max_session_schedules_per_org":1});
+    let policy = TenantPolicy {
+        limits: json!({"max_session_schedules_per_org":1}),
+        ..TenantPolicy::default()
+    };
     assert_eq!(
         fleet
             .propose(
