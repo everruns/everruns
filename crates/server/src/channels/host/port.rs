@@ -360,7 +360,8 @@ impl ChannelSessionPort for ServerChannelPort {
                     )
                     .await?;
             }
-            return dp.send(&message, Some(id)).await;
+            let cp = self.messages.data_plane();
+            return dp.send(&cp, &message, Some(id), &event_metadata).await;
         }
         let tags = (!message.tags.is_empty()).then_some(message.tags);
         let created = self

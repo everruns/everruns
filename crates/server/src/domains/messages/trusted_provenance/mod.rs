@@ -94,6 +94,40 @@ fn encrypt(encryption: &EncryptionService, plaintext: &[u8]) -> anyhow::Result<V
     );
     Ok(encrypted)
 }
+/// Seal CP-authored provenance only after the placement durably supports it.
+/// Shared by messages and the channel host; callers borrow the CP for admission
+/// rather than retaining it in a channel event stream.
+pub(crate) async fn seal_for_plane(
+    cp: &crate::domains::data_plane::ControlPlane,
+    plane: &dyn crate::domains::data_plane::DataPlane,
+    input: Input<'_>,
+    provenance: &Value,
+) -> anyhow::Result<Option<Value>> {
+    // The durable floor survives readiness loss and failover. Before
+    // finalization retain the legacy wire without asserting new authority.
+    let mut ready = if let Some(id) = plane.id() {
+        cp.db.dp_runtime_protocol_floor(id).await? >= 5
+    } else {
+        false
+    };
+    if !ready
+        && plane.supports_injected_runtime().await?
+        && let Some(id) = plane.id()
+    {
+        anyhow::ensure!(
+            cp.db.dp_record_runtime_protocol(id, 5).await?,
+            "provenance placement disappeared"
+        );
+        ready = true;
+    }
+    if !ready {
+        return Ok(None);
+    }
+    Ok(Some(
+        seal(cp.db.as_ref(), cp.encryption()?, input, provenance).await?,
+    ))
+}
+
 /// Commit one exact randomized stamp before another journal can admit it.
 /// Contending creators may encrypt candidates; only the immutable SQL winner
 /// is ever sent. Retained KEKs must remain readable for that original stamp.

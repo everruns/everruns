@@ -46,6 +46,7 @@ on:
       - '.github/workflows/sandbox-images.yml'
       - 'scripts/docker-release-source.py'
       - 'scripts/test-docker-release-source.sh'
+      - '.github/scripts/ci/observe_build.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -101,7 +102,8 @@ jobs:
     needs: resolve-source
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
-    timeout-minutes: 120
+    # The cold server build exceeded 120 minutes without a compiler error.
+    timeout-minutes: ${{ matrix.group == 'server' && 180 || 120 }}
     # Same image as docker/Dockerfile.unified's builder, which Dependabot bumps;
     # scripts/test-docker-release-source.sh fails when the two drift apart.
     container:
@@ -174,7 +176,11 @@ jobs:
           if [ "$pkg" = everruns-server ]; then
             args+=(-j 1)
           fi
-          cargo build --locked --release "${args[@]}"
+          if [ "$GROUP" = server ]; then
+            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
+          else
+            cargo build --locked --release "${args[@]}"
+          fi
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
           [ "$GROUP" != shard ] || sha256sum --check "out/$ARCH/agentd.sha256"
