@@ -442,7 +442,9 @@ an unreachable or insufficiently applied replica still counts against overlap.
 Recovery also requires a nonzero sampled pressure reading with catch-up and
 restart flags clear. A node initially advertises itself as behind until the
 pressure loop copies its actual catch-up state, closing the pre-bootstrap
-false-ready window. The proof retains that pressure observation alongside applied
+false-ready window. A caller also refuses an unobserved zero-RSS peer for restart
+or handoff, including older producers whose startup catch-up flag defaults false.
+The proof retains that pressure observation alongside applied
 indices and monotonic observation times.
 Separate artifacts retain each result and logs. The stalled scenario also records
 its Emergency due path, captured node reading, phase elapsed time, owned PID
