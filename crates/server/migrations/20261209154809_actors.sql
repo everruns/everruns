@@ -124,3 +124,22 @@ BEGIN
         EXECUTE def;
     END LOOP;
 END $$;
+
+-- 6. Column defaults that name an old value (actor_connections.owner_scope
+-- defaulted to 'virtual_user', which the renamed check now refuses).
+DO $$
+DECLARE
+    r record;
+BEGIN
+    FOR r IN
+        SELECT c.relname AS tbl, a.attname AS col, pg_get_expr(d.adbin, d.adrelid) AS def
+        FROM pg_attrdef d
+        JOIN pg_class c ON c.oid = d.adrelid
+        JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+        WHERE c.relnamespace = 'public'::regnamespace
+          AND pg_get_expr(d.adbin, d.adrelid) ~ 'virtual_user'
+    LOOP
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN %I SET DEFAULT %s', r.tbl, r.col,
+            replace(replace(r.def, 'virtual_users', 'actors'), 'virtual_user', 'actor'));
+    END LOOP;
+END $$;

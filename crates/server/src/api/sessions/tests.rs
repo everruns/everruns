@@ -117,7 +117,7 @@ fn test_update_session_request_clears_actor_when_null() {
 
 #[test]
 fn test_update_session_request_sets_actor_when_present() {
-    let json = r#"{"actor_id":"identity_550e8400e29b41d4a716446655440000"}"#;
+    let json = r#"{"identity_id":"identity_550e8400e29b41d4a716446655440000"}"#;
     let req: UpdateSessionRequest = serde_json::from_str(json).unwrap();
     assert!(matches!(req.actor_id, UpdateField::Set(_)));
 }

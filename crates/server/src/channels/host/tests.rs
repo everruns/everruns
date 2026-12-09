@@ -652,7 +652,7 @@ async fn an_identified_caller_owns_the_sessions_it_starts() {
                 scope: ChannelScope::new(scope),
                 ..ChannelConfig::new(fixture.name())
             },
-            binding_key: Some("thread:t|actor:v".into()),
+            binding_key: Some("thread:t|virtual_user:v".into()),
             title: "Caller thread".into(),
             metadata: json!({}),
         })
@@ -703,7 +703,7 @@ async fn existing_threads_keep_their_conversation() {
     tagged_session(&ag_ui, &[app.clone(), "ag_ui:thread:t1".into()]).await;
     let identified = tagged_session(
         &ag_ui,
-        &[app, "ag_ui:thread:t1".into(), "ag_ui:actor:vu_1".into()],
+        &[app, "ag_ui:thread:t1".into(), "ag_ui:virtual_user:vu_1".into()],
     )
     .await;
 
@@ -747,7 +747,7 @@ async fn existing_threads_keep_their_conversation() {
         Some(anonymous.to_string())
     );
     assert_eq!(
-        bound(&ag_ui, "thread:t1|actor:vu_1".into()).await,
+        bound(&ag_ui, "thread:t1|virtual_user:vu_1".into()).await,
         Some(identified.to_string())
     );
     assert_eq!(

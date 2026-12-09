@@ -358,7 +358,9 @@ async fn run_agent(
         AgUiSurface::AgUi,
         // An identified caller's threads are theirs: the same thread id from
         // another caller, or from an anonymous one, is another conversation.
-        runtime_user.map(|id| format!("actor:{id}")),
+        // The key is stored in thread bindings, so it keeps the pre-rename
+        // `virtual_user:` spelling; changing it would orphan existing threads.
+        runtime_user.map(|id| format!("virtual_user:{id}")),
         runtime_user,
         request,
         request_id,
