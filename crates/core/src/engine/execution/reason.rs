@@ -472,7 +472,7 @@ impl ReasonAtom {
         context_messages =
             send_reminder::insert_notes(truncation_gate::insert_notes(context_messages));
 
-        // 9c. Dynamic facts after each answered input, then the turn budget line (see `facts`).
+        // 9c. Dynamic facts after each answered input, then the turn-limit notice (see `facts`).
         let render_facts = |at| {
             crate::engine::capabilities::render_facts_block(
                 &crate::engine::capabilities::collect_dynamic_facts(
@@ -483,8 +483,8 @@ impl ReasonAtom {
                 ),
             )
         };
-        let (mut context_messages, volatile_suffix_len) = facts::turn_limit::with_notice(
-            facts::interleave_facts(context_messages, render_facts, supports_clear_at),
+        let (mut context_messages, volatile_suffix_len) = facts::turn_limit::render(
+            (context_messages, render_facts, supports_clear_at),
             (iteration, turn_agent.max_iterations),
             &context.input_message_id,
         );

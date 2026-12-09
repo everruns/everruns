@@ -138,7 +138,33 @@ fn context_window(
         .unwrap_or(128_000)
 }
 
+/// Take the request's volatile suffix (turn budget line, trailing facts,
+/// loop warnings) out of what compaction reads, measures and rewrites.
+///
+/// Decision (2026-12-09): those messages describe this one request and are
+/// not replayed on the next, so a summary or provider-compacted context must
+/// not freeze them, and their per-call text must not count as source growth.
+/// They go back on the end of the compacted request.
+fn hold_volatile_suffix(
+    messages: &mut Vec<Message>,
+    config: &crate::engine::driver_registry::LlmCallConfig,
+) -> Vec<Message> {
+    let keep = messages.len().saturating_sub(config.volatile_suffix_len);
+    messages.split_off(keep)
+}
+
 pub(super) async fn apply_proactive_compaction(
+    context: ProactiveCompactionContext<'_>,
+    messages: &mut Vec<Message>,
+    config: &mut crate::engine::driver_registry::LlmCallConfig,
+) -> Result<Option<LlmCompactionInfo>> {
+    let held = hold_volatile_suffix(messages, config);
+    let outcome = proactive_compaction(context, messages, config).await;
+    messages.extend(held);
+    outcome
+}
+
+async fn proactive_compaction(
     context: ProactiveCompactionContext<'_>,
     messages: &mut Vec<Message>,
     config: &mut crate::engine::driver_registry::LlmCallConfig,
@@ -595,6 +621,17 @@ pub(super) struct ReactiveCompactionResult {
 /// `Ok(None)` means the cascade could not materially reduce the request and
 /// the original provider error must remain authoritative.
 pub(super) async fn apply_reactive_compaction(
+    context: ReactiveCompactionContext<'_>,
+    messages: &mut Vec<Message>,
+    config: &mut crate::engine::driver_registry::LlmCallConfig,
+) -> Result<Option<ReactiveCompactionResult>> {
+    let held = hold_volatile_suffix(messages, config);
+    let outcome = reactive_compaction(context, messages, config).await;
+    messages.extend(held);
+    outcome
+}
+
+async fn reactive_compaction(
     context: ReactiveCompactionContext<'_>,
     messages: &mut Vec<Message>,
     config: &mut crate::engine::driver_registry::LlmCallConfig,
