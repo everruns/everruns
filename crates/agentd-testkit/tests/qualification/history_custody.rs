@@ -263,7 +263,8 @@ async fn real_cp_history_custody_survives_lifecycle() {
         .env("DATABASE_URL", database)
         .env("HTTP_ADDR", address.to_string())
         .env("AUTH_MODE", "none")
-        .env("FEATURE_OBSERVERS", "true")
+        // Rollout overrides take grades; enable observer effects in this dev fixture.
+        .env("FEATURE_OBSERVERS", "dev")
         .env("DEPLOYMENT_GRADE", "dev")
         .env("SECRETS_ENCRYPTION_KEY", format!("kek-v1:{secret}"))
         .env("RATE_LIMIT_API_REQUESTS_PER_MINUTE", "0")
