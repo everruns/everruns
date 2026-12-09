@@ -46,6 +46,7 @@ on:
       - '.github/workflows/sandbox-images.yml'
       - 'scripts/docker-release-source.py'
       - 'scripts/test-docker-release-source.sh'
+      - '.github/scripts/ci/observe_build.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

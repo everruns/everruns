@@ -91,6 +91,7 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
         .env("DEPLOYMENT_GRADE", "dev")
         .env("SECRETS_ENCRYPTION_KEY", format!("kek-v1:{secret}"))
         .env("RATE_LIMIT_API_REQUESTS_PER_MINUTE", "0")
+        .env("SESSION_SCHEDULER_POLL_INTERVAL_SECS", "1")
         .env("EVERRUNS_DATA_PLANE", "v2")
         .env("EVERRUNS_DEFAULT_DATA_PLANE", "custody-e2e")
         .env("EVERRUNS_DEFAULT_DATA_PLANE_URL", &gateway)
