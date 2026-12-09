@@ -27,7 +27,7 @@ crash, no load error, and the check holds. Writes .shard/memory_restart.json.
 Linux only (the proof reads /proc). Build first:
   cargo build --release -p everruns-agentd-testkit --bins
 """
-import argparse, json, os, shutil, signal, subprocess, sys, threading, time
+import argparse, json, os, shutil, signal, subprocess, sys, threading, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,7 +52,7 @@ p.add_argument("--warm-s", type=int, default=20, help="load before the pressure 
 # limit first. Real growth near the limit is slower: from 95% a shard
 # starts no turns.
 p.add_argument("--step-share", type=float, default=0.0025, help="ballast added per step, share of the limit")
-p.add_argument("--stall-s", type=int, default=0, help="SIGSTOP the lowest pressure candidate; require another candidate to wait >=65s")
+p.add_argument("--stall-s", type=int, default=0, help="SIGSTOP an announced pressure candidate; require another candidate to wait >=65s")
 p.add_argument("--out", help="fresh private fleet directory (default: existing .shard behavior)")
 p.add_argument("--base-port", type=int, default=7100)
 p.add_argument("--max-s", type=int, default=900, help="give up waiting for both restarts after this")
@@ -66,7 +66,7 @@ if a.out:
     fleet.TOPO = os.path.join(fleet.STATE, "topology.json")
     fleet.EXTRA = os.path.join(fleet.STATE, "extra.json")
 if a.stall_s:
-    from memory_restart_stall import StallGuard
+    from memory_restart_stall import StallGuard, announced_candidate
     def interrupted(signum, _frame):
         raise SystemExit(f"memory restart proof interrupted by signal {signum}")
     signal.signal(signal.SIGTERM, interrupted)
@@ -288,9 +288,18 @@ def run():
                         fleet.start(0, n)
                         continue
                     if a.stall_s and stall is None and n in pressing and share >= 0.983 and not down:
-                        stall = StallGuard(a.stall_s, {node: pid_of(node) for node in NODES}, min(driven), driven, 0.983)
-                        stall.pause()
-                        print(f"t={t}: SIGSTOP owned candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
+                        # RSS belongs to n: another driven node may still be below
+                        # restart pressure. Capture n's actual announced intent before
+                        # stopping it, inside the product's three-second grace period.
+                        try:
+                            with urllib.request.urlopen(f"http://{fleet.addr(0, n)}/shard/pressure", timeout=0.5) as response:
+                                announcement = json.load(response)
+                        except Exception:
+                            announcement = None
+                        if announced_candidate(n, driven, share, 0.983, announcement):
+                            stall = StallGuard(a.stall_s, {node: pid_of(node) for node in NODES}, n, driven, 0.983, announcement, share)
+                            stall.pause()
+                            print(f"t={t}: SIGSTOP owned announced candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
                     if n in pressing and share < 0.983 and not (stall and stall.active and n == stall.target):
                         ballast[n] += step
                         with open(os.path.join(ballast_dir, str(pid)), "w") as f:

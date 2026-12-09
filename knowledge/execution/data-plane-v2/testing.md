@@ -409,8 +409,9 @@ measurements of the remaining uncounted holders.
 
 The existing memory restart proof has an optional `--stall-s` scenario, invoked
 by the file recovery lane with the existing built node/driver binaries. It pauses
-the lowest driven candidate's owned PID with SIGSTOP, observes that process in
-the stopped state, and requires another candidate to remain at the proof's
+the driven node that actually crossed the pressure point and announced its
+restart, after capturing that node's current pressure reading and owned process
+identity. It uses SIGSTOP and observes that process in the stopped state, and requires another candidate to remain at the proof's
 existing pressure point for at least 65 seconds without any other replica exiting
 or changing PID. Cleanup sends SIGCONT only to the same process identity. The
 ordinary two controlled restarts, no-overlap and external-work ledger checks must

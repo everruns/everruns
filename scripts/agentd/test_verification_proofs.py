@@ -23,6 +23,7 @@ def load(name):
 baseline = load("mixed_protocol_baseline")
 mixed = load("prove_mixed_protocol")
 fleet = load("fleet")
+stall_guard = load("memory_restart_stall")
 
 
 class ProofControls(unittest.TestCase):
@@ -146,6 +147,49 @@ class ProofProtocolControls(unittest.TestCase):
                 fleet.protocol_reports(4)
         self.assertEqual(opened.call_count, 3)
         self.assertTrue(all(call.args[0].endswith("/shard/inspect") for call in opened.call_args_list))
+
+
+class MemoryRestartStallControls(unittest.TestCase):
+    @staticmethod
+    def reading(**changes):
+        reading = {"rss": 504 << 20, "limit": 512 << 20,
+                   "pending": True, "restarting": False, "behind": False}
+        return dict(reading, **changes)
+
+    def test_crossed_announced_node_is_not_replaced_by_lowest_driven_id(self):
+        # Actual failed CI: node1=497MiB, node3=504MiB at the trigger.
+        shares = {1: 497 / 512, 3: 504 / 512}
+        readings = {1: self.reading(rss=497 << 20, pending=False), 3: self.reading()}
+        candidates = [n for n in (1, 3)
+                      if stall_guard.announced_candidate(n, (3, 1), shares[n], 0.983, readings[n])]
+        self.assertEqual(candidates, [3])
+        with patch.object(stall_guard, "identity", return_value="owned-start"), \
+             patch.object(stall_guard.atexit, "register"):
+            guard = stall_guard.StallGuard(65, {1: 101, 2: 102, 3: 103}, 3, (3, 1), 0.983,
+                                          readings[3], shares[3])
+        self.assertEqual(guard.target, 3)
+        self.assertEqual(guard.report()["announced_reading"], readings[3])
+
+    def test_rss_alone_and_ineligible_or_missing_intent_cannot_select_a_target(self):
+        for reading in [None, {}, self.reading(pending=False), self.reading(behind=True),
+                        self.reading(restarting=True), self.reading(limit=0),
+                        self.reading(rss="504"), self.reading(rss=497 << 20)]:
+            with self.subTest(reading=reading):
+                self.assertFalse(stall_guard.announced_candidate(3, (3, 1), 504 / 512, 0.983, reading))
+        self.assertFalse(stall_guard.announced_candidate(2, (3, 1), 504 / 512, 0.983, self.reading()))
+        self.assertFalse(stall_guard.announced_candidate(3, (3, 1), 497 / 512, 0.983, self.reading()))
+
+    def test_reused_pid_is_never_stopped_and_pressure_interval_still_requires65_seconds(self):
+        with patch.object(stall_guard, "identity", side_effect=["original", "replacement"]), \
+             patch.object(stall_guard.atexit, "register"), patch.object(stall_guard.os, "kill") as killed:
+            guard = stall_guard.StallGuard(65, {1: 101, 2: 102, 3: 103}, 3, (3, 1), 0.983,
+                                          self.reading(), 504 / 512)
+            with self.assertRaisesRegex(RuntimeError, "identity changed"):
+                guard.pause()
+            killed.assert_not_called()
+        with self.assertRaises(ValueError):
+            stall_guard.StallGuard(64, {1: 101, 2: 102, 3: 103}, 3, (3, 1), 0.983,
+                                  self.reading(), 504 / 512)
 
 
 if __name__ == "__main__":
