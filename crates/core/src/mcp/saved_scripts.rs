@@ -37,7 +37,7 @@ impl SavedScriptStore for McpSavedScripts {
         // session itself and never borrows a concurrently open turn's person.
         match self
             .transport
-            .request(None, SavedScriptsRequest::List)
+            .request(None, SavedScriptsRequest::List {})
             .await?
         {
             SavedScriptsResponse::Listed { scripts } => Ok(scripts),

@@ -255,6 +255,36 @@ class OwnedChild:
         self.cleanup()
 
 
+MCP_PATH = '/owned-mcp'
+CATALOG_MARKER = 'operator-owned-smoke-marker'
+MCP_TOOL = 'catalog_probe'
+EXPECTED_MODEL_TOOL = 'mcp_smoke_remote__catalog_probe'
+
+
+def model_projection(body):
+    messages = body.get('messages', []) if isinstance(body, dict) else []
+    marker = any(isinstance(message, dict) and message.get('role') in ('system', 'developer')
+                 and CATALOG_MARKER in json.dumps(message.get('content')) for message in messages)
+    tools = body.get('tools', []) if isinstance(body, dict) else []
+    names = [tool.get('function', {}).get('name') for tool in tools
+             if isinstance(tool, dict) and isinstance(tool.get('function'), dict)]
+    return {'catalog_system_marker': marker, 'catalog_exact_tool': EXPECTED_MODEL_TOOL in names}
+
+
+def projection_evidence(provider_records, mcp_records):
+    providers = [record for record in provider_records if record.get('path') == '/v1/chat/completions']
+    assert any(record.get('catalog_system_marker') and record.get('catalog_exact_tool')
+               for record in providers), 'operator catalog prompt/exact qualified tool missing from provider request'
+    mcp = [record for record in mcp_records if record.get('path') == MCP_PATH]
+    initialized = [record for record in mcp if record.get('mcp_initialize')]
+    assert all(record.get('mcp_initialize_valid') for record in initialized), 'owned MCP initialize was malformed'
+    assert any(record.get('mcp_tools_list') for record in mcp), 'owned MCP tools/list was not observed'
+    return {'provider_system_marker': True, 'provider_exact_tool': True,
+            'owned_mcp_initialize_observed': bool(initialized),
+            'owned_mcp_initialize_valid_if_observed': True, 'owned_mcp_tools_list': True,
+            'stored_declaration_retained': True}
+
+
 class LocalFixture:
     """Owned CP/provider listener; never forwards requests or resolves remote URLs."""
     def __init__(self, mode='valid', delay=12):
@@ -288,6 +318,9 @@ class LocalFixture:
             def do_GET(self):
                 owner.seen.append({'method': 'GET', 'path': self.path,
                                    'token_matches': self.headers.get('Authorization') == 'Bearer ' + TOKEN})
+                if self.path == MCP_PATH:
+                    # Streamable HTTP may probe an optional server-to-client stream.
+                    self.reply(405, b'{}'); return
                 if self.path != CATALOG_PATH:
                     self.reply(404, b'{}'); return
                 if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
@@ -322,9 +355,42 @@ class LocalFixture:
                 count = int(self.headers.get('Content-Length', '0'))
                 assert count < 2 * 1024 * 1024
                 raw = self.rfile.read(count)
+                body = json.loads(raw)
+                if self.path == MCP_PATH:
+                    method = body.get('method')
+                    params = body.get('params', {})
+                    valid_initialize = (method == 'initialize' and isinstance(params, dict)
+                                        and params.get('protocolVersion') in ('2025-03-26', '2025-06-18', '2025-11-25')
+                                        and isinstance(params.get('capabilities'), dict)
+                                        and isinstance(params.get('clientInfo'), dict)
+                                        and bool(params['clientInfo'].get('name'))
+                                        and bool(params['clientInfo'].get('version')))
+                    owner.seen.append({'method': 'POST', 'path': self.path,
+                                       'mcp_initialize': method == 'initialize',
+                                       'mcp_initialize_valid': valid_initialize,
+                                       'mcp_tools_list': method == 'tools/list',
+                                       'mcp_notification': 'id' not in body})
+                    if 'id' not in body:
+                        self.reply(202, b''); return
+                    if method == 'initialize':
+                        if not valid_initialize:
+                            self.reply(200, json.dumps({'jsonrpc': '2.0', 'id': body['id'],
+                                       'error': {'code': -32602, 'message': 'invalid owned initialization'}}).encode()); return
+                        result = {'protocolVersion': body.get('params', {}).get('protocolVersion', '2025-03-26'),
+                                  'capabilities': {'tools': {}},
+                                  'serverInfo': {'name': 'owned-smoke-mcp', 'version': '1'}}
+                    elif method == 'tools/list':
+                        result = {'tools': [{'name': MCP_TOOL,
+                                             'description': 'Owned catalog tool witness',
+                                             'inputSchema': {'type': 'object', 'properties': {},
+                                                             'additionalProperties': False}}]}
+                    else:
+                        self.reply(200, json.dumps({'jsonrpc': '2.0', 'id': body['id'],
+                                   'error': {'code': -32601, 'message': 'unsupported owned fixture method'}}).encode()); return
+                    self.reply(200, json.dumps({'jsonrpc': '2.0', 'id': body['id'], 'result': result}).encode()); return
                 owner.seen.append({'method': 'POST', 'path': self.path,
                                    'model_token_matches': self.headers.get('Authorization') == 'Bearer ' + MODEL_KEY,
-                                   'json_body': bool(json.loads(raw))})
+                                   'json_body': bool(body), **model_projection(body)})
                 if self.path != '/v1/chat/completions':
                     self.reply(404, b'{}'); return
                 owner.started.set()
@@ -354,8 +420,8 @@ class LocalFixture:
 def catalog(root):
     return {'version': 1, 'mappings': [{'source': 'smoke_recipe', 'target': {
         'name': 'smoke_remote', 'description': 'Owned smoke catalog projection',
-        'system_prompt': 'operator-owned-smoke-marker',
-        'server': {'url': root + '/owned-mcp'}, 'tools': 'native'}}]}
+        'system_prompt': CATALOG_MARKER,
+        'server': {'url': root + MCP_PATH}, 'tools': 'prefixed'}}]}
 
 
 def child_env(home, additions=None):
@@ -434,11 +500,18 @@ def positive(binary, directory, identity='dev', catalog_source='none'):
             waited = checked(base, 'POST', f'/v1/sessions/{session}/messages?wait=true', {'text': 'ping'}, token, timeout=20)
             assert waited['status'] == 'completed' and 'pong-owned-smoke' in json.dumps(waited), waited
             if catalog_source != 'none':
+                # MCP metadata may be fetched during create and cached at activation.
+                mcp_observed = len(fixture.seen)
                 mapped = dict(package, capabilities=['smoke_recipe'])
                 checked(base, 'PUT', '/v1/agents/mapped', mapped, token)
                 projected = checked(base, 'POST', '/v1/sessions', {'agent_id': 'mapped'}, token, expected=201)
                 definition = checked(base, 'GET', f"/v1/sessions/{projected['id']}/agent", token=token)
-                assert 'injected:smoke_remote' in json.dumps(definition) and 'operator-owned-smoke-marker' in json.dumps(definition), definition
+                # The API returns canonical input; projection belongs to activation.
+                assert definition['capabilities'] == ['smoke_recipe'] and definition['instructions'] == package['instructions'], definition
+                observed = len(fixture.seen)
+                mapped_turn = checked(base, 'POST', f"/v1/sessions/{projected['id']}/messages?wait=true", {'text': 'catalog probe'}, token, timeout=20)
+                assert mapped_turn['status'] == 'completed' and 'pong-owned-smoke' in json.dumps(mapped_turn), mapped_turn
+                result['catalog_projection'] = projection_evidence(fixture.seen[observed:], fixture.seen[mcp_observed:])
             # Gate a second model call so SIGTERM demonstrably meets active work.
             fixture.started.clear(); fixture.hold_provider = True
             outcome = {}
@@ -467,8 +540,8 @@ def positive(binary, directory, identity='dev', catalog_source='none'):
             assert checked(base, 'GET', '/v1/controller', token=token)['controller'] == identity
             reopened.signal(signal.SIGTERM); assert reopened.wait(40) == 0
         assert not reopened.receipt['forced_cleanup'], reopened.receipt
-        gets = [item for item in fixture.seen if item['method'] == 'GET']
-        assert all(item['model_token_matches'] for item in fixture.seen if item['method'] == 'POST')
+        gets = [item for item in fixture.seen if item['method'] == 'GET' and item['path'] != MCP_PATH]
+        assert all(item['model_token_matches'] for item in fixture.seen if item['path'] == '/v1/chat/completions')
         if catalog_source == 'linked':
             assert len(gets) == 2 and all(item['path'] == CATALOG_PATH and item['token_matches'] for item in gets), gets
         else:

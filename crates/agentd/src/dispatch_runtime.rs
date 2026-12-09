@@ -50,15 +50,15 @@ impl Dispatch {
         observed
             .rows
             .retain(|_, row| now.saturating_duration_since(row.at) < RUNTIME_EXECUTOR_FRESH);
-        if !observed.rows.contains_key(&executor) && observed.rows.len() >= MAX_OBSERVED {
-            if let Some(oldest) = observed
+        if !observed.rows.contains_key(&executor)
+            && observed.rows.len() >= MAX_OBSERVED
+            && let Some(oldest) = observed
                 .rows
                 .iter()
                 .min_by_key(|(_, row)| row.at)
                 .map(|(id, _)| *id)
-            {
-                observed.rows.remove(&oldest);
-            }
+        {
+            observed.rows.remove(&oldest);
         }
         observed.rows.insert(
             executor,
