@@ -1114,3 +1114,112 @@ async fn only_a_person_in_work_chat_enters_a_secret_and_the_agent_gets_its_name(
         "stored under the question's name"
     );
 }
+
+/// A key speaks as its own application: the turn records it as the speaker,
+/// it is never a person, and it is archived with the key.
+#[tokio::test]
+async fn an_agent_key_speaks_as_its_application() {
+    let server = TestServer::in_memory().await;
+    let channel = api_channel(&server, json!({}), true).await;
+    let key = create_key(&server, &channel, "Billing backend").await;
+    let secret = key["secret"].as_str().unwrap();
+    let base = format!("/v1/channels/{}", channel.channel_id);
+    let session: Value = call(
+        &server,
+        Method::POST,
+        &format!("{base}/sessions"),
+        Some(secret),
+        None,
+    )
+    .await
+    .assert_status(StatusCode::CREATED)
+    .json();
+    let session_id = session["id"].as_str().unwrap().to_string();
+    call(
+        &server,
+        Method::POST,
+        &format!("{base}/sessions/{session_id}/messages"),
+        Some(secret),
+        Some(text_message("hello")),
+    )
+    .await
+    .assert_status(StatusCode::CREATED);
+
+    let session_uuid = session_id
+        .parse::<everruns_contracts::typed_id::SessionId>()
+        .unwrap()
+        .uuid();
+    let (usage, name): (String, String) = sqlx::query_as(
+        "SELECT v.usage, v.name FROM runtime_invocations r
+         JOIN virtual_users v ON v.id = r.virtual_user_id AND v.org_id = r.org_id
+         WHERE r.session_id = $1",
+    )
+    .bind(session_uuid)
+    .fetch_one(&server.pool)
+    .await
+    .expect("the turn names its speaker");
+    assert_eq!(
+        (usage.as_str(), name.as_str()),
+        ("application", "Billing backend")
+    );
+
+    // Not a person: tools acting as the user find no one.
+    let message_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT input_message_id FROM runtime_invocations WHERE session_id = $1",
+    )
+    .bind(session_uuid)
+    .fetch_one(&server.pool)
+    .await
+    .unwrap();
+    let session_typed = everruns_contracts::typed_id::SessionId::from_uuid(session_uuid);
+    assert_eq!(
+        server
+            .db
+            .runtime_invocation_subject(session_typed, message_id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(
+        !server
+            .db
+            .runtime_invocation_has_subject(session_typed, message_id)
+            .await
+            .unwrap()
+    );
+
+    // Hidden from the virtual users list, and archived with its key.
+    let listed: Value = server
+        .get("/v1/platform/virtual-users?include_archived=true")
+        .await
+        .assert_status(StatusCode::OK)
+        .json();
+    assert!(
+        !listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "Billing backend"),
+        "{listed}"
+    );
+    server
+        .post(
+            &format!(
+                "/v1/platform/agents/{}/channels/{}/keys/{}/revoke",
+                channel.agent_id,
+                channel.channel_id,
+                key["id"].as_str().unwrap()
+            ),
+            json!({}),
+        )
+        .await
+        .assert_status(StatusCode::OK);
+    let status: String = sqlx::query_scalar(
+        "SELECT v.status FROM agent_keys k JOIN virtual_users v ON v.id = k.virtual_user_id
+         WHERE k.name = 'Billing backend'",
+    )
+    .fetch_one(&server.pool)
+    .await
+    .unwrap();
+    assert_eq!(status, "archived");
+}

@@ -1,5 +1,12 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-09
+
+- [Virtual users](runtime-resources/virtual-users.md): "Who speaks": each agent
+  key has an application identity that speaks its key-only turns without being
+  a person; GitHub trigger deliveries record the sender as an end user with
+  their `author_association`.
+
 ## 2026-12-08
 
 - [Virtual users](runtime-resources/virtual-users.md): every agent has exactly

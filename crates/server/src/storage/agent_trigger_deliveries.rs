@@ -25,6 +25,11 @@ pub struct AgentTriggerDeliveryRow {
     pub session_id: Option<Uuid>,
     pub input_message_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
+    /// The person on the source who caused the event (a GitHub sender's
+    /// end-user identity), when the source names one.
+    pub sender_virtual_user_id: Option<Uuid>,
+    /// Their relationship to the repository, as GitHub states it.
+    pub sender_association: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -38,4 +43,6 @@ pub struct CreateAgentTriggerDeliveryRow {
     pub subject: Option<String>,
     pub status: String,
     pub reason: Option<String>,
+    pub sender_virtual_user_id: Option<Uuid>,
+    pub sender_association: Option<String>,
 }

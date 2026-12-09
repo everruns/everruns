@@ -217,8 +217,8 @@ impl Database {
     ) -> Result<Option<AgentTriggerDeliveryRow>> {
         let row = sqlx::query_as::<_, AgentTriggerDeliveryRow>(
             sql!(r#"
-            INSERT INTO agent_trigger_deliveries (org_id, trigger_id, source, event_id, event_type, subject, status, reason, requested_by, source_version)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)
+            INSERT INTO agent_trigger_deliveries (org_id, trigger_id, source, event_id, event_type, subject, status, reason, requested_by, source_version, sender_virtual_user_id, sender_association)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11)
             ON CONFLICT (trigger_id, event_id)
                 WHERE event_id IS NOT NULL AND status IN ('dispatched', 'filtered')
                 DO NOTHING
@@ -234,6 +234,8 @@ impl Database {
         .bind(&input.status)
         .bind(&input.reason)
         .bind(input.requested_by)
+        .bind(input.sender_virtual_user_id)
+        .bind(&input.sender_association)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row)

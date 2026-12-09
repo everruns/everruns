@@ -124,6 +124,27 @@ impl Database {
     }
 
     /// Record a use, at most once a minute per key.
+    /// The live application identity a key speaks as, when the key and its
+    /// identity are both active.
+    pub async fn agent_key_application(
+        &self,
+        org_id: i64,
+        key_id: Uuid,
+    ) -> Result<Option<everruns_contracts::typed_id::VirtualUserId>> {
+        Ok(sqlx::query_scalar(
+            r#"
+            SELECT v.id FROM agent_keys k
+            JOIN virtual_users v ON v.id = k.virtual_user_id AND v.org_id = k.org_id
+            WHERE k.org_id = $1 AND k.id = $2 AND k.revoked_at IS NULL
+              AND v.usage = 'application' AND v.status = 'active'
+            "#,
+        )
+        .bind(org_id)
+        .bind(key_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     pub async fn touch_agent_key(&self, id: Uuid) -> Result<()> {
         sqlx::query(
             "UPDATE agent_keys SET last_used_at = NOW()

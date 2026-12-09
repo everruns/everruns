@@ -1069,6 +1069,8 @@ async fn delivery_history_is_bounded_per_trigger() {
                 subject: None,
                 status: "dispatched".to_string(),
                 reason: None,
+                sender_virtual_user_id: None,
+                sender_association: None,
             },
         )
         .await
@@ -1115,9 +1117,12 @@ fn github_delivery(
         payload: serde_json::json!({
             "action": action,
             "number": 7,
-            "pull_request": {"number": 7, "title": "Fix", "html_url": "https://x/pull/7"},
+            "pull_request": {
+                "number": 7, "title": "Fix", "html_url": "https://x/pull/7",
+                "user": {"id": 1001}, "author_association": "MEMBER",
+            },
             "repository": {"full_name": repo},
-            "sender": {"login": sender},
+            "sender": {"login": sender, "id": 1001, "html_url": format!("https://github.com/{sender}")},
         }),
     }
 }
@@ -1213,6 +1218,18 @@ async fn github_trigger_needs_the_identitys_app_and_routes_its_deliveries() {
     let [events::TriggerEventOutcome::Dispatched(first)] = opened.as_slice() else {
         panic!("opened PR must dispatch, got {opened:?}");
     };
+    // The delivery names the GitHub person who sent it, as an end user.
+    let (sender_name, usage, association): (String, String, Option<String>) = sqlx::query_as(
+        "SELECT v.name, v.usage, d.sender_association FROM agent_trigger_deliveries d
+         JOIN virtual_users v ON v.id = d.sender_virtual_user_id AND v.org_id = d.org_id
+         WHERE d.event_id = 'd1'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("delivery records its sender");
+    assert_eq!(sender_name, "octo");
+    assert_eq!(usage, "end_user");
+    assert_eq!(association.as_deref(), Some("MEMBER"));
     let redelivered = fire(github_delivery(
         "d1",
         "pull_request",

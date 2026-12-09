@@ -34,8 +34,30 @@ pub fn github_context(delivery: &GitHubDelivery) -> Value {
         "is_pull_request": payload.get("pull_request").is_some()
             || payload.pointer("/issue/pull_request").is_some(),
         "sender": payload.pointer("/sender/login"),
+        "sender_id": payload.pointer("/sender/id"),
+        "author_association": author_association(payload),
         "ci": ci_context(delivery),
     })
+}
+
+/// The sender's relationship to the repository, as GitHub states it on the
+/// object they wrote (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`,
+/// `FIRST_TIME_CONTRIBUTOR`, `FIRST_TIMER`, `NONE`); null when the delivery
+/// carries none for them.
+///
+/// Decision: only an object the sender wrote counts (their comment or
+/// review, or the issue or pull request when they opened it). An item's
+/// association describes its author, so a stranger's comment on a member's
+/// pull request must not inherit `MEMBER`.
+pub fn author_association(payload: &Value) -> Option<String> {
+    let sender = payload.pointer("/sender/id").and_then(Value::as_i64)?;
+    ["comment", "review", "pull_request", "issue"]
+        .iter()
+        .filter_map(|key| payload.get(*key).filter(|object| object.is_object()))
+        .find(|object| object.pointer("/user/id").and_then(Value::as_i64) == Some(sender))
+        .and_then(|object| object.get("author_association"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 /// CI facts for `workflow_run` and `check_suite` deliveries; null otherwise.
@@ -112,7 +134,27 @@ pub fn subject(github: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::ci_outcome;
+    use super::{author_association, ci_outcome};
+    use serde_json::json;
+
+    #[test]
+    fn author_association_comes_only_from_what_the_sender_wrote() {
+        let member_pr = json!({"user": {"id": 1}, "author_association": "MEMBER"});
+        // A stranger commenting on a member's pull request is the stranger.
+        let comment = json!({
+            "sender": {"id": 2},
+            "comment": {"user": {"id": 2}, "author_association": "NONE"},
+            "pull_request": member_pr,
+        });
+        assert_eq!(author_association(&comment).as_deref(), Some("NONE"));
+        // The member opening it is the member.
+        let opened = json!({"sender": {"id": 1}, "pull_request": member_pr});
+        assert_eq!(author_association(&opened).as_deref(), Some("MEMBER"));
+        // Someone labelling the member's pull request wrote nothing here.
+        let labelled = json!({"sender": {"id": 3}, "pull_request": member_pr});
+        assert_eq!(author_association(&labelled), None);
+        assert_eq!(author_association(&json!({})), None);
+    }
 
     #[test]
     fn ci_outcome_ignores_results_that_say_nothing_about_health() {

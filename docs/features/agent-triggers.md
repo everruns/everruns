@@ -78,6 +78,22 @@ Webhook, GitHub and MCP event triggers run without a person watching, so each ev
 
 Held events start nothing and are not queued for later. The trigger's delivery history shows each one with the reason.
 
+## Only GitHub people you trust
+
+Anyone who can comment on a public repository can send a GitHub event. Every GitHub event carries `github.sender` (the login), `github.sender_id` and `github.author_association`: how the sender relates to the repository (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `FIRST_TIMER` or `NONE`). The association comes from what the sender wrote, their comment, review, issue or pull request; it is empty when they wrote nothing in the event, such as adding a label. A filter condition keeps strangers out:
+
+```json
+{
+  "filter": {
+    "conditions": [
+      { "path": "github.author_association", "any_of": ["OWNER", "MEMBER", "COLLABORATOR"] }
+    ]
+  }
+}
+```
+
+Each delivery also records the sender as a person of your organization, so you can see who caused a run.
+
 ## API
 
 Agent triggers are managed below `/v1/platform/agents/{agent_id}/triggers`:
