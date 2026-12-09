@@ -1,6 +1,9 @@
 //! Actual CP/Fleet execution; Slack itself is an owned local TLS capture.
 //! No real provider credential or outbound Slack connection is used.
 use super::*;
+use everruns_contracts::typed_id::{PrincipalId, ScheduleId};
+use everruns_core::session_schedule::{ScheduleType, SessionSchedule};
+
 pub(super) struct ProviderCapture {
     _process: Gate,
     directory: PathBuf,
@@ -308,4 +311,117 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         evidence,
         "runtime5-real-cp-send-message-direct-dp-and-seal-reuse-refused",
     );
+
+    // A real shard schedule, fired through the CP route, must return on the
+    // feed and enter this bound Slack session through the CP channel host.
+    // The host's canonical input must carry the same CP authority as an
+    // authenticated inbound channel message.
+    // Adoption is an actual scheduler sweep, at most once a minute. Allow
+    // that cadence plus its next one-second poll without racing a 60s limit.
+    tokio::time::timeout(Duration::from_secs(75), async {
+        loop {
+            if sql(format!(
+                "SELECT to_json(count(*)) FROM dp_channel_delivery WHERE session_id={}",
+                quoted(&session)
+            ))
+            .await
+            .as_i64()
+                == Some(1)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the real scheduler sweep tells the shard about channel delivery");
+    let schedule_id = ScheduleId::new();
+    let now = chrono::Utc::now();
+    let later = now + chrono::Duration::hours(2);
+    let scheduled_text = "runtime-schedule-channel-proof";
+    let schedule = SessionSchedule {
+        id: schedule_id,
+        session_id: session.parse().unwrap(),
+        owner_principal_id: PrincipalId::from_seed(1),
+        resolved_owner_user_id: None,
+        owner: None,
+        effective_owner: None,
+        description: format!("call send_message {}", json!({"text": scheduled_text})),
+        cron_expression: None,
+        scheduled_at: Some(later),
+        timezone: "UTC".into(),
+        enabled: true,
+        schedule_type: ScheduleType::OneShot,
+        next_trigger_at: Some(later),
+        last_triggered_at: None,
+        trigger_count: 0,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+        ends_at: None,
+        max_runs: None,
+        stop_when: None,
+        stop_reason: None,
+        budget: None,
+    };
+    let (status, reply) = request(
+        &fleet.http,
+        Method::POST,
+        format!(
+            "{}/shard/sessions/{session}/schedules",
+            leader_url(fleet, shard).await
+        ),
+        Some(json!({"action": {"op": "create_schedule", "schedule": schedule}})),
+    )
+    .await;
+    assert_eq!(status, 200, "schedule creation: {reply}");
+    assert_eq!(reply["value"]["id"], json!(schedule_id), "{reply}");
+    let triggered = cp_post(
+        http,
+        base,
+        &format!("/sessions/{session}/schedules/{schedule_id}/trigger"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(triggered["id"], json!(schedule_id), "{triggered}");
+    until("scheduled fire delivered through the CP channel host", async || {
+        sql(format!(
+            "SELECT to_json(count(*)) FROM dp_schedule_fires WHERE schedule_id={} AND sent_via='channel'",
+            quoted(&schedule_id.to_string())
+        ))
+        .await
+        .as_i64()
+            == Some(1)
+    })
+    .await;
+    completed(fleet, &session, 8, scheduled_text).await;
+    let message = sql(format!(
+        "SELECT to_json(message_id) FROM dp_schedule_fires WHERE schedule_id={}",
+        quoted(&schedule_id.to_string())
+    ))
+    .await;
+    let events = fleet.events(&session).await;
+    let fired: Vec<_> = events
+        .iter()
+        .filter(|event| {
+            event["type"] == "input.message" && event["data"]["message"]["id"] == message
+        })
+        .collect();
+    assert_eq!(fired.len(), 1, "one canonical scheduled input: {events:#?}");
+    assert!(
+        fired[0]["data"]["message"]["metadata"]
+            .get("everruns_trusted_provenance")
+            .is_some(),
+        "scheduled channel input needs CP provenance: {fired:#?}"
+    );
+    let posts = capture.posts(scheduled_text);
+    assert_eq!(posts.len(), 1, "one scheduled provider post: {posts:#?}");
+    assert_eq!(posts[0]["payload"]["channel"], "U_RUNTIME");
+    assert!(
+        posts[0]["payload"]["thread_ts"]
+            .as_str()
+            .is_none_or(str::is_empty),
+        "scheduled conversation sends top-level: {posts:#?}"
+    );
+    checkpoint(evidence, "runtime5-real-cp-schedule-feed-channel-provider");
 }

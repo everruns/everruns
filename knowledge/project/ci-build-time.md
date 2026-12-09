@@ -135,6 +135,17 @@ durable 9.1m to 2-3m.
   runner. Its image build uses one slot to reduce peak compiler memory while
   retaining the production optimization and LTO settings. Other packages
   retain their existing parallelism; this is not an alternate release profile.
+- **Server image completion has bounded headroom and progress evidence.** The
+  [amd64 server job](https://github.com/everruns/everruns/actions/runs/48357756934/job/148495794584)
+  reached its 120-minute deadline after about 85 minutes without a Cargo progress
+  line; the log showed neither a Rust diagnostic nor a completed build. Only the
+  server image group gets 180 minutes; the other groups keep 120. A 60-second
+  observer reports descendant CPU, summed RSS, and compiler/crate or linker labels
+  without logging full arguments or environment. Samples cannot identify an
+  internal LLVM pass, prove a hang, or guarantee completion within the new limit.
+  Cancellation terminates and reaps only owned children with bounded escalation.
+  Production profiles, features, compiler concurrency and required checks stay
+  unchanged. No native Cargo cache is introduced by this deadline change.
 - **Core has no workspace-docs build dependency.** Its old build script
   emitted a documentation-presence flag with no consumers in the core crate
   and watched the entire documentation tree. Cargo consequently rebuilt the

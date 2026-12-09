@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
+import time
 import subprocess
 import sys
 import tempfile
@@ -93,6 +95,23 @@ class CompositionPolicy(unittest.TestCase):
                 # Keep both public copies equal when testing the role contract itself.
                 if path == 'infra/docker-compose/docker-compose.yaml':
                     (root / 'crates/cli/assets/docker-compose.yaml').write_bytes(file.read_bytes())
+                with self.assertRaises(RuntimeError): policy.check_product_image(root)
+
+    def test_server_image_deadline_and_observation_cannot_drift(self):
+        mutations = [
+            ("${{ matrix.group == 'server' && 180 || 120 }}", '120'),
+            ("${{ matrix.group == 'server' && 180 || 120 }}", '180'),
+            ("${{ matrix.group == 'server' && 180 || 120 }}", "${{ matrix.group == 'server' && 240 || 120 }}"),
+            ('python3 .github/scripts/ci/observe_build.py -- cargo build', 'cargo build'),
+            ('args+=(-j 1)', 'args+=(-j 2)'),
+            ('if [ "$GROUP" = server ]; then', 'if [ "$GROUP" = tools ]; then'),
+        ]
+        for before, after in mutations:
+            with self.subTest(before=before), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory); self.fixture(root)
+                path = root / '.github/workflows/docker-publish.yml'
+                original = path.read_text(); self.assertIn(before, original)
+                path.write_text(original.replace(before, after, 1))
                 with self.assertRaises(RuntimeError): policy.check_product_image(root)
 
     def test_generic_build_must_precede_product_unification(self):
@@ -210,6 +229,112 @@ class CompositionPolicy(unittest.TestCase):
             staged = subprocess.run([sys.executable, '-S', str(script), '--stage-generic', str(binary), '--tree', str(tree), '--out', str(root / 'generic')], env=env, capture_output=True, text=True)
             self.assertEqual(staged.returncode, 0, staged.stderr)
             self.assertEqual((root / 'generic/agentd').read_bytes(), binary.read_bytes())
+
+
+class BuildObserver(unittest.TestCase):
+    script = ROOT / '.github/scripts/ci/observe_build.py'
+
+    def command(self, code):
+        return [sys.executable, '-B', str(self.script), '--interval', '0.03', '--',
+                sys.executable, '-c', code]
+
+    def records(self, output):
+        return [json.loads(line.removeprefix('build-observer ')) for line in output.splitlines()
+                if line.startswith('build-observer ')]
+
+    def wait_file(self, path, process):
+        deadline = time.monotonic() + 5
+        while not path.exists():
+            if process.poll() is not None:
+                self.fail('fake build exited before readiness: ' + process.communicate()[0])
+            if time.monotonic() >= deadline:
+                self.fail('fake build readiness timed out')
+            time.sleep(0.01)
+
+    def assert_clean(self, output):
+        final = self.records(output)[-1]
+        self.assertTrue(final['cleanup_complete'], final)
+        self.assertEqual(final['survivors'], [])
+        for identity in final['observed']:
+            path = Path('/proc') / str(identity['pid']) / 'stat'
+            if path.exists():
+                self.assertNotEqual(path.read_text().rsplit(')', 1)[1].split()[19], identity['start'])
+        return final
+
+    def test_observes_cpu_rss_labels_without_full_arguments_and_preserves_exit(self):
+        code = ("import ctypes,time; ctypes.CDLL(None).prctl(15,b'rustc',0,0,0); "
+                "end=time.monotonic()+0.3\nwhile time.monotonic()<end: pass\n"
+                "print('child-output',flush=True); raise SystemExit(7)")
+        command = self.command(code) + ['--crate-name', 'fake_crate', '--crate-type', 'lib',
+                                       '--secret', 'must-not-be-logged']
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertIn('child-output', result.stdout)
+        self.assertNotIn('must-not-be-logged', result.stdout)
+        samples = [row for row in self.records(result.stdout) if row['phase'] == 'progress']
+        self.assertGreaterEqual(len(samples), 2)
+        self.assertGreater(max(row['sampled_cpu_seconds'] for row in samples), 0)
+        compiler = [child for row in samples for child in row['processes'] if child.get('crate') == 'fake_crate']
+        self.assertTrue(compiler, result.stdout)
+        self.assertTrue(all(child['rss_bytes'] > 0 and child['phase'] == 'compiler' for child in compiler))
+        self.assert_clean(result.stdout)
+
+    def test_reaps_detached_grandchild_after_successful_leader_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / 'child'
+            grandchild = ("import os,signal,time; from pathlib import Path; "
+                          "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                          f"Path({str(marker)!r}).write_text(str(os.getpid())); time.sleep(30)")
+            code = ("import subprocess,sys,time; from pathlib import Path; "
+                    f"subprocess.Popen([sys.executable,'-c',{grandchild!r}],start_new_session=True); "
+                    f"p=Path({str(marker)!r})\nwhile not p.exists(): time.sleep(0.01)")
+            result = subprocess.run(self.command(code), capture_output=True, text=True, timeout=12)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            final = self.assert_clean(result.stdout)
+            self.assertFalse(Path('/proc', marker.read_text()).exists())
+            self.assertTrue(any(row['signal'] == 'SIGKILL' for row in final['signals']))
+
+    def test_repeated_cancellation_cleans_owned_children_and_preserves_unrelated_process(self):
+        unrelated = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        process = None
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                marker = Path(directory) / 'ready'
+                code = ("import signal,time; from pathlib import Path; "
+                        "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                        f"Path({str(marker)!r}).write_text('ready'); time.sleep(30)")
+                process = subprocess.Popen(self.command(code), stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True)
+                self.wait_file(marker, process)
+                process.send_signal(signal.SIGTERM)
+                time.sleep(0.1)
+                process.send_signal(signal.SIGINT)
+                output, error = process.communicate(timeout=10)
+                self.assertEqual(process.returncode, 143, error)
+                self.assert_clean(output)
+                self.assertIsNone(unrelated.poll())
+                self.assertNotIn(unrelated.pid, [row['pid'] for sample in self.records(output)
+                                                for row in sample.get('processes', [])])
+        finally:
+            if process is not None and process.poll() is None:
+                process.kill(); process.wait()
+            unrelated.kill(); unrelated.wait()
+
+    def test_cancellation_in_spawn_assignment_window_is_owned(self):
+        # Queue TERM from inside Popen while the helper has blocked cancellation.
+        # It must be delivered after assignment, then use the existing finally.
+        code = ("import importlib.util,os,signal,sys; "
+                f"s=importlib.util.spec_from_file_location('observer',{str(self.script)!r}); "
+                "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); original=m.subprocess.Popen\n"
+                "def spawn(*args,**kwargs):\n"
+                " os.kill(os.getpid(),signal.SIGTERM)\n"
+                " return original(*args,**kwargs)\n"
+                "m.subprocess.Popen=spawn\n"
+                "m.run_owned_cargo([sys.executable,'-c','import time; time.sleep(30)'],"
+                "cwd=None,env=None,stdout=None,stderr=None,receipt=m.emit,term_timeout=0.2,kill_timeout=1)")
+        result = subprocess.run([sys.executable, '-B', '-c', code], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assert_clean(result.stdout)
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)
