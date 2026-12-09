@@ -102,8 +102,10 @@ mod tests {
 
     #[test]
     fn context_and_response_budgets_are_enforced() {
-        let mut context = TurnMcpContext::default();
-        context.capabilities = vec!["tools".into(); MAX_TURN_MCP_CAPABILITIES + 1];
+        let mut context = TurnMcpContext {
+            capabilities: vec!["tools".into(); MAX_TURN_MCP_CAPABILITIES + 1],
+            ..Default::default()
+        };
         assert!(context.validate().is_err());
         context.capabilities.clear();
         context.session_servers = serde_json::from_value(json!({"docs": {"url": "https://example.com/mcp", "headers": {"Authorization": "x".repeat(MAX_TURN_MCP_CONTEXT_BYTES)}}})).unwrap();

@@ -68,7 +68,7 @@ impl SavedScriptStore for McpSavedScripts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parking_lot::Mutex;
+    use std::sync::Mutex;
     struct Transport {
         calls: Mutex<Vec<(Option<uuid::Uuid>, SavedScriptsRequest)>>,
         wrong: bool,
@@ -89,7 +89,7 @@ mod tests {
             request: SavedScriptsRequest,
         ) -> Result<SavedScriptsResponse, String> {
             let save = matches!(request, SavedScriptsRequest::Save { .. });
-            self.calls.lock().push((input, request));
+            self.calls.lock().unwrap().push((input, request));
             if save != self.wrong {
                 Ok(SavedScriptsResponse::Saved { script: script() })
             } else {
@@ -107,12 +107,12 @@ mod tests {
         });
         let store = McpSavedScripts::new(transport.clone());
         assert!(store.save(script()).await.is_err());
-        assert!(transport.calls.lock().is_empty());
+        assert!(transport.calls.lock().unwrap().is_empty());
         let input = uuid::Uuid::new_v4();
         let bound = store.for_execution(input).unwrap();
         assert_eq!(bound.list().await.unwrap(), vec![script()]);
         assert_eq!(bound.save(script()).await.unwrap(), script());
-        let calls = transport.calls.lock();
+        let calls = transport.calls.lock().unwrap();
         assert_eq!(calls[0].0, None);
         assert_eq!(calls[1].0, Some(input));
     }

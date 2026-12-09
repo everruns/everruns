@@ -51,8 +51,10 @@ fn required_current_or_next_definition_refuses_legacy_claim_without_mutation() {
 #[test]
 fn declarations_and_moved_images_cannot_enter_protocol_four() {
     let session = SessionId::new();
-    let mut image = SessionState::default();
-    image.next_definition = Some(required());
+    let image = SessionState {
+        next_definition: Some(required()),
+        ..Default::default()
+    };
     assert_eq!(
         Command::Redefine {
             session,

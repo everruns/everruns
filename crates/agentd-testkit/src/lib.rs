@@ -8,6 +8,8 @@
 //! models here exist only so failure and scale tests are deterministic and
 //! free.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 pub mod fake_cp;
 pub mod local_sandbox;
 pub mod org_token;
