@@ -22,12 +22,27 @@ def stopped(pid):
         return False
 
 
+def announced_candidate(node, driven, share, threshold, reading):
+    """The sampled owned node itself crossed pressure and announced a restart."""
+    if node not in driven or share < threshold or not isinstance(reading, dict):
+        return False
+    rss, limit = reading.get("rss"), reading.get("limit")
+    return (reading.get("pending") is True
+            and reading.get("restarting") is False
+            and reading.get("behind") is False
+            and type(rss) is int and type(limit) is int and limit > 0
+            and rss * 1000 >= limit * 980)
+
+
 class StallGuard:
-    def __init__(self, seconds, pids, target, driven, pressure_threshold):
-        if seconds < 65 or target != min(driven) or any(not pid for pid in pids.values()):
-            raise ValueError("stall requires >=65 seconds and the lowest owned pressure candidate")
+    def __init__(self, seconds, pids, target, driven, pressure_threshold, announcement, candidate_share):
+        if (seconds < 65 or any(not pid for pid in pids.values())
+                or not announced_candidate(target, driven, candidate_share, pressure_threshold, announcement)):
+            raise ValueError("stall requires >=65 seconds and this owned node's announced pressure restart")
         self.seconds, self.pids, self.target = seconds, dict(pids), target
         self.driven, self.threshold = set(driven), pressure_threshold
+        self.announcement = dict(announcement)
+        self.candidate_share = candidate_share
         self.target_identity = identity(self.pids[target])
         if self.target_identity is None:
             raise RuntimeError("stall target has no live owned process identity")
@@ -38,6 +53,8 @@ class StallGuard:
         atexit.register(self.resume)
 
     def pause(self):
+        if identity(self.pids[self.target]) != self.target_identity:
+            raise RuntimeError("owned candidate identity changed before SIGSTOP")
         os.kill(self.pids[self.target], signal.SIGSTOP)
         self.active = True
         self.started = time.monotonic()
@@ -90,4 +107,6 @@ class StallGuard:
             "requested_seconds": self.seconds, "paused_seconds": round(paused, 3),
             "other_candidate_pressured_seconds": round(self.pressure_seconds, 3),
             "node": self.target, "pid": self.pids[self.target], "owned_pids": self.pids,
+            "announced_reading": self.announcement, "candidate_share_before_pause": self.candidate_share,
+            "process_identity": self.target_identity,
             "violations": self.violations}
