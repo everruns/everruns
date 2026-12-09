@@ -55,6 +55,8 @@ pub struct ListRoleSets {
 
 #[command(
     name = "list_role_sets",
+    http = plain,
+    tag = "roles",
     category = "roles",
     description = "List the organization's role sets and their roles. An agent uses one through its `roles` capability.",
     method = "GET",
@@ -88,6 +90,8 @@ pub struct GetRoleSet {
 
 #[command(
     name = "get_role_set",
+    http = plain,
+    tag = "roles",
     category = "roles",
     description = "Get a role set and its roles.",
     method = "GET",
@@ -120,6 +124,8 @@ impl CommandSchema for CreateRoleSet {
 
 #[command(
     name = "create_role_set",
+    http = created,
+    tag = "roles",
     category = "roles",
     description = "Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm).",
     method = "POST",
@@ -164,6 +170,8 @@ pub struct UpdateRoleSet {
 
 #[command(
     name = "update_role_set",
+    http = plain,
+    tag = "roles",
     category = "roles",
     description = "Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.",
     method = "PUT",
@@ -211,6 +219,8 @@ pub struct DeleteRoleSet {
 
 #[command(
     name = "delete_role_set",
+    http = plain,
+    tag = "roles",
     category = "roles",
     description = "Archive a role set. Agents that still name it hold no role and nobody may steer them until they name another set.",
     method = "DELETE",
@@ -292,6 +302,8 @@ fn changed_by(ctx: &Ctx) -> Result<ChangedBy, CommandError> {
 
 #[command(
     name = "assign_role",
+    http = plain,
+    tag = "roles",
     category = "roles",
     description = "Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.",
     method = "POST",
@@ -332,6 +344,8 @@ pub struct RemoveRole {
 
 #[command(
     name = "remove_role",
+    http = plain,
+    tag = "roles",
     category = "roles",
     description = "Take an assigned role from an actor or an agent. A role a rule gives stays until the rule or the binding goes.",
     method = "POST",
@@ -364,6 +378,8 @@ pub struct ListHolderRoles {
 
 #[command(
     name = "list_holder_roles",
+    http = plain,
+    tag = "roles",
     category = "roles",
     description = "List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule.",
     method = "GET",
