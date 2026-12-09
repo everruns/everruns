@@ -180,7 +180,47 @@ def evaluate(expression, values):
         raise RuntimeError('unrecognized runtime composition condition') from error
 
 
+def check_product_image(root):
+    import yaml
+    dockerfile = (root / 'docker/Dockerfile.prebuilt').read_text()
+    shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
+    entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
+    if entries != [['/app/agentd-hosted']]:
+        raise RuntimeError('product image must default to hosted composition')
+    for binary in ('agentd', 'agentd-hosted', 'everruns-edge'):
+        copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
+        if copy not in shard.splitlines():
+            raise RuntimeError('product image must retain each distinct runtime binary')
+    path = root / 'infra/docker-compose/docker-compose.yaml'
+    if path.read_bytes() != (root / 'crates/cli/assets/docker-compose.yaml').read_bytes():
+        raise RuntimeError('CLI and documented Compose definitions must match')
+    services = yaml.safe_load(path.read_text())['services']
+    for name, role in [('agentd', 'node'), ('executor', 'executor'), ('edge', 'edge')]:
+        service = services[name]
+        if 'entrypoint' in service or service['command'][0] != role:
+            raise RuntimeError('Compose must preserve the published image role command contract')
+    release = yaml.safe_load((root / '.github/workflows/docker-publish.yml').read_text())['jobs']['build-binaries']
+    command = next(step['run'] for step in release['steps'] if step.get('name') == 'Build release binaries')
+    ordered = [
+        'cargo tree --locked -p everruns-agentd --edges normal,features --prefix none',
+        'python3 .github/scripts/ci/runtime_composition.py --check-tree',
+        'cargo build --locked --release -p everruns-agentd --bin agentd',
+        'cp target/release/agentd "out/$ARCH/agentd"',
+        'sha256sum "out/$ARCH/agentd" > "out/$ARCH/agentd.sha256"',
+        'shard) bins=(agentd-hosted everruns-edge); pkg=everruns-agentd-hosted ;;',
+        'cargo build --locked --release "${args[@]}"',
+        'sha256sum --check "out/$ARCH/agentd.sha256"',
+    ]
+    positions = [command.find(part) for part in ordered]
+    if any(position < 0 for position in positions) or positions != sorted(positions):
+        raise RuntimeError('release generic must be built and preserved before product unification')
+    generic_line = next(line.strip() for line in command.splitlines() if 'cargo build --locked --release -p everruns-agentd --bin agentd' in line)
+    if generic_line != 'cargo build --locked --release -p everruns-agentd --bin agentd':
+        raise RuntimeError('release generic build must select only the generic package')
+
+
 def check_policy(root=ROOT):
+    check_product_image(root)
     import yaml  # Producer artifact commands remain standard-library only.
     jobs = yaml.safe_load((root / '.github/workflows/ci.yml').read_text())['jobs']
     producer = jobs['build-binaries']; consumer = jobs.get('agentd-runtime-composition')

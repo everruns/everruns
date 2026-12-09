@@ -503,27 +503,26 @@ fn attach_server_search_metadata(definitions: &mut [ToolDefinition], servers: &S
         let ToolDefinition::Builtin(tool) = definition else {
             continue;
         };
-        if server.native_tool_names && server.auth_mode == crate::McpServerAuthMode::SessionToken {
-            if let Some((_, raw)) = crate::mcp_server::parse_mcp_tool_name(&tool.name) {
-                // Control-plane tools keep their public native names, but no
-                // user/package metadata can choose a different MCP target.
-                if !raw.is_empty()
-                    && raw.len() <= 128
-                    && raw
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-                {
-                    let target = tool.name.clone();
-                    let metadata = tool
-                        .hints
-                        .metadata
-                        .get_or_insert_with(|| serde_json::json!({}));
-                    if let Some(metadata) = metadata.as_object_mut() {
-                        metadata.insert("mcp_call_name".into(), serde_json::json!(target));
-                    }
-                    tool.name = raw;
-                }
+        // Control-plane tools keep their public native names, but no
+        // user/package metadata can choose a different MCP target.
+        if server.native_tool_names
+            && server.auth_mode == crate::McpServerAuthMode::SessionToken
+            && let Some((_, raw)) = crate::mcp_server::parse_mcp_tool_name(&tool.name)
+            && !raw.is_empty()
+            && raw.len() <= 128
+            && raw
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        {
+            let target = tool.name.clone();
+            let metadata = tool
+                .hints
+                .metadata
+                .get_or_insert_with(|| serde_json::json!({}));
+            if let Some(metadata) = metadata.as_object_mut() {
+                metadata.insert("mcp_call_name".into(), serde_json::json!(target));
             }
+            tool.name = raw;
         }
         if let Some(context) = &server.capability_context {
             tool.hints.capability_id = Some(context.id.clone());
