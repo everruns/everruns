@@ -263,6 +263,7 @@ async fn real_cp_history_custody_survives_lifecycle() {
         .env("DATABASE_URL", database)
         .env("HTTP_ADDR", address.to_string())
         .env("AUTH_MODE", "none")
+        .env("FEATURE_OBSERVERS", "true")
         .env("DEPLOYMENT_GRADE", "dev")
         .env("SECRETS_ENCRYPTION_KEY", format!("kek-v1:{secret}"))
         .env("RATE_LIMIT_API_REQUESTS_PER_MINUTE", "0")
