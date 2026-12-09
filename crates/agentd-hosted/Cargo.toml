@@ -17,6 +17,7 @@ everruns-agentd = { path = "../agentd" }
 everruns.workspace = true
 everruns-capabilities = { workspace = true, features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
 everruns-core.workspace = true
+everruns-integrations = { workspace = true, features = ["typesafe"] }
 everruns-contracts.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true

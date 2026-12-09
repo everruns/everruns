@@ -25,6 +25,16 @@ pub(crate) struct CatalogHost {
     pub catalog: Arc<CapabilityCatalog>,
 }
 impl Host for CatalogHost {
+    fn lease_cleanup(&self) -> Option<Arc<dyn crate::host::LeasedResourceCleanup>> {
+        self.inner.lease_cleanup()
+    }
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
+        self.inner.decision_model_executor()
+    }
+
     fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
         self.inner.capability_registry()
     }

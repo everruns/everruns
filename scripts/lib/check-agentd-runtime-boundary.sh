@@ -6,7 +6,7 @@ TASK_ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 TASK_SOURCE="$TASK_ROOT/crates/agentd/src"
 [[ -d "$TASK_SOURCE" && -f "$TASK_ROOT/crates/agentd/Cargo.toml" ]] || { echo 'agentd runtime boundary: missing source' >&2; exit 1; }
 failed=0
-if rg -n 'CONTROLLER_SERVERS|worker_get_connection_token|/settings/connections|/v1/platform/auth/token' "$TASK_SOURCE"; then
+if rg -n 'CONTROLLER_SERVERS|worker_get_connection_token|/settings/connections|/v1/platform/auth/token|everruns_integrations::typesafe|everruns_capabilities::leased_cleanup' "$TASK_SOURCE"; then
   echo 'agentd runtime boundary: hosted protocol leaked into generic sources' >&2; failed=1
 fi
 if rg -n 'everruns-internal-protocol|embedded-platform-docs|hosted-integration-catalog' "$TASK_ROOT/crates/agentd/Cargo.toml"; then
