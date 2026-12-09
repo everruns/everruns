@@ -75,7 +75,7 @@ impl InjectedCapabilityService for Service {
             json!({"session_id": SessionId::from_uuid(session.session_id).to_string()});
         let save = matches!(request, SavedScriptsRequest::Save { .. });
         let call = match request {
-            SavedScriptsRequest::List => AGENT_SCRIPTS,
+            SavedScriptsRequest::List {} => AGENT_SCRIPTS,
             SavedScriptsRequest::Save { script } => {
                 // THREAT[TM-TOOL-067]: never accept actor/turn authority from
                 // the script or a body field. The handler independently
