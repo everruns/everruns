@@ -74,6 +74,17 @@ def emergency_exit_permille(log):
     return None
 
 
+def recovery_headroom_ready(share, reading):
+    if not isinstance(reading, dict) or not 0.92 <= share <= 0.96:
+        return False
+    rss, limit = reading.get("rss"), reading.get("limit")
+    return (type(rss) is int and type(limit) is int and limit > 0
+            and 920 * limit <= rss * 1000 <= 960 * limit
+            and reading.get("pending") is True
+            and reading.get("restarting") is False
+            and reading.get("behind") is False)
+
+
 def resident_bytes(pid):
     try:
         for line in Path(f"/proc/{pid}/status").read_text().splitlines():
@@ -86,7 +97,7 @@ def resident_bytes(pid):
 
 class StallGuard:
     def __init__(self, seconds, pids, target, driven, pressure_threshold, announcement, candidate_share,
-                 candidate_threshold=None, due_path="threshold_98", phase=None):
+                 candidate_threshold=None, due_path="threshold_98", phase=None, before_resume=None):
         candidate_threshold = pressure_threshold if candidate_threshold is None else candidate_threshold
         if (seconds < 65 or any(not pid for pid in pids.values())
                 or not announced_candidate(target, driven, candidate_share, candidate_threshold, announcement, due_path)):
@@ -96,6 +107,7 @@ class StallGuard:
         self.announcement = dict(announcement)
         self.candidate_share = candidate_share
         self.due_path, self.phase = due_path, dict(phase or {})
+        self.before_resume, self.recovery_headroom = before_resume, None
         self.resume_observation = None
         self.target_identity = identity(self.pids[target])
         if self.target_identity is None:
@@ -138,7 +150,18 @@ class StallGuard:
         else:
             self.pressured = None
             self.pressure_seconds = 0.0
-        if self.violations or self.pressure_seconds >= self.seconds:
+        if self.violations:
+            self.resume()
+        elif self.pressure_seconds >= self.seconds:
+            # End the full pressure interval before removing synthetic ballast.
+            # Real catch-up allocations must not collide with a fixture that
+            # artificially pins its peer at98.3% after the asserted fault ends.
+            if self.before_resume is not None:
+                try:
+                    self.recovery_headroom = self.before_resume()
+                except BaseException:
+                    self.violations.append({"reason": "recovery headroom preparation failed"})
+                    raise
             self.resume()
 
     def resume(self):
@@ -166,4 +189,5 @@ class StallGuard:
             "announced_reading": self.announcement, "candidate_share_before_pause": self.candidate_share,
             "process_identity": self.target_identity, "due_path": self.due_path,
             "emergency_phase": self.phase, "resume_observation": self.resume_observation,
+            "recovery_headroom": self.recovery_headroom,
             "violations": self.violations}

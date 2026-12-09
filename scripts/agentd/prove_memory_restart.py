@@ -33,7 +33,7 @@ crash, no load error, and the check holds. Writes .shard/memory_restart.json.
 Linux only (the proof reads /proc). Build first:
   cargo build --release -p everruns-agentd-testkit --bins
 """
-import argparse, json, os, shutil, signal, subprocess, sys, threading, time, urllib.request
+import argparse, json, math, os, shutil, signal, subprocess, sys, threading, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -72,7 +72,7 @@ if a.out:
     fleet.TOPO = os.path.join(fleet.STATE, "topology.json")
     fleet.EXTRA = os.path.join(fleet.STATE, "extra.json")
 if a.stall_s:
-    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, emergency_exit_permille, live_leader
+    from memory_restart_stall import StallGuard, announced_candidate, ballast_threshold, emergency_exit_permille, identity, live_leader, recovery_headroom_ready
 
 
 def interrupted(signum, _frame):
@@ -247,6 +247,47 @@ def run():
         stall = None
         phase_started = time.monotonic()
         emergency_observed = None
+
+        def prepare_recovery_headroom():
+            # The required65 seconds at98.3% has completed, with every original
+            # PID unchanged. Lower only the synthetic peer ballast to95% before
+            # SIGCONT; the real expired Emergency timer remains due above92%.
+            # Otherwise catch-up itself can push a static98.3% fixture over512MiB.
+            evidence = []
+            for node in driven:
+                if node == stall.target:
+                    continue
+                pid = pid_of(node)
+                token = identity(pid)
+                if pid != stall.pids[node] or token is None:
+                    raise RuntimeError("pressure peer changed before recovery headroom")
+                before = rss_mb(pid)
+                previous = ballast[node]
+                release = max(0, math.ceil(before - a.limit_mb * 0.95))
+                ballast[node] = max(0, previous - release)
+                with open(os.path.join(ballast_dir, str(pid)), "w") as request:
+                    request.write(str(ballast[node]))
+                pressing.discard(node)  # Do not ramp it again during catch-up.
+                deadline = time.monotonic() + 20
+                while True:
+                    if pid_of(node) != pid or identity(pid) != token:
+                        raise RuntimeError("pressure peer identity changed during recovery headroom")
+                    rss = rss_mb(pid)
+                    try:
+                        with urllib.request.urlopen(f"http://{fleet.addr(0, node)}/shard/pressure", timeout=0.5) as response:
+                            reading = json.load(response)
+                    except Exception:
+                        reading = None
+                    if recovery_headroom_ready(rss / a.limit_mb, reading):
+                        break
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("pressure peer did not retain due Emergency restart with recovery headroom")
+                    time.sleep(0.1)
+                evidence.append({"node": node, "pid": pid, "process_identity": token,
+                                 "ballast_before_mb": previous, "ballast_after_mb": ballast[node],
+                                 "rss_before_mb": before, "rss_after_mb": rss, "reading": reading})
+            return evidence
+
         try:
             while time.time() < deadline:
                 t = round(time.time() - t0, 1)
@@ -322,7 +363,8 @@ def run():
                                      "ballast_target_share": 0.95, "emergency_hysteresis_clear_share": 0.92,
                                      "peak_observed_candidate_share": peak_share[n]}
                             stall = StallGuard(a.stall_s, {node: pid_of(node) for node in NODES}, n, driven, 0.983, announcement, share,
-                                               candidate_threshold=0.92, due_path="emergency_30s", phase=phase)
+                                               candidate_threshold=0.92, due_path="emergency_30s", phase=phase,
+                                               before_resume=prepare_recovery_headroom)
                             stall.pause()
                             print(f"t={t}: SIGSTOP owned Emergency-timer candidate {stall.target} pid {stall.pids[stall.target]}", flush=True)
                     threshold = ballast_threshold(n, driven, stall is not None) if a.stall_s else 0.983
