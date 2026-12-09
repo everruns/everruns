@@ -308,6 +308,9 @@ enum Mode {
         #[command(flatten)]
         options: InstallOptions,
     },
+    /// Transfer install ownership or recover it with the private fleet credential.
+    #[command(subcommand)]
+    Controller(crate::controller::Controller),
     /// Push every agent file in a folder to an install (`push.rs`).
     Push {
         /// A folder of agent definitions, one `.json` or `.yaml` per agent.
@@ -623,13 +626,14 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             // A node out of memory restarts itself (`pressure`, level 4).
             crate::pressure::enable_restart();
             tokio::select! {
-                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
-                () = crate::pressure::restart_requested() => {
-                    std::process::exit(crate::memwatch::RESTART_EXIT)
-                }
+                biased;
                 () = crate::pressure::fence_requested() => {
                     std::process::exit(crate::pressure::FENCE_EXIT)
                 }
+                () = crate::pressure::restart_requested() => {
+                    std::process::exit(crate::memwatch::RESTART_EXIT)
+                }
+                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
             }
         }
         Mode::Executor {
@@ -768,6 +772,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             (None, Some(url)) => inspect_url(&url, api_key.as_deref(), json, what).await,
             _ => anyhow::bail!("give --topology or --url"),
         },
+        Mode::Controller(command) => crate::controller::run(command).await,
         Mode::Usage => {
             println!("{}", serde_json::to_string(&crate::container::read())?);
             Ok(())
@@ -1126,16 +1131,13 @@ pub(crate) async fn serve_node_with_gateway(
     gateway.set_link_token(shard_token.as_ref().map(ToString::to_string));
     let _ = node.gateway.set(gateway.clone());
     let offset = node.cfg.raft_port_offset;
+    let (raft_router, _raft_admission_owner) = crate::network::router(&node, shard_token.clone());
     let raft = if offset == 0 {
-        crate::network::router(node.raft.clone(), node.catchup.clone(), shard_token.clone())
+        raft_router
     } else {
         let raft_listen = SocketAddr::new(listen.ip(), listen.port().saturating_add(offset));
-        node.raft_threads.serve(
-            raft_listener(raft_listen)?,
-            node.raft.clone(),
-            node.catchup.clone(),
-            shard_token.clone(),
-        )?;
+        node.raft_threads
+            .serve(raft_listener(raft_listen)?, raft_router)?;
         tracing::info!(shard, node = id, %raft_listen, "raft listening");
         axum::Router::new()
     };
@@ -1447,3 +1449,7 @@ mod tests {
         assert_eq!(super::ordinal("shard0-x"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "cli_controller_tests.rs"]
+mod controller_tests;

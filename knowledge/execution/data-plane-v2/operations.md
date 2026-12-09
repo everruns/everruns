@@ -112,7 +112,18 @@ and threads (`--raft-port-offset`, deployed as port 7001 beside 7000; every memb
 use the same offset), so client load does not delay it. A stall that lasts means the host is
 oversubscribed: give the shards more CPU or move shards to another host.
 Non-success Raft HTTP responses surface as network errors with their status;
-they do not appear as JSON decode failures.
+they do not appear as JSON decode failures. Append and snapshot requests share
+receiver admission before body extraction: two appends may run, or one snapshot
+chunk exclusively. Excess bulk requests return retryable 503 without reading
+their bodies; votes and protocol probes stay outside this admission. Accepted
+body readers retain only a slot and weak node reference in the cancellable HTTP
+future. After parsing, dispatched RPCs retain their slot and actual node through
+completion even if their HTTP waiter disconnects. Stopping the serving owner
+closes all new Raft RPCs and refuses parsed requests not yet dispatched. Standalone
+runtime teardown still joins its workers and blocking writes before releasing
+its directory lease. This bounds concurrently decoded bulk work, not total
+connection memory, individual legacy entry size, or total process RSS. See
+[`network_payload.rs`](../../../crates/agentd/src/network_payload.rs).
 
 ## A node that rejoins far behind
 
@@ -241,3 +252,35 @@ the install's authenticated session create and `messages?wait=true` routes.
 They take the same URL and API key as `agentd push`, repeated session labels,
 and print only the agent's text. A failed or timed-out turn remains visible
 as a command error; the client does not retry a message with a new id.
+
+## Mutable projection recovery
+
+A shard or session PIT restore creates a new opaque branch. Its resource and
+lease catalog is held behind a recovery fence until the CP verifies current
+directory placement and commits the quorum proof. The bounded recovery loop
+then publishes a complete baseline automatically. Historical org sessions
+restored below protocol four remain frozen until every voter is upgraded and
+protocol four is finalized; cancellation and local resource cleanup remain
+available. [Mutable projections](mutable-projections.md) owns the contract.
+
+CP proof validity uses the live PostgreSQL postmaster start/database name/OID
+identity, compared only by equality. Physical PostgreSQL PIT restarts and a
+logical restore into a newly created database change that identity and trigger
+automatic re-attestation. The tag is read fresh before processing and checked
+again by the core transaction, including after a reconnect.
+
+For a logical restore **into the same existing database on the same running
+postmaster**, pause CP feed workers and mutable reconcile requests, restore the
+data, invalidate the restored proofs with the following SQL, then resume the
+workers. This invalidation is part of that restore procedure; the unchanged
+server/database identity cannot identify replacement application tables.
+
+```sql
+UPDATE dp_mutable_floors
+SET proof_boot = NULL, reconcile_ticket = NULL, reconcile_until = NULL;
+```
+
+Keep the restored authority/floor/receipts: workers re-attest the actual current
+fleet before accepting any matching or obsolete mutable branch. No resource
+needs individual operator approval. Unknown authority or an unavailable fleet
+remains retryable in durable custody.

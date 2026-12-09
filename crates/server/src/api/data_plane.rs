@@ -22,7 +22,30 @@ type Reply<T> = Result<Json<T>, (StatusCode, String)>;
 pub fn routes(state: ApiState) -> Router {
     Router::new()
         .route("/dp/v1/capabilities", get(capabilities))
-        .route("/dp/v1/feed", post(feed))
+        .route(
+            everruns_contracts::dataplane::MUTABLE_RECONCILE_PATH,
+            post(mutable_reconcile).layer(axum::extract::DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            everruns_contracts::dataplane::FEED_MUTABLE_PATH,
+            get(capabilities)
+                .post(feed_mutable)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    everruns_contracts::dataplane::FEED_INGEST_MAX_BYTES,
+                )),
+        )
+        .route(
+            "/dp/v1/feed",
+            post(feed).layer(axum::extract::DefaultBodyLimit::max(
+                everruns_contracts::dataplane::FEED_INGEST_MAX_BYTES,
+            )),
+        )
+        .route(
+            "/dp/v1/feed/health",
+            post(feed_health).layer(axum::extract::DefaultBodyLimit::max(
+                everruns_contracts::dataplane::FEED_HEALTH_MAX_BYTES,
+            )),
+        )
         .route("/dp/v1/tenants/{org}/allowances", post(allowances))
         .route("/.well-known/jwks.json", get(jwks))
         .route("/v1/platform/auth/token", post(token))
@@ -128,6 +151,24 @@ async fn capabilities(
 }
 
 async fn feed(
+    state: State<ApiState>,
+    headers: HeaderMap,
+    Json(batch): Json<FeedBatch>,
+) -> Reply<FeedAck> {
+    if batch
+        .records
+        .iter()
+        .any(|record| record.record.needs_mutable_endpoint())
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "stamped mutable feed requires its negotiated endpoint".into(),
+        ));
+    }
+    feed_mutable(state, headers, Json(batch)).await
+}
+
+async fn feed_mutable(
     State(state): State<ApiState>,
     headers: HeaderMap,
     Json(mut batch): Json<FeedBatch>,
@@ -154,6 +195,41 @@ async fn feed(
     batch.data_plane = plane;
     let budgets = crate::domains::budgets::BudgetService::new(state.db.clone());
     dp_domain::feed::ingest_authenticated(&cp, &budgets, state.event_listeners(), batch, cursor)
+        .await
+        .map(Json)
+        .map_err(internal)
+}
+
+async fn feed_health(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(mut part): Json<everruns_contracts::dataplane::FeedHealthPart>,
+) -> Reply<everruns_contracts::dataplane::FeedHealthPartAck> {
+    let cp = control_plane(&state)?;
+    let plane = require_link(&cp, &headers).await?;
+    if !dp_domain::credentials::same_plane(&cp, &plane, &part.data_plane)
+        .await
+        .map_err(internal)?
+    {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "the data plane token is missing or wrong".into(),
+        ));
+    }
+    if part.source.is_empty() || part.source.len() > 1024 {
+        return Err((StatusCode::BAD_REQUEST, "invalid feed source".into()));
+    }
+    let cursor = cp
+        .db
+        .dp_feed_cursor(&part.source, &plane)
+        .await
+        .map_err(internal)?;
+    part.data_plane = plane;
+    // Validation errors are explicit and preserve the primary cursor.
+    dp_domain::feed_health::validate(&part)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    cp.db
+        .dp_enqueue_health(&part, &cursor)
         .await
         .map(Json)
         .map_err(internal)
@@ -273,6 +349,36 @@ impl crate::injected::hosted::CallRunner for InjectedCalls {
         let ctx = state.internal_ctx(org_id, flags);
         dp_domain::calls::answer(&cp, &ctx, call, params).await
     }
+}
+
+async fn mutable_reconcile(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(authority): Json<everruns_contracts::dataplane::MutableAuthority>,
+) -> Reply<everruns_contracts::dataplane::MutableAuthority> {
+    let cp = control_plane(&state)?;
+    let plane = require_link(&cp, &headers).await?;
+    let org =
+        org_internal(&authority.org).ok_or((StatusCode::BAD_REQUEST, "invalid org".into()))?;
+    let placed = cp
+        .db
+        .dp_org(org)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "org not placed".into()))?;
+    if !dp_domain::credentials::same_plane(&cp, &plane, &placed.data_plane_id)
+        .await
+        .map_err(internal)?
+    {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "mutable recovery is not from the org's plane".into(),
+        ));
+    }
+    dp_domain::mutable_recovery::reconcile(&cp, org, Some(&authority))
+        .await
+        .map(Json)
+        .map_err(internal)
 }
 
 #[cfg(test)]

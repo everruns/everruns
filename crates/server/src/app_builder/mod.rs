@@ -1444,6 +1444,13 @@ impl ServerAppBuilder {
             tracing::info!("Durable task scheduler started");
         }
 
+        background::spawn_data_plane_feed(
+            &mut supervisor,
+            background_db.clone(),
+            encryption.clone(),
+            background_event_service.listeners().to_vec(),
+            host_composition.egress_service(),
+        );
         health::start(&mut supervisor, background_db.clone(), encryption.clone()).await;
 
         // MCP event trigger subscriptions are renewed before their refreshBefore.

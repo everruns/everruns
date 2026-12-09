@@ -26,7 +26,15 @@ impl Command {
                 action: Op::FireSchedule { .. },
                 ..
             } => {}
-            Command::Host { now_ms, .. }
+            Command::CompleteMutableRecovery { now_ms, .. }
+            | Command::EnableMutableProjection { now_ms, .. }
+            | Command::ScheduleQuota { now_ms, .. }
+            | Command::ScheduleAdmission { now_ms, .. }
+            | Command::ScheduleRestore { now_ms, .. }
+            | Command::Host { now_ms, .. }
+            | Command::DeleteHistoryPart { now_ms, .. }
+            | Command::DeleteSession { now_ms, .. }
+            | Command::PatchSession { now_ms, .. }
             | Command::Config { now_ms, .. }
             | Command::Admin { now_ms, .. }
             | Command::Group { now_ms, .. }
@@ -37,6 +45,7 @@ impl Command {
             | Command::Progress { now_ms, .. }
             | Command::Release { now_ms, .. }
             | Command::Append { now_ms, .. }
+            | Command::AppendBatch { now_ms, .. }
             | Command::Write { now_ms, .. }
             | Command::Files { now_ms, .. }
             | Command::SqlDb { now_ms, .. }
@@ -45,6 +54,45 @@ impl Command {
             | Command::Revert { now_ms, .. }
             | Command::Part { at_ms: now_ms, .. } => *now_ms = at_ms,
             _ => {}
+        }
+    }
+}
+
+impl Command {
+    /// Proposal time, or the newest time in a batch or chain.
+    pub fn time(&self) -> Option<i64> {
+        match self {
+            Command::Batch { commands } | Command::Chain { commands } => {
+                commands.iter().filter_map(Command::time).max()
+            }
+            Command::CompleteMutableRecovery { now_ms, .. }
+            | Command::EnableMutableProjection { now_ms, .. }
+            | Command::ScheduleQuota { now_ms, .. }
+            | Command::ScheduleAdmission { now_ms, .. }
+            | Command::ScheduleRestore { now_ms, .. }
+            | Command::Host { now_ms, .. }
+            | Command::DeleteHistoryPart { now_ms, .. }
+            | Command::DeleteSession { now_ms, .. }
+            | Command::PatchSession { now_ms, .. }
+            | Command::Config { now_ms, .. }
+            | Command::Admin { now_ms, .. }
+            | Command::Group { now_ms, .. }
+            | Command::Secret { now_ms, .. }
+            | Command::Reserve { now_ms, .. }
+            | Command::Claim { now_ms, .. }
+            | Command::Renew { now_ms, .. }
+            | Command::Progress { now_ms, .. }
+            | Command::Release { now_ms, .. }
+            | Command::Append { now_ms, .. }
+            | Command::AppendBatch { now_ms, .. }
+            | Command::Write { now_ms, .. }
+            | Command::Files { now_ms, .. }
+            | Command::SqlDb { now_ms, .. }
+            | Command::Platform { now_ms, .. }
+            | Command::Revoke { now_ms, .. }
+            | Command::Revert { now_ms, .. }
+            | Command::Part { at_ms: now_ms, .. } => Some(*now_ms),
+            _ => None,
         }
     }
 }

@@ -89,6 +89,7 @@ pub fn routes() -> Router<Arc<Gateway>> {
         // The session's SQL databases (`sqldb.rs`).
         .merge(crate::sqldb::gateway_routes())
         .merge(crate::gateway_storage::routes())
+        .merge(crate::session_fork::routes())
         .route("/v1/sessions/{session}/{*feature}", any(not_yet))
 }
 
@@ -252,28 +253,6 @@ async fn send(
         Some(budget) => crate::gateway_wait::answer(&gateway, session, id, accepted, budget).await,
         None => (StatusCode::CREATED, Json(accepted)).into_response(),
     }
-}
-
-/// Every committed event of `session` after `after`.
-pub(crate) async fn read_events(
-    gateway: &Arc<Gateway>,
-    session: SessionId,
-    after: i32,
-) -> Result<Vec<Event>, ApiError> {
-    let gw = gateway.clone();
-    gateway
-        .with_shard(session, |shard| {
-            let gw = gw.clone();
-            async move {
-                gw.call::<Lookup<Vec<Event>>>(
-                    shard,
-                    &format!("/shard/sessions/{session}/events?after={after}"),
-                    None,
-                )
-                .await
-            }
-        })
-        .await
 }
 
 /// One byte-bounded page of `session`'s committed events in

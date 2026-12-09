@@ -158,7 +158,7 @@ function ShardTable({
                     className="font-mono text-[11px] underline-offset-4 hover:underline"
                     onClick={() => onSelect(c.shard)}
                   >
-                    {c.shard}
+                    {c.label ?? c.shard}
                   </button>
                   {c.silent && (
                     <span className="ml-2 text-[10px] text-destructive">{ui("silent")}</span>
@@ -260,7 +260,7 @@ function ShardDetail({ data, shard }: { data: MonitoringShards; shard: Monitorin
   return (
     <>
       <RailSection label={ui("Shard")}>
-        <h2 className="font-mono text-sm font-semibold">{shard.shard}</h2>
+        <h2 className="font-mono text-sm font-semibold">{shard.label ?? shard.shard}</h2>
         <dl className="mt-3 space-y-2 text-xs">
           <Row label={ui("Data plane")} value={shard.data_plane} />
           <Row

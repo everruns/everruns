@@ -143,7 +143,7 @@ struct Inner {
     #[cfg(test)]
     fail_next_sync: bool,
     /// Successful records before a torn write, bytes of that record, errno.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "store-faults"))]
     write_fault: Option<(usize, usize, i32)>,
     #[cfg(test)]
     crash_at: Option<&'static str>,
@@ -416,7 +416,7 @@ impl Wal {
                 failed: None,
                 #[cfg(test)]
                 fail_next_sync: false,
-                #[cfg(test)]
+                #[cfg(any(test, feature = "store-faults"))]
                 write_fault: None,
                 #[cfg(test)]
                 crash_at: None,
@@ -435,6 +435,10 @@ impl Wal {
     fn write_entries(&self, entries: impl IntoIterator<Item = Entry>, ack: Ack) -> io::Result<()> {
         let mut inner = self.inner.lock();
         inner.ensure_healthy()?;
+        #[cfg(feature = "store-faults")]
+        if let Some(fault) = crate::wal_faults::take(&inner.dir)? {
+            inner.write_fault = Some(fault);
+        }
         let result = (|| -> io::Result<()> {
             for entry in entries {
                 if inner.written >= inner.segment_bytes {
@@ -448,11 +452,22 @@ impl Wal {
                     len: u32::from_le_bytes(record[..4].try_into().map_err(io::Error::other)?),
                     crc: u32::from_le_bytes(record[4..8].try_into().map_err(io::Error::other)?),
                 };
-                #[cfg(test)]
+                #[cfg(any(test, feature = "store-faults"))]
                 if let Some((remaining, bytes, errno)) = inner.write_fault {
                     if remaining == 0 {
                         inner.write_fault = None;
                         inner.writer.write_all(&record[..bytes.min(record.len())])?;
+                        #[cfg(feature = "store-faults")]
+                        {
+                            inner.writer.flush()?;
+                            inner.writer.get_ref().sync_data()?;
+                            crate::wal_faults::fired(
+                                &inner.dir,
+                                entry.log_id.index,
+                                bytes.min(record.len()),
+                                errno,
+                            )?;
+                        }
                         return Err(io::Error::from_raw_os_error(errno));
                     }
                     inner.write_fault = Some((remaining - 1, bytes, errno));

@@ -9,8 +9,10 @@
 //!   A session with no live conversation (the channel was disabled, the
 //!   binding removed) still runs the turn: the fire is admitted on the
 //!   session plainly (`data_plane::sessions::scheduled_fire`).
-//! - A send that fails is retried on later polls, up to
-//!   `MAX_FIRE_ATTEMPTS`, then marked `failed` and logged; it is kept.
+//! - Pending channel delivery and the fire receipt commit together. Delivery
+//!   starts after that commit, so a retry cannot recreate a completed delivery.
+//! - An uncertain admission is retried under the same message id. Attempts
+//!   remain diagnostic: a lost reply must not retire a possibly admitted input.
 
 use std::sync::Arc;
 
@@ -58,25 +60,19 @@ pub(super) async fn send(db: &Arc<StorageBackend>, channels: Option<&SchedulerCh
     for fire in fires {
         let via = match send_one(db, &cp, channels, &fire).await {
             Ok(via) => via,
-            Err(error) if fire.attempts >= schedules::MAX_FIRE_ATTEMPTS => {
-                tracing::error!(
-                    message_id = %fire.message_id,
-                    session_id = %fire.session_id,
-                    error = %format!("{error:#}"),
-                    "v2 schedule fire given up"
-                );
-                "failed"
-            }
             Err(error) => {
                 tracing::warn!(
                     message_id = %fire.message_id,
                     session_id = %fire.session_id,
+                    attempts = fire.attempts,
                     error = %format!("{error:#}"),
-                    "v2 schedule fire not sent; retrying"
+                    "v2 schedule fire not handed off; retained for retry"
                 );
                 continue;
             }
         };
+        // A reply-bearing channel fire has already committed this marker
+        // together with its pending delivery. Other paths owe no channel task.
         if let Err(error) = schedules::fire_sent(&cp, &fire.message_id, via).await {
             tracing::warn!(message_id = %fire.message_id, %error, "v2 schedule fire not marked sent");
         }
@@ -130,3 +126,6 @@ async fn send_one(
     anyhow::ensure!(sent, "the session is no longer on a data plane");
     Ok("session")
 }
+
+#[cfg(test)]
+mod tests;

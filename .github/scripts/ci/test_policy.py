@@ -93,6 +93,21 @@ class Policy(unittest.TestCase):
         for group in ['runtime', 'facade']:
             self.assertEqual(expression_value(timeout, {'matrix.group': group}), 40)
 
+    def test_broad_unit_budgets_cover_measured_serial_builds(self):
+        timeout = self.jobs['unit-test']['timeout-minutes']
+        for shard in ['llm-core', 'facade-cli']:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), 60)
+        for shard in ['provider-engine', 'host-mcp']:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), 40)
+
+    def test_postgres_budgets_preserve_all_persistence_suites(self):
+        timeout = self.jobs['integration-test']['timeout-minutes']
+        for shard, minutes in [('server', 90), ('domain', 60), ('durable', 40)]:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), minutes)
+
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
         cleanup = load('cache_cleanup')
         def cache(identity, ref):
@@ -824,6 +839,39 @@ fn case(name: &str) {
             unknown=subprocess.run(command,env=dict(env,FREE_KIB='unknown'),capture_output=True)
             self.assertNotEqual(unknown.returncode,0)
             self.assertFalse(log.exists())
+            # Actual runner: 87 GiB skipped the old preparation, then a restored
+            # cache plus the broad foundation graph exhausted disk at link time.
+            gib=1024*1024
+            result=subprocess.run(command,env=dict(env,FREE_KIB=str(87*gib)),capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertFalse(log.exists())
+            selected=[*command,'--min-free-gib','100']
+            result=subprocess.run(selected,env=dict(env,FREE_KIB=str(87*gib)),capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            cleanup=log.read_text()
+            for path in ['/usr/share/dotnet','/usr/local/lib/android','/opt/ghc']:self.assertIn('rm -rf '+path,cleanup)
+            self.assertNotIn('CodeQL',cleanup)
+            log.unlink()
+            for available in [100*gib,100*gib+1]:
+                result=subprocess.run(selected,env=dict(env,FREE_KIB=str(available)),capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertFalse(log.exists())
+            for options in [['--extended','--min-free-gib','100'],['--min-free-gib','100','--extended']]:
+                result=subprocess.run([*command,*options],env=dict(env,FREE_KIB=str(87*gib)),capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertIn('rm -rf /opt/hostedtoolcache/CodeQL',log.read_text())
+                self.assertIn('rm -rf /usr/local/lib/node_modules',log.read_text())
+                log.unlink()
+            for options in [['--min-free-gib'],['--min-free-gib','--extended']]+[
+                    ['--min-free-gib',value] for value in ['', '0','49','201','1000','-1','1.5','abc','0100','100;true']]:
+                with self.subTest(options=options):
+                    result=subprocess.run([*command,*options],env=dict(env,FREE_KIB='1024'),capture_output=True,text=True)
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertFalse(log.exists())
+            preparation=next(step for step in self.jobs['focused-rust']['steps'] if step.get('name')=='Free space for selected Rust tests')
+            expression=re.search(r'\$\{\{(.*?)\}\}',preparation['run']).group()
+            for group in ['foundation','server','runtime','facade']:
+                self.assertEqual(expression_value(expression,{'matrix.group':group}),100 if group=='foundation' else 50)
 
 
     def test_ci_success_gates_all_non_advisory_jobs_and_repo_guards_runs_isolation_checks(self):

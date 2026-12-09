@@ -26,6 +26,46 @@ use serde_json::Value;
 /// The path prefix both planes serve. The edge router never exposes it.
 pub const PREFIX: &str = "/dp/v1";
 
+/// Content-addressed immutable history manifest; authority also includes the
+/// original source, incarnation, feed index/ordinal, org, session and branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeedEventCustody {
+    pub manifest_sha256: String,
+}
+
+/// Causal authority copied with one logical session, independent of shard indices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MutableStamp {
+    pub history_branch: u64,
+    pub generation: u64,
+    pub revision: u64,
+}
+
+/// A current registered fleet attests this exact session view before the CP
+/// switches its mutable branch epoch. Branch numbers are compared by equality.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MutableAuthority {
+    pub session: crate::typed_id::SessionId,
+    pub org: String,
+    pub incarnation: u64,
+    pub generation: u64,
+    pub history_branch: u64,
+    pub revision: u64,
+    pub pending: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MutableRecoveryStep {
+    pub authority: MutableAuthority,
+    pub request: crate::typed_id::EventId,
+    pub activate: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MutableRecoveryCall {
+    pub expires_unix_ms: i64,
+    pub step: Option<MutableRecoveryStep>,
+}
+pub const MUTABLE_RECONCILE_PATH: &str = "/dp/v1/feed/mutable/reconcile";
+
 /// Optional features discovered over the authenticated `/dp/v1/capabilities`
 /// endpoint. A peer without the endpoint has the baseline `/dp/v1` contract.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -37,7 +77,22 @@ pub struct LinkCapabilities {
 pub const SECRET_SOURCE_ENV: &str = "secret_source.env";
 pub const SECRET_SOURCE_RESOLVE: &str = "secret_source.resolve";
 pub const FEED_REPLAY: &str = "feed.replay";
+/// Private bounded event reads keep feed custody after public session deletion.
+pub const FEED_EVENTS: &str = "feed.events";
+/// Immutable event-range escrow bound to the original feed position.
+pub const FEED_EVENT_ESCROW: &str = "feed.event_escrow";
+pub const FEED_MUTABLE: &str = "feed.mutable_stamps";
+pub const FEED_MUTABLE_RECOVERY: &str = "feed.mutable_recovery";
+pub const FEED_MUTABLE_PATH: &str = "/dp/v1/feed/mutable";
 pub const FEED_INGEST: &str = "feed.ingest";
+/// Bounded multipart custody of one unchanged Health primary record.
+pub const FEED_HEALTH_PARTS: &str = "feed.health_parts";
+pub const FEED_HEALTH_MAX_BYTES: usize = 8 << 20;
+pub const FEED_HEALTH_MAX_PARTS: u32 = 65_536;
+/// Maximum encoded feed request and records accepted in one custody transaction.
+pub const FEED_INGEST_MAX_BYTES: usize = 4 << 20;
+pub const FEED_INGEST_MAX_RECORDS: usize = 4096;
+
 pub const SPEND_ALLOWANCES: &str = "spend.allowances";
 pub const SESSION_STORAGE_BATCH: &str = "session.storage_batch";
 
@@ -52,7 +107,10 @@ impl LinkCapabilities {
                 SECRET_SOURCE_ENV,
                 SECRET_SOURCE_RESOLVE,
                 FEED_REPLAY,
+                FEED_EVENTS,
+                FEED_EVENT_ESCROW,
                 SESSION_STORAGE_BATCH,
+                FEED_MUTABLE_RECOVERY,
             ]
             .into_iter()
             .map(str::to_owned)
@@ -62,10 +120,17 @@ impl LinkCapabilities {
 
     pub fn control_plane() -> Self {
         Self {
-            features: [FEED_INGEST, SPEND_ALLOWANCES]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+            features: [
+                FEED_INGEST,
+                FEED_HEALTH_PARTS,
+                FEED_MUTABLE,
+                FEED_MUTABLE_RECOVERY,
+                SPEND_ALLOWANCES,
+                FEED_EVENT_ESCROW,
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         }
     }
 }
@@ -602,9 +667,16 @@ pub enum Record {
     /// A session's summary, for lists and search.
     Session {
         session_id: String,
-        /// Monotonic per session, also across moves: an older version
-        /// never overwrites a newer one.
+        /// Monotonic within a history branch, also across normal moves.
+        /// Legacy bodies compare this numeric version without an opaque epoch.
         session_version: u64,
+        /// Full opaque history branch for logical outcome deduplication. The
+        /// legacy list version deliberately omits its random low half.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        history_branch: Option<u64>,
+        /// Restore/activation refreshes state without reporting another outcome.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        projection_only: bool,
         agent_id: String,
         #[serde(default)]
         title: String,
@@ -649,6 +721,10 @@ pub enum Record {
         from: i32,
         to: i32,
         types: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        history_branch: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custody: Option<FeedEventCustody>,
     },
     /// One of a session's tasks reached a state its webhooks name
     /// (parity, Phase B): a terminal state (always, for the org's task
@@ -672,8 +748,14 @@ pub enum Record {
     /// as its shard now holds it, or its removal (`resource: null`). The
     /// shard keeps them; the control plane mirrors them for the console's
     /// Resources panel.
+    MutableReset {
+        session_id: String,
+        stamp: MutableStamp,
+    },
     SessionResource {
         session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stamp: Option<MutableStamp>,
         resource_id: String,
         /// The entry (`SessionResourceEntry`), or null once removed.
         #[serde(default)]
@@ -684,6 +766,8 @@ pub enum Record {
     /// plane mirrors it so its sweeper stops what a session left running.
     Lease {
         session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stamp: Option<MutableStamp>,
         lease: Value,
     },
     /// A subagent a session started on the data plane: the control plane
@@ -778,12 +862,32 @@ impl Record {
             | Record::Event { session_id, .. }
             | Record::Events { session_id, .. }
             | Record::TaskTransition { session_id, .. }
+            | Record::MutableReset { session_id, .. }
             | Record::SessionResource { session_id, .. }
             | Record::Lease { session_id, .. }
             | Record::Subagent { session_id, .. }
             | Record::ScheduleFire { session_id, .. } => Some(session_id),
             _ => None,
         }
+    }
+
+    /// A reader must use the feature-specific endpoint, never legacy Unknown Ack.
+    pub fn needs_mutable_endpoint(&self) -> bool {
+        matches!(
+            self,
+            Self::MutableReset { .. }
+                | Self::ScheduleFire { .. }
+                | Self::Session {
+                    history_branch: Some(_),
+                    ..
+                }
+                | Self::Session {
+                    projection_only: true,
+                    ..
+                }
+                | Self::SessionResource { stamp: Some(_), .. }
+                | Self::Lease { stamp: Some(_), .. }
+        )
     }
 
     /// The record's type as it goes on the wire (`type`).
@@ -796,6 +900,7 @@ impl Record {
             Record::Event { .. } => "Event",
             Record::Events { .. } => "Events",
             Record::TaskTransition { .. } => "TaskTransition",
+            Record::MutableReset { .. } => "MutableReset",
             Record::SessionResource { .. } => "SessionResource",
             Record::Lease { .. } => "Lease",
             Record::Subagent { .. } => "Subagent",
@@ -875,6 +980,30 @@ pub struct FeedAck {
     pub incarnation: u64,
     /// `(index, ordinal)` of the last record stored.
     pub stored_through: (u64, u32),
+}
+
+/// `POST /dp/v1/feed/health`: one bounded population part, or explicit finalize.
+/// The header and primary position remain those of the original Raft record.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FeedHealthPart {
+    pub data_plane: String,
+    pub source: String,
+    pub incarnation: u64,
+    pub record: FeedRecord,
+    pub org_count: u64,
+    pub population_sha256: String,
+    /// None finalizes the population after every fixed-size part is durable.
+    pub part_index: Option<u32>,
+    pub part_sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FeedHealthPartAck {
+    #[serde(flatten)]
+    pub feed: FeedAck,
+    pub stored_part: Option<u32>,
+    pub next_part: u32,
+    pub complete: bool,
 }
 
 /// `POST /dp/v1/feed/replay`: resend from the shipped log.
@@ -968,6 +1097,26 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_schedule_fire_requires_the_protected_endpoint_without_any_sibling_summary() {
+        let batch: FeedBatch = serde_json::from_value(json!({
+            "data_plane": "dp-1", "source": "shard-1", "incarnation": 1,
+            "records": [{
+                "index": 5, "ordinal": 0, "org_id": "org-1", "at_unix_ms": 7,
+                "type": "ScheduleFire", "session_id": "session-1", "schedule_id": "schedule-1",
+                "message_id": "message-1", "text": "brief", "metadata": {"source": "schedule"}
+            }]
+        }))
+        .unwrap();
+        assert_eq!(batch.records.len(), 1);
+        assert!(batch.records[0].record.needs_mutable_endpoint());
+        // Replay decodes the archived record through the same predicate as live delivery.
+        let replay: FeedBatch =
+            serde_json::from_value(serde_json::to_value(&batch).unwrap()).unwrap();
+        assert!(replay.records[0].record.needs_mutable_endpoint());
+        assert!(!Record::Unknown.needs_mutable_endpoint());
+    }
+
+    #[test]
     fn readers_ignore_what_they_do_not_know() {
         let capabilities: LinkCapabilities = serde_json::from_value(json!({
             "features": ["future.feature"], "future_field": true
@@ -1044,3 +1193,9 @@ mod tests {
         assert_eq!(agent_hash, "");
     }
 }
+
+#[path = "dataplane_health_digest.rs"]
+mod health_digest;
+pub use health_digest::{
+    HEALTH_PART_ORGS, HealthOrgDigest, HealthPartsDigest, HealthPopulationDigest,
+};

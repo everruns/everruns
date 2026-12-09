@@ -26815,6 +26815,11 @@ export interface components {
        */
       data_plane: string;
       /**
+       * @description Local display label; the shard field remains the stable scoped route key.
+       * @example 0
+       */
+      label?: string | null;
+      /**
        * @description Leader node at the newest report.
        * @example shard-07-node-2
        */

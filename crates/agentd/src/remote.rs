@@ -44,6 +44,9 @@ pub const EXECUTOR_IDS: ExecutorId = 1 << 32;
 /// A session as a shard sends it to an executor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionDelta {
+    /// Committed write format, not the binary readable range. Missing on old nodes.
+    #[serde(default = "crate::protocol::version_one")]
+    pub active_protocol: u32,
     /// The shard's applied index the view was taken at.
     pub applied: u64,
     /// The session, with only the events past the executor's `since` (and
@@ -121,6 +124,7 @@ pub use crate::stream::LiveBatch;
 pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
     let after = since.unwrap_or(0);
     SessionState {
+        record: s.record.clone(),
         agent: s.agent.clone(),
         definition: if since.is_none() {
             s.definition.clone()
@@ -140,6 +144,7 @@ pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
         tenant: s.tenant.clone(),
         generation: s.generation,
         moving_to: s.moving_to,
+        revert_pending: s.revert_pending,
         importing: s.importing,
         turn_start: s.turn_start,
         checkpoints: s.checkpoints.clone(),
@@ -149,6 +154,11 @@ pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
         branch: s.branch,
         labels: s.labels.clone(),
         blobs: s.blobs,
+        mutation_revision: s.mutation_revision,
+        mutable_projection: s.mutable_projection,
+        mutable_baseline_revision: s.mutable_baseline_revision,
+        mutable_catalog_size: s.mutable_catalog_size,
+        state_revision: s.state_revision,
     }
 }
 
@@ -176,6 +186,7 @@ pub fn delta_held(
         .map(|s| s.files.mark())
         .filter(|mark| since.is_some() && files == Some(mark));
     SessionDelta {
+        active_protocol: state.active_protocol_version(),
         applied,
         session: held.map(|s| {
             let mut view = view(s, since);
@@ -275,6 +286,7 @@ pub struct Remote {
     homes: Mutex<HashMap<SessionId, ShardId>>,
     /// Per session, the shard's applied index of the mirror's copy.
     applied: Mutex<HashMap<SessionId, u64>>,
+    protocols: Mutex<HashMap<ShardId, u32>>,
     /// Mirrored sessions not running here: their mirrors keep only what
     /// the object store does not hold yet ([`rest`](Self::rest)).
     resting: Mutex<std::collections::HashSet<SessionId>>,
@@ -310,6 +322,7 @@ impl Remote {
             resting: Default::default(),
             homes: Default::default(),
             applied: Default::default(),
+            protocols: Default::default(),
             calls: Default::default(),
             deliver: Default::default(),
             quarantine: Default::default(),
@@ -456,9 +469,11 @@ impl Remote {
                 return true; // late: the mirror is newer
             }
             let at = delta.applied;
+            let protocol = delta.active_protocol;
             let mut state = self.shared.state.write();
             if merge(&mut state, session, delta) {
                 applied.insert(session, at);
+                self.protocols.lock().insert(shard, protocol);
                 if self.resting.lock().contains(&session)
                     && let Some(s) = state.sessions.get_mut(&session)
                 {
@@ -476,6 +491,12 @@ impl Remote {
                 .publish_at(crate::state::Change::Session(session), at);
         }
         merged
+    }
+
+    pub(crate) fn active_protocol(&self, session: SessionId) -> u32 {
+        self.home(session)
+            .and_then(|shard| self.protocols.lock().get(&shard).copied())
+            .unwrap_or(1)
     }
 
     /// The members of `shard`, its last known leader first.
@@ -823,6 +844,9 @@ mod tests {
         old.forwarded.insert(
             id,
             Left {
+                history_branch: None,
+                mutation_revision: 0,
+                mutable_projection: false,
                 shard: 1,
                 generation: 2,
             },
@@ -1035,6 +1059,9 @@ mod tests {
         shard.forwarded.insert(
             id,
             Left {
+                history_branch: None,
+                mutation_revision: 0,
+                mutable_projection: false,
                 shard: 3,
                 generation: 2,
             },
@@ -1069,5 +1096,48 @@ fn path_kind(path: &str) -> &'static str {
         "/shard/exec/view" => "view",
         "/shard/exec/pull" => "pull",
         _ => "other",
+    }
+}
+
+#[cfg(test)]
+mod batch_protocol_tests {
+    use super::*;
+
+    #[test]
+    fn a_legacy_view_cannot_authorize_new_batch_commands() {
+        let view: SessionDelta = serde_json::from_value(serde_json::json!({
+            "applied": 1, "session": null, "left": null, "whole": true,
+        }))
+        .unwrap();
+        assert_eq!(view.active_protocol, 1);
+        let shard = ShardState {
+            active_protocol_version: 3,
+            ..Default::default()
+        };
+        let view = delta(&shard, 1, SessionId::new(), None);
+        assert_eq!(view.active_protocol, 3);
+        assert_eq!(crate::protocol::MAX_PROTOCOL_VERSION, 4);
+    }
+
+    #[test]
+    fn moving_to_an_unknown_shard_discards_the_old_shards_batch_authorization() {
+        let remote = Remote::new(
+            EXECUTOR_IDS,
+            crate::store::Store::open("memory://").unwrap(),
+        )
+        .unwrap();
+        let session = SessionId::new();
+        remote.bind(session, 1);
+        let shard = ShardState {
+            active_protocol_version: 4,
+            ..Default::default()
+        };
+        assert!(remote.absorb(session, 1, delta(&shard, 10, session, None)));
+        assert_eq!(remote.active_protocol(session), 4);
+        remote.bind(session, 2);
+        assert_eq!(remote.active_protocol(session), 1);
+        // A higher-index reply from the old home is still not permission.
+        assert!(remote.absorb(session, 1, delta(&shard, 100, session, None)));
+        assert_eq!(remote.active_protocol(session), 1);
     }
 }

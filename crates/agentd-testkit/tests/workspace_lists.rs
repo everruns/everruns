@@ -7,7 +7,7 @@
 
 mod support;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::Fleet;
@@ -39,6 +39,58 @@ async fn all_unloaded(fleet: &Fleet, session: &str, version: u64) -> bool {
         && views.iter().all(|v| {
             v["files_unloaded"] == true && v["files_resident"] == 0 && v["files_version"] == version
         })
+}
+
+/// A single read per replica, retaining only fields relevant to the unload
+/// predicate. The full session view can contain configuration and must not
+/// appear in CI failure logs.
+async fn unload_observation(fleet: &Fleet, session: &str, version: u64) -> (bool, Vec<String>) {
+    let mut matched = 0;
+    let mut observations = Vec::new();
+    for (node, addr) in fleet.addrs(0) {
+        let response = match fleet
+            .http
+            .get(format!("http://{addr}/shard/sessions/{session}"))
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                observations.push(format!(
+                    "replica {node}: request failed (timeout={}, connect={})",
+                    error.is_timeout(),
+                    error.is_connect()
+                ));
+                continue;
+            }
+        };
+        let status = response.status();
+        let body = match response.json::<Value>().await {
+            Ok(body) => body,
+            Err(_) => {
+                observations.push(format!("replica {node}: HTTP {status}, invalid JSON"));
+                continue;
+            }
+        };
+        if body["found"] != "here" {
+            observations.push(format!("replica {node}: HTTP {status}, found != here"));
+            continue;
+        }
+        let view = &body["value"];
+        let resident = &view["files_resident"];
+        let unloaded = &view["files_unloaded"];
+        let observed_version = &view["files_version"];
+        observations.push(format!(
+            "replica {node}: HTTP {status}, version={observed_version}, resident={resident}, unloaded={unloaded}"
+        ));
+        if view["files_unloaded"] == true
+            && view["files_resident"] == 0
+            && view["files_version"] == version
+        {
+            matched += 1;
+        }
+    }
+    (matched == 3 && observations.len() == 3, observations)
 }
 
 async fn read(fleet: &Fleet, session: &str, path: &str) -> String {
@@ -114,11 +166,20 @@ async fn an_idle_workspace_list_leaves_memory_and_comes_back_on_use() {
 
     finalize(&fleet, 2).await;
     finalize(&fleet, 3).await;
-    fleet
-        .until("every replica unloads the idle list", || {
-            all_unloaded(&fleet, &session, version)
-        })
-        .await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (unloaded, observations) = unload_observation(&fleet, &session, version).await;
+        if unloaded {
+            break;
+        }
+        fleet.check();
+        assert!(
+            Instant::now() < deadline,
+            "timed out: every replica unloads the idle list; {}",
+            observations.join("; ")
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     // A read loads it back, with the stored blob behind the big file.
     assert_eq!(read(&fleet, &session, "/notes/a.md").await, "alpha");

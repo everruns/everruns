@@ -9,7 +9,10 @@ async fn long_decode_resumes_only_at_a_safe_checkpoint_and_bills_committed_usage
     for (later_output, transport_error) in
         [(false, false), (false, true), (true, false), (true, true)]
     {
-        let server = MockServer::start().await;
+        // Each case owns its listener; pooled ports must not share checkpoint traffic.
+        // HTTP retries are tested separately from this logical continuation hop.
+        let server = MockServer::builder().start().await;
+        let case = format!("later_output={later_output}, transport_error={transport_error}");
         Mock::given(method("POST"))
             .and(body_partial_json(json!({"continuationToken":"checkpoint"})))
             .respond_with(ResponseTemplate::new(200).insert_header("content-type","text/event-stream").insert_header("Connection","close")
@@ -35,7 +38,8 @@ async fn long_decode_resumes_only_at_a_safe_checkpoint_and_bills_committed_usage
         }
         let bytes: ByteStream = Box::pin(futures::stream::iter(chunks));
         let context = ContinuationRequest {
-            driver: GeminiChatDriver::new(),
+            driver: GeminiChatDriver::new()
+                .with_retry_config(everruns_contracts::LlmRetryConfig::no_retry()),
             endpoint: everruns_contracts::ProviderEndpoint::from_parts(
                 server.uri(),
                 everruns_contracts::StaticHeaderAuth::new("x-goog-api-key", "synthetic"),
@@ -71,7 +75,15 @@ async fn long_decode_resumes_only_at_a_safe_checkpoint_and_bills_committed_usage
             },
             Some(context),
         );
-        let events: Vec<_> = stream.map(|event| event.unwrap()).collect().await;
+        let events: Vec<_> = stream
+            .map(|event| event.unwrap_or_else(|error| panic!("{case}: {error}")))
+            .collect()
+            .await;
+        let retries = match events.last() {
+            Some(LlmStreamEvent::Done(meta)) => meta.retry_metadata.as_ref(),
+            _ => None,
+        };
+        eprintln!("{case}: retry_metadata={retries:?}");
         assert!(matches!(&events[0],LlmStreamEvent::TextDelta(text) if text == "first"));
         if later_output {
             assert!(matches!(events.last(), Some(LlmStreamEvent::Error(_))));

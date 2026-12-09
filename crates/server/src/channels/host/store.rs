@@ -11,7 +11,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use everruns_contracts::runtime::channel::{ChannelError, DeliveryTarget};
 use everruns_core::channel_runtime::{
-    ChannelStore, DeliveryCheckpoint, LinkedMessage, PendingDelivery,
+    ChannelStore, DeliveryCheckpoint, LinkedMessage, PendingDelivery, PendingDeliveryHandoff,
 };
 use uuid::Uuid;
 
@@ -147,6 +147,70 @@ impl ChannelStore for PgChannelStore {
             .db
             .save_channel_pending_delivery(&row, holder, lease)
             .await?)
+    }
+
+    async fn handoff_pending(
+        &self,
+        pending: &PendingDelivery,
+        holder: &str,
+        lease: Duration,
+    ) -> Result<PendingDeliveryHandoff, ChannelError> {
+        let channel = channel_id(&pending.channel)?;
+        let session = session_uuid(&pending.session_id)?;
+        crate::storage::transaction::scope(
+            &self.db,
+            async {
+                // THREAT[TM-TENANT]: the producer receipt must name this exact
+                // session and the channel's tenant. A stale lease may still
+                // finish admission, but cannot recreate already handed-off output.
+                let fire: Option<(String, i64, bool)> = sqlx::query_as(
+                    "SELECT session_id, org_id, sent_at IS NOT NULL
+                       FROM dp_schedule_fires WHERE message_id = $1 FOR UPDATE",
+                )
+                .bind(&pending.input_message_id)
+                .fetch_optional(self.db.database().tx_pool())
+                .await
+                .map_err(anyhow::Error::from)?;
+                if let Some((ref fire_session, fire_org, sent)) = fire {
+                    let same_tenant: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (
+                            SELECT 1 FROM agent_channels c
+                            JOIN agents a ON a.id = c.agent_id
+                            JOIN sessions s ON s.org_id = a.org_id
+                            JOIN channel_bindings b ON b.channel_id = c.id AND b.session_id = s.id
+                            WHERE c.id = $1 AND s.id = $2 AND a.org_id = $3)",
+                    )
+                    .bind(channel)
+                    .bind(session)
+                    .bind(fire_org)
+                    .fetch_one(self.db.database().tx_pool())
+                    .await
+                    .map_err(anyhow::Error::from)?;
+                    if fire_session != &pending.session_id || !same_tenant {
+                        return Err(ChannelError::Unauthorized(
+                            "schedule delivery does not belong to this channel session".into(),
+                        ));
+                    }
+                    if sent {
+                        return Ok(PendingDeliveryHandoff::AlreadyHandedOff);
+                    }
+                }
+                self.save_pending(pending, holder, lease).await?;
+                if fire.is_some() {
+                    sqlx::query(
+                        "UPDATE dp_schedule_fires
+                        SET sent_at = NOW(), sent_via = 'channel' WHERE message_id = $1",
+                    )
+                    .bind(&pending.input_message_id)
+                    .execute(self.db.database().tx_pool())
+                    .await
+                    .map_err(anyhow::Error::from)?;
+                }
+                Ok(PendingDeliveryHandoff::Saved)
+            },
+            ChannelError::Other,
+        )
+        .await
     }
 
     async fn renew_pending(

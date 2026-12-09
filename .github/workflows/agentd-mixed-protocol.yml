@@ -7,8 +7,15 @@ on:
       - 'crates/agentd-testkit/**'
       - 'scripts/agentd/prove_mixed_protocol.py'
       - 'scripts/check-agentd-mixed-cache.py'
+      - 'scripts/agentd/mixed_protocol_baseline.py'
+      - 'scripts/agentd/test_verification_proofs.py'
       - '.github/workflows/agentd-mixed-protocol.yml'
   workflow_dispatch:
+    inputs:
+      previous_ref:
+        description: 'Pinned previous-protocol commit; required for a protocol not yet in the baseline map'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -18,22 +25,49 @@ jobs:
     name: Roll a live mixed-version shard
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - baseline: historical
+            from: 1
+            to: 2
+          - baseline: previous
+            from: 0
+            to: 0
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C link-arg=-fuse-ld=lld'
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/agentd-mixed-protocol
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test fail-closed proof controls
+        run: python3 scripts/agentd/test_verification_proofs.py
+
       - name: Check the cached Cargo target
         run: python3 scripts/check-agentd-mixed-cache.py
 
-      # The last pre-ratchet agentd build. The published v0.53.1 release has
-      # no agentd artifact; this fixed commit is the actual prior wire writer.
+      - name: Resolve the pinned previous protocol source
+        id: baseline
+        env:
+          BASELINE: ${{ matrix.baseline }}
+          OVERRIDE_REF: ${{ inputs.previous_ref || vars.AGENTD_PREVIOUS_PROTOCOL_REF }}
+        run: |
+          python3 scripts/agentd/mixed_protocol_baseline.py \
+            --baseline "$BASELINE" --override-ref "$OVERRIDE_REF" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
         with:
-          ref: 85f48181869628f4a90463a5e63a2619e74770f4
+          ref: ${{ steps.baseline.outputs.revision }}
           path: previous-agentd
           persist-credentials: false
+
+      - name: Verify the previous source supports exactly the baseline
+        env:
+          FROM_VERSION: ${{ steps.baseline.outputs.from }}
+        run: |
+          python3 scripts/agentd/mixed_protocol_baseline.py \
+            --verify previous-agentd --expected-version "$FROM_VERSION"
 
       - name: Prepare disk and linker
         run: |
@@ -62,10 +96,14 @@ jobs:
             --old-bin "$RUNNER_TEMP/agentd-old-testnode" \
             --new-bin "$CARGO_TARGET_DIR/debug/agentd-testnode" \
             --drive-bin "$CARGO_TARGET_DIR/debug/agentd-drive" \
+            --from-version "${{ steps.baseline.outputs.from }}" \
+            --to-version "${{ steps.baseline.outputs.to }}" \
             --out "$RUNNER_TEMP/agentd-mixed-protocol"
 
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: always()
         with:
-          name: agentd-mixed-protocol-logs
-          path: ${{ runner.temp }}/agentd-mixed-protocol/logs/
+          name: agentd-mixed-protocol-${{ matrix.baseline }}-logs
+          path: |
+            ${{ runner.temp }}/agentd-mixed-protocol/logs/
+            ${{ runner.temp }}/agentd-mixed-protocol/report.json

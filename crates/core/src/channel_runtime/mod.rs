@@ -48,4 +48,6 @@ pub use host::{
     StreamTurn, TurnDeliveryPlanner,
 };
 pub use progress::TaskProgress;
-pub use store::{ChannelStore, LinkedMessage, MemoryChannelStore, PendingDelivery};
+pub use store::{
+    ChannelStore, LinkedMessage, MemoryChannelStore, PendingDelivery, PendingDeliveryHandoff,
+};

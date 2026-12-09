@@ -101,8 +101,32 @@ pub struct NodeSeries {
 }
 
 /// The queries behind each series, one per node.
-fn queries(shard: &str) -> [(&'static str, String); 4] {
-    let m = |metric: &str, agg: &str| format!("{agg} by (node) ({metric}{{shard=\"{shard}\"}})");
+fn queries(shard: &str, planes: &[String]) -> [(&'static str, String); 4] {
+    // Escape Prometheus/RE2 metacharacters, then JSON-quote the whole regex.
+    let escape = |value: &str| {
+        value
+            .chars()
+            .flat_map(|c| {
+                if "\\.+*?()|[]{}^$".contains(c) {
+                    vec!['\\', c]
+                } else {
+                    vec![c]
+                }
+            })
+            .collect::<String>()
+    };
+    let selector = serde_json::to_string(
+        &planes
+            .iter()
+            .map(|p| escape(p))
+            .collect::<Vec<_>>()
+            .join("|"),
+    )
+    .expect("string serializes");
+    let shard = serde_json::to_string(shard).expect("string serializes");
+    let m = |metric: &str, agg: &str| {
+        format!("{agg} by (node) ({metric}{{data_plane=~{selector},shard={shard}}})")
+    };
     [
         ("running", m("agentd_shard_turns_running", "sum")),
         ("rss_bytes", m("agentd_shard_rss_bytes", "max")),
@@ -176,15 +200,20 @@ fn fold(nodes: &mut BTreeMap<String, NodeSeries>, which: &str, body: &str) -> Re
 pub async fn read_shard(
     url: &str,
     shard: &str,
+    planes: &[String],
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> Result<BTreeMap<String, NodeSeries>, String> {
-    if !valid_shard(shard) {
+    if !valid_shard(shard)
+        || planes.is_empty()
+        || planes.len() > 128
+        || planes.iter().any(|p| p.is_empty() || p.len() > 1024)
+    {
         return Err("invalid shard name".into());
     }
     let mut nodes = BTreeMap::new();
     let endpoint = format!("{url}/api/v1/query_range");
-    let reads = queries(shard).map(|(which, query)| {
+    let reads = queries(shard, planes).map(|(which, query)| {
         let request = client().get(&endpoint).query(&[
             ("query", query),
             ("start", from.timestamp().to_string()),
@@ -308,12 +337,31 @@ mod tests {
         assert_eq!(err.unwrap_err(), "bad query");
     }
 
+    #[test]
+    fn independent_planes_and_renamed_aliases_have_exact_selectors() {
+        let a = queries("0", &["plane-a".into(), "plane-a.old".into()]);
+        let b = queries("0", &["plane-b".into()]);
+        assert!(
+            a.iter()
+                .all(|(_, q)| q.contains("plane-a") && !q.contains("plane-b"))
+        );
+        assert!(
+            !a[0].1.contains(r#"plane-a.old"#),
+            "dot must be regex escaped"
+        );
+        assert!(
+            b.iter()
+                .all(|(_, q)| q.contains("plane-b") && !q.contains("plane-a"))
+        );
+        assert!(a[0].1.contains("shard=\"0\""));
+    }
+
     #[tokio::test]
     async fn a_shard_is_read_from_a_prometheus_api() {
         use axum::{Router, extract::Query, routing::get};
         async fn range(Query(q): Query<BTreeMap<String, String>>) -> String {
             assert_eq!(q["step"], "10s");
-            assert!(q["query"].contains("shard=\"shard-07\""), "{}", q["query"]);
+            assert!(q["query"].contains("shard=\"7\""), "{}", q["query"]);
             let value = if q["query"].contains("agentd_shard_rss_bytes") {
                 "1024"
             } else {
@@ -337,11 +385,17 @@ mod tests {
         probe(&url).await.unwrap();
         let to = Utc::now();
         let from = to - chrono::TimeDelta::minutes(15);
-        let nodes = read_shard(&url, "shard-07", from, to).await.unwrap();
+        let nodes = read_shard(&url, "7", &["plane-a".into()], from, to)
+            .await
+            .unwrap();
         let node = &nodes["3"];
         assert_eq!(node.rss_bytes.get(&from.timestamp()), Some(&1024.0));
         assert_eq!(node.running.get(&from.timestamp()), Some(&2.0));
-        assert!(read_shard(&url, "x\"", from, to).await.is_err());
+        assert!(
+            read_shard(&url, "x\"", &["plane-a".into()], from, to)
+                .await
+                .is_err()
+        );
         assert!(probe("http://127.0.0.1:1").await.is_err());
     }
 }
