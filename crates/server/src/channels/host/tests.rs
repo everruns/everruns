@@ -703,7 +703,11 @@ async fn existing_threads_keep_their_conversation() {
     tagged_session(&ag_ui, &[app.clone(), "ag_ui:thread:t1".into()]).await;
     let identified = tagged_session(
         &ag_ui,
-        &[app, "ag_ui:thread:t1".into(), "ag_ui:virtual_user:vu_1".into()],
+        &[
+            app,
+            "ag_ui:thread:t1".into(),
+            "ag_ui:virtual_user:vu_1".into(),
+        ],
     )
     .await;
 
