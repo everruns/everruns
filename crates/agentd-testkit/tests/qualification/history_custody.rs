@@ -366,6 +366,27 @@ async fn real_cp_history_custody_survives_lifecycle() {
             json!({"content":"baseline","encoding":"utf8"}),
         )
         .await;
+    // An empty inbox before its first delivery is vacuous. Require the actual
+    // baseline listener receipt before locking its already-created post lane.
+    let baseline_turn = fleet
+        .events(&session)
+        .await
+        .into_iter()
+        .rev()
+        .find(|event| event["type"] == "turn.completed")
+        .unwrap()["data"]["turn_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let baseline_score = format!(
+        "SELECT to_json(count(*)) FROM trace_scores s JOIN observers o ON o.id=s.observer_id WHERE o.public_id={} AND s.turn_id={}",
+        quoted(observer["id"].as_str().unwrap()),
+        quoted(&baseline_turn)
+    );
+    until("baseline listener receipt", async || {
+        sql(baseline_score.clone()).await == json!(1)
+    })
+    .await;
     until("warm effects complete", async || {
         sql(format!(
             "SELECT to_json(count(*)) FROM dp_feed_inbox WHERE org_id={owner}"
