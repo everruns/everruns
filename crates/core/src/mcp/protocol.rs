@@ -876,6 +876,7 @@ mod tests {
                 "io.everruns/facts": {},
                 "io.everruns/files": {},
                 "io.everruns/hooks": {},
+                "io.everruns/savedScripts": {},
                 "io.everruns/ui": {},
             } }))
         );
