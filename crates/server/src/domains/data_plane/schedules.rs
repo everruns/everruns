@@ -18,8 +18,12 @@
 //!   old the claim: when the shard's answer to the create is lost (a
 //!   timeout, a 5xx, an unreadable body) the shard may hold the schedule
 //!   already, so the claim stays and the next sweep sends the create again
-//!   (same id, idempotent) until the shard confirms. Only a certain refusal
-//!   (a 4xx, no connection, no data plane) hands the row back.
+//!   (same id, idempotent) until the shard confirms, past the row's due time
+//!   too (the shard fires an overdue schedule once). A first attempt hands
+//!   the row back only when the shard certainly has nothing (it answered
+//!   4xx, or the request never reached it). A retry hands it back only on a
+//!   4xx answer: the shard looked and has no such schedule. That a retry
+//!   could not connect says nothing about the attempt before it.
 //! - A v2 session bound to a Slack conversation: only the control plane
 //!   holds the conversation, so its shard is told
 //!   (`Op::ChannelDelivery`) before any schedule moves in, and its fires
@@ -135,13 +139,14 @@ async fn tell_channel_sessions(cp: &ControlPlane) -> anyhow::Result<usize> {
 /// Adopt the control plane's live schedules of v2 sessions into their
 /// shards. A Slack session's schedules wait until its shard was told.
 async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
-    let rows: Vec<(uuid::Uuid, i64, uuid::Uuid)> = sqlx::query_as(
-        "SELECT s.id, s.org_id, s.session_id
+    let rows: Vec<(uuid::Uuid, i64, uuid::Uuid, bool)> = sqlx::query_as(
+        "SELECT s.id, s.org_id, s.session_id, s.claimed_by IS NOT DISTINCT FROM $3
            FROM session_schedules s
            JOIN dp_session_summaries d
              ON d.session_id = 'session_' || replace(s.session_id::text, '-', '')
           WHERE s.deleted_at IS NULL
-            AND (s.next_trigger_at IS NULL OR s.next_trigger_at > NOW() + INTERVAL '1 minute')
+            AND (s.next_trigger_at IS NULL OR s.next_trigger_at > NOW() + INTERVAL '1 minute'
+                 OR s.claimed_by = $3)
             AND (s.claimed_by IS NULL OR s.claimed_at IS NULL
                  OR s.claimed_at < NOW() - ($2 * INTERVAL '1 second')
                  OR s.claimed_by = $3)
@@ -160,7 +165,7 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
     .await?;
     let service = SessionScheduleService::new(cp.db.clone());
     let mut adopted = 0;
-    for (id, org_id, session) in rows {
+    for (id, org_id, session, retry) in rows {
         let schedule_id = ScheduleId::from_uuid(id);
         let session = SessionId::from_uuid(session);
         if !claim(cp, id).await? {
@@ -191,7 +196,7 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
                 adopted += 1;
                 tracing::info!(org_id, %session, %schedule_id, "schedule moved to the session's data plane");
             }
-            Err(error) if certainly_not_applied(&error) => {
+            Err(error) if hand_back(&error, retry) => {
                 release(cp, id).await?;
                 tracing::warn!(
                     org_id,
@@ -215,14 +220,41 @@ async fn adopt(cp: &ControlPlane) -> anyhow::Result<usize> {
     Ok(adopted)
 }
 
-/// Whether a failed shard command certainly changed nothing: the data plane
-/// refused it (4xx), the request never connected, or it never left (no data
-/// plane, a 404 the link reports itself). A timeout, a 5xx or an unreadable
-/// answer may follow a change the shard made.
-fn certainly_not_applied(error: &anyhow::Error) -> bool {
+/// How a failed shard command ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Failed {
+    /// The data plane answered 4xx: it looked and changed nothing.
+    Refused,
+    /// The request never reached a data plane (no connection, no data
+    /// plane for the org).
+    NotSent,
+    /// A timeout, a 5xx or an unreadable answer: the shard may have made
+    /// the change.
+    Unknown,
+}
+
+fn failed(error: &anyhow::Error) -> Failed {
     match error.downcast_ref::<reqwest::Error>() {
-        Some(error) => error.is_connect() || error.status().is_some_and(|s| s.is_client_error()),
-        None => true,
+        Some(e) if e.status().is_some_and(|s| s.is_client_error()) => Failed::Refused,
+        Some(e) if e.is_connect() => Failed::NotSent,
+        Some(_) => Failed::Unknown,
+        // The link's own report of a 404 answer.
+        None if format!("{error:#}").contains("the data plane answered HTTP") => Failed::Refused,
+        None => Failed::NotSent,
+    }
+}
+
+/// Whether a failed adoption hands the row back to the control plane's
+/// scheduler. `retry`: an earlier attempt may have reached the shard.
+fn hand_back(error: &anyhow::Error, retry: bool) -> bool {
+    decide(failed(error), retry)
+}
+
+fn decide(failed: Failed, retry: bool) -> bool {
+    match failed {
+        Failed::Refused => true,
+        Failed::NotSent => !retry,
+        Failed::Unknown => false,
     }
 }
 
@@ -369,6 +401,27 @@ pub async fn not_yet_adopted(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Once an attempt may have reached the shard, only the shard's own
+    /// "no" hands the row back: a retry that could not connect proves
+    /// nothing about the attempt before it.
+    #[test]
+    fn a_retry_hands_the_row_back_only_on_the_shards_refusal() {
+        assert!(decide(Failed::Refused, false));
+        assert!(decide(Failed::NotSent, false));
+        assert!(!decide(Failed::Unknown, false));
+        assert!(decide(Failed::Refused, true));
+        assert!(
+            !decide(Failed::NotSent, true),
+            "first attempt may have committed"
+        );
+        assert!(!decide(Failed::Unknown, true));
+        let no_plane = anyhow::anyhow!("org 2 has no data plane");
+        assert_eq!(failed(&no_plane), Failed::NotSent);
+        let answered =
+            anyhow::anyhow!("the data plane answered HTTP 404 Not Found: session not found");
+        assert_eq!(failed(&answered), Failed::Refused);
+    }
 
     #[test]
     fn an_adopted_schedule_keeps_its_id_and_times() {

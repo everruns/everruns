@@ -68,6 +68,10 @@ struct Seen {
     /// Answer this many messages "session not found" (HTTP 404), as a
     /// gateway does for a session its shard has not created yet.
     unknown_session_answers: u32,
+    /// Answer the next `schedules` commands with these HTTP statuses, after
+    /// recording them (a shard that applied a change but whose answer was
+    /// lost, or one that refused it).
+    schedule_answers: std::collections::VecDeque<u16>,
 }
 
 type Stub = Arc<Mutex<Seen>>;
@@ -173,7 +177,8 @@ async fn stub() -> (String, Stub) {
         State(seen): State<Stub>,
         Path((_org, session, command)): Path<(String, String, String)>,
         Json(body): Json<Value>,
-    ) -> Json<Value> {
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse;
         let gate = seen.lock().command_gate.clone();
         if let Some(gate) = gate {
             let _permit = gate.acquire().await.unwrap();
@@ -186,6 +191,12 @@ async fn stub() -> (String, Stub) {
                 .any(|(s, c, _)| s == &session && c == "seed");
         seen.commands
             .push((session.clone(), command.clone(), body.clone()));
+        if command == "schedules"
+            && let Some(status) = seen.schedule_answers.pop_front()
+        {
+            let status = axum::http::StatusCode::from_u16(status).unwrap();
+            return (status, Json(json!({ "error": "stub" }))).into_response();
+        }
         let files = seen.files.get(&session).cloned().unwrap_or_default();
         Json(match (command.as_str(), body["op"].as_str()) {
             ("fs", Some("seed")) if seen.file_seed_refused => {
@@ -219,6 +230,7 @@ async fn stub() -> (String, Stub) {
             ("sqldb", Some(op)) => sqldb(&mut seen, &session, op, &body),
             _ => json!(true),
         })
+        .into_response()
     }
     async fn read(
         State(seen): State<Stub>,

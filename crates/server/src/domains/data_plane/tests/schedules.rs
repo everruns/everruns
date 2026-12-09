@@ -180,3 +180,103 @@ async fn the_scheduler_never_takes_a_row_the_adoption_holds() {
         "a stale adoption claim is not the scheduler's to take"
     );
 }
+
+/// A move whose first answer was lost (HTTP 500) stays held past the row's
+/// due time and is asked again; the second answer moves it. The control
+/// plane's scheduler takes nothing meanwhile, so one place owns the
+/// occurrence.
+#[tokio::test]
+async fn a_held_move_is_asked_again_after_its_due_time() {
+    let (cp, seen, _) = control_plane().await;
+    let id = v2_session(&cp).await;
+    let service = SessionScheduleService::new(cp.db.clone());
+    let row = service
+        .create(
+            ORG,
+            id,
+            "held".into(),
+            None,
+            Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+            "UTC".into(),
+        )
+        .await
+        .unwrap();
+    seen.lock().schedule_answers.push_back(500);
+
+    assert_eq!(dp_schedules::sweep(&cp).await.unwrap(), (0, 0));
+    let held = cp
+        .db
+        .get_session_schedule(ORG, row.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(held.claimed_by.as_deref(), Some(dp_schedules::ADOPTION));
+    assert!(held.deleted_at.is_none());
+
+    // The due time passes while the row is held.
+    sqlx::query(
+        "UPDATE session_schedules SET next_trigger_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
+    )
+    .bind(row.id.uuid())
+    .execute(cp.db.pool())
+    .await
+    .unwrap();
+    let fired = cp
+        .db
+        .claim_due_session_schedules("scheduler-1", 100)
+        .await
+        .unwrap();
+    assert!(
+        fired.iter().all(|r| r.id != row.id),
+        "the scheduler leaves a held row"
+    );
+
+    assert_eq!(dp_schedules::sweep(&cp).await.unwrap(), (0, 1));
+    let moved = cp
+        .db
+        .get_session_schedule(ORG, row.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(moved.stop_reason.as_deref(), Some(dp_schedules::MOVED));
+    let creates = seen
+        .lock()
+        .commands
+        .iter()
+        .filter(|(s, c, b)| {
+            s == &id.to_string() && c == "schedules" && b["action"]["op"] == "create_schedule"
+        })
+        .count();
+    assert_eq!(creates, 2, "the same create, asked again");
+}
+
+/// A first attempt the shard refused (HTTP 4xx) hands the row back to the
+/// control plane's scheduler at once.
+#[tokio::test]
+async fn a_refused_move_hands_the_row_back() {
+    let (cp, seen, _) = control_plane().await;
+    let id = v2_session(&cp).await;
+    let service = SessionScheduleService::new(cp.db.clone());
+    let row = service
+        .create(
+            ORG,
+            id,
+            "refused".into(),
+            None,
+            Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+            "UTC".into(),
+        )
+        .await
+        .unwrap();
+    seen.lock().schedule_answers.push_back(422);
+
+    assert_eq!(dp_schedules::sweep(&cp).await.unwrap(), (0, 0));
+    let back = cp
+        .db
+        .get_session_schedule(ORG, row.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(back.claimed_by.is_none(), "{:?}", back.claimed_by);
+    assert!(back.deleted_at.is_none());
+}
