@@ -77,7 +77,6 @@ and feed position, independently of current session placement. Destructive sourc
 operations wait for the original raw feed prefix to drain; restore first freezes
 and fences its source. See [immutable feed event custody](event-custody.md).
 
-
 A feed transport acknowledgement transfers custody of its records. It does not
 prove a deferred listener or warehouse worker has dereferenced event pointers.
 Deleted sessions therefore retain only a tenant-bound immutable history descriptor,
