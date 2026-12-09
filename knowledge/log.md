@@ -14,7 +14,8 @@
 
 - [Injected capabilities](execution/injected-capabilities.md) retains each CP input's
   exact encrypted provenance stamp before remote admission, preserving concurrent
-  retries through request rollback and KEK rotation without changing Raft identity.
+  retries through request rollback and KEK rotation without changing Raft identity;
+  its CP intent projection ignores only the shared causal telemetry hints.
 
 
 - [CI build time](project/ci-build-time.md) reserves server-only PostgreSQL
