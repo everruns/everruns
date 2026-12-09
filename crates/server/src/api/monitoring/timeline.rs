@@ -883,6 +883,7 @@ pub struct MonitoringShard {
     #[schema(example = "shard-07")]
     pub shard: String,
     /// Local display label; the shard field remains the stable scoped route key.
+    #[schema(example = "0")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// Data plane the shard belongs to.

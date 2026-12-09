@@ -69995,7 +69995,8 @@
               "string",
               "null"
             ],
-            "description": "Local display label; the shard field remains the stable scoped route key."
+            "description": "Local display label; the shard field remains the stable scoped route key.",
+            "example": "0"
           },
           "leader": {
             "type": [
