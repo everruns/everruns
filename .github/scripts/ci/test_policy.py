@@ -319,10 +319,10 @@ class Policy(unittest.TestCase):
 
     def test_api_and_command_changes_run_the_production_router_scope_sweep(self):
         for path in ['crates/server/src/api/organizations/mod.rs',
-                     'crates/server/src/api/virtual_users.rs',
+                     'crates/server/src/api/actors.rs',
                      'crates/server/src/api/sandbox_templates.rs',
                      'crates/server/src/domains/models/service.rs',
-                     'crates/server/src/domains/virtual_users/self_profile.rs',
+                     'crates/server/src/domains/actors/self_profile.rs',
                      'crates/server/src/app_builder/mod.rs',
                     'crates/server-macros/src/lib.rs']:
             with self.subTest(path=path):
