@@ -514,24 +514,19 @@ impl Command for UpdateAgentCmd {
         };
         validate_sandbox_policy_for_harness(ctx, final_harness_id, final_policy).await?;
 
-        if let StorageUpdate::Set(id) = req.service_virtual_user_id {
-            validate_service_account(ctx, Some(id)).await?;
-        }
-        if matches!(req.service_virtual_user_id, StorageUpdate::Clear) {
-            crate::domains::virtual_users::VIRTUAL_USER_MANAGE
-                .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
-                .map_err(|_| {
-                    CommandError::forbidden(
-                        "Service account binding requires virtual-user management permission",
-                    )
-                })?;
+        // An agent's identity is created with it and never changes; the field
+        // stays on the update request only so a client echoing it back works.
+        match req.service_virtual_user_id {
+            StorageUpdate::Unchanged => {}
+            StorageUpdate::Set(id) if existing.virtual_user_id == Some(id) => {}
+            _ => {
+                return Err(CommandError::bad_request(
+                    "An agent's identity is created with the agent and cannot change",
+                ));
+            }
         }
         let input = UpdateAgent {
-            virtual_user_id: match req.service_virtual_user_id {
-                StorageUpdate::Unchanged => None,
-                StorageUpdate::Clear => Some(None),
-                StorageUpdate::Set(id) => Some(Some(id)),
-            },
+            virtual_user_id: None,
             name: req.name,
             localizations: req.localizations.clone(),
             display_name: req.display_name,
