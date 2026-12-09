@@ -246,6 +246,36 @@ impl ShardState {
     }
 }
 
+impl ShardState {
+    pub(super) fn apply_assign(
+        &mut self,
+        session: SessionId,
+        tenant: String,
+        labels: std::collections::BTreeMap<String, String>,
+        changes: &mut Vec<Change>,
+    ) -> super::Response {
+        let active4 = self.active_protocol_version() >= 4;
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return self.missing(session);
+        };
+        match &state.tenant {
+            Some(current) if *current == tenant => super::Response::Duplicate,
+            Some(current) => super::Response::Rejected {
+                reason: format!("session is billed to {current}"),
+            },
+            None => {
+                state.tenant = Some(tenant);
+                state.labels = labels;
+                if active4 {
+                    crate::mutable_recovery::bootstrap(state);
+                }
+                changes.push(Change::Session(session));
+                super::Response::Ok
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,35 +550,5 @@ mod tests {
                 .contains("private-payload"),
             "only immutable references remain in snapshots"
         );
-    }
-}
-
-impl ShardState {
-    pub(super) fn apply_assign(
-        &mut self,
-        session: SessionId,
-        tenant: String,
-        labels: std::collections::BTreeMap<String, String>,
-        changes: &mut Vec<Change>,
-    ) -> super::Response {
-        let active4 = self.active_protocol_version() >= 4;
-        let Some(state) = self.sessions.get_mut(&session) else {
-            return self.missing(session);
-        };
-        match &state.tenant {
-            Some(current) if *current == tenant => super::Response::Duplicate,
-            Some(current) => super::Response::Rejected {
-                reason: format!("session is billed to {current}"),
-            },
-            None => {
-                state.tenant = Some(tenant);
-                state.labels = labels;
-                if active4 {
-                    crate::mutable_recovery::bootstrap(state);
-                }
-                changes.push(Change::Session(session));
-                super::Response::Ok
-            }
-        }
     }
 }

@@ -398,8 +398,10 @@ mod revision_tests {
     #[test]
     fn source_revision_catches_storage_changes_without_any_new_event() {
         let id = SessionId::new();
-        let mut parent = SessionState::default();
-        parent.state_revision = 5;
+        let mut parent = SessionState {
+            state_revision: 5,
+            ..Default::default()
+        };
         parent.authority.fence = 1;
         parent.authority.holder = Some(Holder {
             name: "executor".into(),

@@ -963,7 +963,7 @@ mod feed_batch_tests {
     }
     #[test]
     fn batches_bound_encoded_bytes_before_cloning_a_prefix() {
-        let input = vec![row(1, 700_000), row(2, 700_000), row(3, 700_000)];
+        let input = [row(1, 700_000), row(2, 700_000), row(3, 700_000)];
         let base = feed_json_size(&batch(Vec::new()), crate::dp::FEED_INGEST_MAX_BYTES).unwrap();
         let prefix = feed_prefix(input.iter(), base).unwrap();
         assert_eq!(prefix.len(), 1);
@@ -1003,7 +1003,7 @@ mod feed_batch_tests {
                 })
                 .collect(),
         };
-        let input = vec![row(1, 1), huge];
+        let input = [row(1, 1), huge];
         let base = feed_json_size(&batch(Vec::new()), crate::dp::FEED_INGEST_MAX_BYTES).unwrap();
         let selected = feed_prefix(input.iter(), base).unwrap();
         assert_eq!(selected.len(), 1);

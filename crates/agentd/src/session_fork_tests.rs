@@ -202,7 +202,7 @@ fn unfinished_cut_discards_later_messages_and_never_queues_seeded_inputs() {
         metadata(),
         child,
         Snapshot {
-            messages: messages,
+            messages,
             files: BTreeMap::new(),
             values: BTreeMap::new(),
             secrets: BTreeMap::new(),
