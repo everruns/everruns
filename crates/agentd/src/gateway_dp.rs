@@ -115,6 +115,7 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             get(shard_catalog_harness),
         )
         .route("/shard/orgs/{org}/full", get(shard_full))
+        .route("/shard/orgs/{org}/taps", get(shard_taps))
         .route("/shard/orgs/{org}/commands/{command}", get(shard_command))
         .route("/shard/orgs/{org}/diff", post(shard_diff))
         .route("/shard/orgs/{org}/leftovers", get(shard_leftovers))
@@ -1052,6 +1053,90 @@ async fn shard_leftovers(
     Ok(Json(
         state.orgs.orgs.get(&org).and_then(|c| c.leftovers.clone()),
     ))
+}
+
+/// A bounded local applied snapshot, not the directory's desired policy.
+/// Poll each replica when qualifying propagation; this read never finalizes,
+/// proposes or waits for a leader's read index. The enclosing node listener
+/// applies its existing private fleet-token check to every /shard route.
+async fn shard_taps(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if org.len() > 1024 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "organization id exceeds diagnostic bound".into(),
+        ));
+    }
+    let state = node.shared.state.read();
+    let types = applied_tap_types(&state, &org)?;
+    Ok(Json(
+        serde_json::json!({"shard":node.cfg.shard,"node":node.cfg.node_id,
+        "applied":state.last_applied.map_or(0,|id|id.index),"types":types}),
+    ))
+}
+
+fn applied_tap_types(state: &crate::state::ShardState, org: &str) -> Result<Vec<String>, ApiError> {
+    let types = state
+        .orgs
+        .taps
+        .get(org)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // THREAT[TM-DOS-064]: do not clone arbitrary authenticated config payloads.
+    // Refusal changes no policy and emits no incomplete readiness snapshot.
+    if types.len() > 256
+        || types
+            .iter()
+            .try_fold(0usize, |bytes, name| bytes.checked_add(name.len()))
+            .is_none_or(|bytes| bytes > 64 * 1024)
+    {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "applied tap snapshot exceeds diagnostic bounds".into(),
+        ));
+    }
+    Ok(types.to_vec())
+}
+
+#[cfg(test)]
+mod applied_tap_tests {
+    use super::*;
+
+    #[test]
+    fn desired_policy_does_not_masquerade_as_applied_taps_or_leak_other_orgs() {
+        let mut state = crate::state::ShardState::default();
+        let mut config = crate::control::OrgConfig::default();
+        config.policy.events = vec!["turn.completed".into()];
+        state.orgs.orgs.insert("org-a".into(), config);
+        state
+            .orgs
+            .taps
+            .insert("org-b".into(), vec!["tool.completed".into()]);
+        assert!(applied_tap_types(&state, "org-a").unwrap().is_empty());
+        state
+            .orgs
+            .taps
+            .insert("org-a".into(), vec!["turn.completed".into()]);
+        assert_eq!(
+            applied_tap_types(&state, "org-a").unwrap(),
+            vec!["turn.completed"]
+        );
+        assert!(applied_tap_types(&state, "missing").unwrap().is_empty());
+    }
+
+    #[test]
+    fn oversized_applied_policies_are_refused_without_a_partial_snapshot() {
+        let mut state = crate::state::ShardState::default();
+        for types in [vec!["x".to_owned(); 257], vec!["x".repeat(64 * 1024 + 1)]] {
+            state.orgs.taps.insert("org-a".into(), types);
+            assert_eq!(
+                applied_tap_types(&state, "org-a").unwrap_err().0,
+                StatusCode::PAYLOAD_TOO_LARGE
+            );
+        }
+    }
 }
 
 /// `org`'s whole config without its data key (an export).

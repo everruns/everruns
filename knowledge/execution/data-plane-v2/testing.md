@@ -84,6 +84,13 @@ server binaries, so this boundary adds neither a server development dependency n
 another Cargo invocation. The exact process fixture exception is checked by the
 repository's ignored-test guard and the job gates Build Check.
 
+Before its baseline, this fixture observes the bounded per-org local applied tap
+snapshot on every actual replica, including the second shard, and checks that
+missing or incorrect fleet credentials are refused. Desired directory policy can
+arrive before the tenants poll commits each shard's tap selection; reading that
+policy alone cannot prove observer events will enter the feed. The diagnostic
+neither changes propagation timing nor asks a leader to mutate or synchronize it.
+
 The case holds the actual PostgreSQL post-processing lane row lock while proving
 immutable admission and fast source Ack. Public CP message writes/reads reach the
 real data plane; move, branch-changing restore with reused sequences, private DP
