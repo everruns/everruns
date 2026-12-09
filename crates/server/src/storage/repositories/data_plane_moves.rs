@@ -146,6 +146,12 @@ impl Database {
               WHERE s.org_id = $1 AND s.deleted_at IS NULL
                 AND ($2 OR s.archived_at IS NULL)
                 AND s.id > $3
+                -- A customer-hosted worker's sessions stay on the control
+                -- plane (`data_plane::sessions::runs_on_custom_worker`).
+                AND NOT EXISTS (
+                    SELECT 1 FROM custom_workers w
+                     WHERE w.agent_id = s.agent_id AND w.enabled
+                )
                 -- Not on a data plane yet, or switched by a move that
                 -- stopped before its import: that one is resumed, since it
                 -- refuses messages until the move finishes.

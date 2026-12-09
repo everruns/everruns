@@ -1,0 +1,140 @@
+//! A v2 session's schedules (`schedules.rs`), on a real database: the
+//! control plane's schedule of a moved session moves to its shard once and
+//! stops firing here; a fire a shard sends back for its Slack session is
+//! kept once until sent.
+
+use super::*;
+use crate::domains::data_plane::schedules as dp_schedules;
+use crate::domains::session_schedules::SessionScheduleService;
+
+async fn v2_session(cp: &ControlPlane) -> everruns_contracts::typed_id::SessionId {
+    let harness = harness(&cp.db, ORG).await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    let id = cp.db.create_session(row).await.unwrap().id;
+    sessions::created(cp, ORG, id, harness, None, &[], None)
+        .await
+        .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn a_moved_sessions_schedule_moves_to_its_shard_once() {
+    let (cp, seen, _) = control_plane().await;
+    let id = v2_session(&cp).await;
+    let service = SessionScheduleService::new(cp.db.clone());
+    let later = chrono::Utc::now() + chrono::Duration::hours(1);
+    let legacy = service
+        .create(
+            ORG,
+            id,
+            "brief the family".into(),
+            None,
+            Some(later),
+            "UTC".into(),
+        )
+        .await
+        .unwrap();
+    // Due within the minute: the control plane's scheduler fires it, the
+    // sweep leaves it.
+    let soon = service
+        .create(
+            ORG,
+            id,
+            "almost due".into(),
+            None,
+            Some(chrono::Utc::now() + chrono::Duration::seconds(20)),
+            "UTC".into(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(dp_schedules::sweep(&cp).await.unwrap(), (0, 1));
+
+    let sent: Vec<Value> = seen
+        .lock()
+        .commands
+        .iter()
+        .filter(|(s, c, _)| s == &id.to_string() && c == "schedules")
+        .map(|(_, _, body)| body.clone())
+        .collect();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["action"]["op"], "create_schedule");
+    assert_eq!(sent[0]["action"]["schedule"]["id"], json!(legacy.id));
+    assert_eq!(
+        sent[0]["action"]["schedule"]["next_trigger_at"],
+        json!(legacy.next_trigger_at)
+    );
+
+    let moved = cp
+        .db
+        .get_session_schedule(ORG, legacy.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(moved.deleted_at.is_some(), "kept, marked deleted");
+    assert_eq!(moved.stop_reason.as_deref(), Some(dp_schedules::MOVED));
+    assert!(moved.next_trigger_at.is_none(), "never fires here again");
+    let kept = cp
+        .db
+        .get_session_schedule(ORG, soon.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(kept.deleted_at.is_none());
+
+    assert_eq!(dp_schedules::sweep(&cp).await.unwrap(), (0, 0), "once");
+}
+
+#[tokio::test]
+async fn a_shards_schedule_fire_is_kept_once_until_sent() {
+    let (cp, _, _) = control_plane().await;
+    let id = v2_session(&cp).await;
+    let message = everruns_contracts::typed_id::MessageId::new().to_string();
+    let metadata = json!({"source": "schedule", "schedule_id": "sched_x"});
+    for _ in 0..2 {
+        dp_schedules::record_fire(
+            &cp,
+            ORG,
+            &id.to_string(),
+            "sched_x",
+            &message,
+            "brief the family",
+            &metadata,
+        )
+        .await
+        .unwrap();
+    }
+    // Another org's session: dropped.
+    dp_schedules::record_fire(
+        &cp,
+        ORG + 1,
+        &id.to_string(),
+        "sched_y",
+        "m2",
+        "x",
+        &metadata,
+    )
+    .await
+    .unwrap();
+
+    let fires = dp_schedules::claim_fires(&cp, 10).await.unwrap();
+    assert_eq!(fires.len(), 1, "{fires:?}");
+    assert_eq!(fires[0].message_id, message);
+    assert_eq!(fires[0].text, "brief the family");
+    assert_eq!(fires[0].attempts, 1);
+    assert!(
+        dp_schedules::claim_fires(&cp, 10).await.unwrap().is_empty(),
+        "claimed for a while"
+    );
+    dp_schedules::fire_sent(&cp, &message, "channel")
+        .await
+        .unwrap();
+    let via: Option<String> =
+        sqlx::query_scalar("SELECT sent_via FROM dp_schedule_fires WHERE message_id = $1")
+            .bind(&message)
+            .fetch_one(cp.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(via.as_deref(), Some("channel"));
+}

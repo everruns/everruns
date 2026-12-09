@@ -681,6 +681,7 @@ async fn feed(
                 }
                 Record::SessionResource { .. }
                 | Record::Lease { .. }
+                | Record::ScheduleFire { .. }
                 | Record::Health { .. }
                 | Record::Unknown => {}
             }
