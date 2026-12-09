@@ -12,6 +12,7 @@ impl ShardState {
                 | Op::FireSchedule { .. }
                 | Op::TriggerSchedule { .. } => (true, true),
                 Op::Call(_)
+                | Op::ChannelDelivery { .. }
                 | Op::Task(_)
                 | Op::Record { .. }
                 | Op::ClaimApproval { .. }

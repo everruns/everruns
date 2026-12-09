@@ -366,6 +366,15 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   core transaction retries. Core workers take the organization placement lock
   before the lane lock. Return-to-v1 checks summaries and inbox in one snapshot;
   a database trigger also rejects old CLI return writes while custody remains.
+- **Channel schedule custody.** A shard's channel fire uses the protected feed
+  endpoint for live delivery and replay, even when no session summary accompanies
+  it. An older control plane cannot acknowledge an unknown occurrence. The channel
+  delivery state requires protocol four before replication or image import and
+  survives an otherwise empty session image. Fire custody shares the core
+  transaction and session ownership fence: missing projections retry, while
+  foreign and deleted sessions are skipped. See
+  [schedule processing](../../../crates/server/src/domains/data_plane/schedules.rs)
+  and its [regressions](../../../crates/server/src/domains/data_plane/tests/schedules.rs).
 - **Monetary receipts.** A usage journal, cost posting, policy debits, feed
   cost, monitoring counters and core receipt commit or roll back together.
   Database failures are not duplicates. Restored incarnation replays preserve

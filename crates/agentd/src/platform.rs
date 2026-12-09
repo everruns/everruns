@@ -146,6 +146,7 @@ impl Platform {
             && self.origin.is_none()
             && self.owner.is_none()
             && self.approval_claim.is_none()
+            && !self.channel_delivery
     }
 
     /// Charge `micros` a committed model call cost to the schedule whose

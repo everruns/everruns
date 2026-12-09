@@ -28,6 +28,68 @@ fn session() -> (ShardState, SessionId) {
     (state, id)
 }
 
+#[test]
+fn channel_delivery_without_schedules_survives_session_images_and_requires_protocol_four() {
+    let id = SessionId::new();
+    let mut image = SessionState::default();
+    assert!(image.platform.is_empty());
+    image.platform.channel_delivery = true;
+    assert!(!image.platform.is_empty());
+    let encoded = serde_json::to_value(&image).unwrap();
+    assert_eq!(encoded["platform"]["channel_delivery"], true);
+    let restored: SessionState = serde_json::from_value(encoded).unwrap();
+    assert!(restored.platform.channel_delivery);
+    for command in [
+        Command::Import {
+            session: id,
+            image: Box::new(restored.clone()),
+        },
+        Command::Revert {
+            session: id,
+            image: Box::new(restored),
+            branch: 1,
+            now_ms: T0,
+        },
+    ] {
+        assert_eq!(command.minimum_write_protocol(), 4);
+        let written = serde_json::to_value(&command).unwrap();
+        let decoded: Command = serde_json::from_value(written).unwrap();
+        assert_eq!(decoded.minimum_write_protocol(), 4);
+    }
+    for on in [false, true] {
+        let command = Command::Platform {
+            session: id,
+            action: Op::ChannelDelivery { on },
+            now_ms: T0,
+            seed: EventId::new(),
+        };
+        assert_eq!(command.minimum_write_protocol(), 4);
+        assert_eq!(
+            Command::Batch {
+                commands: vec![command],
+            }
+            .minimum_write_protocol(),
+            4
+        );
+    }
+    image.platform.channel_delivery = false;
+    assert!(image.platform.is_empty());
+    assert!(
+        serde_json::to_value(&image)
+            .unwrap()
+            .get("platform")
+            .is_none()
+    );
+    assert_eq!(
+        Command::Import {
+            session: id,
+            image: Box::new(image),
+        }
+        .minimum_write_protocol(),
+        1
+    );
+}
+
 fn apply(state: &mut ShardState, session: SessionId, action: Op, now_ms: i64) -> Response {
     let mut changes = Vec::new();
     state.apply(

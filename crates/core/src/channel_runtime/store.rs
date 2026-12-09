@@ -40,6 +40,15 @@ pub struct PendingDelivery {
     pub after_sequence: i64,
 }
 
+/// Whether a newly admitted input still needs a reply delivery task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingDeliveryHandoff {
+    Saved,
+    /// A durable producer receipt already transferred this input to delivery,
+    /// including when its pending row has since completed and been removed.
+    AlreadyHandedOff,
+}
+
 /// Channel host persistence.
 #[async_trait]
 pub trait ChannelStore: Send + Sync {
@@ -117,6 +126,19 @@ pub trait ChannelStore: Send + Sync {
         holder: &str,
         lease: Duration,
     ) -> Result<(), ChannelError>;
+
+    /// Save a delivery with its producer's durable handoff receipt when this
+    /// store has one. An already committed handoff must not spawn another task.
+    /// Admission itself happens before this call, outside the handoff transaction.
+    async fn handoff_pending(
+        &self,
+        pending: &PendingDelivery,
+        holder: &str,
+        lease: Duration,
+    ) -> Result<PendingDeliveryHandoff, ChannelError> {
+        self.save_pending(pending, holder, lease).await?;
+        Ok(PendingDeliveryHandoff::Saved)
+    }
 
     /// Extend `holder`'s lease on a pending delivery it is running.
     async fn renew_pending(

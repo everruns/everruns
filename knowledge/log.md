@@ -2,6 +2,14 @@
 
 ## 2026-12-09
 
+- [Channels](integrations/channels.md) atomically hand scheduled occurrences
+  into reply delivery before provider work starts, preventing stale retries from
+  reopening completed output while retaining uncertain admissions for retry.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) retains channel
+  schedule occurrences across rolling readers, flag-only session images and
+  missing projections, with custody and its receipt in the same transaction.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) retains owned child
   exit statuses and reserves normal-scenario handoff headroom before requiring
   both actual direct-threshold controlled restarts; the stalled-peer pressure

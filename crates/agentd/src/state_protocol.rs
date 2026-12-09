@@ -80,6 +80,10 @@ impl Command {
             | Self::AppendBatch { .. }
             | Self::FeedCustodyReady { .. }
             | Self::RevertPrepare { .. } => 4,
+            Self::Platform {
+                action: crate::platform::Op::ChannelDelivery { .. },
+                ..
+            } => 4,
             Self::ImportFork { .. }
             | Self::FinishFork { .. }
             | Self::CopyForkCredentials { .. } => crate::session_fork::PROTOCOL,
@@ -89,6 +93,7 @@ impl Command {
                     .records
                     .contains_key(crate::mutable_recovery::KEY)
                     || !image.platform.quota_reauthorization_required.is_empty()
+                    || image.platform.channel_delivery
                     || image.mutable_projection
                     || image.mutable_catalog_size.is_some()
                     || image.mutable_baseline_revision > 0

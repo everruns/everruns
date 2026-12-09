@@ -22,7 +22,7 @@ use super::ControlPlane;
 use crate::storage::{ReleaseLeasedResourceRow, UpsertLeasedResourceRow, UpsertSessionResourceRow};
 
 /// `session_id` when it is `org_id`'s session on its data plane.
-async fn owned(
+pub(super) async fn owned(
     cp: &ControlPlane,
     org_id: i64,
     session_id: &str,

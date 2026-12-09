@@ -880,6 +880,7 @@ impl Record {
         matches!(
             self,
             Self::MutableReset { .. }
+                | Self::ScheduleFire { .. }
                 | Self::Session {
                     history_branch: Some(_),
                     ..
@@ -1098,6 +1099,26 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_schedule_fire_requires_the_protected_endpoint_without_any_sibling_summary() {
+        let batch: FeedBatch = serde_json::from_value(json!({
+            "data_plane": "dp-1", "source": "shard-1", "incarnation": 1,
+            "records": [{
+                "index": 5, "ordinal": 0, "org_id": "org-1", "at_unix_ms": 7,
+                "type": "ScheduleFire", "session_id": "session-1", "schedule_id": "schedule-1",
+                "message_id": "message-1", "text": "brief", "metadata": {"source": "schedule"}
+            }]
+        }))
+        .unwrap();
+        assert_eq!(batch.records.len(), 1);
+        assert!(batch.records[0].record.needs_mutable_endpoint());
+        // Replay decodes the archived record through the same predicate as live delivery.
+        let replay: FeedBatch =
+            serde_json::from_value(serde_json::to_value(&batch).unwrap()).unwrap();
+        assert!(replay.records[0].record.needs_mutable_endpoint());
+        assert!(!Record::Unknown.needs_mutable_endpoint());
+    }
 
     #[test]
     fn readers_ignore_what_they_do_not_know() {
