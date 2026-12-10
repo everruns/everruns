@@ -298,6 +298,10 @@ The worker binary mirrors this pattern through `WorkerAppBuilder` in `crates/wor
    - Background loops take `StorageBackend::for_background()`, which routes their whole call graph onto the reserved
      pool without changing a query. Request handlers keep the request pool.
    - `DATABASE_BACKGROUND_POOL_MAX=0` puts background work back on the request pool, as a config-only rollback.
+   - A loop with many workers gets a share of the background pool, not all of it. The data plane v2 feed and Health
+     workers (16 per server) share one gate of half the pool, and config delivery runs four orgs at a time. Why:
+     without it they held 8 of 8 background connections in bursts from 2026-12-10, so the sweeps, schedules and
+     listener feed on the same pool waited behind them.
    - A third, one-connection liveness pool (`DATABASE_LIVENESS_POOL_MAX`, default 1, `0` = request pool) carries
      actor lease renewals only. Why: production on a two-connection request pool queued renewals 20-30 s behind API
      reads, past the 10 s lease TTL, so long runs lost their lease and were sealed as failing without progress
