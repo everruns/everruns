@@ -388,8 +388,9 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
         placed(fleet, child).await["shard"].as_u64().unwrap() as u32,
     )
     .await;
+    // Runtime ModelSpec names the managed provider key, not its CP row ID.
     assert_eq!(
-        child_image["definition"]["model"]["provider"], helper_provider["id"],
+        child_image["definition"]["model"]["provider"], helper_provider["name"],
         "{child_image:#?}"
     );
     assert_eq!(
