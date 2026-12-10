@@ -101,11 +101,19 @@ jobs:
     needs: resolve-source
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
-    timeout-minutes: 120
+    # everruns_server alone takes about 95 minutes when it has to finish at
+    # -j 1 (below).
+    timeout-minutes: 180
     # Same image as docker/Dockerfile.unified's builder, which Dependabot bumps;
     # scripts/test-docker-release-source.sh fails when the two drift apart.
     container:
       image: rust:1.100.0-slim-bookworm
+      # Privileged with the host's /mnt only so the server group can add swap
+      # on the runner (below). A hosted runner is a throwaway VM whose user
+      # has sudo anyway, and this job holds no write token.
+      options: --privileged
+      volumes:
+        - /mnt:/hostmnt
     # Container jobs default to `sh`; the build step relies on bash arrays.
     defaults:
       run:
@@ -113,7 +121,11 @@ jobs:
     strategy:
       matrix:
         arch: ${{ fromJSON(needs.resolve-source.outputs.arches) }}
-        group: [server, tools, worker, guest, shard]
+        # The server group also builds the admin tools (migrate,
+        # reencrypt-secrets, the dataplane CLI): they are bins of the same
+        # package, and compiling everruns_server twice, in two jobs, doubled
+        # the slowest part of the workflow.
+        group: [server, worker, guest, shard]
 
     steps:
       - name: Install build tools
@@ -125,6 +137,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve-source.outputs.ref }}
+
+      # everruns_server's release build needs more than the runner's 16 GiB
+      # since Rust 1.100 (SIGKILL at -j 2, main publishes 2026-12-08/09). Swap
+      # on the host's scratch disk (/mnt) carries the peak; best effort, as
+      # the -j 1 fallback below still fits without it, only much slower.
+      - name: Add swap for the server build
+        if: matrix.group == 'server'
+        run: |
+          fallocate -l 16G /hostmnt/build-swap \
+            && chmod 600 /hostmnt/build-swap \
+            && mkswap /hostmnt/build-swap >/dev/null \
+            && swapon /hostmnt/build-swap \
+            || echo "::warning title=Build swap::could not add swap; the build may fall back to -j 1"
+          grep -E "^(MemTotal|SwapTotal):" /proc/meminfo
 
       # rust-toolchain.toml pins the toolchain; rustup installs it on first use.
       - name: Build release binaries
@@ -153,24 +179,30 @@ jobs:
             exit 0
           fi
           case "$GROUP" in
-            server) bins=(everruns-server everruns-egress-proxy); pkg=everruns-server ;;
-            tools) bins=(reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
+            server) bins=(everruns-server everruns-egress-proxy reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
             worker) bins=(everruns-worker); pkg=everruns-worker ;;
             shard) bins=(agentd); pkg=everruns-agentd ;;
             *) echo "unknown binary group: $GROUP" >&2; exit 1 ;;
           esac
           args=(-p "$pkg")
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
-          # everruns-server release codegen + thin-LTO peaks above 16 GiB RAM at
-          # 4 parallel jobserver slots on ubuntu-latest (SIGKILL). Cap to 2 jobs
-          # so peak RSS stays within runner memory.
+          # everruns-server's release build peaks above 16 GiB RAM on
+          # ubuntu-latest (SIGKILL). It fit at -j 2 on Rust 1.96; on 1.100 the
+          # everruns_server crate itself is killed at -j 2 (main publishes
+          # 2026-12-08/09). At -j 1 it fits (the jobserver also caps rustc's
+          # codegen threads), but a whole build at -j 1 takes about two hours.
+          # So build at -j 2, and if that fails, finish at -j 1: the
+          # dependencies are done by then and only the big crate is rebuilt
+          # (about 95 minutes on its own).
           if [ "$pkg" = everruns-server ]; then
-            args+=(-j 2)
+            cargo build --locked --release -j 2 "${args[@]}" \
+              || cargo build --locked --release -j 1 "${args[@]}"
+          else
+            cargo build --locked --release "${args[@]}"
           fi
-          cargo build --locked --release "${args[@]}"
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
-          if [ "$GROUP" = tools ]; then
+          if [ "$GROUP" = server ]; then
             cargo install sqlx-cli --no-default-features --features postgres,rustls --locked --root /tmp/sqlx-cli
             cp /tmp/sqlx-cli/bin/sqlx "out/$ARCH/"
           fi

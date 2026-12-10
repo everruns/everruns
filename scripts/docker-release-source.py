@@ -34,6 +34,11 @@ def resolve(env, run=command):
         if ref != "refs/heads/main":
             raise ValueError("a snapshot without a tag must be dispatched from main")
         amd64 = env.get("INPUT_AMD64_ONLY") == "true"
+        # TEMPORARY (2026-12-09, owner-approved): this one snapshot also
+        # becomes `latest`, so the chart and Compose smokes, which run
+        # `latest`, have an image with `agentd fsd` before fsd moves to its
+        # own deployment. The fsd deployment PR reverts this line.
+        latest = True
     else:
         tag = env["INPUT_TAG"] if event == "workflow_dispatch" else env["REF_NAME"]
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?", tag):
