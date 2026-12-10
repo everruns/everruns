@@ -53,7 +53,7 @@ live-tests = []
 # `everruns-server all-in-one`: links agentd (data plane v2) into the server.
 # On for every shipped binary; off for the server's own test builds, where it
 # only added compile memory (`all_in_one/mod.rs`).
-all-in-one = ["dep:everruns-agentd"]
+all-in-one = ["dep:everruns-agentd", "dep:everruns-agentd-hosted", "dep:everruns-edge"]
 
 [dependencies]
 channelkit.workspace = true
@@ -150,6 +150,8 @@ everruns-cli-contract.workspace = true
 # Sandbox Templates validate Modal egress with the provider's own rules.
 rusqlite = { version = "0.43.0", features = ["bundled", "serialize", "column_decltype", "hooks"] }
 everruns-agentd = { path = "../agentd", optional = true }  # the all-in-one mode's data plane
+everruns-agentd-hosted = { path = "../agentd-hosted", optional = true }  # product runtime composition
+everruns-edge = { path = "../edge", optional = true }  # all-in-one public API routing
 everruns-worker = { path = "../worker" }  # worker adapters, in-process worker
 everruns-turbopuffer = { path = "../turbopuffer" }  # Opt-in vector-store backend
 everruns-internal-protocol = { path = "../internal-protocol" }

@@ -514,16 +514,21 @@ async fn stable_slack_input_keeps_its_actor_and_server_authored_provenance() {
         )
         .await
         .unwrap();
-    assert!(
-        matches!(outcome, SendOutcome::Started { input_message_id } if input_message_id == input.to_string())
-    );
+    let SendOutcome::Started { input_message_id } = outcome else {
+        panic!("expected a started turn, got {outcome:?}");
+    };
+    let canonical: everruns_contracts::typed_id::MessageId = input_message_id.parse().unwrap();
     let stored = fixture
         .db
-        .find_input_message_event(session.parse().unwrap(), input)
+        .find_input_message_by_client_id(session.parse().unwrap(), &input.to_string())
         .await
         .unwrap()
-        .expect("the stable canonical input");
-    assert_eq!(stored.data["message"]["id"], json!(input));
+        .expect("the stable client input");
+    assert_eq!(stored.data["message"]["id"], json!(canonical));
+    assert_eq!(
+        stored.data["message"]["metadata"][everruns_core::message::CLIENT_MESSAGE_ID_METADATA_KEY],
+        json!(input.to_string())
+    );
     assert_eq!(stored.data["message"]["external_actor"], json!(actor));
     assert_eq!(
         stored.metadata,

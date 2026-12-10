@@ -2,6 +2,9 @@
 
 ## 2026-12-10
 
+- [All-in-one mode](execution/data-plane-v2/all-in-one.md) composes the product
+  host and its authenticated control-plane capability catalog in process.
+
 - [Native async tools](execution/native-async-tools.md) adds a separate
   Messages-style coordinator at shared turn boundaries, with authority-backed
   protocol state, source validation, original-call results and bounded progress.
@@ -65,12 +68,10 @@
   qualification after an unrelated unit failure while keeping both results
   required and their artifacts bound to the same run.
 
-
 - [Injected capabilities](execution/injected-capabilities.md) retains each CP input's
   exact encrypted provenance stamp before remote admission, preserving concurrent
   retries through request rollback and KEK rotation without changing Raft identity;
   its CP intent projection ignores only the shared causal telemetry hints.
-
 
 - [CI build time](project/ci-build-time.md) reserves server-only PostgreSQL
   completion headroom after steady repository-test progress reached the old

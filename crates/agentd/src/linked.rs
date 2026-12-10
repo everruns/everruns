@@ -4,8 +4,8 @@
 //!
 //! It is the Compose data plane (`infra/docker-compose`) folded into one
 //! process: one node of shard 0, an executor that pulls the node's turns,
-//! and the edge router with the file service. The caller serves
-//! [`Linked::router`] on its public port.
+//! and the file service. The product embedder composes its edge router from
+//! [`Linked::gateway`] and [`Linked::tokens`] beside [`Linked::router`].
 //!
 //! Decisions:
 //! - The node listens on loopback only; its address is kept in
@@ -52,8 +52,12 @@ pub struct LinkedConfig {
 
 /// A running linked data plane.
 pub struct Linked {
-    /// The edge router and the file service, for the public port.
+    /// The file service; the embedder merges its product edge on the public port.
     pub router: axum::Router,
+    /// Shared node/executor gateway used by the embedding application's edge.
+    pub gateway: Arc<crate::gateway::Gateway>,
+    /// The linked plane's configured JWKS and accepted data-plane identities.
+    pub tokens: Arc<crate::org_token::OrgTokens>,
     executor: Arc<crate::executor::Executor>,
     tasks: Vec<tokio::task::JoinHandle<anyhow::Result<()>>>,
 }
@@ -162,7 +166,15 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
         control_plane: Some(ControlPlane::new(control_plane.clone())),
         services: Default::default(),
     };
-    let executor = crate::executor::Executor::start(
+    let data_plane = std::env::var("AGENTD_DATA_PLANE").ok();
+    let jwks = std::env::var("AGENTD_JWKS_URL")
+        .ok()
+        .filter(|url| !url.is_empty())
+        .unwrap_or_else(|| format!("{control_plane}/.well-known/jwks.json"));
+    let tokens = Arc::new(crate::org_token::OrgTokens::new(Some(jwks), data_plane));
+    let gateway = crate::gateway::Gateway::new(source.clone());
+    gateway.require_org_tokens(tokens.clone());
+    let executor = crate::executor::Executor::start_with_gateway(
         crate::executor::ExecutorConfig {
             id: EXECUTOR_ID,
             topology: source.clone(),
@@ -170,45 +182,43 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
             slots: cfg.slots,
             mirror_sessions: 1024,
             pull_wait: Duration::from_secs(1),
-            dream_sweep: Duration::from_secs(60),
             memory_limit: 0,
             control_plane: Some(control_plane.clone()),
             services: Default::default(),
+            turn_mcp: None,
+            credential_mcp: None,
             link_token: crate::node_control::link_token(),
             quarantine: false,
         },
         host.clone(),
+        gateway.clone(),
     )?;
     if let Some(key) = crate::executor::data_plane_key()? {
         executor.set_dp_key(key);
+        gateway.set_dp_key(Some(key));
     }
     executor.spawn();
 
     let mut tasks = Vec::new();
-    let node_source = source.clone();
+    let node_gateway = gateway.clone();
     tasks.push(tokio::spawn(async move {
-        crate::cli::serve_node_on(node_cfg, host, node_source, node_listener, false).await
+        crate::cli::serve_node_with_gateway(
+            node_cfg,
+            host,
+            node_listener,
+            false,
+            node_gateway,
+            |_| axum::Router::new(),
+        )
+        .await
     }));
 
-    let data_plane = std::env::var("AGENTD_DATA_PLANE").ok();
-    let jwks = std::env::var("AGENTD_JWKS_URL")
-        .ok()
-        .filter(|url| !url.is_empty())
-        .unwrap_or_else(|| format!("{control_plane}/.well-known/jwks.json"));
-    let tokens = Arc::new(crate::org_token::OrgTokens::new(Some(jwks), data_plane));
-    let gateway = crate::gateway::Gateway::new(source);
-    let edge = crate::edge::Edge::with_prefix(
-        gateway.clone(),
-        &cfg.control_plane,
-        tokens,
-        &cfg.api_prefix,
-    );
-    let router = crate::fsd::Fsd::new(gateway, store.with_cache(64 << 20))
-        .router()
-        .merge(edge.router());
+    let router = crate::fsd::Fsd::new(gateway.clone(), store.with_cache(64 << 20)).router();
     tracing::info!(node = %node_addr, store = %store_url, "linked data plane started");
     Ok(Linked {
         router,
+        gateway,
+        tokens,
         executor,
         tasks,
     })
