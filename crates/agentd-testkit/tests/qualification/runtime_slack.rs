@@ -52,7 +52,7 @@ impl ProviderCapture {
     }
 }
 async fn ingress(http: &Client, base: &str, channel: &str, reference: &str, thread: &str) {
-    let body=serde_json::to_vec(&json!({"type":"event_callback","team_id":"T_RUNTIME","event_id":format!("runtime-{reference}"),"event":{"type":"message","user":"U_RUNTIME","channel":"C_RUNTIME","ts":reference,"thread_ts":thread,"text":"call no_reply {}"}})).unwrap();
+    let body=serde_json::to_vec(&json!({"type":"event_callback","team_id":"T0RUNTIME","event_id":format!("runtime-{reference}"),"event":{"type":"message","user":"U0RUNTIME","channel":"C0RUNTIME","ts":reference,"thread_ts":thread,"text":"call no_reply {}"}})).unwrap();
     let timestamp = chrono::Utc::now().timestamp().to_string();
     let mut signed = format!("v0:{timestamp}:").into_bytes();
     signed.extend(&body);
@@ -107,7 +107,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         org,
     } = input;
     let agent=cp_post(http,base,"/agents",json!({"name":"runtime-slack-proof","harness_id":harness["id"],"default_model_id":model["id"],"system_prompt":"Use send_message only when asked.","communication":"explicit","completion_check":"off","capabilities":[{"ref":"slack"}]})).await;
-    let channel=cp_post(http,base,&format!("/agents/{}/channels",agent["id"].as_str().unwrap()),json!({"channel_type":"slack","enabled":true,"channel_config":{"signing_secret":"runtime-fixture-signing-secret","bot_token":"xoxb-runtime-fixture-only","team_id":"T_RUNTIME","channel_id":"C_RUNTIME","session_strategy":"per_user","response_policy":"all_messages"}})).await;
+    let channel=cp_post(http,base,&format!("/agents/{}/channels",agent["id"].as_str().unwrap()),json!({"channel_type":"slack","enabled":true,"channel_config":{"signing_secret":"runtime-fixture-signing-secret","bot_token":"xoxb-runtime-fixture-only","team_id":"T0RUNTIME","channel_id":"C0RUNTIME","session_strategy":"per_user","response_policy":"all_messages"}})).await;
     let channel = channel["id"].as_str().expect("channel public id");
     // The fixture owns a fresh private DB. Channel credentials still enter by
     // the real API/encryption path; only publication readiness is seeded here.
@@ -139,7 +139,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     assert_eq!(
         events
             .iter()
-            .filter(|e| e["type"] == "input.message" && e.to_string().contains("U_RUNTIME"))
+            .filter(|e| e["type"] == "input.message" && e.to_string().contains("U0RUNTIME"))
             .count(),
         2,
         "both trusted threads must share the requester session: {events:#?}"
@@ -167,7 +167,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     completed(fleet, &session, 3, text).await;
     let posts = capture.posts(text);
     assert_eq!(posts.len(), 1, "one provider post: {posts:#?}");
-    assert_eq!(posts[0]["payload"]["channel"], "C_RUNTIME");
+    assert_eq!(posts[0]["payload"]["channel"], "C0RUNTIME");
     assert_eq!(posts[0]["payload"]["thread_ts"], "1800000000.000001");
     assert!(
         fleet
@@ -191,7 +191,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     completed(fleet, &session, 4, text).await;
     let posts = capture.posts(text);
     assert_eq!(posts.len(), 1, "{posts:#?}");
-    assert_eq!(posts[0]["payload"]["channel"], "C_RUNTIME");
+    assert_eq!(posts[0]["payload"]["channel"], "C0RUNTIME");
     assert!(
         posts[0]["payload"]["thread_ts"]
             .as_str()
@@ -203,7 +203,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         "runtime5-real-cp-send-message-automatic-target-local-provider",
     );
     let text = "runtime-invalid-reference-must-not-send";
-    cp_post(http,base,&format!("/sessions/{session}/messages"),json!({"message":{"role":"user","content":[{"type":"text","text":format!("call send_message {}",json!({"text":text,"reply_to":"1999999999.999999"}))}]},"metadata":{"_channel_id":channel,"slack_channel":"C_OTHER","slack_ts":"1999999999.999999","slack_thread_ts":"1999999999.999999","everruns_trusted_provenance":{"initiator":{"type":"channel","channel_id":channel}}}})).await;
+    cp_post(http,base,&format!("/sessions/{session}/messages"),json!({"message":{"role":"user","content":[{"type":"text","text":format!("call send_message {}",json!({"text":text,"reply_to":"1999999999.999999"}))}]},"metadata":{"_channel_id":channel,"slack_channel":"C0OTHER00","slack_ts":"1999999999.999999","slack_thread_ts":"1999999999.999999","everruns_trusted_provenance":{"initiator":{"type":"channel","channel_id":channel}}}})).await;
     fleet.turns(&session, 5).await;
     assert!(
         capture.posts(text).is_empty(),
@@ -218,7 +218,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     );
     let forged = events
         .iter()
-        .find(|e| e["type"] == "input.message" && e.to_string().contains("C_OTHER"))
+        .find(|e| e["type"] == "input.message" && e.to_string().contains("C0OTHER00"))
         .expect("forged input recorded");
     assert!(
         forged["data"]["message"]["metadata"]
@@ -250,7 +250,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     let tenant_token = grant["token"].as_str().unwrap();
     let text = "runtime-direct-dp-forgery-must-not-send";
     let response=http.post(format!("{public_url}/v1/sessions/{session}/messages"))
-        .bearer_auth(tenant_token).json(&json!({"text":format!("call send_message {}",json!({"text":text})),"metadata":{"_channel_id":channel,"slack_channel":"C_RUNTIME","slack_ts":"1999999999.999999","slack_thread_ts":"1999999999.999999","everruns_origin":{"kind":"task_wake"},"everruns_trusted_provenance":{"initiator":{"type":"channel","channel_id":channel}}}}))
+        .bearer_auth(tenant_token).json(&json!({"text":format!("call send_message {}",json!({"text":text})),"metadata":{"_channel_id":channel,"slack_channel":"C0RUNTIME","slack_ts":"1999999999.999999","slack_thread_ts":"1999999999.999999","everruns_origin":{"kind":"task_wake"},"everruns_trusted_provenance":{"initiator":{"type":"channel","channel_id":channel}}}}))
         .timeout(Duration::from_secs(20)).send().await.unwrap();
     assert_eq!(
         response.status().as_u16(),
@@ -313,11 +313,11 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     );
 
     // All scoped-thread, forgery and copied-proof controls above retain the
-    // original C_RUNTIME restriction. This separate positive phase explicitly
+    // original C0RUNTIME restriction. This separate positive phase explicitly
     // authorizes this channel's user-conversation target through the real API.
     let (updated, value) = request(http, Method::PATCH,
         format!("{base}/api/v1/platform/agents/{}/channels/{channel}", agent["id"].as_str().unwrap()),
-        Some(json!({"channel_config":{"signing_secret":"runtime-fixture-signing-secret", "bot_token":"xoxb-runtime-fixture-only", "team_id":"T_RUNTIME", "session_strategy":"per_user", "response_policy":"all_messages"}})),
+        Some(json!({"channel_config":{"signing_secret":"runtime-fixture-signing-secret", "bot_token":"xoxb-runtime-fixture-only", "team_id":"T0RUNTIME", "session_strategy":"per_user", "response_policy":"all_messages"}})),
     ).await;
     assert_eq!(
         updated, 200,
@@ -347,6 +347,13 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     })
     .await
     .expect("the real scheduler sweep tells the shard about channel delivery");
+    let session_id: SessionId = session.parse().unwrap();
+    let owner = sql(format!(
+        "SELECT to_json(owner_principal_id::text) FROM sessions WHERE id={}",
+        quoted(&session_id.uuid().to_string())
+    ))
+    .await;
+    let owner = PrincipalId::from_uuid(owner.as_str().unwrap().parse().unwrap());
     let schedule_id = ScheduleId::new();
     let now = chrono::Utc::now();
     let later = now + chrono::Duration::hours(2);
@@ -354,7 +361,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     let schedule = SessionSchedule {
         id: schedule_id,
         session_id: session.parse().unwrap(),
-        owner_principal_id: PrincipalId::from_seed(1),
+        owner_principal_id: owner,
         resolved_owner_user_id: None,
         owner: None,
         effective_owner: None,
@@ -428,7 +435,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     );
     let posts = capture.posts(scheduled_text);
     assert_eq!(posts.len(), 1, "one scheduled provider post: {posts:#?}");
-    assert_eq!(posts[0]["payload"]["channel"], "U_RUNTIME");
+    assert_eq!(posts[0]["payload"]["channel"], "U0RUNTIME");
     assert!(
         posts[0]["payload"]["thread_ts"]
             .as_str()
@@ -453,7 +460,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     let fresh_channel = cp_post(http, base, &format!("/agents/{}/channels", fresh_agent["id"].as_str().unwrap()), json!({
         "channel_type":"slack", "enabled":true,
         "channel_config":{"signing_secret":"runtime-fixture-signing-secret", "bot_token":"xoxb-runtime-fixture-only",
-            "team_id":"T_RUNTIME", "session_strategy":"per_user", "response_policy":"all_messages"}
+            "team_id":"T0RUNTIME", "session_strategy":"per_user", "response_policy":"all_messages"}
     })).await;
     let fresh_channel = fresh_channel["id"].as_str().unwrap();
     sql(format!("WITH changed AS (UPDATE agent_channels SET status='live' WHERE public_id={} RETURNING 1) SELECT to_json(count(*)) FROM changed", quoted(fresh_channel))).await;
@@ -463,7 +470,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         "trigger_type":"schedule", "cron_expression":"0 0 1 1 *", "timezone":"UTC", "enabled":true,
         "message":format!("call send_message {}", json!({"text":fresh_text})),
         "session_mode":"shared_session", "target_channel_id":fresh_channel,
-        "target_binding_key":"slack:user:U_DURABLE"
+        "target_binding_key":"slack:user:U0DURABLE"
     })).await;
     let trigger: everruns_contracts::typed_id::TriggerId =
         trigger["id"].as_str().unwrap().parse().unwrap();
@@ -497,7 +504,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         1,
         "one first durable provider post: {posts:#?}"
     );
-    assert_eq!(posts[0]["payload"]["channel"], "U_DURABLE");
+    assert_eq!(posts[0]["payload"]["channel"], "U0DURABLE");
     checkpoint(
         evidence,
         "runtime5-real-cp-first-durable-channel-preparation",

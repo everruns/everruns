@@ -58,8 +58,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
                 out.write(json.dumps({"method": method, "payload": payload, "receipt": receipt}) + "\n")
         replies = {
             "chat.postMessage": {"ok": True, "channel": payload.get("channel"), "ts": receipt},
-            "auth.test": {"ok": True, "team_id": "T_RUNTIME", "user_id": "UBOT"},
-            "users.info": {"ok": True, "user": {"id": "U_RUNTIME", "real_name": "Runtime sender", "profile": {"display_name": "Runtime sender"}}},
+            "auth.test": {"ok": True, "team_id": "T0RUNTIME", "user_id": "UBOT"},
+            "users.info": {"ok": True, "user": {"id": "U0RUNTIME", "real_name": "Runtime sender", "profile": {"display_name": "Runtime sender"}}},
             "conversations.replies": {"ok": True, "messages": [], "has_more": False},
             "reactions.add": {"ok": True}, "reactions.remove": {"ok": True},
         }
