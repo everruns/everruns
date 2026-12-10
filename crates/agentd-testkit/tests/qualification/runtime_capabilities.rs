@@ -418,8 +418,13 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     )
     .await;
     completed(fleet, session, 5, "42").await;
-    until("canonical CP detached authority and budget root",async || {
-        sql(format!("SELECT to_json(count(*)) FROM sessions WHERE parent_session_id IS NULL AND budget_root_session_id={}",quoted(&typed.uuid().to_string()))).await.as_i64().is_some_and(|n|n>0)
+    until("canonical CP detached authority and budget root", async || {
+        // The input budget override is stored as the canonical root. Require
+        // fork lineage as well, so the original root cannot satisfy this proof.
+        let root = quoted(&typed.uuid().to_string());
+        sql(format!("SELECT to_json(count(*)) FROM sessions WHERE parent_session_id IS NULL AND forked_from_session_id={root} AND root_session_id={root}"))
+            .await
+            .as_i64() == Some(1)
     }).await;
     checkpoint(&evidence, "runtime5-real-cp-helper-model-and-authority");
     // The CP's separate scheduler consumes the committed turn stream, imports
