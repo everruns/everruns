@@ -365,6 +365,12 @@ force through temporary capacity loss. Request buffering authenticates first
 and permits at most 12 MiB only for the operator-declared sender, preserving the
 existing eight-MiB attachment budget without widening other injected services.
 
+Domain, MCP and internal injected command contexts retain the host's configured
+outbound egress service. An API wrapper's own transport setting cannot substitute
+for the service bound to the command context: losing that service would silently
+select a direct provider transport. The shared [context factories](../../crates/server/src/api/mcp_endpoint/context.rs)
+keep this policy consistent across these entry points.
+
 The CP reuses its current canonical action dispatcher and Slack authorization:
 structural session/channel ownership, current tenant/agent/liveness, signed
 ingress, trusted earlier `reply_to`, newest steering input and automatic wake
