@@ -244,7 +244,7 @@ bound encoded feed prefixes and prevent an ahead Ack from skipping unarchived
 records. Core regressions cover v2 backoff followed by v3 and late v2, cross-source
 logical receipt replay, per-session mutable FIFO, missing child projection, a
 parent delayed beyond a day, and deleted-child replay. Lock-driven tests pause
-the actual worker while return-to-v1 or a grant competes: a $1 policy with a
+the actual worker while a grant competes: a $1 policy with a
 $0.50 delayed debit must grant at most another $0.50, including after exhausted
 policy state. Another test moves placement while the allowance waits on its org
 lock. An expired-claim concurrency test exercises the exclusive org fence

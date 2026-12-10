@@ -31,15 +31,14 @@ if (process.argv.includes("--help")) {
   console.log(`Usage: OPENROUTER_API_KEY=... EVERRUNS_TAG=<image tag> node scripts/e2e-v2-workflows.mjs [row ...]
 Rows: moves noagent chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge console.
 The console row drives Chromium through apps/ui's Playwright (pnpm install; pnpm exec playwright install chromium).
-The moves row runs the admin image (everruns-admin:<tag>) and always runs first.
+The moves row waits up to ten minutes for the server's v1 retirement job and always runs first.
 Default: every row.
 Optional: OPENROUTER_MODEL (default openai/gpt-6-luna), E2E_PORT (default 19400),
 E2E_REPORT (JSON report path), KEEP_STACK=1 (leave the stack running),
 E2E_PULL=0 (use local images, never pull).
 Kubernetes: E2E_K8S_NAMESPACE runs the rows against a chart install there
 (everruns k8s up) instead of starting Compose; E2E_K8S_RELEASE (default
-everruns) names it, E2E_K8S_CONTEXT picks the kubectl context and
-E2E_ADMIN_IMAGE the admin image (default ghcr.io/everruns/everruns-admin:<tag>).
+everruns) names it and E2E_K8S_CONTEXT picks the kubectl context.
 Writes a pass/fail table to $GITHUB_STEP_SUMMARY when set.`);
   process.exit(0);
 }
@@ -352,41 +351,6 @@ const sql = async (query) => {
   return out.trim();
 };
 
-/** The admin image's `dataplane` command against the stack (docs/sre/agentd.md). */
-const dataplane = (args) =>
-  k8s ? dataplaneK8s(args) : docker([
-    "run", "--rm", "--network", `${project}_default`, "--env-file", join(work, ".env"),
-    "-e", "DATABASE_URL=postgres://everruns:everruns@postgres:5432/everruns",
-    `ghcr.io/everruns/everruns-admin:${tag}`, "dataplane", ...args,
-  ], { timeout: 600_000 });
-
-/** The same command as a one-off pod in the install's namespace, with the
- *  release's Secrets (database URL, encryption key, data plane link), as the
- *  Kubernetes section of docs/sre/agentd.md describes. */
-function dataplaneK8s(args) {
-  const name = `e2e-dataplane-${randomBytes(3).toString("hex")}`;
-  const image = process.env.E2E_ADMIN_IMAGE || `ghcr.io/everruns/everruns-admin:${tag}`;
-  const overrides = {
-    spec: {
-      containers: [
-        {
-          name,
-          image,
-          imagePullPolicy: "IfNotPresent",
-          args: ["dataplane", ...args],
-          envFrom: ["config", "internal", "generated"].map((suffix) => ({
-            secretRef: { name: `${k8s.full}-${suffix}`, optional: true },
-          })),
-        },
-      ],
-    },
-  };
-  return kubectl(
-    ["run", name, "--rm", "-i", "--quiet", "--restart=Never", `--image=${image}`, `--overrides=${JSON.stringify(overrides)}`],
-    { timeout: 600_000 },
-  );
-}
-
 /** A new token for the same person: the edge caches where an org runs per
  *  credential (a minute for "not on a data plane"), so a change of plane is
  *  seen at once only under a credential it has not seen. */
@@ -400,25 +364,33 @@ async function freshToken() {
 // --- Rows -------------------------------------------------------------------
 
 const rows = {
-  /** A v1 session moves to v2 with its conversation and runs its next turn there.
-   *  Runs first: only an org that never ran a session on v2 goes back to v1. */
+  /** A session v1 still holds moves to v2 on its own (the server's v1
+   *  retirement job) and runs its next turn there. The org is set back to v1
+   *  in the database, as the retired `dataplane to-v1` did, so its new
+   *  session starts on v1. Its first message runs on a v1 worker where the
+   *  stack still has one; without one, the job ends that turn as stranded.
+   *  Runs first: only an org that never ran a session on v2 can go back. */
   async moves() {
     const org = (await get("/orgs")).data[0].id;
-    await dataplane(["to-v1", "local", org]);
+    await sql(
+      `UPDATE dp_orgs SET returned_at = now() WHERE org_id = (SELECT org_id FROM organizations WHERE public_id = '${org}')`,
+    );
     await freshToken();
     const id = await session(await agent("moves", "You are a helpful assistant. Keep answers short."));
-    const first = await say(id, "Remember the word kestrel. Reply OK.");
-    await turnOf(id, first.id);
     const summaries = (session) =>
       sql(`SELECT count(*) FROM dp_session_summaries WHERE session_id = '${session}'`).then(Number);
-    assert.equal(await summaries(id), 0, "the session ran on v2 before it moved");
+    assert.equal(await summaries(id), 0, "the session started on v2, not v1");
+    const first = await say(id, "Remember the word kestrel. Reply OK.");
 
-    // Back on the data plane (`to-v1` set it aside), then move the session.
-    await dataplane(["enable", org, "local"]);
-    const moved = await dataplane(["move", org, id]);
-    log(moved.trim().split("\n").slice(-5).join("\n"));
+    // The job runs every two minutes and ends a turn nothing ran for two.
+    let moved = "";
+    for (let i = 0; i < 120 && moved !== "done"; i++) {
+      await delay(5000);
+      moved = await sql(`SELECT state FROM dp_session_moves WHERE session_id = '${id}'`);
+    }
+    assert.equal(moved, "done", "the v1 retirement job did not move the session");
     await freshToken();
-    // The conversation moved with it: the v1 turn's input is in its history.
+    // Its v1 history stays readable: the first message is still there.
     const history = await events(id);
     assert(
       history.some(
@@ -427,16 +399,11 @@ const rows = {
           e.data?.message?.id === first.id ||
           e.context?.input_message_id === first.id,
       ),
-      `the v1 turn is missing after the move: ${history.map((e) => e.type).join(",").slice(0, 300)}`,
+      `the v1 message is missing after the move: ${history.map((e) => e.type).join(",").slice(0, 300)}`,
     );
-    const next = await say(id, "What word did I ask you to remember? Answer with the word only.");
+    const next = await say(id, "Reply with the word OK.");
     await turnOf(id, next.id);
-    let placed = 0;
-    for (let i = 0; i < 30 && !placed; i++) {
-      placed = await summaries(id);
-      if (!placed) await delay(1000);
-    }
-    assert(placed > 0, "the moved session's turn did not run on v2");
+    assert((await summaries(id)) > 0, "the moved session's turn did not run on v2");
     return { moved: id };
   },
 

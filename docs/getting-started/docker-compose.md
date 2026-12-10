@@ -53,7 +53,7 @@ openssl rand -base64 32  # data plane key
 Create a `.env` file next to `docker-compose.yaml`. The first seven values are
 required: Compose refuses to start without `AUTH_JWT_SECRET`, the server
 refuses to start without `WORKER_GRPC_AUTH_TOKEN`, and without the two data
-plane values new organizations run on v1.
+plane values no organization can run an agent.
 
 ```bash
 # .env
@@ -130,13 +130,14 @@ the proxy sends session calls through the `edge` router, which passes
 everything that is not a v2 session on to the API. The workers run background
 tasks (agent triggers, schedules, cleanup) and the platform's own agents.
 
-Data plane v1, where the workers ran every agent, is deprecated and the stack
+Data plane v1, where the workers ran every agent, is retired and the stack
 no longer offers it: `EVERRUNS_DATA_PLANE`, `DATA_PLANE_REPLICAS` and
 `DATA_PLANE_PULL_POLICY` in `.env` are ignored. Upgrading an install that
-used v1 starts the shard; organizations that already have sessions on the
-workers keep running there until you move them with `dataplane move-orgs` from
-the [admin container](/sre/admin-container/). The stack needs images
-that ship `ghcr.io/everruns/agentd`, so an older `EVERRUNS_TAG` does not run.
+used v1 starts the shard, and the server moves the organizations and
+sessions still on the workers to it on its own
+([Moving from data plane v1](/agentd/operations/#moving-from-data-plane-v1)).
+The stack needs images that ship `ghcr.io/everruns/agentd`, so an older
+`EVERRUNS_TAG` does not run.
 
 What the data plane promises about your sessions, how to keep its copies
 off this machine, and how to restore it: [Data plane (agentd)](/agentd/operations/).

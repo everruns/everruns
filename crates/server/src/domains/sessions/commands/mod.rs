@@ -1022,67 +1022,14 @@ impl Command for CancelSession {
             });
         }
 
-        // Name the turn being stopped so clients can mark that turn stopped.
-        // A session that is active only because a message is waiting to start
-        // its turn has no turn.started yet; fall back to placeholder ids.
-        let open_turn = match ctx.db.find_open_turn_started(session_id).await {
-            Ok(data) => data.and_then(|data| serde_json::from_value::<TurnStartedData>(data).ok()),
-            Err(error) => {
-                tracing::warn!(session_id = %session_id, error = %error, "Failed to read the running turn");
-                None
-            }
-        };
-        let (turn_id, input_message_id) = match open_turn {
-            Some(started) => (started.turn_id, started.input_message_id),
-            None => (TurnId::from_uuid(session_id.uuid()), MessageId::new()),
-        };
-
         if let Some(event_service) = &ctx.event_service {
-            let cancelled_event = EventRequest::new(
+            record_cancel_without_turn(
+                &ctx.db,
+                event_service,
                 session_id,
-                EventContext::turn(turn_id, input_message_id),
-                TurnCancelledData {
-                    turn_id,
-                    reason: Some(strings.cancellation_reason.to_string()),
-                    usage: None,
-                },
-            );
-            if let Err(error) = event_service.emit(cancelled_event).await {
-                tracing::warn!(session_id = %session_id, error = %error, "Failed to emit turn.cancelled event");
-            }
-
-            let user_message_event = EventRequest::new(
-                session_id,
-                EventContext::turn(turn_id, input_message_id),
-                // Platform words for the person's cancel: marked so no surface
-                // shows them as something the person typed.
-                InputMessageData::new({
-                    let mut message = RuntimeMessage::user(strings.cancellation_message);
-                    message.metadata = Some(
-                        everruns_core::message::MessageOrigin::system("Work cancelled")
-                            .into_metadata(),
-                    );
-                    message
-                }),
-            );
-            if let Err(error) = event_service.emit(user_message_event).await {
-                tracing::warn!(session_id = %session_id, error = %error, "Failed to emit user cancellation message");
-            }
-
-            // EVE-708: emit the `session.idled` lifecycle event for parity with the
-            // normal turn-completion path: no turn runs to emit it.
-            let idled_event = EventRequest::new(
-                session_id,
-                EventContext::turn(turn_id, input_message_id),
-                SessionIdledData {
-                    turn_id,
-                    iterations: None,
-                    usage: None,
-                },
-            );
-            if let Err(error) = event_service.emit(idled_event).await {
-                tracing::warn!(session_id = %session_id, error = %error, "Failed to emit session.idled event");
-            }
+                session.locale.as_deref(),
+            )
+            .await;
         }
 
         // EVE-708: settle the session status. No turn runs to reach a terminal
@@ -1100,5 +1047,78 @@ impl Command for CancelSession {
             status: CancelStatus::Cancelled,
             message: strings.turn_cancelled.to_string(),
         })
+    }
+}
+
+/// Record the cancel of `session_id`'s turn when nothing runs it: no worker
+/// holds the turn, so no one else writes its `turn.cancelled`. The cancel
+/// command does this for a waiting turn; the v1 move does it for a turn no
+/// worker will ever finish (`data_plane::default_plane`). The caller settles
+/// the session's status.
+pub(crate) async fn record_cancel_without_turn(
+    db: &crate::storage::StorageBackend,
+    event_service: &crate::services::EventService,
+    session_id: everruns_contracts::typed_id::SessionId,
+    locale: Option<&str>,
+) {
+    let strings = everruns_core::localization::cancellation_strings(locale);
+    // Name the turn being stopped so clients can mark that turn stopped.
+    // A session that is active only because a message is waiting to start
+    // its turn has no turn.started yet; fall back to placeholder ids.
+    let open_turn = match db.find_open_turn_started(session_id).await {
+        Ok(data) => data.and_then(|data| serde_json::from_value::<TurnStartedData>(data).ok()),
+        Err(error) => {
+            tracing::warn!(session_id = %session_id, error = %error, "Failed to read the running turn");
+            None
+        }
+    };
+    let (turn_id, input_message_id) = match open_turn {
+        Some(started) => (started.turn_id, started.input_message_id),
+        None => (TurnId::from_uuid(session_id.uuid()), MessageId::new()),
+    };
+
+    let cancelled_event = EventRequest::new(
+        session_id,
+        EventContext::turn(turn_id, input_message_id),
+        TurnCancelledData {
+            turn_id,
+            reason: Some(strings.cancellation_reason.to_string()),
+            usage: None,
+        },
+    );
+    if let Err(error) = event_service.emit(cancelled_event).await {
+        tracing::warn!(session_id = %session_id, error = %error, "Failed to emit turn.cancelled event");
+    }
+
+    let user_message_event = EventRequest::new(
+        session_id,
+        EventContext::turn(turn_id, input_message_id),
+        // Platform words for the person's cancel: marked so no surface
+        // shows them as something the person typed.
+        InputMessageData::new({
+            let mut message = RuntimeMessage::user(strings.cancellation_message);
+            message.metadata = Some(
+                everruns_core::message::MessageOrigin::system("Work cancelled").into_metadata(),
+            );
+            message
+        }),
+    );
+    if let Err(error) = event_service.emit(user_message_event).await {
+        tracing::warn!(session_id = %session_id, error = %error, "Failed to emit user cancellation message");
+    }
+
+    // EVE-708: emit the `session.idled` lifecycle event for parity with the
+    // normal turn-completion path: no turn runs to emit it.
+    let idled_event = EventRequest::new(
+        session_id,
+        EventContext::turn(turn_id, input_message_id),
+        SessionIdledData {
+            turn_id,
+            iterations: None,
+            usage: None,
+        },
+    );
+    if let Err(error) = event_service.emit(idled_event).await {
+        tracing::warn!(session_id = %session_id, error = %error, "Failed to emit session.idled event");
     }
 }

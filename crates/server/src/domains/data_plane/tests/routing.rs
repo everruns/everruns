@@ -137,8 +137,7 @@ async fn a_session_the_data_plane_never_has_fails_the_message() {
 }
 
 /// A refused create keeps its mark (records are never purged), saying the
-/// session was never created, and it does not count as a session the org
-/// ran there.
+/// session was never created.
 #[tokio::test]
 async fn a_refused_create_is_marked_not_created() {
     let (cp, seen, _) = control_plane().await;
@@ -155,11 +154,6 @@ async fn a_refused_create_is_marked_not_created() {
             .unwrap();
     assert_eq!(status, "not_created");
     assert!(seen.lock().sessions.is_empty());
-    // It never ran there, so it does not keep the org on the data plane.
-    assert!(matches!(
-        cp.db.dp_return_org_to_v1(ORG).await.unwrap(),
-        crate::storage::ReturnToV1::Returned(_)
-    ));
 }
 
 /// A schedule fire for a v2 session goes to its data plane under the id the

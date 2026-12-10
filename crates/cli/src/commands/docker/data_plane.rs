@@ -5,20 +5,19 @@ use anyhow::{Result, bail};
 
 /// Where the upgrade notes for organizations still on v1 live.
 pub(crate) const MOVE_NOTES: &str =
-    "https://everruns.com/docs/sre/agentd/#move-organizations-from-v1";
+    "https://everruns.com/docs/agentd/operations/#moving-from-data-plane-v1";
 
 /// Refuse a `--data-plane` value other than `v2`.
 ///
-/// Decision: data plane v1 (the workers' runtime) is deprecated and new
-/// organizations can no longer be put there. Organizations an older install
-/// already ran on v1 keep running on the workers until they are moved.
+/// Decision: data plane v1 (the workers' runtime) is retired. Organizations
+/// an older install ran on v1 are moved to v2 by the server on its own.
 pub(crate) fn check_data_plane_flag(flag: Option<&str>) -> Result<()> {
     match flag.map(|v| v.trim().to_ascii_lowercase()) {
         None => Ok(()),
         Some(v) if v == "v2" => Ok(()),
         Some(v) if v == "v1" => bail!(
-            "data plane v1 is deprecated and can no longer be selected: installs run data plane v2. \
-             Organizations already on v1 keep running; to move them see {MOVE_NOTES}"
+            "data plane v1 is retired and can no longer be selected: installs run data plane v2. \
+             The server moves organizations still on v1 on its own; see {MOVE_NOTES}"
         ),
         Some(v) => bail!("unknown data plane {v:?}: installs run data plane v2"),
     }
