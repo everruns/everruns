@@ -111,7 +111,7 @@ spec:
             - { name: AUTH_MODE, value: {{ .Values.auth.mode | quote }} }
             - { name: DEPLOYMENT_GRADE, value: {{ .Values.deploymentGrade | quote }} }
             - { name: AUTH_ADMIN_EMAIL, value: {{ .Values.auth.adminEmail | quote }} }
-            {{- range list "SECRETS_ENCRYPTION_KEY" "AUTH_JWT_SECRET" "AUTH_ADMIN_PASSWORD" }}
+            {{- range list "SECRETS_ENCRYPTION_KEY" "AUTH_JWT_SECRET" "WORKER_GRPC_AUTH_TOKEN" "AUTH_ADMIN_PASSWORD" }}
             - name: {{ . }}
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: {{ . }} } }
             {{- end }}
