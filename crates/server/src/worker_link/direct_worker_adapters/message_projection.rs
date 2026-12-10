@@ -119,10 +119,9 @@ mod tests {
         }))
         .unwrap();
 
-        for message in [event_to_message(event.clone()).unwrap()] {
-            assert_eq!(message.created_at, event.ts);
-            assert_eq!(message.id.uuid(), event.id.uuid());
-        }
+        let message = event_to_message(event.clone()).unwrap();
+        assert_eq!(message.created_at, event.ts);
+        assert_eq!(message.id.uuid(), event.id.uuid());
     }
 
     /// A screenshot a tool returned reaches the worker as an image part, not as
@@ -149,18 +148,17 @@ mod tests {
         }))
         .unwrap();
 
-        for message in [event_to_message(event.clone()).unwrap()] {
-            let images: Vec<_> = message
-                .content
-                .iter()
-                .filter_map(|part| match part {
-                    ContentPart::Image(image) => image.base64.as_deref(),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(images, vec!["iVBORw0KGgo="]);
-            let text = message.content_to_llm_string();
-            assert!(!text.contains("iVBORw0KGgo="), "{text}");
-        }
+        let message = event_to_message(event.clone()).unwrap();
+        let images: Vec<_> = message
+            .content
+            .iter()
+            .filter_map(|part| match part {
+                ContentPart::Image(image) => image.base64.as_deref(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(images, vec!["iVBORw0KGgo="]);
+        let text = message.content_to_llm_string();
+        assert!(!text.contains("iVBORw0KGgo="), "{text}");
     }
 }
