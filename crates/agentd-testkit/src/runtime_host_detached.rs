@@ -50,30 +50,6 @@ pub(super) fn definition(original: &Value) -> Value {
     definition
 }
 
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detached_fixture_uses_valid_default_and_preserves_configuration() {
-        for (input, expected) in [
-            (json!({"ref":"spawn_agents"}), json!({})),
-            (json!({"ref":"spawn_agents","config":null}), json!({})),
-            (
-                json!({"ref":"spawn_agents","config":{"self":true}}),
-                json!({"self":true}),
-            ),
-        ] {
-            let mut team = crate::definition("team").unwrap();
-            team["capabilities"] = json!([input]);
-            let projected = definition(&team);
-            assert_eq!(projected["capabilities"][1]["config"], expected);
-            everruns_agentd::host::package(&projected).unwrap();
-        }
-    }
-}
-
 struct DetachedProof(Arc<dyn Capability>);
 #[async_trait]
 impl Capability for DetachedProof {
@@ -138,5 +114,29 @@ impl Tool for DetachedTool {
                 context,
             )
             .await
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detached_fixture_uses_valid_default_and_preserves_configuration() {
+        for (input, expected) in [
+            (json!({"ref":"spawn_agents"}), json!({})),
+            (json!({"ref":"spawn_agents","config":null}), json!({})),
+            (
+                json!({"ref":"spawn_agents","config":{"self":true}}),
+                json!({"self":true}),
+            ),
+        ] {
+            let mut team = crate::definition("team").unwrap();
+            team["capabilities"] = json!([input]);
+            let projected = definition(&team);
+            assert_eq!(projected["capabilities"][1]["config"], expected);
+            everruns_agentd::host::package(&projected).unwrap();
+        }
     }
 }
