@@ -502,32 +502,30 @@ async fn stable_slack_input_keeps_its_actor_and_server_authored_provenance() {
         source: "slack".into(),
         metadata: None,
     };
+    let message = InputMessage::user("stable Slack input")
+        .with_external_actor(actor.clone())
+        // Non-email metadata cannot turn this into an email receipt.
+        .with_metadata("email_intake_id", json!(Uuid::new_v4()));
     let outcome = fixture
         .port
-        .send(
-            &fixture.config(),
-            &session,
-            InputMessage::user("stable Slack input")
-                .with_external_actor(actor.clone())
-                // Non-email metadata cannot turn this into an email receipt.
-                .with_metadata("email_intake_id", json!(Uuid::new_v4())),
-        )
+        .send(&fixture.config(), &session, message.clone())
         .await
         .unwrap();
     let SendOutcome::Started { input_message_id } = outcome else {
         panic!("expected a started turn, got {outcome:?}");
     };
     let canonical: everruns_contracts::typed_id::MessageId = input_message_id.parse().unwrap();
+    let client_id = input.uuid().to_string();
     let stored = fixture
         .db
-        .find_input_message_by_client_id(session.parse().unwrap(), &input.to_string())
+        .find_input_message_by_client_id(session.parse().unwrap(), &client_id)
         .await
         .unwrap()
         .expect("the stable client input");
     assert_eq!(stored.data["message"]["id"], json!(canonical));
     assert_eq!(
         stored.data["message"]["metadata"][everruns_core::message::CLIENT_MESSAGE_ID_METADATA_KEY],
-        json!(input.to_string())
+        json!(client_id)
     );
     assert_eq!(stored.data["message"]["external_actor"], json!(actor));
     assert_eq!(
@@ -537,6 +535,29 @@ async fn stable_slack_input_keeps_its_actor_and_server_authored_provenance() {
             fixture.scope.context.owner_principal_id,
             fixture.scope.context.actor_id,
         ))
+    );
+    let retry = fixture
+        .port
+        .send(&fixture.config(), &session, message)
+        .await
+        .unwrap();
+    assert_eq!(
+        retry,
+        SendOutcome::Started { input_message_id },
+        "a retry must return the same canonical input"
+    );
+    let messages = fixture
+        .db
+        .list_message_events_limited(session.parse().unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|event| event.event_type == "input.message")
+            .count(),
+        1,
+        "a retry must not store a second input"
     );
 }
 
