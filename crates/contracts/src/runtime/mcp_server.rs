@@ -322,6 +322,7 @@ pub struct ScopedMcpServer {
     /// Searchable server context supplied by its attachment or catalog. It is
     /// metadata, not an instruction or a credential.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = "Issue tracker tools"))]
     pub description: Option<String>,
     /// MCP transport type. Only remote HTTP is supported today.
     #[serde(
@@ -334,6 +335,7 @@ pub struct ScopedMcpServer {
     /// URL of the remote MCP server endpoint. Required for HTTP transport;
     /// empty/ignored for stdio.
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(example = "https://mcp.example.com/mcp"))]
     pub url: String,
     /// Additional HTTP headers sent on MCP requests (HTTP transport only).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -364,6 +366,7 @@ pub struct ScopedMcpServer {
         default = "default_scoped_tool_discovery",
         skip_serializing_if = "is_true"
     )]
+    #[cfg_attr(feature = "openapi", schema(example = true))]
     pub tool_discovery: bool,
     /// Organization catalog preset that supplies transport and authentication policy.
     #[serde(rename = "use", skip_serializing_if = "Option::is_none")]
@@ -393,6 +396,7 @@ pub struct ScopedMcpServer {
     /// them through tool search (`false`, the default, lists them at turn
     /// start).
     #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "openapi", schema(example = true))]
     pub deferred: bool,
     /// Risk labels for this server's tools, by the tool's own name:
     /// `read_only` never asks for approval in the normal mode, `changes`
@@ -410,6 +414,7 @@ pub struct ScopedMcpServer {
     /// Controller-owned injected servers may retain native model tool names.
     /// Every call still routes to its exact namespaced MCP operation.
     #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub native_tool_names: bool,
 }
 
