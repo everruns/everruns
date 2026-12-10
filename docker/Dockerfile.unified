@@ -80,7 +80,7 @@ ARG TARGETPLATFORM
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-${TARGETPLATFORM} \
     --mount=type=cache,target=/usr/local/cargo/git,id=cargo-git-${TARGETPLATFORM} \
     --mount=type=cache,target=/app/target,id=target-${TARGETPLATFORM} \
-    xx-cargo build --release -p everruns-server -p everruns-worker && \
+    xx-cargo build --release -p everruns-server -p everruns-worker --features everruns-server/all-in-one && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-server /app/everruns-server && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-worker /app/everruns-worker && \
     cp target/$(xx-cargo --print-target-triple)/release/reencrypt-secrets /app/reencrypt-secrets && \

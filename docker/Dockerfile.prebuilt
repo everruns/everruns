@@ -21,6 +21,9 @@
 # GitHub runner (newer glibc than distroless), so CI only builds the images and
 # never runs them.
 
+# The console image the all-in-one target copies from (global: FROM reads it).
+ARG UI_IMAGE=ghcr.io/everruns/everruns-ui:latest
+
 # ============================================================================
 # Server runtime (distroless)
 # ============================================================================
@@ -137,3 +140,42 @@ USER admin
 
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["help"]
+
+# ============================================================================
+# All-in-one (`ghcr.io/everruns/everruns`): the API, a data plane, the console
+# and a bundled PostgreSQL in one container, one port, one volume
+# (`everruns-server all-in-one`, knowledge/execution/data-plane-v2/all-in-one.md).
+#
+# The console comes from the UI image of the same commit (UI_IMAGE); Node.js
+# runs it, so the base is Node's Debian image (glibc, like the server binary)
+# rather than distroless. PostgreSQL's binaries download into the volume on
+# the first start; give DATABASE_URL to use your own database instead.
+# ============================================================================
+FROM ${UI_IMAGE} AS ui-files
+
+FROM node:26-bookworm-slim AS everruns
+
+ARG TARGETARCH
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data && chown node:node /data
+
+WORKDIR /app
+
+COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
+COPY --from=ui-files /app /app/ui
+
+# PostgreSQL refuses to run as root; the image's `node` user owns /data.
+USER node
+
+ENV RUST_LOG=info
+ENV EVERRUNS_DATA_DIR=/data
+ENV EVERRUNS_LISTEN=0.0.0.0:9300
+ENV EVERRUNS_PG_CACHE=/data/postgres-binaries
+
+VOLUME /data
+EXPOSE 9300
+
+ENTRYPOINT ["/app/everruns-server"]
+CMD ["all-in-one"]

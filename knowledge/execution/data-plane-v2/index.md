@@ -12,6 +12,7 @@
 * [How data plane v2 is tested](testing.md) - The layers that check each guarantee today, the rules tests follow, and the open gaps.
 * [Full-org workflow checks on data plane v2](e2e-workflows.md) - The nightly check that a real org's everyday workflows work on v2 end to end with a real model.
 * [Data plane v2 protocol models](models.md) - TLA+ models of moves, spend grants and the feed, each with a bug configuration that must keep failing.
+* [All-in-one mode](all-in-one.md) - Everruns as one process on one port: what runs in it, what it leaves out, and its limits.
 * [Retiring data plane v1](v1-retirement.md) - What must hold before the worker data plane is removed, the order it goes in, and what stays.
 
 * [Committed shard event batches](event-batches.md) - Actual commit sequences, bounded epoch retry receipts and rolling-format compatibility.

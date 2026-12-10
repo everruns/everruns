@@ -313,6 +313,7 @@ export default defineConfig({
                   items: [
                     { label: "Choose how you run Everruns", slug: "getting-started/introduction" },
                     { label: "Self-hosted: on your machine", slug: "getting-started/run-locally" },
+                    { label: "Self-hosted: one process", slug: "getting-started/everruns-serve" },
                     { label: "Self-hosted: Docker Compose", slug: "getting-started/docker-compose" },
                     { label: "Self-hosted: Kubernetes", slug: "getting-started/kubernetes" },
                     { label: "Everruns Demo", slug: "getting-started/cloud" },
@@ -865,6 +866,7 @@ export default defineConfig({
                 "index",
                 "getting-started/introduction",
                 "getting-started/run-locally",
+                "getting-started/everruns-serve",
                 "getting-started/docker-compose",
                 "getting-started/kubernetes",
                 "getting-started/cloud",

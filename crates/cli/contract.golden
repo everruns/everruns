@@ -412,6 +412,7 @@ sandboxes list	--agent-id --context-revision --include-in-process --limit --need
 sandboxes provider get	--context-revision --id --reason <id>
 sandboxes stats get	--agent-id --context-revision --include-in-process --needs-attention --provider --reason --sandbox-template-id --search --state
 sandboxes timeline get	--agent-id --context-revision --from --include-in-process --limit --needs-attention --provider --reason --sandbox-template-id --search --state --to
+serve	--data --listen --public-url --reinstall --server-bin --ui-dir
 sessions agent-view get	--context-revision --reason --session-id! --view-agent
 sessions agent-view set	--context-revision --layout! --reason --revision! --session-id! --view-agent
 sessions approval-mode get	--context-revision --reason --session-id!

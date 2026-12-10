@@ -2089,7 +2089,7 @@ jobs:
           # The server image (docker/Dockerfile.prebuilt) also carries the egress proxy.
           BUILD_EGRESS_PROXY: ${{ needs.changes.outputs.docker == 'true' }}
         run: |
-          args=(-p everruns-server --bin everruns-server)
+          args=(-p everruns-server --bin everruns-server --features everruns-server/all-in-one)
           if [ "$BUILD_EGRESS_PROXY" = true ]; then
             args+=(--bin everruns-egress-proxy)
           fi
@@ -2136,6 +2136,34 @@ jobs:
           retention-days: 1
           compression-level: 1
 
+
+  # `everruns-server all-in-one` end to end, with the binary this run built:
+  # bundled PostgreSQL, sign-in, a turn on the built-in data plane, the
+  # single-instance lock and a restart (scripts/smoke-all-in-one.sh). No
+  # Docker, no NATS, no Valkey, no workers.
+  all-in-one-smoke:
+    name: All-in-one Smoke
+    runs-on: ubuntu-latest
+    needs:
+    - changes
+    - build-binaries
+    if: needs.changes.outputs.run_ci == 'true' && needs.build-binaries.result == 'success'
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.changes.outputs.revision }}
+
+      - name: Download server binary
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: everruns-server
+          path: ./bin
+
+      - name: Run the all-in-one smoke
+        run: |
+          chmod +x ./bin/everruns-server
+          scripts/smoke-all-in-one.sh ./bin/everruns-server
 
   # Only main may launch binaries with live credentials. Ordinary Rust pushes
   # retain the server/worker llmsim coverage without fetching provider keys.
@@ -3365,6 +3393,7 @@ jobs:
       - live-provider-matrix
       - s3-integration-test
       - build-binaries
+      - all-in-one-smoke
       - agentd-history-custody
       - workflow-test-build
       - workflow-test
