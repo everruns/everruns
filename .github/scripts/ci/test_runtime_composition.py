@@ -310,8 +310,12 @@ class BuildObserver(unittest.TestCase):
                 time.sleep(0.1)
                 process.send_signal(signal.SIGINT)
                 output, error = process.communicate(timeout=10)
-                self.assertEqual(process.returncode, 143, error)
-                self.assert_clean(output)
+                # Both standard signals can be pending while spawn ownership
+                # is still protected. Their delivery order need not match send
+                # order; the exit must identify the first actually handled one.
+                final = self.assert_clean(output)
+                self.assertIn(final['cancelled_signal'], (signal.SIGTERM, signal.SIGINT))
+                self.assertEqual(process.returncode, 128 + final['cancelled_signal'], error)
                 self.assertIsNone(unrelated.poll())
                 self.assertNotIn(unrelated.pid, [row['pid'] for sample in self.records(output)
                                                 for row in sample.get('processes', [])])
