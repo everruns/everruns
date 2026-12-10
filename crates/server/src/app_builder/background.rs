@@ -196,13 +196,17 @@ pub(super) fn spawn_dev_task_worker(
 
 /// The adapters agent triggers, scheduled channels and the lease sweep run on
 /// in the cluster job pool, so they need no worker (`background::worker_jobs`).
+/// They read through the background pool, like every other maintenance job: a
+/// saturated request pool must not stop the lease sweep.
 pub(super) fn job_adapters(
     deps: &WorkerLinkDeps,
     budget_service: &Arc<crate::domains::budgets::BudgetService>,
     durable_store: &Option<Arc<dyn WorkflowEventStore + Send + Sync>>,
 ) -> DirectWorkerAdapters {
+    let mut deps = deps.clone();
+    deps.db = Arc::new(deps.db.for_background());
     direct_adapters(
-        deps.clone(),
+        deps,
         budget_service.clone(),
         durable_store.clone(),
         None,
