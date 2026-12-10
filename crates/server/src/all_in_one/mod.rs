@@ -194,7 +194,6 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
     // The data plane link, as Compose wires it between its services.
     let dp_token = secrets.get_or_create("EVERRUNS_DP_TOKEN", secrets::token)?;
     let dp_key = secrets.get_or_create("EVERRUNS_DP_KEY", secrets::dp_key)?;
-    env.set("EVERRUNS_DATA_PLANE", "v2");
     env.set("EVERRUNS_DEFAULT_DATA_PLANE", DATA_PLANE);
     env.set("EVERRUNS_DEFAULT_DATA_PLANE_URL", format!("http://{node}"));
     env.set("EVERRUNS_DP_TOKEN", &dp_token);
