@@ -364,8 +364,8 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   while ordinary resource/lease items retain their session order. External events
   retain order even if an earlier
   core transaction retries. Core workers take the organization placement lock
-  before the lane lock. Return-to-v1 checks summaries and inbox in one snapshot;
-  a database trigger also rejects old CLI return writes while custody remains.
+  before the lane lock. Return-to-v1 is retired with v1; a database trigger
+  still rejects old CLI return writes while custody remains.
 - **Channel schedule custody.** A shard's channel fire uses the protected feed
   endpoint for live delivery and replay, even when no session summary accompanies
   it. An older control plane cannot acknowledge an unknown occurrence. The channel

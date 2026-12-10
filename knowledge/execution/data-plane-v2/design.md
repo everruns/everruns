@@ -3250,8 +3250,9 @@ does it the same way:
   the link's token and key) makes the server register its data plane and
   put every org that has never had a session on it, by a poll and at
   creation (`domains/data_plane/default_plane.rs`). Orgs with v1 sessions
-  stay on the workers: moving history is the org-moves step of
-  finalization. `EVERRUNS_DATA_PLANE=v1` turns placement off.
+  stayed on the workers until v1 was retired (2026-12-10); now the server
+  moves them itself ([v1 retirement](v1-retirement.md)) and
+  `EVERRUNS_DATA_PLANE=v1` is gone.
 - **One shard.** Docker Compose runs one node, one executor and the edge;
   the Helm chart runs 1 (or 3/5) nodes; local dev runs three. A fleet of
   shards stays the hosted service's shape.
