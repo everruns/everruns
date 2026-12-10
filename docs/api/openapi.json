@@ -41680,6 +41680,17 @@
             "format": "date-time",
             "description": "Creation timestamp."
           },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrincipalSummary",
+                "description": "The person who created this identity by hand, when one did."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "deleted_at": {
             "type": [
               "string",
@@ -41699,7 +41710,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PrincipalSummary",
-                "description": "Effective human owner summary derived from the principal lineage."
+                "description": "Effective human owner summary derived from the principal lineage.\nOnly people have one: agent, application and organization identities\nhang off the organization principal."
               },
               {
                 "type": "null"
@@ -72124,6 +72135,17 @@
                   "format": "date-time",
                   "description": "Creation timestamp."
                 },
+                "created_by": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PrincipalSummary",
+                      "description": "The person who created this identity by hand, when one did."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "deleted_at": {
                   "type": [
                     "string",
@@ -72143,7 +72165,7 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/PrincipalSummary",
-                      "description": "Effective human owner summary derived from the principal lineage."
+                      "description": "Effective human owner summary derived from the principal lineage.\nOnly people have one: agent, application and organization identities\nhang off the organization principal."
                     },
                     {
                       "type": "null"
@@ -74184,11 +74206,11 @@
       },
       "PrincipalKind": {
         "type": "string",
-        "description": "Class of principal that can hold permissions or own resources. `system`\nis reserved for platform-internal callers and is never minted via the\npublic API.",
+        "description": "Class of principal that can hold permissions or own resources. The one\n`organization` principal per org is the root that non-person identities\n(agents, applications, the organization identity) hang off; it is never\nminted via the public API.",
         "enum": [
           "user",
           "actor",
-          "system"
+          "organization"
         ]
       },
       "PrincipalSummary": {
