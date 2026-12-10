@@ -6,6 +6,10 @@
   Messages-style coordinator at shared turn boundaries, with authority-backed
   protocol state, source validation, original-call results and bounded progress.
 
+- [Injected capabilities](execution/injected-capabilities.md) preserves the host
+  egress service through domain, MCP and internal command contexts, preventing
+  injected provider actions from silently selecting a direct transport.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) separates exact private
   canonical inputs for CP authorization from projected public events, messages
   and SSE; the dedicated read retains bounded, tenant-checked journal access.
