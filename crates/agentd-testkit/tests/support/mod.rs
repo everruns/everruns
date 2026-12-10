@@ -701,10 +701,38 @@ impl Fleet {
     }
 
     pub async fn events(&self, session: &str) -> Vec<Value> {
-        self.get(&format!("/v1/sessions/{session}/events")).await["data"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
+        // Fixtures inspect the owned journal, including runtime authority.
+        // Public history deliberately removes that metadata and replay state.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            self.check();
+            let gateway = everruns_agentd::gateway::Gateway::new(self.topology());
+            gateway.set_link_token(self.configs.values().find_map(|config| {
+                config
+                    .control_plane
+                    .as_ref()
+                    .and_then(|cp| cp.token.clone())
+            }));
+            let shard = gateway.locate(session.parse().unwrap()).await.unwrap();
+            let leader = self.leader(shard).await;
+            let address = &self.nodes[&(shard, leader)].0;
+            let value = self
+                .http
+                .get(format!("http://{address}/shard/sessions/{session}/events"))
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap();
+            if value["found"] == "here" {
+                return value["value"]
+                    .as_array()
+                    .expect("owned journal events")
+                    .clone();
+            }
+            assert!(Instant::now() < deadline, "owned journal moved: {value}");
+        }
     }
 
     /// Wait until an executor holds `session`; its id.

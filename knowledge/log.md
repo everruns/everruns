@@ -6,6 +6,10 @@
   Messages-style coordinator at shared turn boundaries, with authority-backed
   protocol state, source validation, original-call results and bounded progress.
 
+- [Data plane testing](execution/data-plane-v2/testing.md) separates exact private
+  canonical inputs for CP authorization from projected public events, messages
+  and SSE; the dedicated read retains bounded, tenant-checked journal access.
+
 - [Data plane testing](execution/data-plane-v2/testing.md) keeps managed-model
   fixtures on their real credential path and preserves the hosted entry point's
   established allocator policy during catalog composition. Detached authority

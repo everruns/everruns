@@ -131,6 +131,12 @@ pub const SCHEDULE_CHANGE: SessionCommand = command(
 
 /// Event rows in a sequence range, by type or message.
 pub const EVENTS: SessionCommand = read("events", "event rows in a range, by type or message");
+/// Exact admitted input bodies for CP authority verification. Private link only;
+/// public history keeps its reviewed projection, including through the CP.
+pub const CANONICAL_INPUTS: SessionCommand = read(
+    "canonical-inputs",
+    "exact admitted inputs for control-plane authority verification",
+);
 /// The committed log in public form, a page after a sequence (an export).
 pub const LOG: SessionCommand = read("log", "the committed log in public form (an export)");
 /// The session's trace rows.
@@ -222,6 +228,7 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     DEFINITION,
     SCHEDULE_CHANGE,
     EVENTS,
+    CANONICAL_INPUTS,
     LOG,
     TRACE,
     PROMPT_PARTS,

@@ -88,8 +88,21 @@ pub async fn read(
             inputs.children = trace.children.into_iter().map(|(_, child)| child).collect();
             json(serde_json::to_value(inputs))
         }
-        "events" => {
-            let range = Range::parse(query)?;
+        "events" | "canonical-inputs" => {
+            // THREAT[TM-SLACK-005]: only this link-authenticated, org-owned
+            // read may preserve the exact input bound by CP provenance. Never
+            // broaden the ordinary events/log projection or public history.
+            let canonical = read == "canonical-inputs";
+            let mut range = Range::parse(query)?;
+            if canonical {
+                range.types = vec![everruns_core::INPUT_MESSAGE.into()];
+                if range.preview_chars.is_some() {
+                    return Err((
+                        StatusCode::BAD_REQUEST,
+                        "canonical inputs cannot be previewed".into(),
+                    ));
+                }
+            }
             if let Some(chars) = range.preview_chars {
                 return json(serde_json::to_value(
                     crate::event_previews::read(gateway, session, range.from, range.to, chars)
@@ -107,7 +120,9 @@ pub async fn read(
             let mut more = false;
             crate::gateway_v1::each_event_page(gateway, session, after, range.to, |page| {
                 for event in range.matching(&page) {
-                    let Some(r) = row(event) else { continue };
+                    let Some(r) = event_row(event, canonical) else {
+                        continue;
+                    };
                     let size = crate::event_pages::json_size(event);
                     if keep.is_none()
                         && !rows.is_empty()
@@ -426,8 +441,21 @@ impl Range {
 }
 
 /// An event as a public row.
+#[cfg(test)]
 fn row(e: &Event) -> Option<SessionEventRow> {
-    let public = serde_json::to_value(e.clone().into_public()).ok()?;
+    event_row(e, false)
+}
+
+fn event_row(e: &Event, canonical: bool) -> Option<SessionEventRow> {
+    if canonical && !matches!(e.data, everruns_core::events::EventData::InputMessage(_)) {
+        return None;
+    }
+    let mut public = serde_json::to_value(e.clone().into_public()).ok()?;
+    if canonical {
+        // The seal binds ALL admitted content, metadata and external actor.
+        // Restoring only the encrypted stamp after projection would not match.
+        public["data"] = serde_json::to_value(&e.data).ok()?;
+    }
     Some(SessionEventRow {
         id: e.id.to_string(),
         sequence: e.sequence?,
@@ -461,6 +489,51 @@ mod tests {
         let mut event = Event::new(session, EventContext::turn(turn, MessageId::new()), data);
         event.sequence = Some(sequence);
         event
+    }
+
+    #[test]
+    fn canonical_input_preserves_the_sealed_body_without_broadening_public_rows() {
+        use everruns_contracts::runtime::message::RuntimeMessage;
+        use everruns_core::events::InputMessageData;
+        let mut message = RuntimeMessage::user("reply in the earlier thread");
+        message.metadata = Some(std::collections::HashMap::from([
+            (
+                "everruns_trusted_provenance".into(),
+                json!("opaque-cp-seal"),
+            ),
+            ("_channel_id".into(), json!("private-channel")),
+            ("participant_id".into(), json!("private-participant")),
+            ("slack_ts".into(), json!("1.2")),
+        ]));
+        let mut input = Event::new(
+            SessionId::new(),
+            EventContext::empty(),
+            InputMessageData::new(message),
+        );
+        input.sequence = Some(7);
+        let original = serde_json::to_value(&input.data).unwrap();
+        let canonical = event_row(&input, true).unwrap();
+        assert_eq!(canonical.data, original);
+        assert_eq!(canonical.sequence, 7);
+        assert_eq!(canonical.id, input.id.to_string());
+        let public = row(&input).unwrap();
+        assert!(
+            public.data["message"]["metadata"]
+                .get("everruns_trusted_provenance")
+                .is_none()
+        );
+        assert!(
+            public.data["message"]["metadata"]
+                .get("_channel_id")
+                .is_none()
+        );
+        assert!(
+            event_row(
+                &turn(input.session_id, TurnId::new(), "turn.completed", 8),
+                true
+            )
+            .is_none()
+        );
     }
 
     #[test]

@@ -51,12 +51,13 @@ impl DbSlackActionInvoker {
         };
         let rows = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            plane.messages(&[id.to_string()]),
+            plane.canonical_inputs_page(1, &[id.to_string()], None),
         )
         .await
         .map_err(failed)?
         .map_err(failed)?;
-        rows.into_iter()
+        rows.events
+            .into_iter()
             .filter(|r| r.event_type == "input.message")
             .map(|r| projected(self, r))
             .next()
@@ -75,7 +76,7 @@ impl DbSlackActionInvoker {
         };
         let page = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            plane.events_page(from, i32::MAX, &["input.message"], Some(1)),
+            plane.canonical_inputs_page(from, &[], Some(1)),
         )
         .await
         .map_err(failed)?
@@ -102,7 +103,7 @@ impl DbSlackActionInvoker {
             let mut recent = std::collections::VecDeque::new();
             loop {
                 let page = plane
-                    .events_page(from, i32::MAX, &["input.message"], None)
+                    .canonical_inputs_page(from, &[], None)
                     .await
                     .map_err(failed)?;
                 let next = page.events.last().map(|r| r.sequence.saturating_add(1));
@@ -150,7 +151,7 @@ impl DbSlackActionInvoker {
             let mut from = 1;
             loop {
                 let page = plane
-                    .events_page(from, i32::MAX, &["input.message"], None)
+                    .canonical_inputs_page(from, &[], None)
                     .await
                     .map_err(failed)?;
                 let next = page.events.last().map(|r| r.sequence.saturating_add(1));
