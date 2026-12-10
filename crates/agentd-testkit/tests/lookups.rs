@@ -462,6 +462,12 @@ async fn a_persons_own_mcp_servers_join_their_turns() {
         json!(theirs.uuid().to_string())
     );
     assert_eq!(asked[0]["acting_user"], json!(person));
+    assert_eq!(
+        asked[0]["turn_mcp_context"]["capabilities"],
+        json!(["user_mcp"])
+    );
+    assert_eq!(asked[0]["turn_mcp_context"]["session_servers"], json!({}));
+    assert!(asked[0].get("session_servers").is_none());
     let completed = events
         .iter()
         .find(|e| e["type"] == "tool.completed")
@@ -596,23 +602,33 @@ async fn a_sessions_own_mcp_servers_join_its_turns() {
     .await;
     assert_eq!(status, reqwest::StatusCode::OK, "{set}");
     let message = MessageId::new();
-    say_as(
-        &fleet,
-        &session,
-        message,
-        &uuid::Uuid::new_v4().to_string(),
-        "mcp green tea",
-    )
-    .await;
+    let person = uuid::Uuid::new_v4().to_string();
+    say_as(&fleet, &session, message, &person, "mcp green tea").await;
     fleet.turns(&session, 2).await;
 
     let events = fleet.events(&session).await;
     let asked = asked();
     assert_eq!(asked.len(), 1, "{asked:?}\n{events:#?}");
     assert_eq!(asked[0]["session_id"], json!(session));
-    assert_eq!(asked[0]["session_servers"], json!(true));
+    assert_eq!(asked[0]["input_message_id"], message.uuid().to_string());
+    assert_eq!(asked[0]["acting_user"], person);
+    let context = &asked[0]["turn_mcp_context"];
+    let servers = context["session_servers"].as_object().unwrap();
+    assert_eq!(servers.len(), 1, "{context}");
+    assert_eq!(servers["notes"]["url"], stub_mcp::URL);
+    assert!(
+        asked[0].get("session_servers").is_none(),
+        "discovery carries records directly, without a legacy DP storage fetch"
+    );
     // Not a `user_mcp` agent: the person's servers are not asked for.
-    assert_eq!(asked[0]["person"], json!(false), "{:?}", asked[0]);
+    assert!(
+        context["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|id| id != "user_mcp" && id != "injected:user_mcp"),
+        "{context}"
+    );
     assert!(
         events.iter().any(
             |e| e["type"] == "tool.completed" && e.to_string().contains("stub found green tea")

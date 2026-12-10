@@ -330,6 +330,8 @@ impl Tool for Call {
     fn parameters_schema(&self) -> Value {
         if self.tool == "execute" {
             json!({"type":"object","properties":{"commands":{"type":"string"}},"required":["commands"]})
+        } else if self.tool == everruns_contracts::runtime::mcp_discovery::TURN_MCP_TOOL {
+            json!({"type":"object","properties":{"context":{"type":"object"}},"required":["context"]})
         } else {
             json!({"type":"object"})
         }
@@ -338,8 +340,11 @@ impl Tool for Call {
     async fn execute(&self, arguments: Value) -> ToolExecutionResult {
         match self.tool.as_str() {
             everruns_contracts::runtime::mcp_discovery::TURN_MCP_TOOL => {
+                let Some(context) = arguments.get("context") else {
+                    return ToolExecutionResult::tool_error("missing turn MCP context");
+                };
                 let context: everruns_contracts::runtime::mcp_discovery::TurnMcpContext =
-                    match serde_json::from_value(arguments.clone()) {
+                    match serde_json::from_value(context.clone()) {
                         Ok(context) => context,
                         Err(error) => {
                             return ToolExecutionResult::tool_error(format!(
@@ -347,6 +352,9 @@ impl Tool for Call {
                             ));
                         }
                     };
+                if let Err(error) = context.validate() {
+                    return ToolExecutionResult::tool_error(error);
+                }
                 let personal = self.session.claims.act.is_some()
                     && context
                         .capabilities
@@ -355,7 +363,11 @@ impl Tool for Call {
                 if !personal && context.session_servers.is_empty() {
                     return text(json!({"ok":{}}));
                 }
-                match self.cp.ask(&self.session, "user_mcp_servers", arguments) {
+                match self.cp.ask(
+                    &self.session,
+                    "user_mcp_servers",
+                    json!({"turn_mcp_context": context}),
+                ) {
                     Answer::Value(value) => text(value),
                     Answer::Error { message, .. } => ToolExecutionResult::tool_error(message),
                 }
