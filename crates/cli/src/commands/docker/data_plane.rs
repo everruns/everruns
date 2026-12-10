@@ -39,7 +39,7 @@ mod tests {
         assert!(check_data_plane_flag(Some(" V2 ")).is_ok());
         let err = check_data_plane_flag(Some("v1")).unwrap_err().to_string();
         assert!(
-            err.contains("deprecated") && err.contains(MOVE_NOTES),
+            err.contains("retired") && err.contains(MOVE_NOTES),
             "{err}"
         );
         assert!(check_data_plane_flag(Some("v3")).is_err());
