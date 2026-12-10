@@ -22,7 +22,7 @@ Both paths run the same core `SessionActorDriver` (`crates/core/src/host/session
 
 | | Platform (workers today) | Engine |
 | --- | --- | --- |
-| Host type | `WorkerRuntimeHost` over gRPC `WorkerAdapters` (`crates/worker/src/runtime_host.rs`) | `InProcessRuntime` from `HostBackends` + `HostComposition` (`crates/core/src/host/runtime/mod.rs`) |
+| Host type | `WorkerRuntimeHost` over gRPC `WorkerAdapters` (`crates/server/src/worker_runtime/runtime_host/mod.rs`) | `InProcessRuntime` from `HostBackends` + `HostComposition` (`crates/core/src/host/runtime/mod.rs`) |
 | Adapter methods provided | about 40 | about 30, several only as defaults |
 | Agent source | Database config per turn (`load_resolved_turn_for_execution`) | Registered code `Agent` per `AgentBuild` |
 

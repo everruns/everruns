@@ -38,7 +38,6 @@ layer, never upward.
 | Layer | Crate | Owns | Published |
 |---|---|---|---|
 | Apps and hosts | `everruns-server` | management API, business logic, control-plane records, the control-plane database | no |
-| | `everruns-worker` | control plane activity bodies and the custom worker session path; folding into the server (the worker process is retired) | no |
 | | `everruns-serve` (+ `-macros`, `-build`, `-agentcore`, `-celld`) | serving one app as a service | yes |
 | | yolop | terminal coding agent, own repository | own repo |
 | Entry crates | `everruns` | the Framework facade; its features pick drivers, integrations, and capabilities, and it owns the default "batteries" wiring | yes |
@@ -93,8 +92,8 @@ depend on the server. Negative fixtures prove each boundary.
 The server owns the control-plane database. `everruns-durable` owns its workflow state
 (task queue, journal, timers) with its own schema and migrate. They may share one
 Postgres instance, but neither reads the other's tables except through the other's API.
-The worker links `everruns-durable` for its task and record types but reaches
-the store only through the control plane's gRPC service.
+Custom workers and the data plane never reach the durable store; the server's
+own job pool is its only client.
 [`check-database-driver-isolation.sh`](../../scripts/lib/check-database-driver-isolation.sh)
 rejects normal and build dependencies on database drivers outside these owners,
 including optional and renamed edges. Contracts' optional typed-id codecs are the
@@ -114,8 +113,8 @@ tried and dropped: about 200 lines of utility code is not worth a published crat
 and the serve hosts already depend on the facade. `UpdateField` went back to
 durable; server storage, which depends on durable anyway, uses it from there.
 [`check-durable-isolation.sh`](../../scripts/lib/check-durable-isolation.sh) also keeps
-durable generic (it has no `everruns-*` normal dependency) and keeps worker source
-naming core and durable only through the worker's crate re-exports.
+durable generic (it has no `everruns-*` normal dependency) and keeps the server's
+`worker_runtime` module naming core and durable only through its own re-exports.
 
 ### Turns run through one backend seam
 
@@ -124,9 +123,8 @@ Core's host owns `TurnBackend`
 which a host starts, cancels, and observes a session's turns. The facade's session
 actor runs every turn through it, on the in-process default today. The platform
 server runs every turn through `ActorTurnBackend`, which marks the session's actor
-runnable for a worker to lease and run the whole turn with core's `drive_turn`.
-`tonic` and `everruns-internal-protocol` live in the worker and server only.
-Worker-only core features (MCP, telemetry, tree-sitter outlines) are selected by the worker's own `everruns-core` edge. The per-step
+runnable; data plane v2 runs the whole turn with core's `drive_turn`.
+`tonic` and `everruns-internal-protocol` stay in the server and the data plane. The per-step
 durable backend (`everruns-durable-engine`) was deleted in step 7 of the
 actor-based design; why is recorded in
 [Execution Backends](../framework/execution-backends.md).
@@ -156,7 +154,7 @@ included.
 
 - **One crate for everything.** It erases the kernel firewall, the driver isolation
   that keeps provider-only builds free of core, and the process boundary between
-  server and worker.
+  the control plane and the data plane.
 - **An `everruns-protocols` crate for MCP, A2A, and AG-UI.** It groups crates by
   topic rather than by boundary. These protocols are runtime features of core, not
   something a separate consumer picks up alone.

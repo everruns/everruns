@@ -91,7 +91,7 @@ even as a dev-dependency; wire-level tests build their fixtures in-crate, and
 core/host/platform/server dependency on any edge kind, plus any heavy core
 feature subtree (sqlx/utoipa/inventory/axum/tonic) in provider-only shipped
 trees. Default-product registration stays a composition concern: the worker
-(`crates/worker/src/adapters.rs`) assembles all official drivers into the
+(`crates/server/src/worker_runtime/adapters.rs`) assembles all official drivers into the
 product registry, and downstream providers register through the open
 `DriverRegistry` boundaries alone (see
 `crates/everruns/tests/fixtures/external-consumer/provider-pack/`).

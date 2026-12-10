@@ -152,7 +152,7 @@ The env var is read by every process that builds an egress service, so it
 applies uniformly across the **control plane** and **workers**:
 
 - `crates/server/src/platform.rs`, control-plane / in-process platform.
-- `crates/worker/src/platform.rs`, distributed worker platform.
+- `crates/server/src/worker_runtime/platform.rs`, distributed worker platform.
 - `crates/server/src/domains/mcp_servers/service/mod.rs`, MCP server egress.
 
 Each runtime/agent egress surface must construct egress via

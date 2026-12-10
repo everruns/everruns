@@ -247,9 +247,9 @@ plumbing:
 - it still declares a policy and its change-history entry like any command.
 
 The runtime-facing store over such commands lives once in
-`everruns_worker::internal_commands`, written against an
-`InternalCommandTransport`: `ExecuteCommand` for a gRPC worker, `dispatch` for
-the in-process one. Event emission, turn context, durable task claims and
+`everruns_server::worker_runtime::internal_commands`, written against an
+`InternalCommandTransport`; the control plane's in-process `dispatch` is its
+one transport now that the gRPC worker is retired. Event emission, turn context, durable task claims and
 heartbeats, and other hot or streaming operations keep dedicated RPCs.
 
 Moved so far, each with its RPCs removed outright (as the session-database and

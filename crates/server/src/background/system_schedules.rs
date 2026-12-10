@@ -29,7 +29,7 @@ const EVERY_MINUTE: &str = "0 * * * * * *";
 
 pub fn leased_resource_cleanup_spec() -> Result<ScheduleSpec> {
     let input = serde_json::to_value(
-        everruns_worker::leased_resource_cleanup::LeasedResourceCleanupInput::default(),
+        crate::worker_runtime::leased_resource_cleanup::LeasedResourceCleanupInput::default(),
     )?;
     Ok(ScheduleSpec::activity(
         LEASED_RESOURCE_CLEANUP_SCHEDULE,
@@ -105,12 +105,14 @@ mod tests {
         assert_eq!(
             row.target_input,
             serde_json::to_value(
-                everruns_worker::leased_resource_cleanup::LeasedResourceCleanupInput::default()
+                crate::worker_runtime::leased_resource_cleanup::LeasedResourceCleanupInput::default(
+                )
             )
             .unwrap()
         );
         assert!(
-            everruns_worker::activities::CONTROL_PLANE.contains(&LEASED_RESOURCE_CLEANUP_ACTIVITY)
+            crate::worker_runtime::activities::CONTROL_PLANE
+                .contains(&LEASED_RESOURCE_CLEANUP_ACTIVITY)
         );
     }
 

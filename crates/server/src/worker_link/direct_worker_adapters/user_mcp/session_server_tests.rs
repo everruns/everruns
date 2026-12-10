@@ -5,9 +5,9 @@ use crate::storage::test_database::test_session_row;
 use crate::worker_link::direct_worker_adapters::tests::{
     seed_harness_for_platform_store, test_adapters,
 };
+use crate::worker_runtime::worker_adapters::WorkerAdapters;
 use everruns_core::session_services::SessionStorageStore;
 use everruns_core::{SessionMcpServer, SessionMcpServerSource};
-use everruns_worker::worker_adapters::WorkerAdapters;
 use std::sync::Arc;
 
 #[tokio::test]

@@ -7,7 +7,7 @@ async fn accepted_dreaming_artifact_and_edits_share_live_memory() {
     let org = everruns_core::DEFAULT_ORG_ID;
     let harness = seed_harness_for_platform_store(&adapters.db, org, "platform-chat", true).await;
     let session = seed_platform_session(&adapters.db, org, harness, None).await;
-    let host = everruns_worker::WorkerRuntimeHost::new(adapters.clone());
+    let host = crate::worker_runtime::WorkerRuntimeHost::new(adapters.clone());
     let files = everruns_core::host::RuntimeHostAdapter::file_store(&host, org);
     let root = "/memory/shared/dreaming-review";
     let path = format!("{root}/dream-operation-0.md");
@@ -110,7 +110,7 @@ async fn accepted_dreaming_artifact_and_edits_share_live_memory() {
 
 #[tokio::test]
 async fn due_dreaming_discovery_ignores_the_retired_org_flag() {
-    use everruns_worker::internal_commands::InternalCommandTransport;
+    use crate::worker_runtime::internal_commands::InternalCommandTransport;
     let adapters = test_adapters();
     let org = everruns_core::DEFAULT_ORG_ID;
     let harness = seed_harness_for_platform_store(&adapters.db, org, "dreaming-due", true).await;

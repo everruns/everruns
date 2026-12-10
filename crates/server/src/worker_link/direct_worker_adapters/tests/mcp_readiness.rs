@@ -6,11 +6,11 @@ use crate::domains::mcp_servers::scoped_mcp::Readiness;
 use crate::domains::mcp_servers::scoped_mcp::tests::CatalogPreviewEgress;
 use crate::domains::mcp_servers::session_servers::ListChatMcpServers;
 use crate::storage::{DbSessionStorageStore, test_database::test_session_row};
+use crate::worker_runtime::worker_adapters::WorkerAdapters;
 use everruns_core::{
     Caller, DEFAULT_ORG_ID, DefaultPermissionResolver, EgressRequest, EgressResponse, EgressResult,
     EgressService, EgressStreamResponse, ScopedMcpServer, SessionMcpServer, SessionMcpServerSource,
 };
-use everruns_worker::worker_adapters::WorkerAdapters;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},

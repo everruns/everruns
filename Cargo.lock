@@ -4860,7 +4860,6 @@ dependencies = [
  "everruns-server-macros",
  "everruns-test-support",
  "everruns-turbopuffer",
- "everruns-worker",
  "flate2",
  "fred",
  "futures",
@@ -5005,32 +5004,6 @@ dependencies = [
  "tokio",
  "uuid",
  "wiremock",
-]
-
-[[package]]
-name = "everruns-worker"
-version = "0.54.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "clap",
- "everruns",
- "everruns-capabilities",
- "everruns-cli-contract",
- "everruns-contracts",
- "everruns-core",
- "everruns-drivers",
- "everruns-durable",
- "everruns-integrations",
- "everruns-internal-protocol",
- "everruns-llmsim",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "uuid",
 ]
 
 [[package]]

@@ -33,7 +33,6 @@ FAILED=0
 #    modules are intentionally NOT exempt.
 GUARDED_TREES=(
   crates/server/src
-  crates/worker/src
   crates/core/src
   crates/core/src/host
   crates/capabilities/src
@@ -115,7 +114,7 @@ fi
 
 # 4. Product binaries and the Framework facade use the focused simulator
 #    directly and must never ship testing/demo helpers.
-for crate in everruns-server everruns-worker everruns; do
+for crate in everruns-server everruns; do
   tree=$(guard_cargo_tree -p "$crate" --edges normal --prefix none)
   if grep -qE '^everruns-test-support ' <<<"$tree"; then
     echo "$crate must not ship everruns-test-support in its normal dependency tree:"

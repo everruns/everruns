@@ -30,8 +30,8 @@ no shape v2 would refuse? A score of 100 says yes. Design and reasoning:
 Two manifests in `wiring/` record, per catalog capability (and `(none)`, a
 session with none), the tools a turn gets and what a tool's context carries:
 
-- `wiring/v1.json`: `cargo test -p everruns-worker --lib wiring_manifest`
-  (the production worker host, never dialled);
+- `wiring/v1.json`: frozen at v1 retirement; it came from the v1 worker
+  host's `wiring_manifest` test (the production worker host, never dialled);
 - `wiring/agentd.json`: `cargo test -p everruns-agentd-testkit --test wiring`
   (a real shard turn whose simulated model calls a `wiring` probe tool).
 

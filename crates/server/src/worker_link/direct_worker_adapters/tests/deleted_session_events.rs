@@ -11,11 +11,11 @@
 use super::test_adapters;
 use crate::services::EventService;
 use crate::storage::test_database::test_session_row;
+use crate::worker_runtime::worker_adapters::WorkerAdapters;
 use everruns_contracts::error::AgentLoopError;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::{EventContext, InputMessageData, ToolCompletedData};
 use everruns_core::{DEFAULT_ORG_ID, EventRequest, RuntimeMessage};
-use everruns_worker::worker_adapters::WorkerAdapters;
 
 fn late_event(session_id: SessionId) -> EventRequest {
     EventRequest::new(
@@ -214,7 +214,7 @@ async fn fenced_emit_for_a_deleted_session_is_session_not_found() {
     let error = adapters
         .emit_events_fenced(
             vec![late_event(session_id)],
-            &everruns_worker::ActorFence::new(session_id, "worker-a", fence),
+            &crate::worker_runtime::ActorFence::new(session_id, "worker-a", fence),
         )
         .await
         .expect_err("fenced emit for a deleted session must fail");

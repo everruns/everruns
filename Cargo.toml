@@ -3,7 +3,6 @@ resolver = "2"
 
 members = [
     "crates/server",
-    "crates/worker",
     "crates/everruns",
     "crates/macros",
     "crates/server-macros",
@@ -90,7 +89,7 @@ exclude = [
 ]
 
 [workspace.package]
-# The single platform version. Server, worker, CLI, UI, Docker images and every
+# The single platform version. Server, CLI, UI, Docker images and every
 # crates.io package ship at this number; published crates inherit it with
 # `version.workspace = true` and never declare a version of their own. The
 # `[workspace.dependencies]` pins below spell it out literally and move with it
@@ -379,7 +378,7 @@ strip = true
 lto = "thin"
 codegen-units = 16
 
-# CI binary profile: builds the server/worker/cli binaries that only feed the
+# CI binary profile: builds the server/cli binaries that only feed the
 # e2e/workflow/openapi CI jobs, where runtime performance is irrelevant. Trades
 # optimization for compile speed — opt-level=1 keeps codegen cheap, no LTO drops
 # the thin-LTO link step entirely, and codegen-units=256 maximizes parallelism.

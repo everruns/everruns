@@ -58,7 +58,7 @@ mod tests {
 
     #[tokio::test]
     async fn indexed_get_preserves_event_derived_tool_result_ids() {
-        use everruns_worker::WorkerAdapters;
+        use crate::worker_runtime::WorkerAdapters;
 
         let adapters = super::super::tests::test_adapters();
         let session = adapters.db.create_test_session().await;

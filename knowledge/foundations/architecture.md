@@ -97,8 +97,7 @@ Production event routing therefore prefers:
 
 1. **Monorepo Structure**: Single repository with Cargo workspace containing multiple crates
 2. **Crate Separation** (folder → package name):
-   - `server/` → `everruns-server` - **Control plane**: HTTP API (axum), SSE streaming, database layer, background jobs, `all-in-one` single-process mode
-   - `worker/` → `everruns-worker` - Control plane activity bodies and the `WorkerAdapters` session path custom workers use; folding into the server
+   - `server/` → `everruns-server` - **Control plane**: HTTP API (axum), SSE streaming, database layer, background jobs, `all-in-one` single-process mode; `server/src/worker_runtime/` holds the control plane activity bodies and the `WorkerAdapters` session path custom workers use (the former `everruns-worker` crate)
    - `core/` → `everruns-core` - Transport- and persistence-neutral execution contracts, tools, events, and portable projections. Depends privately on the contract-only provider surface and does not re-export it.
    - `contracts/` → `everruns-contracts` - Portable provider and capability contracts: `ChatDriver`, the shared OpenAI/OpenResponses protocol drivers, model profiles, retry/stream helpers, typed IDs, credential form schema, and the LLM error taxonomy
    - `core/src/engine/` - Pure turn state machine plus shared Input/Reason/Act execution, enabled by `engine`
@@ -204,7 +203,7 @@ Everruns runtime composition is centered on `HostComposition` in `crates/core/sr
 The server builder accepts an explicit `HostComposition`. If none is supplied, it falls back to crate-local presets:
 
 - `everruns_server::oss_host_composition()`
-- `everruns_worker::default_host_composition()`
+- `everruns_server::worker_runtime::default_host_composition()`
 
 This keeps the existing OSS execution surface as the default while allowing
 embedders to remove integrations, add custom capabilities, register different

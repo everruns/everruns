@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use everruns_contracts::error::{AgentLoopError, Result};
-use everruns_contracts::typed_id::{SessionId, TurnId};
-use everruns_worker::actor_lease_store::{
+use crate::worker_runtime::actor_lease_store::{
     ActorJournal, ActorLeaseRenewal, ActorLeaseStore, ActorRelease, ActorRenewal, DetachedCallKey,
     LeasedActor, SessionActorStore,
 };
+use everruns_contracts::error::{AgentLoopError, Result};
+use everruns_contracts::typed_id::{SessionId, TurnId};
 
 use super::store_error;
 use crate::services::EventService;
@@ -28,7 +28,7 @@ fn fence_to_db(fence: u64) -> Result<i64> {
 pub(super) struct DirectActorLeaseStore {
     pub(super) db: Arc<StorageBackend>,
     /// Where leases the control plane routes to the Engine are recorded.
-    pub(super) engine_routes: Option<Arc<everruns_worker::engine_sessions::EngineRoutes>>,
+    pub(super) engine_routes: Option<Arc<crate::worker_runtime::engine_sessions::EngineRoutes>>,
 }
 
 #[async_trait]
@@ -285,7 +285,7 @@ impl super::DirectWorkerAdapters {
     pub(super) async fn emit_fenced(
         &self,
         requests: Vec<everruns_core::events::EventRequest>,
-        fence: &everruns_worker::ActorFence,
+        fence: &crate::worker_runtime::ActorFence,
     ) -> Result<Option<everruns_core::events::Event>> {
         self.emit_fenced_all(requests, fence)
             .await
@@ -296,7 +296,7 @@ impl super::DirectWorkerAdapters {
     pub(super) async fn emit_fenced_all(
         &self,
         requests: Vec<everruns_core::events::EventRequest>,
-        fence: &everruns_worker::ActorFence,
+        fence: &crate::worker_runtime::ActorFence,
     ) -> Result<Vec<everruns_core::events::Event>> {
         self.event_service
             .emit_batch_fenced_all(
@@ -317,11 +317,11 @@ impl super::DirectWorkerAdapters {
 /// lease-lost error the actor runtime stops on, anything else as an unfenced
 /// append's failure (a deleted session is `SessionNotFound`, EVE-1235).
 pub(crate) fn fenced_append_error(
-    fence: &everruns_worker::ActorFence,
+    fence: &crate::worker_runtime::ActorFence,
     error: anyhow::Error,
 ) -> AgentLoopError {
     if let Some(rejected) = error.downcast_ref::<crate::storage::ActorLeaseFenceRejected>() {
-        return everruns_worker::actor_lease_lost(fence.session_id, rejected.to_string());
+        return crate::worker_runtime::actor_lease_lost(fence.session_id, rejected.to_string());
     }
     EventService::worker_emit_error(error)
 }

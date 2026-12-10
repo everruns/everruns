@@ -6,7 +6,7 @@
 // channel bodies are server code (`agent_triggers`, `agent_channels`), and the
 // sweep claims and settles leases through it. They now run here, on the
 // server's own `DirectWorkerAdapters`, through the same activity bodies a
-// worker ran (`everruns_worker::task_driver::run_activity`), so a server with
+// worker ran (`crate::worker_runtime::task_driver::run_activity`), so a server with
 // no workers runs every background job. A v2 org's trigger still starts its
 // turn on the org's data plane through the session path, as before.
 //
@@ -23,16 +23,16 @@ use crate::background::cluster_jobs::{ClusterTask, FallibleFuture};
 use crate::worker_link::direct_worker_adapters::DirectWorkerAdapters;
 
 /// One fallible cluster task per control plane activity
-/// (`everruns_worker::activities::CONTROL_PLANE`).
+/// (`crate::worker_runtime::activities::CONTROL_PLANE`).
 pub fn tasks(adapters: DirectWorkerAdapters) -> Vec<ClusterTask> {
-    everruns_worker::activities::CONTROL_PLANE
+    crate::worker_runtime::activities::CONTROL_PLANE
         .into_iter()
         .map(|activity| {
             let adapters = adapters.clone();
             ClusterTask::fallible(activity, move |task| {
                 let adapters = adapters.clone();
                 Box::pin(async move {
-                    everruns_worker::task_driver::run_activity(&adapters, &task)
+                    crate::worker_runtime::task_driver::run_activity(&adapters, &task)
                         .await
                         .map_err(|error| {
                             tracing::warn!(
