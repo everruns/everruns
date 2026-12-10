@@ -2459,7 +2459,7 @@ jobs:
           DEFAULT_OPENAI_API_KEY="$openai_key" \
           DEFAULT_ANTHROPIC_API_KEY="$anthropic_key" \
             ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
-              --data "$RUNNER_TEMP/everruns" > server.log 2>&1 &
+              --data .everruns-ci > server.log 2>&1 &
           echo $! > server.pid
           echo "Server PID: $(cat server.pid)"
 
@@ -3041,7 +3041,7 @@ jobs:
         run: |
           chmod +x ./bin/everruns-server
           ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
-            --data "$RUNNER_TEMP/everruns" > /tmp/everruns-budget-e2e-server.log 2>&1 &
+            --data .everruns-ci > /tmp/everruns-budget-e2e-server.log 2>&1 &
           echo "SERVER_PID=$!" >> "$GITHUB_ENV"
           timeout 60 bash -c 'until curl -fsS http://localhost:9000/health > /dev/null; do sleep 1; done'
 
