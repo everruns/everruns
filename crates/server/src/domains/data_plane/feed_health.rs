@@ -1,4 +1,5 @@
 //! Negotiated multipart transport; primary Raft record/ordinal stay unchanged.
+use super::feed_worker::{FeedGate, Idle};
 use super::{ControlPlane, feed};
 use crate::storage::transaction;
 use everruns_contracts::dataplane::{
@@ -69,15 +70,22 @@ pub fn validate(part: &FeedHealthPart) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn run(cp: ControlPlane) {
+/// Shares the feed workers' gate (`feed_worker::FeedGate`) and idle backoff.
+pub async fn run(cp: ControlPlane, gate: FeedGate) {
     let mut workers = tokio::task::JoinSet::new();
     for _ in 0..4 {
         let cp = cp.clone();
+        let gate = gate.clone();
         workers.spawn(async move {
+            let mut idle = Idle::new();
             loop {
-                match process_one(&cp).await {
-                    Ok(true) => {}
-                    Ok(false) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+                let worked = {
+                    let _permit = gate.enter().await;
+                    process_one(&cp).await
+                };
+                match worked {
+                    Ok(true) => idle.reset(),
+                    Ok(false) => idle.wait().await,
                     Err(error) => {
                         tracing::warn!(%error,"durable Health part retained for retry");
                         tokio::time::sleep(std::time::Duration::from_secs(1)).await;

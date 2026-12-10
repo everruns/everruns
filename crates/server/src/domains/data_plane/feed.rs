@@ -100,6 +100,7 @@ async fn enqueue(cp: &ControlPlane, batch: FeedBatch, cursor: String) -> anyhow:
         .map(|record| (org_internal(&record.org_id), record.clone()))
         .collect::<Vec<_>>();
     let through = cp.db.dp_enqueue_feed(&batch, &cursor, &records).await?;
+    super::feed_worker::wake_workers();
     Ok(FeedAck {
         source: batch.source,
         incarnation: batch.incarnation,
