@@ -205,12 +205,7 @@ pub(super) fn job_adapters(
 ) -> DirectWorkerAdapters {
     let mut deps = deps.clone();
     deps.db = Arc::new(deps.db.for_background());
-    direct_adapters(
-        deps,
-        budget_service.clone(),
-        durable_store.clone(),
-        None,
-    )
+    direct_adapters(deps, budget_service.clone(), durable_store.clone(), None)
 }
 
 /// The control plane's own `WorkerAdapters`: what the DEV_MODE worker runs
