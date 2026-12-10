@@ -303,7 +303,14 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     ] {
         assert!(serialized.contains(name), "{state:#?}");
     }
-    say(&http, &base, session, "sh everruns agents list").await;
+    // Project the actual response before the shell bounds its tool preview.
+    say(
+        &http,
+        &base,
+        session,
+        "sh everruns agents list | jq -r '.data[].name'",
+    )
+    .await;
     completed(fleet, session, 1, "runtime-e2e").await;
     checkpoint(&evidence, "runtime5-real-cp-platform-cli");
     cp_post(&http,&base,&format!("/agents/{}/scripts",agent["id"].as_str().unwrap()),json!({"name":"proof","description":"Runtime boundary proof","body":"echo runtime-script-ok"})).await;
