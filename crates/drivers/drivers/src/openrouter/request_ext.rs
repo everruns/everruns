@@ -46,11 +46,17 @@ impl OpenResponsesRequestExtension for OpenRouterRequestExtension {
             return Ok(());
         };
 
-        // Group related generations under the Everruns session in OpenRouter's
-        // dashboard by forwarding the session id as the top-level `session_id`.
-        if let Some(session_id) = config.metadata.get("session_id") {
-            obj.insert("session_id".to_string(), json!(session_id));
-        }
+        // Never forward the Everruns session id as OpenRouter's `session_id`
+        // (body field or `x-session-id` header). Since about 2026-12-08 a
+        // request carrying one is served through OpenRouter's router-side tool
+        // deferral: the model runs hidden `tool_search`/`tool_exec` rounds,
+        // only the last call comes back, and its arguments are often empty
+        // (`read_file {}`), so the agent's tools fail and the turn ends without
+        // its work. The same request without the id returns every parallel
+        // call with its arguments (Muse Spark 1.3 and DeepSeek V4.1 Flash,
+        // streaming and not). The id stays in `metadata`, which does not
+        // trigger it; OpenRouter's dashboard no longer groups by session.
+        obj.remove("session_id");
         remove_attribution_metadata(obj);
 
         apply_private_reasoning_policy(obj, config);
