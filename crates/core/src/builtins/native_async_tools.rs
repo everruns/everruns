@@ -28,7 +28,7 @@ impl Capability for NativeAsyncToolsCapability {
         vec![crate::capabilities::CapabilityLocalization::text(
             "uk",
             "Асинхронні інструменти",
-            "Виконує вибрані запити лише для читання, поки підтримувана модель продовжує міркування. Потребує надійного сховища виконавця.",
+            "Виконує вибрані інструменти, поки підтримувана модель продовжує роботу. Потребує надійного сховища виконавця.",
         )]
     }
 
@@ -39,7 +39,7 @@ impl Capability for NativeAsyncToolsCapability {
         "Native Async Tools"
     }
     fn description(&self) -> &str {
-        "Run selected read-only lookups while a supported model continues reasoning. Requires durable worker storage."
+        "Run selected tools while a supported model continues working. Requires fenced runtime storage."
     }
     fn category(&self) -> Option<&str> {
         Some("Optimization")

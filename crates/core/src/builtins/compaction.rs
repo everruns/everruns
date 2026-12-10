@@ -19,6 +19,10 @@ use crate::builtins::message_filter::MessageFilterProvider;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+#[path = "compaction/tool_name.rs"]
+mod tool_name;
+use tool_name::{extract_text, find_tool_call_name};
+
 #[path = "compaction/cost_control.rs"]
 mod cost_control;
 #[path = "compaction/trim.rs"]
@@ -1408,6 +1412,7 @@ fn apply_observation_masking_with_protected(
             };
             result.push(Message {
                 native_tool_calls: Vec::new(),
+                tool_result_status: None,
                 role: MessageRole::Tool,
                 content: MessageContent::Text(summary),
                 tool_calls: msg.tool_calls.clone(),
@@ -1426,41 +1431,6 @@ fn apply_observation_masking_with_protected(
     ObservationMaskingResult {
         messages: result,
         masked_count,
-    }
-}
-
-/// Find the tool name from a preceding assistant message that issued the tool call.
-fn find_tool_call_name(messages: &[Message], tool_msg: &Message) -> String {
-    let Some(ref call_id) = tool_msg.tool_call_id else {
-        return "unknown_tool".to_string();
-    };
-
-    for msg in messages.iter().rev() {
-        if msg.role == MessageRole::Assistant
-            && let Some(ref tool_calls) = msg.tool_calls
-        {
-            for tc in tool_calls {
-                if tc.id == *call_id {
-                    return tc.name.clone();
-                }
-            }
-        }
-    }
-
-    "unknown_tool".to_string()
-}
-
-fn extract_text(content: &MessageContent) -> String {
-    match content {
-        MessageContent::Text(t) => t.clone(),
-        MessageContent::Parts(parts) => parts
-            .iter()
-            .filter_map(|p| match p {
-                LlmContentPart::Text { text } => Some(text.clone()),
-                other => crate::attachment_labels::attachment_label(other),
-            })
-            .collect::<Vec<_>>()
-            .join(" "),
     }
 }
 
@@ -1494,10 +1464,6 @@ fn format_head_tail_summary(content: &MessageContent) -> String {
         tail.join("\n")
     )
 }
-
-// ============================================================================
-// Summarization
-// ============================================================================
 
 // ============================================================================
 // Compaction Step Tracking

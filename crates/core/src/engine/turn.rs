@@ -356,7 +356,8 @@ fn turn_limits_block(max_calls: usize) -> String {
 /// resolving act facts; [`plan_after_reason`] adds [`MAX_TURN_DURATION`].
 fn turn_requests_exhausted(state: &TurnState, reason_result: &ReasonResult) -> bool {
     let max = reason_result.max_iterations as u32;
-    state.iteration >= max || state.with_reason_summary(reason_result).llm_call_count >= max
+    (reason_result.native_counts.is_none() && state.iteration >= max)
+        || state.with_reason_summary(reason_result).llm_call_count >= max
 }
 
 fn turn_out_of_time(state: &TurnState, now: DateTime<Utc>) -> bool {
@@ -432,6 +433,16 @@ pub fn plan_after_reason(
     now: DateTime<Utc>,
     act_scheduling: Option<ActSchedulingFacts>,
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
+    // A cached native receipt can re-enter the planner after recovery without
+    // another provider request. Its replay must not consume a request iteration.
+    let counted_state = reason_result
+        .native_counts
+        .as_ref()
+        .map(|counts| TurnState {
+            iteration: state.llm_call_count.saturating_add(counts.llm_calls).max(1),
+            ..state.clone()
+        });
+    let state = counted_state.as_ref().unwrap_or(state);
     let response_id = reason_result.response_id.clone();
     let summarized_state = state.with_reason_summary(&reason_result);
     let max_turn_requests_reached =
@@ -495,7 +506,8 @@ pub fn plan_after_reason(
     let remind_to_send = reason_result.success && reason_result.send_reminder;
     if (retry_truncation
         || remind_to_send
-        || (reason_result.success && pending_user_message_count > 0))
+        || (reason_result.success
+            && (pending_user_message_count > 0 || reason_result.async_tools_pending)))
         && !max_turn_requests_reached
     {
         if pending_user_message_count > 1 {
@@ -522,7 +534,8 @@ pub fn plan_after_reason(
     } else if max_turn_requests_reached
         && (reason_result.has_tool_calls
             || pending_user_message_count > 0
-            || reason_result.truncation_retry)
+            || reason_result.truncation_retry
+            || reason_result.async_tools_pending)
     {
         TurnStopReason::MaxTurnRequests
     } else {

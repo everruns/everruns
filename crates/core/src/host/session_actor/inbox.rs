@@ -99,6 +99,14 @@ fn cancelled() -> AgentLoopError {
 
 #[async_trait]
 impl<H: ActorHosts> TurnInbox for ActorInbox<'_, H> {
+    async fn pending_input(&self, _session_id: SessionId) -> Result<bool> {
+        self.report(self.lease.refresh_pending_input().await);
+        if self.lease.cancel_requested() {
+            return Err(cancelled());
+        }
+        Ok(self.lease.has_pending())
+    }
+
     fn tool_batch_steering(
         &self,
     ) -> Option<std::sync::Arc<dyn crate::engine::tool_steering::ToolBatchSteering>> {

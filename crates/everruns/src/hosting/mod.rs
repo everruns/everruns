@@ -39,6 +39,8 @@ pub use everruns_contracts::execution_api::ToolApprovalDecision;
 pub use everruns_core::session_commands::{ApprovalCommit, SessionConfiguration};
 pub(crate) mod execution;
 mod memory;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_async;
 mod retry;
 pub use crate::checkpoints::{ConversationCheckpoint, MAX_CONVERSATION_CHECKPOINTS};
 pub use everruns_core::session_commands::history::{

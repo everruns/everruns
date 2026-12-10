@@ -989,7 +989,7 @@
     {
       "category": "Optimization",
       "dependencies": [],
-      "docs_slug": null,
+      "docs_slug": "native-async-tools",
       "feature_flag": null,
       "features": [],
       "grades": [

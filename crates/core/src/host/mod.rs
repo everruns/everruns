@@ -17,6 +17,7 @@
 
 mod actor;
 mod ask_user_lifecycle;
+mod async_results;
 mod attachment_files;
 pub mod attachment_zip;
 pub mod native_async;

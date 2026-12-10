@@ -107,6 +107,11 @@ pub trait ChatDriver: Send + Sync {
     }
 
     /// Opt in on a supported provider/model, retaining the synchronous fallback.
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        false
+    }
+
     fn native_async_driver(
         &self,
         _model: &str,
@@ -344,6 +349,11 @@ impl ChatDriver for Box<dyn ChatDriver> {
 
     fn batch_driver(&self) -> Option<&dyn crate::batch::BatchDriver> {
         (**self).batch_driver()
+    }
+
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        (**self).uses_async_tool_results()
     }
 
     fn native_async_driver(
@@ -970,6 +980,11 @@ impl ChatDriver for RequestOptionsDriver {
     ) -> ToolRequestProjection {
         self.inner
             .tool_request_projection(endpoint, messages, &self.apply(config))
+    }
+
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        self.inner.uses_async_tool_results()
     }
 
     fn native_async_driver(
