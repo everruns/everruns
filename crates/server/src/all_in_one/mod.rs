@@ -292,7 +292,7 @@ async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
             None
         }
     };
-    let app = front::router(linked.router.clone(), ui.as_ref().map(|_| ui_port));
+    let app = front::router(linked.router.clone(), &cp, ui.as_ref().map(|_| ui_port));
     let front = tokio::spawn(async move { axum::serve(public, app.into_make_service()).await });
 
     println!("Everruns is running at {public_url}");

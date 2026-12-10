@@ -130,11 +130,10 @@ async fn test_full_agent_session_workflow() {
         .await
         .expect("Failed to create message");
 
-    assert_eq!(message_response.status(), 201);
-    let message: Value = message_response
-        .json()
-        .await
-        .expect("Failed to parse message");
+    let status = message_response.status();
+    let body = message_response.text().await.unwrap_or_default();
+    assert_eq!(status, 201, "{body}");
+    let message: Value = serde_json::from_str(&body).expect("Failed to parse message");
     println!("Created message: {}", message["id"]);
     assert_eq!(message["role"], "user");
 
