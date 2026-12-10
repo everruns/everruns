@@ -1178,6 +1178,13 @@ async fn an_edited_agent_reaches_the_v2_sessions_running_it() {
     let (key, _) = crate::domains::agent_definitions::key_for(&cp.db, ORG, harness, None)
         .await
         .unwrap();
+    // After a turn the shard's feed reports the package name, not the key
+    // (prod 2026-12-10): the sessions are still found through their records.
+    sqlx::query("UPDATE dp_session_summaries SET agent_id = 'support-bot' WHERE org_id = $1")
+        .bind(ORG)
+        .execute(cp.db.pool())
+        .await
+        .unwrap();
     let changed = sessions::redefine_agent_sessions(cp.clone(), ORG, key.clone())
         .await
         .unwrap();
