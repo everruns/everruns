@@ -713,25 +713,28 @@ impl Fleet {
                     .as_ref()
                     .and_then(|cp| cp.token.clone())
             }));
-            let shard = gateway.locate(session.parse().unwrap()).await.unwrap();
-            let leader = self.leader(shard).await;
-            let address = &self.nodes[&(shard, leader)].0;
-            let value = self
-                .http
-                .get(format!("http://{address}/shard/sessions/{session}/events"))
-                .send()
-                .await
-                .unwrap()
-                .json::<Value>()
-                .await
-                .unwrap();
-            if value["found"] == "here" {
-                return value["value"]
-                    .as_array()
-                    .expect("owned journal events")
-                    .clone();
+            if let Ok(shard) = gateway.locate(session.parse().unwrap()).await {
+                let leader = self.leader(shard).await;
+                let address = &self.nodes[&(shard, leader)].0;
+                if let Ok(response) = self
+                    .http
+                    .get(format!("http://{address}/shard/sessions/{session}/events"))
+                    .send()
+                    .await
+                    && let Ok(value) = response.json::<Value>().await
+                    && value["found"] == "here"
+                {
+                    return value["value"]
+                        .as_array()
+                        .expect("owned journal events")
+                        .clone();
+                }
             }
-            assert!(Instant::now() < deadline, "owned journal moved: {value}");
+            assert!(
+                Instant::now() < deadline,
+                "owned journal unavailable: {session}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
 
