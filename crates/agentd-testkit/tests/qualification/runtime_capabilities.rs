@@ -22,6 +22,7 @@ async fn completed(fleet: &Fleet, session: &str, turns: u64, needle: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the built CP and an owned fresh database; use prove_cp_history_custody.py --case runtime5"]
 async fn real_cp_runtime5_injection_and_external_maintenance() {
+    everruns_agentd::cli::init_tracing();
     let evidence = PathBuf::from(
         std::env::var("AGENTD_CUSTODY_EVIDENCE").expect("use the qualification runner"),
     );
