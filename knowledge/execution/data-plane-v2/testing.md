@@ -671,6 +671,14 @@ also requires restoring its operator-owned encryption authority. See
 [`runtime_host.rs`](../../../crates/agentd-testkit/src/runtime_host.rs) and
 [`runtime_capabilities.rs`](../../../crates/agentd-testkit/tests/qualification/runtime_capabilities.rs).
 
+Canonical authorization reads the original admitted input through a dedicated
+private, link-authenticated, org-scoped read. Public event/message/SSE projections
+cannot serve as authority: they intentionally remove the sealed metadata and
+replay state. The private read retains the exact body needed to verify its
+binding, filters out non-input events and keeps the existing row/byte bounds.
+Ordinary CP and DP history remains projected. Route and projection regressions
+cover wrong credentials/tenant, unchanged canonical bodies and public canaries.
+
 The case creates/publishes a channel in its private fixture, sends two HMAC-
 verified ingress messages into one requester session, then runs actual
 `send_message` through the declared generic MCP sender and canonical CP action

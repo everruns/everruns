@@ -17,6 +17,7 @@ Command model v1
 Command definition v1
 Command schedules v1
 Read events v1
+Read canonical-inputs v1
 Read log v1
 Read trace v1
 Read prompt-parts v1
