@@ -51,7 +51,7 @@ async fn standalone_named_custom_mcp_executes_with_signed_group_labels_and_input
         Some(everruns::Model::simulated_with_config(
             LlmSimConfig::scripted(vec![
                 SimTurn::ToolCalls(vec![SimToolCall {
-                    name: "mcp_acme_ping".into(),
+                    name: everruns_contracts::runtime::mcp_server::mcp_tool_name("acme", "ping"),
                     arguments: json!({}),
                     id: None,
                 }]),
@@ -81,6 +81,7 @@ async fn standalone_named_custom_mcp_executes_with_signed_group_labels_and_input
             Some(json!({"id":input,"text":"ping"})),
         )
         .await;
+    served.shutdown().await;
     assert_eq!(status, 200, "{waited}");
     assert_eq!(waited["status"], "completed", "{waited}");
     let observed = seen.lock().clone();
@@ -99,5 +100,4 @@ async fn standalone_named_custom_mcp_executes_with_signed_group_labels_and_input
         Some("sandbox")
     );
     assert_eq!(observed[0].turn(), Some(input.uuid().to_string().as_str()));
-    served.shutdown().await;
 }
