@@ -6,6 +6,10 @@
   Messages-style coordinator at shared turn boundaries, with authority-backed
   protocol state, source validation, original-call results and bounded progress.
 
+- [Data plane testing](execution/data-plane-v2/testing.md) keeps managed-model
+  fixtures on their real credential path and preserves the hosted entry point's
+  established allocator policy during catalog composition.
+
 ## 2026-12-09
 
 - [Claude asynchronous tools implementation plan](execution/claude-async-tools-plan.md)
