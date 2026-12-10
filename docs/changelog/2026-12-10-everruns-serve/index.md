@@ -14,7 +14,8 @@ Self-hosting no longer needs Docker or five services.
 [`everruns serve`](/getting-started/everruns-serve/) starts the whole Platform
 in one process on one port: the API, the data plane that runs your agents,
 the file service, the console and its own PostgreSQL. It generates its
-secrets, prints the admin sign-in and signs the CLI in.
+secrets, prints the admin sign-in and signs the
+[CLI](/reference/cli/) in.
 
 ```bash
 everruns serve
