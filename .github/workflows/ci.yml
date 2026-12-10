@@ -989,6 +989,10 @@ jobs:
           # rust-cache fingerprints RUST_* variables; execution-only settings
           # must not split this consumer from its main cache producers.
           RUST_TEST_THREADS: '4'
+          # A cold server build (the server links agentd for all-in-one mode)
+          # ran the 16 GiB runner out of memory at 4 jobs: the runner was shut
+          # down mid-compile. Step-level, so the cache key does not split.
+          CARGO_BUILD_JOBS: ${{ matrix.group == 'server' && '2' || '4' }}
           TEST_SELECTION: ${{ toJson(matrix) }}
         run: python3 .github/scripts/ci/focused.py --run
 
