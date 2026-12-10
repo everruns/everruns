@@ -208,8 +208,8 @@ jobs:
           # dependencies are done by then and only the big crate is rebuilt
           # (about 95 minutes on its own).
           if [ "$pkg" = everruns-server ]; then
-            cargo build --locked --release -j 2 "${args[@]}" \
-              || cargo build --locked --release -j 1 "${args[@]}"
+            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${args[@]}" \
+              || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${args[@]}"
           else
             cargo build --locked --release "${args[@]}"
           fi

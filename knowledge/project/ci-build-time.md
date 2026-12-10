@@ -132,14 +132,17 @@ durable 9.1m to 2-3m.
 
 - **Server release builds bound compiler concurrency.** The product server's
   release library compiler was killed with two jobserver slots on a standard
-  runner. Its image build uses one slot to reduce peak compiler memory while
+  runner. Its image build retries at one slot after a two-slot attempt while
   retaining the production optimization and LTO settings. Other packages
   retain their existing parallelism; this is not an alternate release profile.
-- **Server image completion has bounded headroom and progress evidence.** The
+- **Server and tools image completion have bounded headroom and progress evidence.** The
   [amd64 server job](https://github.com/everruns/everruns/actions/runs/48357756934/job/148495794584)
   reached its 120-minute deadline after about 85 minutes without a Cargo progress
-  line; the log showed neither a Rust diagnostic nor a completed build. Only the
-  server image group gets 180 minutes; the other groups keep 120. A 60-second
+  line; the log showed neither a Rust diagnostic nor a completed build. The
+  [tools job](https://github.com/everruns/everruns/actions/runs/48431598329/job/148759603623)
+  also exhausted that deadline before producing its binaries. Both groups get
+  the same bounded build allowance and observer; exact limits live in the
+  [image workflow](../../.github/workflows/docker-publish.yml). A 60-second
   observer reports descendant CPU, summed RSS, and compiler/crate or linker labels
   without logging full arguments or environment. Samples cannot identify an
   internal LLVM pass, prove a hang, or guarantee completion within the new limit.
