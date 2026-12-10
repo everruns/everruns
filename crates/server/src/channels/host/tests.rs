@@ -528,14 +528,18 @@ async fn stable_slack_input_keeps_its_actor_and_server_authored_provenance() {
         json!(client_id)
     );
     assert_eq!(stored.data["message"]["external_actor"], json!(actor));
-    assert_eq!(
-        stored.metadata,
-        Some(crate::execution_metadata::channel_message_metadata(
-            fixture.scope.context.public_id,
-            fixture.scope.context.owner_principal_id,
-            fixture.scope.context.actor_id,
-        ))
+    let participant = stored.data["message"]["metadata"]["participant_id"]
+        .as_str()
+        .expect("the channel participant is recorded");
+    let _: everruns_contracts::typed_id::SessionParticipantId = participant.parse().unwrap();
+    let mut expected = crate::execution_metadata::channel_message_metadata(
+        fixture.scope.context.public_id,
+        fixture.scope.context.owner_principal_id,
+        fixture.scope.context.actor_id,
     );
+    expected["participant_id"] = json!(participant);
+    expected["agent_id"] = json!(fixture.scope.context.agent_id);
+    assert_eq!(stored.metadata, Some(expected));
     let retry = fixture
         .port
         .send(&fixture.config(), &session, message)

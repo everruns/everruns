@@ -549,10 +549,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -584,6 +586,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -599,6 +602,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -626,6 +630,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -2321,10 +2326,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -2356,6 +2363,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -2371,6 +2379,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -2398,6 +2407,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -6242,10 +6252,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -6277,6 +6289,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -6292,6 +6305,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -6319,6 +6333,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -9362,10 +9377,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -9397,6 +9414,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -9412,6 +9430,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -9439,6 +9458,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -18576,10 +18596,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -18611,6 +18633,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -18626,6 +18649,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -18653,6 +18677,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -19045,10 +19070,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -19080,6 +19107,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -19095,6 +19123,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -19122,6 +19151,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -19725,10 +19755,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -19760,6 +19792,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -19775,6 +19808,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -19802,6 +19836,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -22727,10 +22762,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -22762,6 +22799,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -22777,6 +22815,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -22804,6 +22843,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -26173,10 +26213,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -26208,6 +26250,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -26223,6 +26266,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -26250,6 +26294,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -29823,10 +29868,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -29858,6 +29905,7 @@
               },
               "native_tool_names": {
                 "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
                 "type": "boolean"
               },
               "oauth_provider_id": {
@@ -29873,6 +29921,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -29900,6 +29949,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
