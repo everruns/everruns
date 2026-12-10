@@ -2,6 +2,10 @@
 
 ## 2026-12-10
 
+- [Channel handoff](integrations/channels.md#scheduled-delivery-handoff) separates
+  stable admission identity from email intake authority; prepared Slack inputs
+  retain their real ids, actors and provenance through the production port.
+
 - [Injected capabilities](execution/injected-capabilities.md) preserves the host
   egress service through domain, MCP and internal command contexts, preventing
   injected provider actions from silently selecting a direct transport.
