@@ -10899,7 +10899,7 @@ export interface paths {
     put?: never;
     /**
      * Link a proved account
-     * @description Join the proved account to you. Its sessions, connections and roles become yours; its own identity is archived, not deleted.
+     * @description Join the proved account to you. Its sessions and roles become yours; its connections stay behind; its own identity is archived, not deleted.
      */
     post: operations["confirm_account_link"];
     delete?: never;

@@ -107,8 +107,15 @@ async fn linking_moves_the_slack_actor_to_the_person_and_unlinking_starts_it_fre
     assert_eq!(merged_actor_id, Some(old));
     // The Slack account now resolves to the person.
     assert_eq!(slack_actor(&db, "ULINKMERGE").await, me);
+    // Connections never change owner: the person connects again.
     assert!(
         db.get_actor_connection(me, "linear")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        db.get_actor_connection(old, "linear")
             .await
             .unwrap()
             .is_some()
@@ -138,10 +145,11 @@ async fn linking_moves_the_slack_actor_to_the_person_and_unlinking_starts_it_fre
     assert_eq!(slack_actor(&db, "ULINKMERGE").await, fresh);
     // What it brought stays with the person.
     assert!(
-        db.get_actor_connection(me, "linear")
+        !db.list_actor_bindings(DEFAULT_ORG_ID, me)
             .await
             .unwrap()
-            .is_some()
+            .iter()
+            .any(|b| b.subject == "ULINKMERGE")
     );
     // The console default binding never unlinks.
     let own = db

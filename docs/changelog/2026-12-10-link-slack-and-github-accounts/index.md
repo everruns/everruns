@@ -1,6 +1,6 @@
 ---
 title: "Link your Slack and GitHub accounts to yourself"
-description: "Prove you own a Slack or GitHub account and agents treat it as you: your roles, approvals and sessions, with its past sessions and connections moved over."
+description: "Prove you own a Slack or GitHub account and agents treat it as you: your roles, approvals and sessions, with its past sessions and roles moved over."
 date: 2026-12-10
 kind: feature
 significance: minor
@@ -22,8 +22,8 @@ who approved it were two different actors, even when they were the same person.
 link K7QM-3XPA
 ```
 
-A confirm screen shows what moves: the account's sessions, its connections and
-its roles. Its old actor is archived, not deleted. Unlinking starts the account
+A confirm screen shows what moves: the account's sessions and its roles.
+Connections stay behind; connect again as yourself. Its old actor is archived, not deleted. Unlinking starts the account
 over as a separate person and keeps what it brought with you.
 
 Only the person can link, by proving the account is theirs (see

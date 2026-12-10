@@ -13,8 +13,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Send this to any agent in Slack as a direct message. It proves the Slack account is yours. The code expires in 15 minutes.":
     "Envía esto a cualquier agente en Slack como mensaje directo. Demuestra que la cuenta de Slack es tuya. El código caduca en 15 minutos.",
   "Waiting for your message…": "Esperando tu mensaje…",
-  "Linking moves that account's sessions, connections and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
-    "Vincular te traslada las sesiones, conexiones y roles de esa cuenta. Desvincular los deja contigo y hace que la cuenta empiece de nuevo como una persona aparte.",
+  "Linking moves that account's sessions and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
+    "Vincular te traslada las sesiones y roles de esa cuenta. Desvincular los deja contigo y hace que la cuenta empiece de nuevo como una persona aparte.",
   "Everruns console": "Consola de Everruns",
   "Link account": "Vincular cuenta",
   "This link could not be found.": "No se encontró esta vinculación.",
@@ -29,11 +29,9 @@ export const messages: Readonly<Record<string, string>> = {
     "{provider} confirmó que esta cuenta es tuya. Los agentes de esta organización ya la conocen como {name}.",
   "What moves to you": "Lo que pasa a ti",
   "{count} sessions it took part in": "{count} sesiones en las que participó",
-  "{count} connections": "{count} conexiones",
-  "Roles: {roles}": "Roles: {roles}",
   "No roles": "Sin roles",
-  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held.":
-    "Su propia identidad se archiva, no se elimina. Su historial se conserva y apunta a ti. Conservas todos los roles que tuviera cualquiera de los dos.",
+  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held. Its connections stay behind: connect again as yourself.":
+    "Su propia identidad se archiva, no se elimina. Su historial se conserva y apunta a ti. Conservas todos los roles que tuviera cualquiera de los dos. Sus conexiones se quedan atrás: vuelve a conectarte como tú.",
   "{provider} confirmed you own this account. Agents have not met it yet; from now on they will know it as you.":
     "{provider} confirmó que esta cuenta es tuya. Los agentes aún no la conocen; a partir de ahora la conocerán como tú.",
   "Back to your profile": "Volver a tu perfil",

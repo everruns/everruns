@@ -13,8 +13,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Send this to any agent in Slack as a direct message. It proves the Slack account is yours. The code expires in 15 minutes.":
     "Envoyez ceci à n’importe quel agent dans Slack en message direct. Cela prouve que le compte Slack est à vous. Le code expire dans 15 minutes.",
   "Waiting for your message…": "En attente de votre message…",
-  "Linking moves that account's sessions, connections and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
-    "La liaison vous transfère les sessions, connexions et rôles de ce compte. La déliaison les laisse chez vous et fait repartir le compte comme une personne distincte.",
+  "Linking moves that account's sessions and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
+    "La liaison vous transfère les sessions et rôles de ce compte. La déliaison les laisse chez vous et fait repartir le compte comme une personne distincte.",
   "Everruns console": "Console Everruns",
   "Link account": "Lier le compte",
   "This link could not be found.": "Cette liaison est introuvable.",
@@ -29,11 +29,9 @@ export const messages: Readonly<Record<string, string>> = {
     "{provider} a confirmé que ce compte est à vous. Les agents de cette organisation le connaissent déjà sous le nom {name}.",
   "What moves to you": "Ce qui vous est transféré",
   "{count} sessions it took part in": "{count} sessions auxquelles il a participé",
-  "{count} connections": "{count} connexions",
-  "Roles: {roles}": "Rôles : {roles}",
   "No roles": "Aucun rôle",
-  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held.":
-    "Son identité propre est archivée, pas supprimée. Son historique reste et pointe vers vous. Vous gardez tous les rôles que l’un de vous détenait.",
+  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held. Its connections stay behind: connect again as yourself.":
+    "Son identité propre est archivée, pas supprimée. Son historique reste et pointe vers vous. Vous gardez tous les rôles que l’un de vous détenait. Ses connexions restent derrière : reconnectez-vous en votre nom.",
   "{provider} confirmed you own this account. Agents have not met it yet; from now on they will know it as you.":
     "{provider} a confirmé que ce compte est à vous. Les agents ne l’ont pas encore rencontré ; désormais ils le connaîtront comme vous.",
   "Back to your profile": "Retour à votre profil",

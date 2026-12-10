@@ -3,8 +3,10 @@
 //!
 //! Decision: linking never rewrites history. The external identity's own actor
 //! is archived with `merged_into_actor_id` pointing at the person; its
-//! bindings, connections and role assignments move, and readers that list the
-//! person's sessions include actors merged into them. Unlinking moves the
+//! bindings and role assignments move, and readers that list the
+//! person's sessions include actors merged into them. Connections never move:
+//! connection ownership is immutable (a transfer is not a grant), so they stay
+//! with the archived actor and the person connects again as themselves. Unlinking moves the
 //! binding to a fresh actor, so the account starts over as a separate person
 //! and everything already merged stays with the person.
 use super::{ActorBindingRow, StorageBackend};
@@ -39,7 +41,7 @@ pub struct LinkPreview {
     pub existing_actor_name: Option<String>,
     /// Sessions that actor took part in.
     pub sessions: i64,
-    /// Connections that move (one per provider the person does not have yet).
+    /// Connections the account had; they stay behind (ownership is immutable).
     pub connections: i64,
     /// Names of the roles the actor holds.
     pub roles: Vec<String>,
@@ -327,9 +329,6 @@ async fn merge_actor(
     // Every external identity the old actor answered to now answers to the person.
     sqlx::query("UPDATE actor_bindings SET actor_id=$3, linked_at=now(), linked_by_user_id=$4 WHERE org_id=$1 AND actor_id=$2 AND status='active' AND management_user_id IS NULL")
         .bind(org).bind(old).bind(me).bind(user).execute(&mut **tx).await?;
-    // One connection per provider: the person's own wins, the rest move.
-    sqlx::query("UPDATE actor_connections SET actor_id=$3, updated_at=now() WHERE org_id=$1 AND actor_id=$2 AND owner_scope='actor' AND provider NOT IN (SELECT provider FROM actor_connections WHERE actor_id=$3)")
-        .bind(org).bind(old).bind(me).execute(&mut **tx).await?;
     // Roles merge: the person keeps every role either held. Duplicates are
     // revoked on the archived actor, never deleted.
     sqlx::query("UPDATE role_assignments SET revoked_at=now(), revoked_by_user_id=$3 WHERE org_id=$1 AND actor_id=$2 AND revoked_at IS NULL AND role_id IN (SELECT role_id FROM role_assignments WHERE actor_id=$4 AND revoked_at IS NULL)")

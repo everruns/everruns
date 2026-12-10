@@ -239,9 +239,10 @@ proving they own it, never by a matching email and never by an admin's word
 - The person then confirms on a screen that shows what moves. The proof stays
   valid for 15 minutes.
 
-Linking moves the account's bindings, its own connections (one per provider:
-the person's existing one wins) and role assignments (duplicates revoked, not
-deleted) to the person. The account's previous actor is archived with
+Linking moves the account's bindings and role assignments (duplicates
+revoked, not deleted) to the person. Connections stay with the archived actor:
+connection ownership is immutable (a transfer is not a grant), so the person
+connects again as themselves. The account's previous actor is archived with
 `merged_into_actor_id`; its sessions stay where they are and the person's
 session lists include actors merged into them. A revoked (admin-blocked)
 account or another console user's own identity cannot be linked. Unlinking,

@@ -231,7 +231,7 @@ pub async fn get_link_request(
     }))
 }
 
-#[utoipa::path(operation_id = "confirm_account_link", summary = "Link a proved account", description = "Join the proved account to you. Its sessions, connections and roles become yours; its own identity is archived, not deleted.", post, path = "/v1/platform/user/links/requests/{id}/confirm", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ConfirmActorLinkResponse), (status = 404, description = "Not found"), (status = 409, description = "Cannot link")), tag = "actors")]
+#[utoipa::path(operation_id = "confirm_account_link", summary = "Link a proved account", description = "Join the proved account to you. Its sessions and roles become yours; its connections stay behind; its own identity is archived, not deleted.", post, path = "/v1/platform/user/links/requests/{id}/confirm", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ConfirmActorLinkResponse), (status = 404, description = "Not found"), (status = 409, description = "Cannot link")), tag = "actors")]
 pub async fn confirm_link(
     State(state): State<AppState>,
     auth: ConnectionUser,

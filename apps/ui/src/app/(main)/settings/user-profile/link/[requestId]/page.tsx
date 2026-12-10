@@ -72,7 +72,6 @@ export default function ConfirmLinkPage({ params }: { params: Promise<{ requestI
                   <li>
                     {ui("{count} sessions it took part in", { count: String(preview.sessions) })}
                   </li>
-                  <li>{ui("{count} connections", { count: String(preview.connections) })}</li>
                   <li>
                     {preview.roles.length
                       ? ui("Roles: {roles}", { roles: preview.roles.join(", ") })
@@ -82,7 +81,7 @@ export default function ConfirmLinkPage({ params }: { params: Promise<{ requestI
               </div>
               <p className="border-l-2 border-accent bg-accent/10 p-3 text-sm">
                 {ui(
-                  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held.",
+                  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held. Its connections stay behind: connect again as yourself.",
                 )}
               </p>
             </>

@@ -13,8 +13,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Send this to any agent in Slack as a direct message. It proves the Slack account is yours. The code expires in 15 minutes.":
     "Надішліть це будь-якому агенту в Slack як особисте повідомлення. Це доводить, що обліковий запис Slack ваш. Код діє 15 хвилин.",
   "Waiting for your message…": "Чекаємо на ваше повідомлення…",
-  "Linking moves that account's sessions, connections and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
-    "Пов’язування переносить сесії, підключення та ролі цього облікового запису до вас. Від’єднання залишає їх у вас і починає обліковий запис заново як окрему особу.",
+  "Linking moves that account's sessions and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
+    "Пов’язування переносить сесії та ролі цього облікового запису до вас. Від’єднання залишає їх у вас і починає обліковий запис заново як окрему особу.",
   "Everruns console": "Консоль Everruns",
   "Link account": "Пов’язати обліковий запис",
   "This link could not be found.": "Не вдалося знайти це пов’язування.",
@@ -29,11 +29,9 @@ export const messages: Readonly<Record<string, string>> = {
     "{provider} підтвердив, що обліковий запис ваш. Агенти в цій організації вже знають його як {name}.",
   "What moves to you": "Що переходить до вас",
   "{count} sessions it took part in": "{count} сесій, у яких він брав участь",
-  "{count} connections": "{count} підключень",
-  "Roles: {roles}": "Ролі: {roles}",
   "No roles": "Немає ролей",
-  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held.":
-    "Його власну ідентичність архівовано, не видалено. Його історія залишається і вказує на вас. Ви зберігаєте всі ролі, які мав будь-хто з вас.",
+  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held. Its connections stay behind: connect again as yourself.":
+    "Його власну ідентичність архівовано, не видалено. Його історія залишається і вказує на вас. Ви зберігаєте всі ролі, які мав будь-хто з вас. Його підключення залишаються: підключіться знову від свого імені.",
   "{provider} confirmed you own this account. Agents have not met it yet; from now on they will know it as you.":
     "{provider} підтвердив, що обліковий запис ваш. Агенти ще не знають його; відтепер вони знатимуть його як вас.",
   "Back to your profile": "Назад до профілю",

@@ -13,8 +13,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Send this to any agent in Slack as a direct message. It proves the Slack account is yours. The code expires in 15 minutes.":
     "在 Slack 中以私信形式将此内容发送给任意智能体。这可证明该 Slack 账户属于你。代码将在 15 分钟后过期。",
   "Waiting for your message…": "正在等待你的消息…",
-  "Linking moves that account's sessions, connections and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
-    "关联会把该账户的会话、连接和角色转移给你。取消关联后这些仍归你所有，该账户将作为独立的人重新开始。",
+  "Linking moves that account's sessions and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.":
+    "关联会把该账户的会话和角色转移给你。取消关联后这些仍归你所有，该账户将作为独立的人重新开始。",
   "Everruns console": "Everruns 控制台",
   "Link account": "关联账户",
   "This link could not be found.": "找不到此关联。",
@@ -29,11 +29,9 @@ export const messages: Readonly<Record<string, string>> = {
     "{provider} 已确认此账户属于你。此组织中的智能体已将其识别为 {name}。",
   "What moves to you": "将转移给你的内容",
   "{count} sessions it took part in": "它参与过的 {count} 个会话",
-  "{count} connections": "{count} 个连接",
-  "Roles: {roles}": "角色：{roles}",
   "No roles": "无角色",
-  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held.":
-    "它自己的身份将被归档，而不是删除。其历史记录保留并指向你。你将保留你们任一方持有的所有角色。",
+  "Its own identity is archived, not deleted. Its history stays and points to you. You keep every role either of you held. Its connections stay behind: connect again as yourself.":
+    "它自己的身份将被归档，而不是删除。其历史记录保留并指向你。你将保留你们任一方持有的所有角色。它的连接不会转移：请以你自己的身份重新连接。",
   "{provider} confirmed you own this account. Agents have not met it yet; from now on they will know it as you.":
     "{provider} 已确认此账户属于你。智能体尚未见过它；从现在起它们会将其识别为你。",
   "Back to your profile": "返回你的个人资料",

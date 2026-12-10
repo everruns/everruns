@@ -152,7 +152,7 @@ export function MyLinkedAccounts() {
       )}
       <p className="text-xs text-muted-foreground">
         {ui(
-          "Linking moves that account's sessions, connections and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.",
+          "Linking moves that account's sessions and roles to you. Unlinking keeps them with you and starts the account fresh as a separate person.",
         )}
       </p>
     </section>
