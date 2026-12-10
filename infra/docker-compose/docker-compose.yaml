@@ -147,6 +147,11 @@ services:
       EVERRUNS_DEFAULT_DATA_PLANE: local
       EVERRUNS_DEFAULT_DATA_PLANE_URL: http://agentd:7000
       EVERRUNS_DP_TOKEN: ${EVERRUNS_DP_TOKEN:-}
+      # Servers released before the worker's removal refuse to start without a
+      # worker gRPC token. This file pulls `latest` images, so keep feeding one
+      # (the data plane token unless set) until those images age out; newer
+      # servers ignore it.
+      WORKER_GRPC_AUTH_TOKEN: ${WORKER_GRPC_AUTH_TOKEN:-${EVERRUNS_DP_TOKEN:-}}
       EVERRUNS_DP_KEY: ${EVERRUNS_DP_KEY:-}
       # Where the data plane calls this server's injected capabilities and
       # Memory: its AGENTD_CONTROL_PLANE, which it trusts.

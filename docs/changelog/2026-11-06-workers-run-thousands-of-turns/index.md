@@ -24,10 +24,12 @@ Engine simulator, 600 agents, two turns each:
 | turns running at once | 60 | 600 |
 | wait before a turn starts, p99 | 190 s | 14 s |
 
-Tool calls now park after 5 minutes instead of 30 seconds. See
-[Environment Variables](/sre/environment-variables/#worker_max_running_turns):
+Tool calls now park after 5 minutes instead of 30 seconds. The settings were:
 
 ```bash
 WORKER_MAX_RUNNING_TURNS=0        # 0: from the memory limit
 WORKER_TOOL_DETACH_AFTER_SECS=300
 ```
+
+These workers ran data plane v1, which has since been retired, so the settings
+no longer apply.
