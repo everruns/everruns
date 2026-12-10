@@ -217,7 +217,7 @@ each agent acts as itself on unattended runs. The identity is created lazily on
 the agent's first fire (`ensure_identity_for_agent`): an `agent_identities` row
 is created, its principal is ensured via
 `PrincipalService::default_owner_principal(internal_caller, Some(identity_id))`
-, parented to the org system-owner, so the effective owner/budget stays system,
+, parented to the organization principal, so the effective owner/budget stays the organization,
 as before, and the agent row is linked through `agents.agent_identity_id` with
 a guarded write that only sets the link when it is still NULL. An
 explicitly-linked identity is never overridden, and subsequent fires reuse the

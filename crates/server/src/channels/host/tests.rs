@@ -622,7 +622,7 @@ async fn an_identified_caller_owns_the_sessions_it_starts() {
     let fixture = Fixture::new("ag_ui").await;
     let principals = crate::domains::users::PrincipalService::new(fixture.db.clone());
     let parent = principals
-        .ensure_system_principal(DEFAULT_ORG_ID, "external-users")
+        .ensure_org_principal(DEFAULT_ORG_ID)
         .await
         .unwrap();
     let visitor = fixture

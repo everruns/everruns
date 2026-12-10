@@ -29,6 +29,14 @@ pub async fn row_to_identity(
             .map(|principal| principal.summary()),
         None => None,
     };
+    let created_by = match db.actor_created_by(org_id, row.id).await? {
+        Some(user_id) => db
+            .get_principal_by_subject(org_id, "user", user_id)
+            .await?
+            .map(row_to_principal)
+            .map(|principal| principal.summary()),
+        None => None,
+    };
     Ok(Actor {
         id: row.id,
         organization_id: everruns_core::org_public_id_from_internal(org_id),
@@ -38,6 +46,7 @@ pub async fn row_to_identity(
         description: row.description,
         principal: principal.as_ref().map(|principal| principal.summary()),
         effective_owner,
+        created_by,
         avatar_url: row.avatar_url,
         locale: row.locale,
         timezone: row.timezone,

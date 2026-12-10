@@ -230,7 +230,7 @@ impl TestServer {
             .unwrap()
             .unwrap();
         let owner = everruns_server::domains::users::PrincipalService::new(self.db.clone())
-            .ensure_system_principal(DEFAULT_ORG_ID, "channel-fixture")
+            .ensure_org_principal(DEFAULT_ORG_ID)
             .await
             .unwrap()
             .id;

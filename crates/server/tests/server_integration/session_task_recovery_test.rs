@@ -18,7 +18,7 @@ async fn postgres_recovery_fences_activity_and_competing_recoverers() {
         .create_principal(CreatePrincipalRow {
             id: PrincipalId::new(),
             org_id: 1,
-            kind: "system".into(),
+            kind: "organization".into(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,

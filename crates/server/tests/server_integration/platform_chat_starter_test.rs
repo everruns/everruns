@@ -29,7 +29,7 @@ async fn create_test_principal(backend: &StorageBackend, org_id: i64) -> Princip
         .create_principal(CreatePrincipalRow {
             id: PrincipalId::new(),
             org_id,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,

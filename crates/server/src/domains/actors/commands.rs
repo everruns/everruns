@@ -64,6 +64,11 @@ impl Command for CreateActor {
                 timezone: req.timezone,
             })
             .await?;
+        if let Some(user_id) = ctx.caller.user_id {
+            ctx.db
+                .set_actor_created_by(ctx.org_id(), row.id, user_id)
+                .await?;
+        }
         let parent = PrincipalService::new(ctx.db.clone())
             .default_owner_principal(&ctx.caller, None)
             .await?;

@@ -7,6 +7,7 @@ use super::Database;
 use super::build_search_sql;
 use anyhow::Result;
 use everruns_contracts::typed_id::ActorId;
+use uuid::Uuid;
 
 impl Database {
     // ============================================
@@ -57,6 +58,39 @@ impl Database {
             .fetch_optional(&self.pool)
             .await?;
         Ok(row.map(|(org_id,)| org_id))
+    }
+
+    /// Records the person who created an identity by hand. Lineage no longer
+    /// says it for non-person identities (they hang off the organization
+    /// principal).
+    pub async fn set_actor_created_by(
+        &self,
+        org_id: i64,
+        id: ActorId,
+        user_id: Uuid,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE actors SET created_by_user_id = $3 \
+             WHERE org_id = $1 AND id = $2 AND created_by_user_id IS NULL",
+        )
+        .bind(org_id)
+        .bind(id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The person who created an identity, when one did.
+    pub async fn actor_created_by(&self, org_id: i64, id: ActorId) -> Result<Option<Uuid>> {
+        Ok(sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT created_by_user_id FROM actors WHERE org_id = $1 AND id = $2",
+        )
+        .bind(org_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten())
     }
 
     pub async fn get_actor(&self, org_id: i64, id: ActorId) -> Result<Option<ActorRow>> {

@@ -100,9 +100,7 @@ impl PrincipalService {
                 management_user_id: None,
             })
             .await?;
-        let parent = self
-            .ensure_system_principal(org_id, "external-users")
-            .await?;
+        let parent = self.ensure_org_principal(org_id).await?;
         self.ensure_actor_principal(org_id, user.id, parent.id)
             .await
     }
@@ -153,11 +151,14 @@ impl PrincipalService {
         self.default_owner_principal(caller, service).await
     }
 
-    pub async fn ensure_system_principal(&self, org_id: i64, name: &str) -> Result<PrincipalRow> {
+    /// The organization principal: one row per org (subject = org id), the
+    /// root that non-person identities hang off and the owner of work no
+    /// person started. It resolves to no human.
+    pub async fn ensure_org_principal(&self, org_id: i64) -> Result<PrincipalRow> {
         let subject_id = Uuid::from_u128(org_id as u128);
         if let Some(row) = self
             .db
-            .get_principal_by_subject(org_id, "system", subject_id)
+            .get_principal_by_subject(org_id, "organization", subject_id)
             .await?
         {
             return Ok(row);
@@ -167,13 +168,13 @@ impl PrincipalService {
             .create_principal(CreatePrincipalRow {
                 id: PrincipalId::new(),
                 org_id,
-                kind: "system".to_string(),
+                kind: "organization".to_string(),
                 subject_id: Some(subject_id),
                 parent_principal_id: None,
                 resolved_user_id: None,
                 metadata: json!({
-                    "name": name,
-                    "source": "system",
+                    "name": "organization",
+                    "source": "organization",
                 }),
             })
             .await
@@ -206,6 +207,18 @@ impl PrincipalService {
         parent: &PrincipalRow,
     ) -> Result<PrincipalRow> {
         let actor_id = identity.id;
+        // Only people (end users) sit under the person who brought them in.
+        // Every other identity (agent, application, organization) hangs off
+        // the organization principal, so its unattended work never resolves
+        // to whoever happened to create it; that person is recorded as the
+        // actor's `created_by_user_id` instead.
+        let org_root;
+        let parent = if identity.usage == "end_user" {
+            parent
+        } else {
+            org_root = self.ensure_org_principal(org_id).await?;
+            &org_root
+        };
         let resolved_user_id = self.resolve_user_from_lineage(org_id, parent).await?;
 
         let metadata = json!({
@@ -222,8 +235,13 @@ impl PrincipalService {
             .get_principal_by_subject(org_id, "actor", actor_id.uuid())
             .await?
         {
+            // A non-person identity made before the principal cleanup may
+            // still hang off a person; move it under the organization.
+            let reparent = identity.usage != "end_user"
+                && (existing.parent_principal_id != Some(parent.id)
+                    || existing.resolved_user_id.is_some());
             // Sending a message runs this every time; write only on change.
-            if existing.metadata == metadata && existing.status == identity.status {
+            if !reparent && existing.metadata == metadata && existing.status == identity.status {
                 return Ok(existing);
             }
             return self
@@ -232,8 +250,16 @@ impl PrincipalService {
                     org_id,
                     existing.id,
                     UpdatePrincipalRow {
-                        parent_principal_id: UpdateField::Unchanged,
-                        resolved_user_id: UpdateField::Unchanged,
+                        parent_principal_id: if reparent {
+                            UpdateField::Set(parent.id)
+                        } else {
+                            UpdateField::Unchanged
+                        },
+                        resolved_user_id: if reparent {
+                            UpdateField::Clear
+                        } else {
+                            UpdateField::Unchanged
+                        },
                         metadata: Some(metadata),
                         status: Some(identity.status.clone()),
                     },
@@ -270,10 +296,7 @@ impl PrincipalService {
 
         let human_owner = match base_user_id {
             Some(user_id) => self.ensure_user_principal(caller.org_id, user_id).await?,
-            None => {
-                self.ensure_system_principal(caller.org_id, "system-owner")
-                    .await?
-            }
+            None => self.ensure_org_principal(caller.org_id).await?,
         };
 
         if let Some(identity_id) = actor_id {
@@ -369,7 +392,7 @@ impl PrincipalService {
     /// it, if any. Returns `None` when the lineage terminates at the org's
     /// system principal: a system-owned (unattended) principal has no resolved
     /// human user. This lets an actor principal be parented to the
-    /// org system-owner — e.g. a lazily-created agent-trigger identity (EVE-758)
+    /// organization principal — e.g. a lazily-created agent-trigger identity (EVE-758)
     /// — resolving to "no user" (system-owned) rather than erroring.
     async fn resolve_user_from_lineage(
         &self,
@@ -394,8 +417,8 @@ impl PrincipalService {
                 return Ok(Some(user_id));
             }
 
-            // The org system-owner is a terminal root with no human behind it.
-            if current.kind == "system" {
+            // The organization principal is a terminal root with no human behind it.
+            if current.kind == "organization" {
                 return Ok(None);
             }
 
@@ -467,8 +490,12 @@ mod tests {
     }
 
     async fn create_actor(db: &Arc<StorageBackend>, name: &str) -> ActorId {
+        create_actor_with_usage(db, name, "end_user").await
+    }
+
+    async fn create_actor_with_usage(db: &Arc<StorageBackend>, name: &str, usage: &str) -> ActorId {
         db.create_actor(CreateActorRow {
-            usage: "service".to_string(),
+            usage: usage.to_string(),
             org_id: DEFAULT_ORG_ID,
             id: ActorId::new(),
             name: name.to_string(),
@@ -521,6 +548,53 @@ mod tests {
         assert_eq!(preserved.id, original.id);
         assert_eq!(preserved.parent_principal_id, Some(owner_a.id));
         assert_eq!(preserved.resolved_user_id, owner_a.resolved_user_id);
+    }
+
+    #[tokio::test]
+    async fn a_non_person_identity_hangs_off_the_organization_principal() {
+        let db = Arc::new(StorageBackend::test_database());
+        let service = PrincipalService::new(db.clone());
+        let admin = create_user_with_principal(&db, &service, "admin@example.com").await;
+        let identity_id = create_actor_with_usage(&db, "Ops Bot", "service").await;
+
+        let principal = service
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, admin.id)
+            .await
+            .unwrap();
+        let org = service.ensure_org_principal(DEFAULT_ORG_ID).await.unwrap();
+
+        assert_eq!(org.kind, "organization");
+        assert_eq!(principal.parent_principal_id, Some(org.id));
+        assert_eq!(principal.resolved_user_id, None, "no person owns its runs");
+    }
+
+    #[tokio::test]
+    async fn a_non_person_identity_made_under_a_person_moves_to_the_organization() {
+        let db = Arc::new(StorageBackend::test_database());
+        let service = PrincipalService::new(db.clone());
+        let admin = create_user_with_principal(&db, &service, "old-admin@example.com").await;
+        let identity_id = create_actor_with_usage(&db, "Legacy Bot", "service").await;
+        // How a hand-made service identity looked before the principal cleanup.
+        db.create_principal(CreatePrincipalRow {
+            id: PrincipalId::new(),
+            org_id: DEFAULT_ORG_ID,
+            kind: "actor".to_string(),
+            subject_id: Some(identity_id.uuid()),
+            parent_principal_id: Some(admin.id),
+            resolved_user_id: admin.resolved_user_id,
+            metadata: json!({}),
+        })
+        .await
+        .unwrap();
+
+        let principal = service
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, admin.id)
+            .await
+            .unwrap();
+        let org = service.ensure_org_principal(DEFAULT_ORG_ID).await.unwrap();
+
+        assert_eq!(principal.parent_principal_id, Some(org.id));
+        assert_eq!(principal.resolved_user_id, None);
     }
 
     #[tokio::test]
@@ -613,7 +687,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(owner.kind, "system");
+        assert_eq!(owner.kind, "organization");
         assert_eq!(
             owner.subject_id,
             Some(Uuid::from_u128(DEFAULT_ORG_ID as u128))
