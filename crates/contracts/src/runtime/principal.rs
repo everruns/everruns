@@ -21,9 +21,10 @@ use crate::runtime::typed_id::PrincipalId;
 #[cfg(feature = "openapi")]
 use utoipa::ToSchema;
 
-/// Class of principal that can hold permissions or own resources. `system`
-/// is reserved for platform-internal callers and is never minted via the
-/// public API.
+/// Class of principal that can hold permissions or own resources. The one
+/// `organization` principal per org is the root that non-person identities
+/// (agents, applications, the organization identity) hang off; it is never
+/// minted via the public API.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
@@ -32,7 +33,9 @@ pub enum PrincipalKind {
     /// Stored before the actor rename as `virtual_user`.
     #[serde(alias = "virtual_user")]
     Actor,
-    System,
+    /// Stored before the principal cleanup as `system`.
+    #[serde(alias = "system")]
+    Organization,
 }
 
 impl std::fmt::Display for PrincipalKind {
@@ -40,7 +43,7 @@ impl std::fmt::Display for PrincipalKind {
         match self {
             Self::User => write!(f, "user"),
             Self::Actor => write!(f, "actor"),
-            Self::System => write!(f, "system"),
+            Self::Organization => write!(f, "organization"),
         }
     }
 }
@@ -49,7 +52,7 @@ impl From<&str> for PrincipalKind {
     fn from(value: &str) -> Self {
         match value {
             "actor" | "virtual_user" => Self::Actor,
-            "system" => Self::System,
+            "organization" | "system" => Self::Organization,
             _ => Self::User,
         }
     }

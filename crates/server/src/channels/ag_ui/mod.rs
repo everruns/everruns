@@ -460,7 +460,7 @@ pub(crate) async fn run_channel_agent_stream(
     let runtime_principal = if let Some(id) = runtime_user {
         let principals = crate::domains::users::PrincipalService::new(state.db.clone());
         let parent = principals
-            .ensure_system_principal(ingress.org_id, "external-users")
+            .ensure_org_principal(ingress.org_id)
             .await
             .map_err(internal_error)?;
         Some(

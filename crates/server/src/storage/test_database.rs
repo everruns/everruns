@@ -269,7 +269,7 @@ SELECT n, 'org_' || lpad(to_hex(n), 32, '0'), 'Test org ' || n
 FROM unnest(ARRAY[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 30, 41, 42, 43, 50, 64, 99, 100, 999]) AS n;
 SELECT setval('organizations_org_id_seq', 1000);
 INSERT INTO principals (id, public_id, org_id, kind)
-SELECT id, 'principal_' || replace(id::text, '-', ''), 1, 'system'
+SELECT id, 'principal_' || replace(id::text, '-', ''), 1, 'organization'
 FROM (SELECT ('00000000-0000-0000-0000-' || lpad(to_hex(n), 12, '0'))::uuid AS id
       FROM unnest(ARRAY[1, 2, 3, 30]) AS n) AS seeds;
 INSERT INTO harnesses (id, org_id, name, system_prompt)
@@ -491,7 +491,7 @@ impl StorageBackend {
     ) -> everruns_contracts::typed_id::PrincipalId {
         sqlx::query(
             "INSERT INTO principals (id, public_id, org_id, kind) \
-             VALUES ($1, 'principal_' || replace($1::text, '-', ''), 1, 'system') \
+             VALUES ($1, 'principal_' || replace($1::text, '-', ''), 1, 'organization') \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(id.uuid())

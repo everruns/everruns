@@ -268,9 +268,7 @@ pub async fn end_user_principal(
         return Ok(None);
     }
     let principals = crate::domains::users::PrincipalService::new(db.clone());
-    let parent = principals
-        .ensure_system_principal(org_id, "external-users")
-        .await?;
+    let parent = principals.ensure_org_principal(org_id).await?;
     let principal = principals
         .ensure_actor_principal(org_id, actor_id, parent.id)
         .await?;
@@ -297,9 +295,7 @@ pub async fn application_principal(
         return Ok(None);
     };
     let principals = crate::domains::users::PrincipalService::new(db.clone());
-    let parent = principals
-        .ensure_system_principal(org_id, "applications")
-        .await?;
+    let parent = principals.ensure_org_principal(org_id).await?;
     Ok(Some(
         principals
             .ensure_actor_principal(org_id, identity, parent.id)

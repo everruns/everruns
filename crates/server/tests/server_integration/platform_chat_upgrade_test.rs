@@ -103,7 +103,7 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
         .create_principal(CreatePrincipalRow {
             id: PrincipalId::new(),
             org_id,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,

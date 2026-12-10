@@ -909,7 +909,7 @@ export interface InitialFile {
   is_readonly: boolean;
 }
 
-export type PrincipalKind = "user" | "actor" | "system";
+export type PrincipalKind = "user" | "actor" | "organization";
 
 export interface PrincipalSummary {
   id: string;
