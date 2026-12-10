@@ -46,6 +46,9 @@ mod workspace;
 
 #[path = "host/ask_user_lifecycle.rs"]
 mod ask_user_lifecycle;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "host/async_results.rs"]
+mod async_results;
 #[path = "host/attachment_files.rs"]
 mod attachment_files;
 #[path = "host/attachment_zip.rs"]

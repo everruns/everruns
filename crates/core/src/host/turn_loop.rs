@@ -290,57 +290,66 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
     execution: InProcessExecution,
     plan: TurnPlan,
 ) -> Result<TurnResult> {
-    let slot = super::async_results::slot(
-        execution.state().llm_call_count,
-        inbox.tool_batch_steering(),
-    );
-    super::async_results::CURRENT
-        .scope(slot.clone(), async {
-            let mut running = Box::pin(drive_turn_inner(
-                adapter,
-                inbox,
-                drive.clone(),
-                execution,
-                plan,
-            ));
-            let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(10));
-            let result = loop {
-                tokio::select! {
-                    result = &mut running => break result,
-                    _ = heartbeat.tick() => {
-                        let turn = slot.turn.try_lock().ok().and_then(|guard| guard.clone());
-                        if let Some(turn) = turn
-                            && let Err(error) = turn.heartbeat().await { break Err(error); }
+    // Messages jobs are native-only. Portable hosts must not create a Tokio
+    // timer merely to run an ordinary turn under their injected runtime.
+    #[cfg(target_arch = "wasm32")]
+    {
+        drive_turn_inner(adapter, inbox, drive, execution, plan).await
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let slot = super::async_results::slot(
+            execution.state().llm_call_count,
+            inbox.tool_batch_steering(),
+        );
+        super::async_results::CURRENT
+            .scope(slot.clone(), async {
+                let mut running = Box::pin(drive_turn_inner(
+                    adapter,
+                    inbox,
+                    drive.clone(),
+                    execution,
+                    plan,
+                ));
+                let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(10));
+                let result = loop {
+                    tokio::select! {
+                        result = &mut running => break result,
+                        _ = heartbeat.tick() => {
+                            let turn = slot.turn.try_lock().ok().and_then(|guard| guard.clone());
+                            if let Some(turn) = turn
+                                && let Err(error) = turn.heartbeat().await { break Err(error); }
+                        }
+                    }
+                };
+                if let Some(turn) = slot.turn.lock().await.as_ref() {
+                    let input = ReasonInput {
+                        context: ExecutionContext::new(
+                            drive.session_id,
+                            drive.turn_id,
+                            drive.input_message_id,
+                        )
+                        .with_workspace_id(drive.workspace_id),
+                        org_id: drive.org_id,
+                        harness_id: drive.harness_id,
+                        agent_id: drive.agent_id,
+                        mcp_tool_definitions: vec![],
+                        previous_response_id: None,
+                        iteration: 1,
+                    };
+                    let cleanup = if result.as_ref().is_err_and(is_handed_off) {
+                        turn.suspend().await
+                    } else {
+                        turn.finish(adapter, &input).await
+                    };
+                    if result.is_ok() {
+                        cleanup?;
                     }
                 }
-            };
-            if let Some(turn) = slot.turn.lock().await.as_ref() {
-                let input = ReasonInput {
-                    context: ExecutionContext::new(
-                        drive.session_id,
-                        drive.turn_id,
-                        drive.input_message_id,
-                    )
-                    .with_workspace_id(drive.workspace_id),
-                    org_id: drive.org_id,
-                    harness_id: drive.harness_id,
-                    agent_id: drive.agent_id,
-                    mcp_tool_definitions: vec![],
-                    previous_response_id: None,
-                    iteration: 1,
-                };
-                let cleanup = if result.as_ref().is_err_and(is_handed_off) {
-                    turn.suspend().await
-                } else {
-                    turn.finish(adapter, &input).await
-                };
-                if result.is_ok() {
-                    cleanup?;
-                }
-            }
-            result
-        })
-        .await
+                result
+            })
+            .await
+    }
 }
 
 async fn drive_turn_inner<A: RuntimeHostAdapter>(
@@ -390,6 +399,7 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                 // Iteration boundary: input that arrived during the previous
                 // step (or, for wakes, while the session was idle) joins this
                 // reason before the LLM call (EVE-681, part A).
+                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(turn) = super::async_results::current().await {
                     turn.boundary(
                         adapter,
@@ -407,10 +417,12 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                     .await?;
                 }
                 prompt_message_ids.extend(inbox.take(session_id).await?);
+                #[cfg(not(target_arch = "wasm32"))]
                 super::async_results::set_steering(inbox.tool_batch_steering());
                 if state.iteration == 1 {
                     prompt_message_ids.insert(0, input_message_id);
                 }
+                #[cfg(not(target_arch = "wasm32"))]
                 super::async_results::set_count(state.llm_call_count);
                 let reason_result = execute_reason_activity_with_prompt_messages(
                     adapter,

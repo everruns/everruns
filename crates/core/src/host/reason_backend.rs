@@ -28,6 +28,34 @@ pub(crate) async fn execute_reason<A: crate::host::RuntimeHostAdapter>(
         ));
     }
     if assembled.model.driver.uses_async_tool_results() {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let registry = adapter.capability_registry();
+            let requested = assembled
+                .snapshot
+                .capabilities
+                .iter()
+                .any(|c| c.id() == "native_async_tools")
+                || assembled.resolved_capability_configs.iter().any(|config| {
+                    registry
+                        .get(config.id())
+                        .and_then(|capability| capability.native_async_tools(config.config_value()))
+                        .is_some()
+                });
+            let retained = assembled.messages.iter().any(|message| {
+                message
+                    .metadata
+                    .as_ref()
+                    .is_some_and(|m| m.contains_key("everruns.async_tools_turn"))
+            });
+            if requested || retained {
+                return Err(everruns_contracts::error::AgentLoopError::config(
+                    "Messages async tool execution is currently qualified for native hosts only",
+                ));
+            }
+            return atom.execute_with_assembled_context(input, assembled).await;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         return Box::pin(crate::host::async_results::reason(
             adapter, input, assembled, atom,
         ))
