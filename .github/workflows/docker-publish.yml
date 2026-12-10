@@ -162,10 +162,11 @@ jobs:
           args=(-p "$pkg")
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
           # everruns-server release codegen + thin-LTO peaks above 16 GiB RAM at
-          # 4 parallel jobserver slots on ubuntu-latest (SIGKILL). Cap to 2 jobs
-          # so peak RSS stays within runner memory.
+          # 4 parallel jobserver slots on ubuntu-latest (SIGKILL), and since the
+          # server links agentd (all-in-one mode) 2 slots were killed too. One
+          # slot keeps peak RSS within runner memory.
           if [ "$pkg" = everruns-server ]; then
-            args+=(-j 2)
+            args+=(-j 1)
           fi
           cargo build --locked --release "${args[@]}"
           mkdir -p "out/$ARCH"

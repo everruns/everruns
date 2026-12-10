@@ -182,7 +182,7 @@ jobs:
           shared-key: "server-macos"
 
       - name: Build everruns-server
-        run: cargo build --release --target ${{ matrix.target }} -p everruns-server --bin everruns-server
+        run: cargo build --release -j 1 --target ${{ matrix.target }} -p everruns-server --bin everruns-server
 
       - name: Package and upload to the release
         env:
