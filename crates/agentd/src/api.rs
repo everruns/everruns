@@ -901,7 +901,7 @@ async fn image(
 
 /// One event on a node stream: durable (with a sequence) or ephemeral.
 pub fn sse_event(event: &Event) -> SseEvent {
-    let data = serde_json::to_string(event).unwrap_or_default();
+    let data = serde_json::to_string(&event.clone().into_public()).unwrap_or_default();
     let sse = SseEvent::default()
         .event(event.event_type.clone())
         .data(data);
