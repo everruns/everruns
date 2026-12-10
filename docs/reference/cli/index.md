@@ -29,6 +29,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | `everruns chat` | Send a message and stream the response |
 | `everruns login` | Interactive login (localhost OAuth callback) |
 | `everruns logout` | Remove stored credentials |
+| `everruns serve` | Run all of Everruns on this machine in one process, without Docker |
 | `everruns status` | Show current user and org |
 | `everruns whoami` | Show who the server says you are, and your token's access |
 

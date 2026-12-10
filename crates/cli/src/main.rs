@@ -107,6 +107,9 @@ pub enum Commands {
         command: commands::files::FilesCommand,
     },
 
+    /// Run all of Everruns on this machine in one process, without Docker
+    Serve(commands::serve::ServeArgs),
+
     /// Run Everruns on this machine with Docker
     Docker {
         #[command(subcommand)]
@@ -241,6 +244,12 @@ async fn run() -> anyhow::Result<()> {
                 None => Box::pin(commands::orgs::run_list(output_format, &profile)).await,
             };
         }
+        Commands::Serve(_) => {
+            let Commands::Serve(args) = cli.command else {
+                unreachable!()
+            };
+            return Box::pin(commands::serve::run(args)).await;
+        }
         Commands::Docker { .. } => {
             let Commands::Docker { command } = cli.command else {
                 unreachable!()
@@ -344,6 +353,7 @@ async fn run() -> anyhow::Result<()> {
         | Commands::Logout
         | Commands::Status
         | Commands::Orgs { .. }
+        | Commands::Serve(_)
         | Commands::Docker { .. }
         | Commands::K8s { .. }
         | Commands::AgentSkill { .. } => {

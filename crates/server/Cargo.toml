@@ -145,6 +145,7 @@ everruns-capabilities = { path = "../capabilities", features = ["openapi", "envi
 everruns-cli-contract.workspace = true
 # Sandbox Templates validate Modal egress with the provider's own rules.
 rusqlite = { version = "0.43.0", features = ["bundled", "serialize", "column_decltype", "hooks"] }
+everruns-agentd = { path = "../agentd" }  # the all-in-one mode's data plane
 everruns-worker = { path = "../worker" }  # worker adapters, in-process worker
 everruns-turbopuffer = { path = "../turbopuffer" }  # Opt-in vector-store backend
 everruns-internal-protocol = { path = "../internal-protocol" }

@@ -9,6 +9,9 @@
 #![allow(clippy::result_large_err)]
 
 // Shared low-level security primitives (constant-time comparison, etc.)
+// Everruns in one process (`everruns-server all-in-one`).
+pub mod all_in_one;
+
 pub mod security;
 
 // Deterministic credential-format detection for text a person typed.

@@ -4846,6 +4846,7 @@ dependencies = [
  "cron",
  "dotenvy",
  "everruns",
+ "everruns-agentd",
  "everruns-capabilities",
  "everruns-cli-contract",
  "everruns-contracts",

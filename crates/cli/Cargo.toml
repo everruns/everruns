@@ -68,7 +68,7 @@ hostname = "0.4"
 
 # No-follow, dirfd-relative opens for workspace upload (EVE-1191)
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [lints]
 workspace = true

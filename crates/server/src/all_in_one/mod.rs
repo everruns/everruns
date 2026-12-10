@@ -1,0 +1,395 @@
+//! `everruns-server all-in-one`: the whole of Everruns in one process, for
+//! self-hosting with no Docker and no other services
+//! (`knowledge/execution/data-plane-v2/all-in-one.md`).
+//!
+//! One process runs the API (control plane), a one-node data plane v2 shard
+//! with its executor, the edge router and the file service
+//! (`everruns_agentd::linked`), a bundled PostgreSQL unless `DATABASE_URL`
+//! names one, and the console when its files are present. One port serves
+//! it all, routed the way the Compose Caddyfile routes it.
+//!
+//! Decisions:
+//! - No v1 workers and no v1 turn loop: new orgs go to the built-in data
+//!   plane, and the server's cluster job pool runs every background job
+//!   (`background::worker_jobs`). No NATS or Valkey: one process needs no
+//!   cross-replica fan-out.
+//! - Single instance. A lock on `<data>/everruns.lock` refuses a second
+//!   process on the same data directory; scaling out is Compose or Helm.
+//! - Configuration is the same environment the server already reads. This
+//!   mode only fills in what it owns (loopback addresses, the data plane
+//!   link, generated secrets) and never overrides a variable already set.
+//! - Generated secrets (the encryption key, the data plane link's token and
+//!   key, the sign-in secret, the admin and database passwords) are made once
+//!   and kept in `<data>/secrets.env`, mode 0600. Losing the file loses access
+//!   to stored secrets, so back it up with the data directory.
+//! - Sign-in defaults to `AUTH_MODE=admin`: one admin account, its password
+//!   printed on first start and kept in the secrets file.
+//! - The environment is written before the async runtime starts (`prepare`),
+//!   because setting variables while other threads read them is unsound.
+
+mod front;
+mod secrets;
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+
+use crate::storage::embedded_postgres::PersistentPostgres;
+
+/// The admin sign-in when `AUTH_ADMIN_EMAIL` is not set.
+pub const DEFAULT_ADMIN_EMAIL: &str = "admin@everruns.local";
+/// The path the API is served under, as in every other deployment.
+const API_PREFIX: &str = "/api";
+/// The data plane id new orgs are placed on (the Compose one's).
+const DATA_PLANE: &str = "local";
+
+#[derive(clap::Args, Debug, Clone)]
+pub struct AllInOneArgs {
+    /// Where everything is kept: the database, the data plane's history and
+    /// restore points, and the generated secrets. Default: `~/.everruns`.
+    #[arg(long, env = "EVERRUNS_DATA_DIR")]
+    pub data: Option<PathBuf>,
+    /// The one public address.
+    #[arg(long, env = "EVERRUNS_LISTEN", default_value = "127.0.0.1:9300")]
+    pub listen: SocketAddr,
+    /// The address people and sandboxes reach it at, when not `--listen`
+    /// (behind a proxy or tunnel). Same as `PUBLIC_APP_URL`.
+    #[arg(long, env = "PUBLIC_APP_URL")]
+    pub public_url: Option<String>,
+    /// The console's files (a Next.js standalone build with `server.js`),
+    /// run with `node`. Default: `ui/` beside this binary, when present.
+    #[arg(long, env = "EVERRUNS_UI_DIR")]
+    pub ui_dir: Option<PathBuf>,
+    /// The data plane's object store, `s3://bucket/prefix`. Default: the
+    /// data directory.
+    #[arg(long, env = "AGENTD_STORE")]
+    pub store: Option<String>,
+    /// Turns run at once.
+    #[arg(long, env = "EVERRUNS_TURN_SLOTS", default_value = "32")]
+    pub slots: usize,
+    /// Memory the data plane may keep sessions in, in MiB.
+    #[arg(long, env = "AGENTD_MEMORY_BUDGET_MB", default_value = "1024")]
+    pub memory_budget_mb: u64,
+}
+
+/// What `prepare` set up before the runtime started.
+pub struct Prepared {
+    args: AllInOneArgs,
+    data: PathBuf,
+    /// Held for the process's life: the single-instance lock.
+    _lock: std::fs::File,
+    control_plane: SocketAddr,
+    node_listener: std::net::TcpListener,
+    /// `Some` when the bundled PostgreSQL runs: its port and password.
+    postgres: Option<(u16, String)>,
+    ui_port: u16,
+    public_url: String,
+    /// The admin password, to print on the first start only.
+    first_admin_password: Option<String>,
+}
+
+/// Take the lock, make the secrets, choose loopback ports and write the
+/// environment. Call before any other thread exists.
+pub fn prepare(args: AllInOneArgs) -> Result<Prepared> {
+    let data = match &args.data {
+        Some(dir) => dir.clone(),
+        None => default_data_dir()?,
+    };
+    std::fs::create_dir_all(&data).with_context(|| format!("create {}", data.display()))?;
+    restrict(&data)?;
+    let data = std::fs::canonicalize(&data)?;
+    let lock = lock(&data)?;
+
+    let mut secrets = secrets::Secrets::load_or_create(&data.join("secrets.env"))?;
+    let control_plane = free_loopback()?;
+    let node_listener = everruns_agentd::linked::node_listener(&data.join("agentd"))?;
+    let node = node_listener.local_addr()?;
+    let ui_port = free_loopback()?.port();
+    let public_url = args
+        .public_url
+        .clone()
+        .unwrap_or_else(|| public_url_for(args.listen))
+        .trim_end_matches('/')
+        .to_owned();
+
+    let mut env = Env::default();
+    let postgres = if std::env::var_os("DATABASE_URL").is_some() {
+        None
+    } else {
+        let port = free_loopback()?.port();
+        let password = secrets.get_or_create("POSTGRES_PASSWORD", secrets::token)?;
+        env.set(
+            "DATABASE_URL",
+            format!("postgres://postgres:{password}@127.0.0.1:{port}/everruns"),
+        );
+        Some((port, password))
+    };
+    let cp = format!("http://{control_plane}");
+    let api = format!("{cp}{API_PREFIX}");
+    env.set("HTTP_ADDR", control_plane.to_string());
+    // Workers never connect; keep the worker port off the network.
+    env.set("SERVER_GRPC_BIND_ADDR", "127.0.0.1:0");
+    env.set("API_PREFIX", API_PREFIX);
+    env.set("PUBLIC_APP_URL", &public_url);
+    env.set(
+        "SECRETS_ENCRYPTION_KEY",
+        secrets.get_or_create("SECRETS_ENCRYPTION_KEY", secrets::encryption_key)?,
+    );
+    env.set("AUTH_MODE", "admin");
+    let mut first_admin_password = None;
+    if env.effective("AUTH_MODE").as_deref() == Some("admin") {
+        env.set("AUTH_ADMIN_EMAIL", DEFAULT_ADMIN_EMAIL);
+        if std::env::var_os("AUTH_ADMIN_PASSWORD").is_none() {
+            let existed = secrets.contains("AUTH_ADMIN_PASSWORD");
+            let password = secrets.get_or_create("AUTH_ADMIN_PASSWORD", secrets::token)?;
+            if !existed {
+                first_admin_password = Some(password.clone());
+            }
+            env.set("AUTH_ADMIN_PASSWORD", password);
+        }
+    }
+    env.set(
+        "AUTH_JWT_SECRET",
+        secrets.get_or_create("AUTH_JWT_SECRET", secrets::token)?,
+    );
+    // The data plane link, as Compose wires it between its services.
+    let dp_token = secrets.get_or_create("EVERRUNS_DP_TOKEN", secrets::token)?;
+    let dp_key = secrets.get_or_create("EVERRUNS_DP_KEY", secrets::dp_key)?;
+    env.set("EVERRUNS_DATA_PLANE", "v2");
+    env.set("EVERRUNS_DEFAULT_DATA_PLANE", DATA_PLANE);
+    env.set("EVERRUNS_DEFAULT_DATA_PLANE_URL", format!("http://{node}"));
+    env.set("EVERRUNS_DP_TOKEN", &dp_token);
+    env.set("EVERRUNS_DP_KEY", &dp_key);
+    env.set("AGENTD_DP_TOKEN", &dp_token);
+    env.set("AGENTD_DP_KEY", &dp_key);
+    env.set("AGENTD_DATA_PLANE", DATA_PLANE);
+    env.set("AGENTD_CONTROL_PLANE", &api);
+    env.set("AGENTD_JWKS_URL", format!("{api}/.well-known/jwks.json"));
+    env.set("INJECTED_CAPABILITIES_BASE_URL", &api);
+    env.set("AGENTD_FSD_SANDBOX_URL", &public_url);
+    secrets.save()?;
+    env.apply();
+
+    Ok(Prepared {
+        args,
+        data,
+        _lock: lock,
+        control_plane,
+        node_listener,
+        postgres,
+        ui_port,
+        public_url,
+        first_admin_password,
+    })
+}
+
+/// Run everything until the server stops (SIGTERM or Ctrl+C drains it).
+pub async fn run(prepared: Prepared, no_migrations: bool) -> Result<()> {
+    let Prepared {
+        args,
+        data,
+        _lock,
+        control_plane,
+        node_listener,
+        postgres,
+        ui_port,
+        public_url,
+        first_admin_password,
+    } = prepared;
+
+    // Reserve the public port first: a taken port fails before any work.
+    let public = tokio::net::TcpListener::bind(args.listen)
+        .await
+        .with_context(|| format!("listen on {}", args.listen))?;
+
+    let postgres = match postgres {
+        Some((port, password)) => {
+            Some(PersistentPostgres::start(&data.join("postgres"), port, &password).await?)
+        }
+        None => None,
+    };
+
+    let mut config = crate::server::ServerConfig::from_env();
+    config.no_migrations = no_migrations;
+    let auth_config = crate::auth::AuthConfig::from_env();
+    let mut server = tokio::spawn(
+        crate::ServerAppBuilder::new(config)
+            .auth(move |db, platform| {
+                Arc::new(crate::auth::BuiltinAuthBackend::new(
+                    auth_config,
+                    db,
+                    platform,
+                ))
+            })
+            .run(),
+    );
+    let cp = format!("http://{control_plane}");
+    tokio::select! {
+        ready = wait_healthy(&cp) => ready?,
+        stopped = &mut server => {
+            stopped??;
+            bail!("the API server stopped during startup");
+        }
+    }
+
+    let mut linked = everruns_agentd::linked::start(
+        everruns_agentd::linked::LinkedConfig {
+            data: data.join("agentd"),
+            node_listener,
+            control_plane: cp.clone(),
+            api_prefix: API_PREFIX.to_owned(),
+            store: args.store.clone(),
+            slots: args.slots,
+            memory_budget_mb: args.memory_budget_mb,
+        },
+        Arc::new(everruns_agentd::StandardHost::new()),
+    )
+    .await?;
+
+    let ui = match ui_dir(args.ui_dir.as_deref()) {
+        Some(dir) => front::Console::start(&dir, ui_port, &format!("{cp}{API_PREFIX}"))?,
+        None => {
+            tracing::info!("no console files found (--ui-dir); serving the API only");
+            None
+        }
+    };
+    let app = front::router(linked.router.clone(), ui.as_ref().map(|_| ui_port));
+    let front = tokio::spawn(async move { axum::serve(public, app.into_make_service()).await });
+
+    println!("Everruns is running at {public_url}");
+    if let Some(password) = &first_admin_password {
+        println!(
+            "Sign in as {} with password {password} (kept in {})",
+            std::env::var("AUTH_ADMIN_EMAIL").unwrap_or_else(|_| DEFAULT_ADMIN_EMAIL.into()),
+            data.join("secrets.env").display()
+        );
+    }
+    println!("Data: {}", data.display());
+
+    let result = tokio::select! {
+        stopped = &mut server => stopped.map_err(anyhow::Error::from).and_then(|r| r),
+        stopped = linked.wait() => stopped.and(Err(anyhow::anyhow!("the data plane stopped"))),
+        stopped = front => match stopped {
+            Ok(Ok(())) => Err(anyhow::anyhow!("the public listener stopped")),
+            Ok(Err(error)) => Err(error.into()),
+            Err(error) => Err(error.into()),
+        },
+    };
+    linked.shutdown().await;
+    drop(ui);
+    if let Some(postgres) = postgres
+        && let Err(error) = postgres.stop().await
+    {
+        tracing::warn!(%error, "bundled PostgreSQL did not stop cleanly");
+    }
+    result
+}
+
+/// The data directory when none is given: `~/.everruns`.
+fn default_data_dir() -> Result<PathBuf> {
+    let home = std::env::var_os("HOME").context("HOME is not set; give --data")?;
+    Ok(PathBuf::from(home).join(".everruns"))
+}
+
+fn restrict(dir: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+        .with_context(|| format!("restrict {}", dir.display()))
+}
+
+/// Refuse a second process on the same data directory.
+fn lock(data: &Path) -> Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data.join("everruns.lock"))?;
+    // SAFETY: flock on a descriptor this function owns; no memory is shared.
+    let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if locked != 0 {
+        bail!(
+            "another Everruns is running on {} (one process per data directory; \
+             scale out with Docker Compose or Helm)",
+            data.display()
+        );
+    }
+    Ok(file)
+}
+
+/// A loopback address no one listens on now.
+fn free_loopback() -> Result<SocketAddr> {
+    Ok(std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?)
+}
+
+fn public_url_for(listen: SocketAddr) -> String {
+    if listen.ip().is_unspecified() {
+        format!("http://localhost:{}", listen.port())
+    } else {
+        format!("http://{listen}")
+    }
+}
+
+/// The console's directory: the one given, else `ui/` beside the binary.
+fn ui_dir(given: Option<&Path>) -> Option<PathBuf> {
+    let dir = match given {
+        Some(dir) => dir.to_path_buf(),
+        None => std::env::current_exe().ok()?.parent()?.join("ui"),
+    };
+    dir.join("server.js").is_file().then_some(dir)
+}
+
+async fn wait_healthy(base: &str) -> Result<()> {
+    let http = reqwest::Client::new();
+    let url = format!("{base}/health");
+    // Migrations run before the server listens; a first start takes longest.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+    loop {
+        if let Ok(reply) = http.get(&url).timeout(Duration::from_secs(5)).send().await
+            && reply.status().is_success()
+        {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() > deadline {
+            bail!("the API server did not become healthy at {url}");
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// Variables to write, each only when the environment lacks it.
+#[derive(Default)]
+struct Env(Vec<(String, String)>);
+
+impl Env {
+    fn set(&mut self, name: &str, value: impl AsRef<str>) {
+        if std::env::var_os(name).is_none() && !self.0.iter().any(|(n, _)| n == name) {
+            self.0.push((name.to_owned(), value.as_ref().to_owned()));
+        }
+    }
+
+    /// The value the server will see.
+    fn effective(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok().or_else(|| {
+            self.0
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.clone())
+        })
+    }
+
+    fn apply(self) {
+        for (name, value) in self.0 {
+            // SAFETY: `prepare` runs before the runtime or any other thread
+            // starts, so nothing reads the environment concurrently.
+            unsafe { std::env::set_var(name, value) };
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;
