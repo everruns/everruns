@@ -2,6 +2,9 @@
 
 ## 2026-12-10
 
+- [Injected capabilities](execution/injected-capabilities.md) makes concurrent
+  refresh claimers observe committed receipts before selecting their own batch.
+
 - [All-in-one mode](execution/data-plane-v2/all-in-one.md) composes the product
   host and its authenticated control-plane capability catalog in process.
 

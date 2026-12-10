@@ -25,7 +25,19 @@ impl Database {
     }
     pub async fn dp_claim_runtime_refresh(&self, limit: i64) -> Result<Vec<RuntimeRefresh>> {
         let token = uuid::Uuid::new_v4();
-        Ok(sqlx::query_as(r#"
+        // The receipt is in a different table from the row locked below.
+        // Concurrent INSERTs can see the same summaries in an old statement
+        // snapshot, then lose ON CONFLICT and leave eligible work unclaimed.
+        // Acquire the claim lock first so the next statement sees committed
+        // receipts; commit the leases and return them as one outcome.
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('dp_runtime_refresh:claim',0))")
+            .execute(&mut *tx)
+            .await?;
+        let jobs = sqlx::query_as(r#"
             WITH eligible AS (
                 SELECT s.session_id,s.data_plane_id,s.org_id
                 FROM dp_session_summaries s
@@ -48,7 +60,9 @@ impl Database {
                   AND COALESCE(dp_runtime_refresh.lease_until,'-infinity')<=now()
                   AND dp_runtime_refresh.retry_after<=now()
             RETURNING session_id,data_plane_id,org_id,claim_token
-        "#).bind(limit.clamp(1,16)).bind(token).fetch_all(&self.pool).await?)
+        "#).bind(limit.clamp(1,16)).bind(token).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(jobs)
     }
     pub async fn dp_finish_runtime_refresh(
         &self,

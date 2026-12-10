@@ -39,7 +39,10 @@ async fn refresh_receipts_are_bounded_leased_and_bound_to_the_original_placement
         db.dp_claim_runtime_refresh(2)
     );
     let mut jobs = a.unwrap();
-    jobs.extend(b.unwrap());
+    let other = b.unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(other.len(), 2);
+    jobs.extend(other);
     assert_eq!(jobs.len(), 4);
     assert_eq!(
         jobs.iter()

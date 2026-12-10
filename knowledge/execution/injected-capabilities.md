@@ -345,6 +345,8 @@ after delivery and while their lease remains live. Stale workers fail CAS,
 crashes are reclaimable, and unsupported fleets back off. A rename carries
 receipt identity; retirement removes only these migration receipts. The transient
 catalog projection preserves existing sessions until their durable conversion.
+Concurrent refresh claimers serialize their short database claim transactions so
+each sees previously committed receipts before selecting its own bounded batch.
 
 ### Conversation sender
 
