@@ -174,6 +174,15 @@ impl ShardFiles {
             .await
     }
 
+    /// The session's Memory mounts (`/memory/user`, ...), as its control
+    /// plane gave them with its create (`memory.rs`). The control plane
+    /// serves their files; the workspace API lists only where they hang.
+    pub(crate) async fn memory_mounts(&self, session: SessionId) -> Result<Vec<String>> {
+        self.inner
+            .read(session, |s| s.platform.memory.clone())
+            .await
+    }
+
     /// The workspace's version and entries, read together.
     pub(crate) async fn snapshot(
         &self,
