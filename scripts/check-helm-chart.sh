@@ -75,7 +75,6 @@ grep -q 'AGENTD_STORE, value: "s3://files/shards"' <<<"$out" || fail "with S3 th
 old_v2="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
   --set dataPlane.version=v2)"
 grep -q 'name: check-everruns-agentd$' <<<"$old_v2" || fail "a release that recorded dataPlane.version=v2 no longer upgrades"
-grep -q 'EVERRUNS_DATA_PLANE, value: v2' <<<"$one" || fail "the server is not told new organizations go to v2"
 three="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com \
   --set dataPlane.shard.nodes=3)"
 grep -q 'check-everruns-agentd-2.check-everruns-agentd:7000' <<<"$three" || fail "three nodes are not in the topology"

@@ -189,7 +189,7 @@ pub struct UpArgs {
     #[arg(long = "values", short = 'f', value_name = "FILE")]
     pub values: Vec<PathBuf>,
 
-    /// Installs run data plane v2 only; v1 is refused (deprecated)
+    /// Installs run data plane v2 only; v1 is refused (retired)
     #[arg(long, hide = true)]
     pub data_plane: Option<String>,
 
@@ -514,8 +514,8 @@ async fn up(args: UpArgs) -> Result<()> {
     answers.image_tag = args.image_tag.clone();
     if known.ran_v1() {
         ui::detail(
-            "Data plane v1 is deprecated: new organizations now run on data plane v2. \
-             Organizations already on v1 keep running on the workers.",
+            "Data plane v1 is retired: the server moves organizations still on it, \
+             sessions and history included, to data plane v2 within a few minutes of starting.",
         );
     }
 

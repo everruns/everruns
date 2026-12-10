@@ -38,20 +38,6 @@ macro_rules! org_columns {
     };
 }
 
-/// What [`Database::dp_return_org_to_v1`] did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReturnToV1 {
-    /// Back on v1; it was on this data plane.
-    Returned(String),
-    /// Left alone: this many sessions live on its data plane, and nothing
-    /// moves a session from v2 back to v1.
-    HasSessions(i64),
-    /// Acknowledged custody must finish before the org leaves its plane.
-    HasPendingFeed(i64),
-    /// Not on a data plane (already v1).
-    NotOnDataPlane,
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DpConfigItemRow {
     pub kind: String,
@@ -148,29 +134,24 @@ impl Database {
     }
 
     /// Orgs on no data plane that have never had a session: the ones a
-    /// default data plane takes (`domains::data_plane::default_plane`). An
-    /// org with v1 sessions stays on v1, since its history lives here.
-    pub async fn dp_orgs_to_place(
-        &self,
-        limit: i64,
-        since: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Result<Vec<i64>> {
+    /// default data plane takes at once (`domains::data_plane::default_plane`).
+    /// One with v1 sessions is moved with them by the v1 retirement job
+    /// (`domains::data_plane::retire_v1`).
+    pub async fn dp_orgs_to_place(&self, limit: i64) -> Result<Vec<i64>> {
         Ok(sqlx::query_scalar(
             "SELECT o.org_id FROM organizations o
              WHERE NOT EXISTS (SELECT 1 FROM dp_orgs d WHERE d.org_id = o.org_id)
                AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.org_id = o.org_id)
-               AND ($2::timestamptz IS NULL OR o.created_at >= $2)
              ORDER BY o.org_id
              LIMIT $1",
         )
         .bind(limit)
-        .bind(since)
         .fetch_all(&self.pool)
         .await?)
     }
 
-    /// Orgs still on v1: on no data plane and never sent back from one
-    /// (`to-v1` was an operator's choice; such an org is enabled by name).
+    /// Orgs still on v1: on no data plane and never sent back from one by
+    /// the retired `to-v1` (the v1 retirement job moves those too).
     /// `move-orgs <plane> all-v1` moves these. Decision (user, 2026-12-09):
     /// no org stays on v1, the unused ones included.
     pub async fn dp_v1_orgs(&self) -> Result<Vec<String>> {
@@ -330,7 +311,7 @@ impl Database {
     }
 
     /// Put `org_id` on `data_plane_id` with its new data key. An org already
-    /// on a data plane keeps its key; one that went back to v1 (`to-v1`)
+    /// on a data plane keeps its key; one that went back to v1 (the retired `to-v1`)
     /// comes back with the new plane and key, delivered from scratch.
     pub async fn dp_insert_org(
         &self,
@@ -857,53 +838,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
         Ok(())
-    }
-
-    /// Orgs on `data_plane_id` (not gone back to v1).
-    pub async fn dp_plane_orgs(&self, data_plane_id: &str) -> Result<Vec<i64>> {
-        Ok(sqlx::query_scalar(
-            "SELECT org_id FROM dp_orgs
-              WHERE data_plane_id = $1 AND returned_at IS NULL ORDER BY org_id",
-        )
-        .bind(data_plane_id)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
-    /// Send `org_id` back to v1 if it never had a session on its data
-    /// plane. The row stays, marked with the time ([`Self::dp_org`] then
-    /// answers `None`), so the org's config history is kept and enabling it
-    /// again reuses the row.
-    pub async fn dp_return_org_to_v1(&self, org_id: i64) -> Result<ReturnToV1> {
-        let mut tx = self.pool.begin().await?;
-        let plane: Option<String> = sqlx::query_scalar(
-            "SELECT data_plane_id FROM dp_orgs
-              WHERE org_id = $1 AND returned_at IS NULL FOR UPDATE",
-        )
-        .bind(org_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(plane) = plane else {
-            return Ok(ReturnToV1::NotOnDataPlane);
-        };
-        // One statement snapshot cannot observe summaries before a core
-        // commit and custody after it. Workers additionally share this org
-        // row across projection and inbox completion.
-        let (sessions, pending): (i64, i64) = sqlx::query_as(
-            "SELECT (SELECT count(*) FROM dp_session_summaries WHERE org_id = $1 AND status <> 'not_created'), (SELECT count(*) FROM dp_feed_inbox WHERE org_id = $1)"
-        ).bind(org_id).fetch_one(&mut *tx).await?;
-        if sessions > 0 {
-            return Ok(ReturnToV1::HasSessions(sessions));
-        }
-        if pending > 0 {
-            return Ok(ReturnToV1::HasPendingFeed(pending));
-        }
-        sqlx::query("UPDATE dp_orgs SET returned_at = now(), updated_at = now() WHERE org_id = $1")
-            .bind(org_id)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(ReturnToV1::Returned(plane))
     }
 
     pub async fn dp_insert_org_event(

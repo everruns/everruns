@@ -69,6 +69,7 @@ pub mod mutable_recovery;
 pub mod org_settings;
 pub mod outbox;
 pub mod providers;
+pub mod retire_v1;
 mod runtime_refresh;
 pub mod sandboxes;
 pub mod schedules;

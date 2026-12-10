@@ -8,6 +8,10 @@
 - [All-in-one mode](execution/data-plane-v2/all-in-one.md) composes the product
   host and its authenticated control-plane capability catalog in process.
 
+- [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md) becomes a decision: installs
+  still on v1 are moved by a server cluster job (stranded turns ended first), `to-v1` and the v1
+  opt-outs are gone, and the worker turn loop goes in a second PR.
+
 - [Native async tools](execution/native-async-tools.md) adds a separate
   Messages-style coordinator at shared turn boundaries, with authority-backed
   protocol state, source validation, original-call results and bounded progress.

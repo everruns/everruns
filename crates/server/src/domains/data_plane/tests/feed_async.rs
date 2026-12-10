@@ -503,32 +503,6 @@ async fn effects_cannot_overtake_an_earlier_core_transaction_retry() {
 }
 
 #[tokio::test]
-async fn an_org_cannot_leave_its_plane_while_the_cp_owns_delayed_feed_work() {
-    let (cp, _, _) = control_plane().await;
-    let budgets = BudgetService::new(cp.db.clone());
-    feed::ingest(
-        &cp,
-        &budgets,
-        &[],
-        batch("return-custody", vec![record(1, usage("return", 1000))]),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        cp.db.dp_return_org_to_v1(ORG).await.unwrap(),
-        crate::storage::ReturnToV1::HasPendingFeed(1)
-    );
-    core(&cp).await;
-    for _ in 0..32 {
-        feed_worker::process_one(&cp, &[], true).await.unwrap();
-    }
-    assert_eq!(
-        cp.db.dp_return_org_to_v1(ORG).await.unwrap(),
-        crate::storage::ReturnToV1::Returned("dp-1".into())
-    );
-}
-
-#[tokio::test]
 async fn historical_pointer_reads_negotiate_privately_and_never_downgrade_auth_failures() {
     let (cp, seen, _) = control_plane().await;
     let harness = harness(&cp.db, ORG).await;
