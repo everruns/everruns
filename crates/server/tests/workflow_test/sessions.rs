@@ -9,15 +9,17 @@ async fn test_full_agent_session_workflow() {
 
     println!("Testing full agent/session workflow...");
 
-    // Step 1: Create an agent
+    // Step 1: Create an agent, with a model so its session accepts messages
     println!("\nStep 1: Creating agent...");
+    let (provider_id, model_id) = llmsim_model(&client, "sessions-workflow-llmsim").await;
     let create_agent_response = client
         .post(format!("{}/v1/platform/agents", API_BASE_URL))
         .json(&json!({
             "name": "test-agent",
             "display_name": "Test Agent",
             "description": "An agent for testing",
-            "system_prompt": "You are a helpful assistant"
+            "system_prompt": "You are a helpful assistant",
+            "default_model_id": model_id
         }))
         .send()
         .await
@@ -211,6 +213,18 @@ async fn test_full_agent_session_workflow() {
     )
     .await;
     cleanup_agent(&client, &agent.public_id).await;
+    cleanup_delete(
+        &client,
+        format!("{}/v1/platform/models/{}", API_BASE_URL, model_id),
+        "model",
+    )
+    .await;
+    cleanup_delete(
+        &client,
+        format!("{}/v1/platform/providers/{}", API_BASE_URL, provider_id),
+        "provider",
+    )
+    .await;
 
     println!("\nAll tests passed!");
 }

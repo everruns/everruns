@@ -80,6 +80,42 @@ pub(crate) async fn cleanup_agent(
     panic!("cleanup: POST {url} (destroy agent) returned {status}: {body}");
 }
 
+/// An LlmSim provider and one enabled model on it (no API key), for agents
+/// whose messages must be accepted: on data plane v2 a session with no model
+/// anywhere refuses its first message with `409 Model not configured` instead
+/// of recording it and failing the turn. Returns `(provider_id, model_id)`.
+pub(crate) async fn llmsim_model(client: &reqwest::Client, name: &str) -> (String, String) {
+    let response = client
+        .post(format!("{}/v1/platform/providers", API_BASE_URL))
+        .json(&json!({ "name": name, "provider_type": "llmsim" }))
+        .send()
+        .await
+        .expect("Failed to create provider");
+    let status = response.status();
+    let provider: Value = response.json().await.expect("Failed to parse provider");
+    assert_eq!(status, 201, "create LlmSim provider: {provider}");
+    let provider_id = provider["id"].as_str().expect("provider id").to_owned();
+
+    let response = client
+        .post(format!(
+            "{}/v1/platform/providers/{}/models",
+            API_BASE_URL, provider_id
+        ))
+        .json(&json!({
+            "model_id": format!("{name}-model"),
+            "display_name": format!("{name} model"),
+            "enabled": true
+        }))
+        .send()
+        .await
+        .expect("Failed to create model");
+    let status = response.status();
+    let model: Value = response.json().await.expect("Failed to parse model");
+    assert_eq!(status, 201, "create LlmSim model: {model}");
+    let model_id = model["id"].as_str().expect("model id").to_owned();
+    (provider_id, model_id)
+}
+
 /// Live Anthropic model ids used by the tests in this file that talk to the
 /// real provider.
 ///
