@@ -33,9 +33,8 @@ provider actually serves each request.
 - **Capability profiling**: OpenRouter's richer `/models` metadata is parsed into
   capability profiles, so reasoning support surfaces correctly even for models
   without a built-in profile.
-- **Session grouping & logs**: Everruns forwards its session id so all
-  generations from one session group together in OpenRouter's dashboard, where
-  you can inspect traces and forward them to observability tools. See
+- **Logs**: OpenRouter's dashboard shows each generation's trace, and can
+  forward generations to observability tools. See
   [Logs, traces, and observability](#logs-traces-and-observability) below.
 
 ## Connecting
@@ -120,10 +119,12 @@ and never asks for more than the model's own output limit.
 
 ## Logs, traces, and observability
 
-Everruns forwards its session id to OpenRouter, so every generation from one
-Everruns session groups together in OpenRouter's dashboard. OpenRouter's own
-activity logs show each request's trace, often enough to debug a run without
-leaving OpenRouter. When you need richer tracing, OpenRouter can forward your
+OpenRouter's own activity logs show each request's trace, often enough to
+debug a run without leaving OpenRouter. Everruns does not send OpenRouter's
+`session_id`: a request that carries one is served through OpenRouter's
+router-side tool search, which returns one tool call per step and often drops
+its arguments. Generations are therefore not grouped by Everruns session in the
+dashboard; the session id stays in the request metadata. When you need richer tracing, OpenRouter can forward your
 generations to external observability tools such as Braintrust or LangSmith;
 configure that on the OpenRouter side. This complements Everruns' own
 [Framework context inspection](/framework/agents/#inspect-effective-context) rather than replacing it.
