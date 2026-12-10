@@ -2325,7 +2325,7 @@ jobs:
           if-no-files-found: error
 
   workflow-test:
-    name: Workflow Tests (Server + Worker)
+    name: Workflow Tests (all-in-one server)
     runs-on: ubuntu-latest
     needs:
       - changes
@@ -2352,17 +2352,14 @@ jobs:
     env:
       DATABASE_URL: postgres://everruns:everruns@localhost:5432/everruns_test
       SECRETS_ENCRYPTION_KEY: kek-v1:8B3uCQ4Znx45hl5nB+PKVriRrj/KtEVM+wBZ2VGa9vY=
-      WORKER_GRPC_AUTH_TOKEN: test-grpc-token-for-ci
       RATE_LIMIT_API_REQUESTS_PER_MINUTE: "0"
-      # This job exercises the real durable topology: the server owns Postgres
-      # state and exposes the gRPC control-plane on :9001, and a separate
-      # everruns-worker binary connects to it. That path only runs when the
-      # server is NOT in DEV_MODE (DEV_MODE=true uses its own embedded PostgreSQL
-      # and disables the gRPC control-plane — see app_builder/mod.rs), which would leave
-      # the external worker unable to connect. AUTH_MODE=none still requires a
-      # dev deployment grade (EVE-621), so opt in via DEPLOYMENT_GRADE=dev
-      # instead of DEV_MODE, satisfying the auth gate without touching the
-      # storage/gRPC wiring.
+      # Turns run on data plane v2, the only one left: `everruns-server
+      # all-in-one` runs the API, a one-node shard, its executor and the edge
+      # in one process, against this job's PostgreSQL (DATABASE_URL set means
+      # no bundled one). It never overrides a variable already set, so the
+      # values here win over its generated ones. AUTH_MODE=none needs a dev
+      # deployment grade (EVE-621); DEPLOYMENT_GRADE=dev gives it without
+      # DEV_MODE, which would start an embedded PostgreSQL instead.
       DEPLOYMENT_GRADE: dev
       AUTH_MODE: none
 
@@ -2417,12 +2414,6 @@ jobs:
           name: everruns-server
           path: ./bin
 
-      - name: Download worker binary
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: everruns-worker
-          path: ./bin
-
       - name: Download workflow test executable
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
@@ -2444,8 +2435,6 @@ jobs:
       # process is. Doppler names the secrets OPENAI_API_KEY/ANTHROPIC_API_KEY,
       # so map them the way scripts/lib/services.sh does for local dev.
       #
-      # Only the server needs this: the worker receives resolved credentials
-      # over the gRPC control-plane and reads no DEFAULT_* var itself.
       # Fetched as two named secrets rather than `doppler run`, then remove the
       # vault token before launching the server so only these variables cross
       # the process boundary and `$!` stays the server's own PID for the stop
@@ -2469,15 +2458,10 @@ jobs:
           env -u DOPPLER_TOKEN \
           DEFAULT_OPENAI_API_KEY="$openai_key" \
           DEFAULT_ANTHROPIC_API_KEY="$anthropic_key" \
-            ./bin/everruns-server > server.log 2>&1 &
+            ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
+              --data "$RUNNER_TEMP/everruns" > server.log 2>&1 &
           echo $! > server.pid
           echo "Server PID: $(cat server.pid)"
-
-      - name: Start Worker
-        run: |
-          ./bin/everruns-worker > worker.log 2>&1 &
-          echo $! > worker.pid
-          echo "Worker PID: $(cat worker.pid)"
 
       - name: Wait for server to be ready
         run: |
@@ -2499,7 +2483,7 @@ jobs:
       #
       # EVERRUNS_REQUIRE_LIVE_TESTS makes a missing credential fail loudly.
       # The reasoning projection test verifies a real provider's reasoning
-      # through the worker into the API; without a key it can only test the
+      # through the data plane into the API; without a key it can only test the
       # error path, and skipping quietly would report success while verifying
       # nothing. The llmsim tests in this job are unaffected — they never read a
       # provider key.
@@ -2513,7 +2497,7 @@ jobs:
           # the vault holds.
           EVERRUNS_LIVE_SKIP_REPORT: ${{ github.workspace }}/live-provider-skips.md
         run: >-
-          doppler run --preserve-env="DATABASE_URL,AUTH_MODE,DEPLOYMENT_GRADE,WORKER_GRPC_AUTH_TOKEN,SECRETS_ENCRYPTION_KEY,RATE_LIMIT_API_REQUESTS_PER_MINUTE,EVERRUNS_REQUIRE_LIVE_TESTS,EVERRUNS_LIVE_SKIP_REPORT"
+          doppler run --preserve-env="DATABASE_URL,AUTH_MODE,DEPLOYMENT_GRADE,SECRETS_ENCRYPTION_KEY,RATE_LIMIT_API_REQUESTS_PER_MINUTE,EVERRUNS_REQUIRE_LIVE_TESTS,EVERRUNS_LIVE_SKIP_REPORT"
           -- python3 .github/scripts/ci/libtest.py execute-workflow "$GITHUB_WORKSPACE/bin/workflow-tests" -- --test-threads=1
 
       - name: Run llmsim workflow tests
@@ -2561,18 +2545,12 @@ jobs:
           if [ -f server.pid ]; then
             kill $(cat server.pid) 2>/dev/null || true
           fi
-          if [ -f worker.pid ]; then
-            kill $(cat worker.pid) 2>/dev/null || true
-          fi
 
       - name: Show logs on failure
         if: failure()
         run: |
           echo "=== Server logs ==="
           cat server.log 2>/dev/null || echo "No server log"
-          echo ""
-          echo "=== Worker logs ==="
-          cat worker.log 2>/dev/null || echo "No worker log"
 
   # Runs the PR-built `everruns-server` + CLI binaries under DEV_MODE (LlmSim),
   # so no real provider keys are needed or injected. Kept push-gated alongside
@@ -3003,7 +2981,6 @@ jobs:
       DEPLOYMENT_GRADE: dev
       AUTH_MODE: none
       RATE_LIMIT_API_REQUESTS_PER_MINUTE: "0"
-      WORKER_GRPC_AUTH_TOKEN: channel-budget-e2e-token
       PLAYWRIGHT_REAL_API_URL: http://localhost:9000
 
     defaults:
@@ -3056,38 +3033,30 @@ jobs:
         with:
           name: everruns-server
           path: ./bin
-      - name: Download worker binary
-        uses: actions/download-artifact@v8
-        with:
-          name: everruns-worker
-          path: ./bin
 
-      - name: Start PostgreSQL-backed API server and worker
+      # The API and data plane v2 in one process (`all-in-one`), against this
+      # job's PostgreSQL; the environment above wins over its defaults.
+      - name: Start PostgreSQL-backed server with its data plane
         working-directory: .
         run: |
-          chmod +x ./bin/everruns-server ./bin/everruns-worker
-          ./bin/everruns-server > /tmp/everruns-budget-e2e-server.log 2>&1 &
+          chmod +x ./bin/everruns-server
+          ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
+            --data "$RUNNER_TEMP/everruns" > /tmp/everruns-budget-e2e-server.log 2>&1 &
           echo "SERVER_PID=$!" >> "$GITHUB_ENV"
           timeout 60 bash -c 'until curl -fsS http://localhost:9000/health > /dev/null; do sleep 1; done'
-          ./bin/everruns-worker > /tmp/everruns-budget-e2e-worker.log 2>&1 &
-          echo "WORKER_PID=$!" >> "$GITHUB_ENV"
 
       - name: Run channel budget full-stack test
         run: pnpm exec playwright test e2e/channel-budget-refusal.spec.ts
 
-      - name: Show server and worker logs on failure
+      - name: Show server logs on failure
         if: failure()
         working-directory: .
-        run: |
-          cat /tmp/everruns-budget-e2e-server.log
-          cat /tmp/everruns-budget-e2e-worker.log
+        run: cat /tmp/everruns-budget-e2e-server.log
 
-      - name: Stop API server and worker
+      - name: Stop server
         if: always()
         working-directory: .
-        run: |
-          kill "$WORKER_PID" 2>/dev/null || true
-          kill "$SERVER_PID" 2>/dev/null || true
+        run: kill "$SERVER_PID" 2>/dev/null || true
 
       - name: Upload channel budget Playwright evidence
         if: always()
