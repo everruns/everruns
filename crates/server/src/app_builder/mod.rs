@@ -1357,6 +1357,7 @@ impl ServerAppBuilder {
             slack_provisioner: slack_provisioner.clone(),
             channels: channel_recovery.clone(),
         };
+        let worker_jobs = background::job_adapters(&worker_link, &budget_service, &durable_store);
         if !self.config.dev_mode {
             background::spawn_grpc_server(
                 &mut supervisor,
@@ -1478,6 +1479,7 @@ impl ServerAppBuilder {
                 ),
                 driver_registry: driver_registry.clone(),
                 session_sandbox_service: session_sandbox_service.clone(),
+                worker_jobs,
                 egress: host_composition.egress_service(),
                 channels: channel_recovery.clone(),
             },

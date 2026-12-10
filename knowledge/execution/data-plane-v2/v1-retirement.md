@@ -50,6 +50,9 @@ In this order, one release each, so a problem in one step does not hide behind t
 
 ## What stays
 
+- **Background jobs.** Agent triggers, scheduled channel runs and the leased-resource sweep run
+  on the server's cluster job pool (`background/worker_jobs.rs`), not on workers; only the v1
+  session task reaper is left on workers, and it goes with the turn loop.
 - **Session records in Postgres.** Moved sessions keep their v1 rows (soft state, never purged),
   so history, cost and audit reads keep working.
 - **The control plane's worker commands behind injected servers.** Platform commands, credentials

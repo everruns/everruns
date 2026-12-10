@@ -312,8 +312,52 @@ async fn run_background_sweep_regression(database_url: &str) {
     )
     .await;
 
+    // No worker runs here, yet the control plane activities a worker used to
+    // claim still run: the server's cluster job pool takes them.
+    wait_for_control_plane_activity(&observer, database_url).await;
+
     server.abort();
     let _ = server.await;
+}
+
+/// Enqueue a leased-resource sweep, as its minute schedule does, and wait
+/// for the server (no worker anywhere) to complete it.
+async fn wait_for_control_plane_activity(observer: &sqlx::PgPool, database_url: &str) {
+    use everruns_durable::{
+        ActivityOptions, PostgresWorkflowEventStore, TaskDefinition, TaskQueue,
+    };
+    let store_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(database_url)
+        .await
+        .expect("connect durable store pool");
+    let task_id = PostgresWorkflowEventStore::new(store_pool)
+        .enqueue_task(TaskDefinition {
+            workflow_id: None,
+            activity_id: format!("leased-resource-cleanup-{}", Uuid::now_v7()),
+            activity_type: "leased_resource_cleanup".to_string(),
+            input: json!({ "batch_size": 25, "stale_after_seconds": 300, "retry_after_seconds": 60 }),
+            options: ActivityOptions::default(),
+        })
+        .await
+        .expect("enqueue leased-resource sweep");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM durable_task_queue WHERE id = $1")
+                .bind(task_id)
+                .fetch_one(observer)
+                .await
+                .expect("read sweep task");
+        if status == "completed" {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "leased-resource sweep was not run without a worker (status {status})"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 #[test]

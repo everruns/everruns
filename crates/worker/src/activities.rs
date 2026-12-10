@@ -36,14 +36,22 @@ pub mod activity_types {
     pub const INVOKE_AGENT_TRIGGER: &str = "invoke_agent_trigger";
 }
 
-/// The activity types a worker registers for and claims.
+/// Activities the server's cluster job pool claims, not workers.
+///
+/// Decision: these only ever called back into the control plane (the trigger
+/// and channel bodies are server code; the lease sweep claims and settles
+/// leases through it), so a worker was a middleman. Moving them lets a
+/// server with no workers run every background job: data plane v2 installs
+/// and the all-in-one mode run none. Their names stay, since schedule and
+/// task rows store them.
+pub const CONTROL_PLANE: [&str; 3] = [
+    activity_types::LEASED_RESOURCE_CLEANUP,
+    activity_types::INVOKE_SCHEDULED_CHANNEL,
+    activity_types::INVOKE_AGENT_TRIGGER,
+];
+
+/// The activity types a worker registers for and claims. Only the v1 session
+/// task reaper is left; it goes with the v1 turn loop.
 pub fn all() -> Vec<String> {
-    [
-        activity_types::LEASED_RESOURCE_CLEANUP,
-        activity_types::SESSION_TASK_REAPER,
-        activity_types::INVOKE_SCHEDULED_CHANNEL,
-        activity_types::INVOKE_AGENT_TRIGGER,
-    ]
-    .map(String::from)
-    .to_vec()
+    vec![activity_types::SESSION_TASK_REAPER.to_string()]
 }
