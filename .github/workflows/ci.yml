@@ -945,10 +945,9 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.mode == 'pr' && needs.changes.outputs.has_tests == 'true'
-    # A server cache miss measured 43m compiling plus >7m of unit tests;
-    # the server group builds one crate at a time (memory), so it gets 90.
+    # A server cache miss measured 43m compiling plus >7m of unit tests.
     # Retain every selected test and bounded cold-build headroom.
-    timeout-minutes: ${{ matrix.group == 'server' && 90 || matrix.group == 'foundation' && 60 || 40 }}
+    timeout-minutes: ${{ (matrix.group == 'server' || matrix.group == 'foundation') && 60 || 40 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.changes.outputs.matrix) }}
@@ -990,12 +989,6 @@ jobs:
           # rust-cache fingerprints RUST_* variables; execution-only settings
           # must not split this consumer from its main cache producers.
           RUST_TEST_THREADS: '4'
-          # The server group compiles everruns_server twice at once (lib and
-          # lib-test) and links the test binaries beside them; with agentd
-          # linked in (all-in-one mode) that shut the 16 GiB runner down at 4
-          # and at 2 jobs. One job at a time fits. Step-level, so the cache
-          # key does not split.
-          CARGO_BUILD_JOBS: ${{ matrix.group == 'server' && '1' || '4' }}
           TEST_SELECTION: ${{ toJson(matrix) }}
         run: python3 .github/scripts/ci/focused.py --run
 
@@ -2096,7 +2089,7 @@ jobs:
           # The server image (docker/Dockerfile.prebuilt) also carries the egress proxy.
           BUILD_EGRESS_PROXY: ${{ needs.changes.outputs.docker == 'true' }}
         run: |
-          args=(-p everruns-server --bin everruns-server)
+          args=(-p everruns-server --bin everruns-server --features everruns-server/all-in-one)
           if [ "$BUILD_EGRESS_PROXY" = true ]; then
             args+=(--bin everruns-egress-proxy)
           fi

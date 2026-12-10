@@ -26,6 +26,12 @@
 //!   printed on first start and kept in the secrets file.
 //! - The environment is written before the async runtime starts (`prepare`),
 //!   because setting variables while other threads read them is unsound.
+//! - The data plane half needs the `all-in-one` cargo feature, which links
+//!   agentd into the server. It is off for the server's own test builds (agentd
+//!   monomorphized into the server's lib and lib-test ran CI runners out of
+//!   memory) and on for every shipped `everruns-server` binary.
+
+#![cfg_attr(not(feature = "all-in-one"), allow(dead_code, unused_imports))]
 
 mod front;
 mod secrets;
@@ -91,9 +97,35 @@ pub struct Prepared {
     first_admin_password: Option<String>,
 }
 
+#[cfg(not(feature = "all-in-one"))]
+const NOT_BUILT: &str = "this everruns-server was built without all-in-one mode \
+    (cargo feature `all-in-one`); use a release binary or `everruns serve`";
+
 /// Take the lock, make the secrets, choose loopback ports and write the
 /// environment. Call before any other thread exists.
 pub fn prepare(args: AllInOneArgs) -> Result<Prepared> {
+    #[cfg(feature = "all-in-one")]
+    return prepare_linked(args);
+    #[cfg(not(feature = "all-in-one"))]
+    {
+        let _ = args;
+        bail!(NOT_BUILT)
+    }
+}
+
+/// Run everything until the server stops (SIGTERM or Ctrl+C drains it).
+pub async fn run(prepared: Prepared, no_migrations: bool) -> Result<()> {
+    #[cfg(feature = "all-in-one")]
+    return run_linked(prepared, no_migrations).await;
+    #[cfg(not(feature = "all-in-one"))]
+    {
+        let _ = (prepared, no_migrations);
+        bail!(NOT_BUILT)
+    }
+}
+
+#[cfg(feature = "all-in-one")]
+fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
     let data = match &args.data {
         Some(dir) => dir.clone(),
         None => default_data_dir()?,
@@ -190,8 +222,8 @@ pub fn prepare(args: AllInOneArgs) -> Result<Prepared> {
     })
 }
 
-/// Run everything until the server stops (SIGTERM or Ctrl+C drains it).
-pub async fn run(prepared: Prepared, no_migrations: bool) -> Result<()> {
+#[cfg(feature = "all-in-one")]
+async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
     let Prepared {
         args,
         data,

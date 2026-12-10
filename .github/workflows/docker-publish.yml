@@ -186,6 +186,10 @@ jobs:
           esac
           args=(-p "$pkg")
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
+          # Shipped server binaries carry all-in-one mode (links agentd).
+          if [ "$pkg" = everruns-server ]; then
+            args+=(--features all-in-one)
+          fi
           # everruns-server's release build peaks above 16 GiB RAM on
           # ubuntu-latest (SIGKILL). It fit at -j 2 on Rust 1.96; on 1.100 the
           # everruns_server crate itself is killed at -j 2 (main publishes

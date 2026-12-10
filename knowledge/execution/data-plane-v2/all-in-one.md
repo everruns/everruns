@@ -82,3 +82,8 @@ and every other call to the API. All other paths go to the console.
   API down with it.
 - An empty disk with an S3 store does not restore the shard on its own yet.
   Until it does, use `agentd restore` by hand.
+
+The data plane half is behind the server's `all-in-one` cargo feature, which
+links agentd. Every shipped `everruns-server` binary is built with it; the
+server's own test builds leave it off, because agentd monomorphized into the
+server's lib and lib-test ran CI runners out of memory.

@@ -185,8 +185,8 @@ jobs:
         # Same memory fallback as docker-publish's server build: -j 2, then
         # finish the big crate alone at -j 1 if it was killed.
         run: |
-          cargo build --release -j 2 --target ${{ matrix.target }} -p everruns-server --bin everruns-server \
-            || cargo build --release -j 1 --target ${{ matrix.target }} -p everruns-server --bin everruns-server
+          cargo build --release -j 2 --target ${{ matrix.target }} -p everruns-server --features all-in-one --bin everruns-server \
+            || cargo build --release -j 1 --target ${{ matrix.target }} -p everruns-server --features all-in-one --bin everruns-server
 
       - name: Package and upload to the release
         env:

@@ -128,12 +128,14 @@ impl EmbeddedPostgres {
 /// no separate database install. The password is the caller's (kept in the
 /// install's private secrets file); the port is chosen by the caller each
 /// start, so the URL is known before the server's runtime reads it.
+#[cfg_attr(not(feature = "all-in-one"), allow(dead_code))] // all-in-one mode only
 pub(crate) struct PersistentPostgres {
     postgres: PostgreSQL,
     _cleanup: OwnerCleanup,
     _socket: TempDir,
 }
 
+#[cfg_attr(not(feature = "all-in-one"), allow(dead_code))] // all-in-one mode only
 impl PersistentPostgres {
     /// Initialize `dir/data` on first use, then start it on `port`.
     pub async fn start(dir: &std::path::Path, port: u16, password: &str) -> Result<Self> {
@@ -203,6 +205,7 @@ impl PersistentPostgres {
     }
 }
 
+#[cfg_attr(not(feature = "all-in-one"), allow(dead_code))] // all-in-one mode only
 async fn database_exists(url: &str, name: &str) -> Result<bool> {
     let mut conn = sqlx::PgConnection::connect(url).await?;
     let found: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_database WHERE datname = $1")
@@ -285,6 +288,7 @@ fi"#,
 
 impl OwnerCleanup {
     /// Stop a persistent cluster when its owner dies; never remove its data.
+    #[cfg_attr(not(feature = "all-in-one"), allow(dead_code))]
     fn start_persistent(postgres: &PostgreSQL) -> Result<Self> {
         let mut child = Command::new("/bin/sh")
             .process_group(0)
