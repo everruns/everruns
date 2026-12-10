@@ -3146,14 +3146,11 @@
         "service:ToolRegistry",
         "service:UtilityLlmService"
       ],
-      "offered": [
-        "query_history"
-      ],
+      "offered": [],
       "outcome": "runs",
       "tools": [
         "get_current_time",
         "no_reply",
-        "query_history",
         "send_message",
         "write_todos"
       ]
