@@ -4,6 +4,7 @@ import { useChatThreads } from "@/hooks/use-chat-threads";
 import { SIDEBAR_THREAD_LIMIT } from "@/lib/chat-threads";
 import type { Session } from "@/lib/api/types";
 import { LocaleProvider } from "@/providers/locale-provider";
+import { ChatModeContext, type ChatModeState } from "@/components/chat-mode/chat-mode-context";
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -170,6 +171,27 @@ describe("SidebarChatThreads", () => {
       .filter((link) => link.getAttribute("href") !== "/chats/new")
       .map((link) => link.textContent);
     expect(reordered.slice(0, 2)).toEqual(["Beta", "Alpha"]);
+  });
+
+  it("opens side chats and + full screen even when Chat floats or docks beside the page", () => {
+    setThreads([thread("sess_a", "Alpha")]);
+    const openBeside = jest.fn();
+    const openNewChat = jest.fn();
+    render(
+      <ChatModeContext.Provider value={{ openBeside, openNewChat } as unknown as ChatModeState}>
+        <SidebarChatThreads pathname="/agents" />
+      </ChatModeContext.Provider>,
+    );
+
+    const side = screen.getByRole("link", { name: "Alpha" });
+    const add = screen.getByRole("link", { name: "New side chat" });
+    expect(side).toHaveAttribute("href", "/chats/sess_a");
+    expect(add).toHaveAttribute("href", "/chats/new");
+    // Clicks follow the links (not prevented) instead of opening the panel.
+    expect(fireEvent.click(side)).toBe(true);
+    expect(fireEvent.click(add)).toBe(true);
+    expect(openBeside).not.toHaveBeenCalled();
+    expect(openNewChat).not.toHaveBeenCalled();
   });
 
   it("renders nothing while the first load is in flight", () => {

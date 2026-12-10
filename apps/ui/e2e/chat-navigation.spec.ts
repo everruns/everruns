@@ -100,3 +100,23 @@ test("a thread opens inside docked Chat, keeps the page, and carries to full scr
   await expect(chat.getByRole("button", { name: "Switch chat" })).toBeVisible();
   expect(page.url()).toBe(pageUrl);
 });
+
+test("the Classic sidebar opens Main chat full screen, not in docked Chat", async ({
+  context,
+  page,
+  baseURL,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  await open(context, page, baseURL!);
+  const shell = page.locator(".chat-mode-shell");
+  await expect(shell).toHaveAttribute("data-layout", "classic");
+
+  await page.getByRole("link", { name: /^Main chat/ }).click();
+  await page.waitForURL(/\/chats$/);
+  await expect(shell).toHaveAttribute("data-layout", "classic-chat");
+  await expect(page.getByText("Budgets cap what a Session may spend.")).toBeHidden();
+  await testInfo.attach("sidebar main chat full screen", {
+    body: await page.screenshot({ path: testInfo.outputPath("sidebar-main-chat.png") }),
+    contentType: "image/png",
+  });
+});
