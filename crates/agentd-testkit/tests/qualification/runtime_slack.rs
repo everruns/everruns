@@ -188,7 +188,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     let shard = placed(fleet, &session).await["shard"].as_u64().unwrap() as u32;
     let (status,reply)=request(&fleet.http,Method::POST,format!("{}/shard/sessions/{session}/messages",leader_url(fleet,shard).await),Some(json!({"id":everruns_contracts::typed_id::MessageId::new(),"text":format!("call send_message {}",json!({"text":text})),"metadata":{"everruns_origin":{"kind":"task_wake"}}}))).await;
     assert_eq!(status, 200, "{reply}");
-    fleet.turns(&session, 4).await;
+    completed(fleet, &session, 4, text).await;
     let posts = capture.posts(text);
     assert_eq!(posts.len(), 1, "{posts:#?}");
     assert_eq!(posts[0]["payload"]["channel"], "C_RUNTIME");
