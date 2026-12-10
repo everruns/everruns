@@ -142,7 +142,7 @@ async function startK8s() {
 
 async function stopK8s() {
   const logs = [];
-  for (const workload of ["deploy/server", "statefulset/agentd", "deploy/executor", "deploy/edge"]) {
+  for (const workload of ["deploy/server", "statefulset/agentd", "deploy/executor", "deploy/edge", "deploy/fsd"]) {
     const [kind, name] = workload.split("/");
     const out = await kubectl(["logs", `${kind}/${k8s.full}-${name}`, "--tail", "200"], { quiet: true }).catch(
       (e) => e.message,
@@ -197,7 +197,7 @@ async function stopStack() {
     log(`Stack left running: project ${project} in ${work}`);
     return;
   }
-  await compose(["logs", "--no-color", "--tail", "200", "server", "agentd", "executor", "edge"], { quiet: true })
+  await compose(["logs", "--no-color", "--tail", "200", "server", "agentd", "executor", "edge", "fsd"], { quiet: true })
     .then((out) => writeFile(join(process.env.E2E_LOGS || work, `${project}.log`), redact(out)))
     .catch(() => {});
   await compose(["down", "-v", "--remove-orphans"], { timeout: 180_000 }).catch((e) => log(e.message));

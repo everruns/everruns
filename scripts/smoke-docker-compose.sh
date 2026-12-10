@@ -37,7 +37,7 @@ step() { printf '\n==> %s\n' "$*"; }
 fail() {
   echo "::error title=Compose smoke::$*" >&2
   docker compose ps -a >&2 || true
-  docker compose logs --tail 80 server worker-1 agentd executor edge >&2 || true
+  docker compose logs --tail 80 server worker-1 agentd executor edge fsd >&2 || true
   exit 1
 }
 cleanup() {
@@ -104,6 +104,13 @@ else
   done
   [ "$status" = "healthy" ] || fail "server container health is '$status'"
 fi
+echo "ok"
+
+step "Reach the file service through the proxy"
+# A call without a mount token is refused by fsd (401), not passed to the UI
+# (200) or missing (404).
+fsd_status="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/v1/fsd/tree")"
+[ "$fsd_status" = 401 ] || fail "GET $BASE/v1/fsd/tree: HTTP $fsd_status, want 401 from fsd"
 echo "ok"
 
 step "Check the selected profiles"

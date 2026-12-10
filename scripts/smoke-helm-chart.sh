@@ -51,7 +51,7 @@ wait_ready() {
     kubectl -n "$NS" rollout status "deploy/$REL-everruns-$deploy" --timeout 600s \
       || fail "$deploy did not become ready"
   done
-  for workload in statefulset/$REL-everruns-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge; do
+  for workload in statefulset/$REL-everruns-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge deploy/$REL-everruns-fsd; do
     kubectl -n "$NS" rollout status "$workload" --timeout 600s || fail "$workload did not become ready"
   done
 }
@@ -67,6 +67,10 @@ sign_in() {
   curl -fsS http://127.0.0.1:19300/health || fail "/health through the proxy failed"
   echo
   curl -fsS -o /dev/null http://127.0.0.1:19300/ || fail "the UI did not answer through the proxy"
+  # The file service answers its own routes: a call without a mount token is
+  # refused there (401), not passed to the UI (200) or missing (404).
+  fsd_status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:19300/v1/fsd/tree)"
+  [ "$fsd_status" = 401 ] || fail "GET /v1/fsd/tree through the proxy: HTTP $fsd_status, want 401 from fsd"
   password="$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.AUTH_ADMIN_PASSWORD}' | base64 -d)"
   local management_api
   management_api="$(smoke_management_api_url http://127.0.0.1:19300)" || fail "could not select the management API"

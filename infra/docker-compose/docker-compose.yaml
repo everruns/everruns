@@ -4,7 +4,8 @@
 # - PostgreSQL database
 # - Valkey (distributed rate limiting)
 # - Server (control plane): HTTP API + gRPC server
-# - Data plane v2: one shard node, one executor and the edge router. Every
+# - Data plane v2: one shard node, one executor, the edge router and the
+#   file service sandboxes mount session files from. Every
 #   new org's sessions run there.
 # - 1 Worker by default; 3 with the `scale` profile (background tasks such as
 #   agent triggers and schedules, control plane agents such as Platform Chat,
@@ -239,7 +240,7 @@ services:
       AWS_REGION: ${AWS_REGION:-us-east-1}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # Where sandboxes mount session files at /workspace from: Caddy
-      # routes /v1/fsd/* to the edge's file service. Sandboxes run at the
+      # routes /v1/fsd/* to the file service (fsd). Sandboxes run at the
       # provider, so this must be public; unset, they get one-way pushes.
       AGENTD_FSD_SANDBOX_URL: ${PUBLIC_APP_URL:-}
     configs:
@@ -273,7 +274,20 @@ services:
     configs:
       - source: agentd_topology
         target: /etc/agentd/topology.json
-    # It also serves the file service (/v1/fsd), contents in the store.
+    depends_on:
+      - agentd
+    restart: unless-stopped
+
+  # The file service sandboxes mount session files from (/v1/fsd), contents
+  # straight to the store. Its own service, apart from the edge: a burst of
+  # file traffic cannot take session routing down with it.
+  fsd:
+    image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
+    command: ["fsd", "--listen", "0.0.0.0:7200"]
+    environment: *agentd-env
+    configs:
+      - source: agentd_topology
+        target: /etc/agentd/topology.json
     volumes:
       - agentd_store:/store
     depends_on:
@@ -402,7 +416,7 @@ configs:
     content: |
       # Reverse proxy routes:
       #   /api/v1/platform/sessions* /api/v1/platform/commands* workspace files -> edge, else API
-      #   /v1/fsd/*  -> edge's file service (sandbox file mounts)
+      #   /v1/fsd/*  -> fsd, the file service (sandbox file mounts)
       #   /api/*     -> API
       #   /oauth/*   -> API
       #   /mcp       -> API
@@ -417,10 +431,10 @@ configs:
       # Server handles 5-min connection cycling with disconnecting events;
       # SDK reconnects transparently (no retry budget cost).
       :9300 {
-        # Sandboxes' mounted /workspace folders: the file service (fsd) the edge
-        # serves, the only route a sandbox at the provider uses.
+        # Sandboxes' mounted /workspace folders: the file service (fsd), the
+        # only route a sandbox at the provider uses.
         handle /v1/fsd/* {
-          reverse_proxy edge:7100 {
+          reverse_proxy fsd:7200 {
             flush_interval -1
           }
         }
