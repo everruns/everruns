@@ -21904,7 +21904,7 @@ export interface components {
     LinkPreview: {
       /**
        * Format: int64
-       * @description Connections that move (one per provider the person does not have yet).
+       * @description Connections the account had; they stay behind (ownership is immutable).
        */
       connections: number;
       existing_actor_id?: components["schemas"]["identityId"] | null;
