@@ -7,6 +7,7 @@ struct StagedReceipt {
     inner: RuntimeJournal,
     pause: AtomicBool,
     staged: Notify,
+    after_canonical: bool,
 }
 #[async_trait]
 impl NativeAsyncStore for StagedReceipt {
@@ -24,11 +25,9 @@ impl NativeAsyncStore for StagedReceipt {
     }
     async fn save(&self, lease: NativeAsyncLease, state: &NativeAsyncCheckpoint) -> Result<()> {
         self.inner.save(lease, state).await?;
-        if state
-            .tool_results
-            .as_ref()
-            .is_some_and(|s| s["staged_message"].is_object())
-            && self.pause.swap(false, Ordering::SeqCst)
+        if state.tool_results.as_ref().is_some_and(|s| {
+            s["last_result"].is_object() && s["staged_message"].is_object() != self.after_canonical
+        }) && self.pause.swap(false, Ordering::SeqCst)
         {
             self.staged.notify_one();
             std::future::pending::<()>().await;
@@ -60,6 +59,15 @@ impl wiremock::Respond for ReceiptPeer {
 
 #[tokio::test]
 async fn replacement_before_canonical_output_preserves_receipt_usage_and_single_execution() {
+    receipt_recovery(false, 20).await;
+}
+
+#[tokio::test]
+async fn replaying_a_committed_receipt_does_not_spend_the_remaining_response_budget() {
+    receipt_recovery(true, 2).await;
+}
+
+async fn receipt_recovery(after_canonical: bool, max_iterations: usize) {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
@@ -72,10 +80,19 @@ async fn replacement_before_canonical_output_preserves_receipt_usage_and_single_
         inner: RuntimeJournal::default(),
         pause: AtomicBool::new(true),
         staged: Notify::new(),
+        after_canonical,
     });
     let session = SessionId::new();
-    let runtime =
-        Arc::new(recovery_runtime(fixture.clone(), journal.clone(), &server, session).await);
+    let runtime = Arc::new(
+        recovery_runtime_with_limit(
+            fixture.clone(),
+            journal.clone(),
+            &server,
+            session,
+            max_iterations,
+        )
+        .await,
+    );
     let owned = runtime.clone();
     let running =
         tokio::spawn(async move { owned.run_text_turn(session, "Run the fast lookup").await });
@@ -99,7 +116,10 @@ async fn replacement_before_canonical_output_preserves_receipt_usage_and_single_
     .unwrap()
     .unwrap();
     assert!(turn.success, "{turn:?}");
-    assert_eq!(turn.iterations, 2);
+    assert!(turn.response.contains("7"), "{turn:?}");
+    // The activation returns only newly charged responses; the fold below
+    // verifies the complete logical turn, including the accepted receipt.
+    assert_eq!(turn.iterations, if after_canonical { 1 } else { 2 });
     assert_eq!(fixture.fast_calls.load(Ordering::SeqCst), 1);
     let events = runtime.events().await.unwrap();
     let fold = everruns_core::host::TurnLogFold::from_events(

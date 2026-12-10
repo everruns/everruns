@@ -161,7 +161,9 @@ and result-delivery decisions. Canonical terminal results reconcile the window
 between Act completion and checkpoint persistence. Staged assistant messages
 reconcile their canonical event before another provider request. Accepted canonical
 responses own request counts and usage during recovery: losing the trailing phase
-event cannot erase that work, and replaying its event cannot charge it twice. Stateless
+event cannot erase that work, and replaying its event cannot charge it twice.
+Receipt replay also preserves the remaining request budget, including when only
+one request remains to consume the original-call result. Stateless
 request regeneration does not re-execute committed tools. Retained source
 fingerprints and the provider/model/tool baseline refuse incompatible history
 changes instead of replaying an abandoned branch. A fork without its matching

@@ -662,6 +662,7 @@ impl AsyncTurn {
         if !result.success {
             return Ok(());
         }
+        let response_count = count().saturating_add(u32::from(!already_counted)) as usize;
         let calls = std::mem::take(&mut result.tool_calls);
         let only_wait = !calls.is_empty() && calls.iter().all(|c| c.name == "wait");
         // A canonical result may have committed before a crash saved this
@@ -734,7 +735,7 @@ impl AsyncTurn {
                 .tools
                 .iter()
                 .any(|tool| tool.name() == call.name);
-            let budget_exhausted = input.iteration as usize >= result.max_iterations;
+            let budget_exhausted = response_count >= result.max_iterations;
             if index >= crate::engine::configured_max_tool_calls_per_act()
                 || full
                 || unavailable
@@ -823,7 +824,7 @@ impl AsyncTurn {
         result.has_tool_calls = false;
         result.async_tools_pending =
             !calls.is_empty() || newly_ready || self.pending.load(Ordering::SeqCst);
-        if result.async_tools_pending && input.iteration as usize >= result.max_iterations {
+        if result.async_tools_pending && response_count >= result.max_iterations {
             result.success = false;
             result.error =
                 Some("Async response budget exhausted before all results were delivered".into());

@@ -927,3 +927,28 @@ fn intermediate_reply_with_pending_async_delivery_keeps_reasoning() {
         "no turn completion while original-call delivery remains"
     );
 }
+
+#[test]
+fn replayed_native_receipt_preserves_the_last_request_for_delivery() {
+    let state = TurnState {
+        iteration: 4,
+        llm_call_count: 3,
+        ..turn_state()
+    };
+    let result = ReasonResult {
+        native_counts: Some(everruns_core::engine::NativeExecutionCounts {
+            llm_calls: 0,
+            tool_calls: 0,
+        }),
+        max_iterations: 4,
+        async_tools_pending: true,
+        ..reason_result()
+    };
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let TurnPlan::ScheduleReason(next) = plan else {
+        panic!("receipt replay spent the final request: {plan:?}");
+    };
+    assert_eq!(next.iteration, 4);
+    assert_eq!(next.llm_call_count, 3);
+    assert!(effects.is_empty());
+}

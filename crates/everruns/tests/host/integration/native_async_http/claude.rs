@@ -426,6 +426,16 @@ async fn recovery_runtime(
     server: &MockServer,
     session: SessionId,
 ) -> everruns_core::host::InProcessRuntime {
+    recovery_runtime_with_limit(fixture, journal, server, session, 20).await
+}
+
+async fn recovery_runtime_with_limit(
+    fixture: Arc<Fixture>,
+    journal: Arc<dyn everruns_core::native_async_store::NativeAsyncStore>,
+    server: &MockServer,
+    session: SessionId,
+    max_iterations: usize,
+) -> everruns_core::host::InProcessRuntime {
     use everruns_core::host::{HarnessBuilder, HostBackends, HostComposition, SessionBuilder};
     let mut capabilities = everruns_core::CapabilityRegistry::new();
     capabilities.register(Tools(fixture.clone()));
@@ -457,7 +467,12 @@ async fn recovery_runtime(
                 ))
                 .build(),
         )
-        .session(SessionBuilder::new(harness).id(session).build())
+        .session(
+            SessionBuilder::new(harness)
+                .id(session)
+                .max_iterations(max_iterations)
+                .build(),
+        )
         .build()
         .await
         .unwrap()
