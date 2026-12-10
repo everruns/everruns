@@ -271,6 +271,15 @@ async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
         }
     }
 
+    // This mode embeds the same product composition as agentd-hosted. Load
+    // the catalog from the API that just became healthy, before any turns run.
+    let link_token = everruns_agentd::node_control::link_token()
+        .context("all-in-one data plane requires its prepared link token")?;
+    let host = everruns_agentd_hosted::configured_host_for_controller(
+        &format!("{cp}{API_PREFIX}"),
+        &link_token,
+    )
+    .await?;
     let mut linked = everruns_agentd::linked::start(
         everruns_agentd::linked::LinkedConfig {
             data: data.join("agentd"),
@@ -281,7 +290,7 @@ async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
             slots: args.slots,
             memory_budget_mb: args.memory_budget_mb,
         },
-        Arc::new(everruns_agentd::StandardHost::new()),
+        Arc::new(host),
     )
     .await?;
 
@@ -292,7 +301,17 @@ async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
             None
         }
     };
-    let app = front::router(linked.router.clone(), ui.as_ref().map(|_| ui_port));
+    // Product credential exchange and routing stay outside generic agentd.
+    let edge = everruns_edge::Edge::with_prefix(
+        linked.gateway.clone(),
+        &cp,
+        linked.tokens.clone(),
+        API_PREFIX,
+    );
+    let app = front::router(
+        linked.router.clone().merge(edge.router()),
+        ui.as_ref().map(|_| ui_port),
+    );
     let front = tokio::spawn(async move { axum::serve(public, app.into_make_service()).await });
 
     println!("Everruns is running at {public_url}");

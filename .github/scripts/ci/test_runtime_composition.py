@@ -99,12 +99,18 @@ class CompositionPolicy(unittest.TestCase):
 
     def test_server_image_deadline_and_observation_cannot_drift(self):
         mutations = [
-            ("${{ matrix.group == 'server' && 180 || 120 }}", '120'),
-            ("${{ matrix.group == 'server' && 180 || 120 }}", '180'),
-            ("${{ matrix.group == 'server' && 180 || 120 }}", "${{ matrix.group == 'server' && 240 || 120 }}"),
-            ('python3 .github/scripts/ci/observe_build.py -- cargo build', 'cargo build'),
-            ('args+=(-j 1)', 'args+=(-j 2)'),
-            ('if [ "$GROUP" = server ]; then', 'if [ "$GROUP" = tools ]; then'),
+            ('    timeout-minutes: 180\n', '    timeout-minutes: 120\n'),
+            ('    timeout-minutes: 180\n', '    timeout-minutes: 240\n'),
+            ('python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2',
+             'cargo build --locked --release -j 2'),
+            ('python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1',
+             'cargo build --locked --release -j 1'),
+            ('--release -j 2 "${args[@]}"', '--release -j 3 "${args[@]}"'),
+            ('--release -j 1 "${args[@]}"', '--release -j 2 "${args[@]}"'),
+            ('|| python3 .github/scripts/ci/observe_build.py', '&& python3 .github/scripts/ci/observe_build.py'),
+            ('cargo build --locked --release "${args[@]}"', 'cargo build --locked --profile release-ci "${args[@]}"'),
+            ('args+=(--features all-in-one)', 'args+=(--features hosted)'),
+            ('if [ "$pkg" = everruns-server ]; then', 'if [ "$GROUP" = tools ]; then'),
         ]
         for before, after in mutations:
             with self.subTest(before=before), tempfile.TemporaryDirectory() as directory:

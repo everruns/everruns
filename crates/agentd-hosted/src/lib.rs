@@ -80,15 +80,12 @@ impl everruns_agentd::Host for ConfiguredHost {
 /// Fetch only from the deployment's configured controller, authenticated as
 /// this plane. The bounded response is configuration, and contains no secrets.
 pub async fn configured_host() -> anyhow::Result<ConfiguredHost> {
-    use everruns_contracts::runtime::capability_catalog::{CapabilityCatalog, MAX_CATALOG_BYTES};
-    use futures::StreamExt;
-    let inner = host();
     let Some(root) = std::env::var("AGENTD_CONTROL_PLANE")
         .ok()
         .filter(|root| !root.is_empty())
     else {
         return Ok(ConfiguredHost {
-            inner,
+            inner: host(),
             catalog: None,
         });
     };
@@ -100,13 +97,29 @@ pub async fn configured_host() -> anyhow::Result<ConfiguredHost> {
         })
     {
         return Ok(ConfiguredHost {
-            inner,
+            inner: host(),
             catalog: None,
         });
     }
     let token = everruns_agentd::node_control::link_token().ok_or_else(|| {
         anyhow::anyhow!("linked hosted runtime requires AGENTD_DP_TOKEN for operator catalog")
     })?;
+    configured_host_for_controller(&root, &token).await
+}
+
+/// Compose an embedded product runtime from its explicit controller API root.
+/// Unlike the CLI entry point, this never reads process arguments or defers a
+/// local catalog to CLI parsing. The controller and token belong to the caller.
+pub async fn configured_host_for_controller(
+    root: &str,
+    token: &str,
+) -> anyhow::Result<ConfiguredHost> {
+    use everruns_contracts::runtime::capability_catalog::{CapabilityCatalog, MAX_CATALOG_BYTES};
+    use futures::StreamExt;
+    anyhow::ensure!(
+        !token.is_empty(),
+        "controller catalog requires a link token"
+    );
     let http = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -145,7 +158,11 @@ pub async fn configured_host() -> anyhow::Result<ConfiguredHost> {
         .map_err(|_| anyhow::anyhow!("invalid controller runtime catalog"))?;
     catalog.validate().map_err(anyhow::Error::msg)?;
     Ok(ConfiguredHost {
-        inner,
+        inner: host(),
         catalog: Some(Arc::new(catalog)),
     })
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;
