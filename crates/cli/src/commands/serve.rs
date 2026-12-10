@@ -84,10 +84,10 @@ pub async fn run(args: ServeArgs) -> Result<()> {
     let base = local_base(&args.listen);
     tokio::select! {
         healthy = wait_healthy(&base) => {
-            if healthy {
-                if let Err(error) = sign_in(&base, args.data.as_deref()).await {
-                    eprintln!("Everruns is up, but signing the CLI in failed: {error:#}");
-                }
+            if healthy
+                && let Err(error) = sign_in(&base, args.data.as_deref()).await
+            {
+                eprintln!("Everruns is up, but signing the CLI in failed: {error:#}");
             }
         }
         status = child.wait() => return exited(status?),

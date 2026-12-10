@@ -3393,6 +3393,7 @@ jobs:
       - live-provider-matrix
       - s3-integration-test
       - build-binaries
+      - all-in-one-smoke
       - agentd-history-custody
       - workflow-test-build
       - workflow-test
