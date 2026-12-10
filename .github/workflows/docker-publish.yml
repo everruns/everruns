@@ -150,7 +150,7 @@ jobs:
             && mkswap /hostmnt/build-swap >/dev/null \
             && swapon /hostmnt/build-swap \
             || echo "::warning title=Build swap::could not add swap; the build may fall back to -j 1"
-          free -g
+          grep -E "^(MemTotal|SwapTotal):" /proc/meminfo
 
       # rust-toolchain.toml pins the toolchain; rustup installs it on first use.
       - name: Build release binaries
