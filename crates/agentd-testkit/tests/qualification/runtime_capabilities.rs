@@ -155,7 +155,7 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     }
     let _worker = Gate(
         worker_command
-            .env("SERVER_GRPC_ADDRESS", format!("http://{grpc_address}"))
+            .env("SERVER_GRPC_ADDRESS", grpc_address.to_string())
             .env("WORKER_GRPC_AUTH_TOKEN", &token)
             .env("WORKER_ID", &worker_id)
             .env("MAX_CONCURRENT_TASKS", "2")
@@ -203,7 +203,10 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
             && catalog.hooks.authority.is_some()
     );
     fleet.kill_executor(1);
-    fleet.executor_with_host(1, everruns_agentd_testkit::host_with_catalog(catalog));
+    // Replacing the executor also replaces its operator-provided key.
+    fleet
+        .executor_with_host(1, everruns_agentd_testkit::host_with_catalog(catalog))
+        .set_dp_key(key);
     let provider = cp_post(
         &http,
         &base,
