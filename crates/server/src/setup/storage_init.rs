@@ -77,8 +77,14 @@ pub(crate) async fn init_storage(
     let database_url =
         std::env::var("DATABASE_URL").context("DATABASE_URL environment variable required")?;
 
-    // TM-NEW: Warn when DATABASE_URL lacks TLS in production.
-    if !database_url.contains("sslmode=") {
+    // TM-NEW: Warn when DATABASE_URL lacks TLS in production. A loopback
+    // database (all-in-one's bundled PostgreSQL) never leaves the machine.
+    let loopback = ["@127.0.0.1:", "@localhost:", "@[::1]:"]
+        .iter()
+        .any(|host| database_url.contains(host));
+    if loopback {
+        // Nothing to encrypt.
+    } else if !database_url.contains("sslmode=") {
         tracing::warn!(
             "DATABASE_URL does not specify sslmode. \
              For production, use sslmode=require or sslmode=verify-full \

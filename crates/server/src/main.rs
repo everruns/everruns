@@ -102,7 +102,7 @@ async fn run(args: Args, all_in_one: Option<everruns_server::all_in_one::Prepare
         // All-in-one prints its sign-in to a person's terminal; request logs
         // at debug would bury it.
         telemetry_config.log_filter = Some(if all_in_one.is_some() {
-            "info".to_string()
+            "info,openraft=warn".to_string()
         } else {
             "everruns_api=debug,tower_http=debug".to_string()
         });

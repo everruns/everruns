@@ -113,18 +113,28 @@ async fn wait_for(
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut startup = std::pin::pin!(startup);
     let mut started = false;
+    let mut stopping = false;
     loop {
         tokio::select! {
-            status = child.wait() => return exited(status?),
+            status = child.wait() => {
+                let status = status?;
+                // A stop the person asked for is not an error, even one that
+                // lands before the server has installed its own handler.
+                if stopping {
+                    return Ok(());
+                }
+                return exited(status);
+            }
             () = &mut startup, if !started => started = true,
             _ = term.recv() => {
+                stopping = true;
                 if let Some(id) = child.id().and_then(|id| i32::try_from(id).ok())
                     && let Some(pid) = rustix::process::Pid::from_raw(id)
                 {
                     let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
                 }
             }
-            _ = tokio::signal::ctrl_c() => {}
+            _ = tokio::signal::ctrl_c() => stopping = true,
         }
     }
 }
