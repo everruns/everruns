@@ -351,5 +351,4 @@ async fn merge_actor(
 }
 
 #[cfg(test)]
-#[path = "links_tests.rs"]
 mod tests;
