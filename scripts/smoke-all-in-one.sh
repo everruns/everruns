@@ -53,7 +53,7 @@ start() {
 
 step "First start: bundled PostgreSQL, generated secrets"
 start
-[ "$(stat -c %a "$DATA/secrets.env")" = 600 ] || fail "secrets.env is not mode 0600"
+[ "$(stat -c %a "$DATA/secrets.env" 2>/dev/null || stat -f %Lp "$DATA/secrets.env")" = 600 ] || fail "secrets.env is not mode 0600"
 password="$(sed -n 's/^AUTH_ADMIN_PASSWORD=//p' "$DATA/secrets.env")"
 [ -n "$password" ] || fail "no admin password in secrets.env"
 grep -q "Sign in as smoke@example.com" "$LOG" || fail "the first start did not print the sign-in"

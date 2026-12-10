@@ -66,6 +66,15 @@ pub async fn run(args: ServeArgs) -> Result<()> {
             (installed.server, args.ui_dir.clone().or(installed.ui))
         }
     };
+    let base = local_base(&args.listen);
+    // Something already answering here would pass the health wait below and
+    // get the CLI signed in to it; refuse before starting a second server.
+    if answers_health(&base).await {
+        bail!(
+            "something is already serving on {} (another `everruns serve`?); stop it or pass --listen",
+            args.listen
+        );
+    }
     let mut command = tokio::process::Command::new(&server);
     command.arg("all-in-one").arg("--listen").arg(&args.listen);
     if let Some(data) = &args.data {
@@ -77,32 +86,37 @@ pub async fn run(args: ServeArgs) -> Result<()> {
     if let Some(ui) = &ui {
         command.arg("--ui-dir").arg(ui);
     }
-    let mut child = command
+    let child = command
         .spawn()
         .with_context(|| format!("run {}", server.display()))?;
 
-    let base = local_base(&args.listen);
-    tokio::select! {
-        healthy = wait_healthy(&base) => {
-            if healthy
-                && let Err(error) = sign_in(&base, args.data.as_deref()).await
-            {
-                eprintln!("Everruns is up, but signing the CLI in failed: {error:#}");
-            }
+    let data = args.data.clone();
+    let startup = async move {
+        if wait_healthy(&base).await
+            && let Err(error) = sign_in(&base, data.as_deref()).await
+        {
+            eprintln!("Everruns is up, but signing the CLI in failed: {error:#}");
         }
-        status = child.wait() => return exited(status?),
-    }
-    wait_for(child).await
+    };
+    wait_for(child, startup).await
 }
 
-/// Wait for the server; Ctrl+C reaches it from the terminal directly, and a
-/// SIGTERM sent to this process is passed on, so it drains either way.
+/// Run `startup` beside the server and wait for it to exit. Ctrl+C reaches
+/// the server from the terminal directly, and a SIGTERM sent to this process
+/// is passed on from the first moment, so it drains either way and is never
+/// left running without this process.
 #[cfg(unix)]
-async fn wait_for(mut child: tokio::process::Child) -> Result<()> {
+async fn wait_for(
+    mut child: tokio::process::Child,
+    startup: impl std::future::Future<Output = ()>,
+) -> Result<()> {
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut startup = std::pin::pin!(startup);
+    let mut started = false;
     loop {
         tokio::select! {
             status = child.wait() => return exited(status?),
+            () = &mut startup, if !started => started = true,
             _ = term.recv() => {
                 if let Some(id) = child.id().and_then(|id| i32::try_from(id).ok())
                     && let Some(pid) = rustix::process::Pid::from_raw(id)
@@ -116,7 +130,10 @@ async fn wait_for(mut child: tokio::process::Child) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-async fn wait_for(_child: tokio::process::Child) -> Result<()> {
+async fn wait_for(
+    _child: tokio::process::Child,
+    _startup: impl std::future::Future<Output = ()>,
+) -> Result<()> {
     bail!("everruns serve runs on macOS and Linux; on Windows use `everruns docker up`")
 }
 
@@ -136,6 +153,21 @@ fn local_base(listen: &str) -> String {
         }
         _ => format!("http://{listen}"),
     }
+}
+
+/// Whether anything answers `/health` at `base` right now.
+async fn answers_health(base: &str) -> bool {
+    let Ok(http) = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .read_timeout(std::time::Duration::from_secs(2))
+        .build()
+    else {
+        return false;
+    };
+    http.get(format!("{base}/health"))
+        .send()
+        .await
+        .is_ok_and(|reply| reply.status().is_success())
 }
 
 /// Whether the server answered `/health` before giving up (first starts run
@@ -205,8 +237,13 @@ async fn sign_in(base: &str, data: Option<&Path>) -> Result<()> {
         },
     ))
     .await?;
+    let hint = if signed_in.current {
+        "everruns agents list".to_owned()
+    } else {
+        format!("everruns --profile {} agents list", signed_in.profile)
+    };
     eprintln!(
-        "CLI signed in as {} (profile '{}'); try `everruns agents list`",
+        "CLI signed in as {} (profile '{}'); try `{hint}`",
         signed_in.email, signed_in.profile
     );
     Ok(())

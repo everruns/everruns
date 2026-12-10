@@ -60,8 +60,12 @@ fn main() -> Result<()> {
         }
         None => None,
     };
+    // The server's startup futures are deep: run on the main thread under
+    // `#[tokio::main]` they had its 8 MiB stack, but spawned onto a worker
+    // (all-in-one mode) they overflow tokio's 2 MiB default on arm64 macOS.
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .thread_stack_size(8 * 1024 * 1024)
         .build()?
         .block_on(run(args, all_in_one))
 }
@@ -95,7 +99,13 @@ async fn run(args: Args, all_in_one: Option<everruns_server::all_in_one::Prepare
         telemetry_config.service_name = "everruns-server".to_string();
     }
     if telemetry_config.log_filter.is_none() {
-        telemetry_config.log_filter = Some("everruns_api=debug,tower_http=debug".to_string());
+        // All-in-one prints its sign-in to a person's terminal; request logs
+        // at debug would bury it.
+        telemetry_config.log_filter = Some(if all_in_one.is_some() {
+            "info".to_string()
+        } else {
+            "everruns_api=debug,tower_http=debug".to_string()
+        });
     }
     telemetry_config.service_version = Some(env!("CARGO_PKG_VERSION").to_string());
     let _telemetry_guard = init_telemetry(telemetry_config);
