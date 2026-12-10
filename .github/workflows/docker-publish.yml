@@ -102,8 +102,8 @@ jobs:
     needs: resolve-source
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
-    # The cold server build exceeded 120 minutes without a compiler error.
-    timeout-minutes: ${{ matrix.group == 'server' && 180 || 120 }}
+    # Cold server and tools builds exceeded 120 minutes without a compiler error.
+    timeout-minutes: ${{ (matrix.group == 'server' || matrix.group == 'tools') && 180 || 120 }}
     # Same image as docker/Dockerfile.unified's builder, which Dependabot bumps;
     # scripts/test-docker-release-source.sh fails when the two drift apart.
     container:
@@ -176,7 +176,7 @@ jobs:
           if [ "$pkg" = everruns-server ]; then
             args+=(-j 1)
           fi
-          if [ "$GROUP" = server ]; then
+          if [ "$pkg" = everruns-server ]; then
             python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
           else
             cargo build --locked --release "${args[@]}"

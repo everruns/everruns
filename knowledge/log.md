@@ -2,6 +2,10 @@
 
 ## 2026-12-10
 
+- [CI build time](project/ci-build-time.md) gives production tools the server
+  build's bounded headroom and process telemetry after a cold tools build
+  exhausted its deadline without a compiler diagnostic.
+
 - [Channel handoff](integrations/channels.md#scheduled-delivery-handoff) separates
   stable admission identity from email intake authority; prepared Slack inputs
   retain their real ids, actors and provenance through the production port.
