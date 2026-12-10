@@ -362,7 +362,7 @@ class Policy(unittest.TestCase):
         selection={'packages':['everruns-server'], 'risk_targets':['plugins_integration_test']}
         self.assertIn('plugins_integration_test', next(focused.commands(selection)))
 
-    def test_mcp_credential_changes_run_the_grpc_identity_contract(self):
+    def test_mcp_credential_changes_run_the_acts_as_identity_contract(self):
         for path in [
             'crates/core/src/mcp/oauth/protocol/mod.rs',
             'crates/core/src/mcp/oauth/protocol/tests.rs',
@@ -374,13 +374,15 @@ class Policy(unittest.TestCase):
             'crates/server/src/domains/credentials/service.rs',
             'crates/server/src/domains/resource_access/mod.rs',
             'crates/server/src/domains/mcp_servers/worker_lookup.rs',
-            'crates/server/src/worker_link/grpc_service/worker/credentials.rs',
             'crates/server/src/worker_link/direct_worker_adapters/mod.rs',
-            'crates/server/tests/domain/mcp_acts_as_grpc_test.rs',
+            'crates/server/tests/domain/service_mcp_oauth_lifecycle_test.rs',
+            'crates/server/tests/domain/mcp_endpoint_test/capability_mcp_acts_as.rs',
             '.github/scripts/ci/focused.py',
         ]:
             with self.subTest(path=path):
-                self.assertIn('mcp_acts_as_grpc_test::', focused.risk_filters([path]))
+                filters = focused.risk_filters([path])
+                self.assertIn('service_mcp_oauth_lifecycle_test::', filters)
+                self.assertIn('mcp_endpoint_test::capability_mcp_acts_as::', filters)
 
     def test_selected_server_artifacts_run_with_filters_and_cargo_context(self):
         server = dict(id='server', name='everruns-server',
@@ -617,28 +619,16 @@ fn case(name: &str) {
         execution=next(s for s in self.jobs['focused-rust']['steps'] if s.get('name')=='Test affected crates and persistence contracts')
         self.assertEqual(execution['env']['RUST_TEST_THREADS'],'4')
 
-    def test_api_pr_keeps_compatibility_without_worker_cli_builds(self):
+    def test_api_pr_keeps_compatibility_without_cli_builds(self):
         values=self.values(); values['needs.changes.outputs.sdk_compat']='true'
         for name in ['build-binaries','sdk-compat-test','openapi-check']:
             self.assertTrue(evaluate(self.jobs[name]['if'],values),name)
         self.assertNotIn('build-binaries',self.jobs['openapi-check']['needs'])
         build=next(s for s in self.jobs['build-binaries']['steps'] if s.get('name')=='Build CI binaries')
-        self.assertFalse(evaluate(build['env']['BUILD_WORKER'],values))
-
-    def test_chaos_uses_shared_binaries_and_only_relevant_prs(self):
-        values=self.values()
-        values['needs.build-binaries.result']='success'
-        self.assertFalse(evaluate(self.jobs['chaos-test']['if'],values))
-        values['needs.changes.outputs.chaos']='true'
-        self.assertTrue(evaluate(self.jobs['chaos-test']['if'],values))
-        self.assertTrue(evaluate(self.jobs['build-binaries']['if'],values))
-        build=next(s for s in self.jobs['build-binaries']['steps'] if s.get('name')=='Build CI binaries')
-        self.assertTrue(evaluate(build['env']['BUILD_WORKER'],values))
         self.assertFalse(evaluate(build['env']['BUILD_CLI'],values))
-        self.assertIn('chaos-test',self.jobs['ci-success']['needs'])
-        self.assertFalse(any('cargo build' in s.get('run','') for s in self.jobs['chaos-test']['steps']))
-        manual=yaml.safe_load((ROOT/'.github/workflows/chaos.yml').read_text())
-        self.assertNotIn('pull_request',manual.get('on',manual.get(True)))
+        # Data plane v1 is retired: no job builds or runs a worker binary.
+        self.assertNotIn('everruns-worker',build['run'])
+        self.assertNotIn('chaos-test',self.jobs)
 
     def test_main_keeps_offline_coverage(self):
         values=self.values('batch')

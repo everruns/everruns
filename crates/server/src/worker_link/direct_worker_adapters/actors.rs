@@ -1,6 +1,6 @@
-//! Session actor leases and journal reads for the in-process worker
-//! (DEV_MODE): the same repository calls the gRPC handlers in
-//! `grpc_service/worker/actors.rs` make, without the wire.
+//! Session actor leases and journal reads behind the control plane's own
+//! `WorkerAdapters`. The v1 turn loop that drove them is gone; the trait
+//! slimming that removes them follows.
 
 use std::sync::Arc;
 use std::time::Duration;

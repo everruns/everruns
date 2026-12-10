@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Service operations: server, worker, watch-*, start-dev, start-all, stop-all
+# Service operations: start-dev (all-in-one), start-all, start-production, stop-all
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/local-development-secrets.sh"
@@ -21,11 +21,9 @@ done
 
 apply_port_prefix_defaults
 # Default local dev listeners to loopback so AUTH_MODE=none (anonymous admin)
-# and unauthenticated worker gRPC are not exposed on LAN interfaces; callers can
-# still override HTTP_ADDR / SERVER_GRPC_BIND_ADDR explicitly when needed.
+# is not exposed on LAN interfaces; callers can still override HTTP_ADDR
+# explicitly when needed.
 HTTP_ADDR_DEFAULT="127.0.0.1:${API_PORT}"
-SERVER_GRPC_BIND_ADDR_DEFAULT="127.0.0.1:${WORKER_GRPC_PORT}"
-SERVER_GRPC_ADDRESS_DEFAULT="127.0.0.1:${WORKER_GRPC_PORT}"
 PROXY_URL_DEFAULT="http://localhost:${PROXY_PORT}"
 VALKEY_URL_DEFAULT="redis://localhost:${VALKEY_PORT}"
 NATS_URL_DEFAULT="nats://localhost:${NATS_PORT:-4222}"
@@ -204,7 +202,7 @@ case "$cmd" in
     ;;
 
   start-dev)
-    echo "🚀 Starting Everruns in DEV MODE (in-memory storage, no database required)..."
+    echo "🚀 Starting Everruns all-in-one (API and data plane in one process, bundled PostgreSQL)..."
     echo ""
 
     if [ "$NO_WATCH" = false ]; then
@@ -263,12 +261,15 @@ case "$cmd" in
 
     trap cleanup SIGINT SIGTERM
 
-    # Enable dev mode
-    export DEV_MODE=true
+    # `everruns-server all-in-one` runs the API, a one-node data plane v2 and
+    # a bundled PostgreSQL in one process on API_PORT; Caddy and the UI dev
+    # server sit in front of it as in start-all. Its data lives under
+    # .local/data/all-in-one-<API_PORT>.
     configure_local_startup_auth
-    export API_PORT WORKER_GRPC_PORT CADDY_ADMIN_PORT UI_PORT PROXY_PORT VALKEY_PORT
-    export HTTP_ADDR=${HTTP_ADDR:-${ADDR:-$HTTP_ADDR_DEFAULT}}
-    export SERVER_GRPC_BIND_ADDR=${SERVER_GRPC_BIND_ADDR:-${WORKER_GRPC_ADDR:-$SERVER_GRPC_BIND_ADDR_DEFAULT}}
+    export API_PORT CADDY_ADMIN_PORT UI_PORT PROXY_PORT VALKEY_PORT
+    export SESSIONS_UPSTREAM=${SESSIONS_UPSTREAM:-127.0.0.1:${API_PORT}}
+    AIO_DATA="$PROJECT_ROOT/.local/data/all-in-one-${API_PORT}"
+    AIO_ARGS="all-in-one --listen 127.0.0.1:${API_PORT} --data $AIO_DATA"
     export CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-$PROXY_URL_DEFAULT}
     export PUBLIC_APP_URL=${PUBLIC_APP_URL:-$PROXY_URL_DEFAULT}
     export APP_URL=${APP_URL:-$PUBLIC_APP_URL}
@@ -310,11 +311,11 @@ case "$cmd" in
 
     # Start server
     if [ "$NO_WATCH" = true ]; then
-      echo "1️⃣  Starting server (DEV MODE)..."
-      cargo run -p everruns-server &
+      echo "1️⃣  Starting server (all-in-one)..."
+      cargo run -p everruns-server --features everruns-server/all-in-one -- $AIO_ARGS &
     else
-      echo "1️⃣  Starting server (DEV MODE) with auto-reload..."
-      cargo watch -w crates -x 'run -p everruns-server' &
+      echo "1️⃣  Starting server (all-in-one) with auto-reload..."
+      cargo watch -w crates -x "run -p everruns-server --features everruns-server/all-in-one -- $AIO_ARGS" &
     fi
     API_PID=$!
     CHILD_PIDS+=("$API_PID")
@@ -323,7 +324,7 @@ case "$cmd" in
 
     # Wait for server
     echo "2️⃣  Waiting for server to be ready..."
-    for i in {1..30}; do
+    for i in {1..90}; do
       if curl -s "http://localhost:${API_PORT}/health" > /dev/null 2>&1; then
         echo "   ✅ Server is ready"
         break
@@ -331,7 +332,7 @@ case "$cmd" in
       sleep 2
     done
 
-    echo "3️⃣  Worker: Running in-process with server (no separate worker needed)"
+    echo "3️⃣  Data plane: running in the server process (all-in-one)"
 
     # Check UI dependencies
     echo "4️⃣  Checking UI dependencies..."
@@ -359,16 +360,11 @@ case "$cmd" in
 
     echo ""
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    echo "✅ DEV MODE started (fully functional, in-memory storage)!"
+    echo "✅ All-in-one started!"
     echo ""
     echo "   🌐 App:           http://localhost:${PROXY_PORT}"
     echo "   🔌 API:           http://localhost:${PROXY_PORT}/api/..."
-    echo "   ⚙️  Worker:        Running in-process (no separate process)"
-    echo ""
-    echo "⚠️  DEV MODE notes:"
-    echo "   - Data is stored in memory (lost on restart)"
-    echo "   - No PostgreSQL required"
-    echo "   - Worker runs in-process with server"
+    echo "   💾 Data:          $AIO_DATA (bundled PostgreSQL, kept across restarts)"
     echo ""
     if [ "$NO_WATCH" = false ]; then
       echo "👀 Edit code in crates/ and services will auto-restart"
@@ -384,7 +380,7 @@ case "$cmd" in
     echo ""
 
     configure_local_startup_auth
-    echo "   🔐 Auth mode: $AUTH_MODE (shared by API, worker, UI proxy)"
+    echo "   🔐 Auth mode: $AUTH_MODE (shared by API, data plane, UI proxy)"
     # Sessions run on the local data plane (v2), as in the Compose file and
     # the Helm chart. v1 is retired: there is no DATA_PLANE=v1 any more.
     if [ "${DATA_PLANE:-v2}" != "v2" ]; then
@@ -531,20 +527,13 @@ case "$cmd" in
     fi
 
     # Start API
-    export API_PORT WORKER_GRPC_PORT CADDY_ADMIN_PORT UI_PORT PROXY_PORT VALKEY_PORT NATS_PORT
+    export API_PORT CADDY_ADMIN_PORT UI_PORT PROXY_PORT VALKEY_PORT NATS_PORT
     export HTTP_ADDR=${HTTP_ADDR:-${ADDR:-$HTTP_ADDR_DEFAULT}}
-    export SERVER_GRPC_BIND_ADDR=${SERVER_GRPC_BIND_ADDR:-${WORKER_GRPC_ADDR:-$SERVER_GRPC_BIND_ADDR_DEFAULT}}
-    export SERVER_GRPC_ADDRESS=${SERVER_GRPC_ADDRESS:-${WORKER_GRPC_ADDRESS:-$SERVER_GRPC_ADDRESS_DEFAULT}}
     export CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-$PROXY_URL_DEFAULT}
     export PUBLIC_APP_URL=${PUBLIC_APP_URL:-$PROXY_URL_DEFAULT}
     export APP_URL=${APP_URL:-$PUBLIC_APP_URL}
     export AUTH_BASE_URL=${AUTH_BASE_URL:-${PROXY_URL_DEFAULT}/api}
     export FRONTEND_URL=${FRONTEND_URL:-$PROXY_URL_DEFAULT}
-    if [ -z "${WORKER_GRPC_AUTH_TOKEN:-}" ]; then
-      _raw="$(head -c 32 /dev/urandom | base64 | tr -d '=+/\n\r\t')"
-      WORKER_GRPC_AUTH_TOKEN="${_raw:0:32}"
-    fi
-    export WORKER_GRPC_AUTH_TOKEN
     export RUST_LOG=${RUST_LOG:-info}
     # The API server is the control plane of a local data plane and puts
     # every org on it (scripts/lib/data-plane-local.sh).
@@ -578,74 +567,14 @@ case "$cmd" in
     echo "5️⃣  Starting the local data plane (data plane v2)..."
     data_plane_local_start || cleanup 1
 
-    # Start Worker with restart-on-crash logic
-    # Restarts every 5 seconds for up to 90 seconds if worker fails to connect
-    start_worker_with_restart() {
-      local start_time=$(date +%s)
-      local max_duration=90
-      local retry_delay=5
-      local inner_pid=""
-
-      # Propagate signals to the inner cargo process so the subshell
-      # doesn't hang waiting for a foreground command that never got signaled.
-      trap '[ -n "$inner_pid" ] && kill -TERM "$inner_pid" 2>/dev/null; exit 0' SIGINT SIGTERM
-
-      while true; do
-        local now=$(date +%s)
-        local elapsed=$((now - start_time))
-
-        if [ $elapsed -ge $max_duration ]; then
-          echo "   ❌ Worker failed to start after ${max_duration}s, giving up"
-          return 1
-        fi
-
-        if [ "$NO_WATCH" = true ]; then
-          cargo run -p everruns-worker &
-        else
-          cargo watch -w crates -x 'run -p everruns-worker' &
-        fi
-        inner_pid=$!
-        wait $inner_pid
-        local exit_code=$?
-        inner_pid=""
-
-        # Check if we should retry
-        now=$(date +%s)
-        elapsed=$((now - start_time))
-        if [ $elapsed -ge $max_duration ]; then
-          echo "   ❌ Worker exited after ${max_duration}s total, not restarting"
-          return $exit_code
-        fi
-
-        if [ $exit_code -ne 0 ]; then
-          echo "   ⚠️  Worker exited with code $exit_code, restarting in ${retry_delay}s..."
-          sleep $retry_delay
-        else
-          # Clean exit, don't restart
-          return 0
-        fi
-      done
-    }
-
-    if [ "$NO_WATCH" = true ]; then
-      echo "6️⃣  Starting worker..."
-    else
-      echo "6️⃣  Starting worker with auto-reload..."
-    fi
-    start_worker_with_restart &
-    WORKER_PID=$!
-    CHILD_PIDS+=("$WORKER_PID")
-    record_pid worker "$WORKER_PID"
-    sleep 2
-    echo "   ✅ Worker is starting (PID: $WORKER_PID)"
 
     if [ "$NO_UI" = false ]; then
       # Check UI dependencies
-      echo "7️⃣  Checking UI dependencies..."
+      echo "6️⃣  Checking UI dependencies..."
       check_ui_deps || true
 
       # Start UI
-      echo "8️⃣  Starting UI server..."
+      echo "7️⃣  Starting UI server..."
       cd "$PROJECT_ROOT/apps/ui"
       run_ui_dev &
       UI_PID=$!
@@ -656,7 +585,7 @@ case "$cmd" in
       echo "   ✅ UI is starting (PID: $UI_PID)"
 
       # Start Caddy reverse proxy
-      echo "9️⃣  Starting reverse proxy (Caddy)..."
+      echo "8️⃣  Starting reverse proxy (Caddy)..."
       caddy run --config "$PROJECT_ROOT/local/Caddyfile" --adapter caddyfile &
       CADDY_PID=$!
       CHILD_PIDS+=("$CADDY_PID")
@@ -664,7 +593,7 @@ case "$cmd" in
       sleep 1
       echo "   ✅ Reverse proxy is running on :${PROXY_PORT} (PID: $CADDY_PID)"
     else
-      echo "7️⃣  Skipping UI (--no-ui)"
+      echo "6️⃣  Skipping UI (--no-ui)"
     fi
 
     echo ""
@@ -681,11 +610,7 @@ case "$cmd" in
     else
       echo "   🌐 API:         http://localhost:${API_PORT}"
     fi
-    if [ "$NO_WATCH" = false ]; then
-      echo "   ⚙️ Worker:      running (auto-reload)"
-    else
-      echo "   ⚙️ Worker:      running"
-    fi
+    echo "   ⚙️ Data plane:  v2 (local shard, executor and edge)"
     echo ""
     if [ "$NO_WATCH" = false ]; then
       echo "👀 Edit code in crates/ and services will auto-restart"
@@ -827,8 +752,8 @@ case "$cmd" in
     fi
 
     # Build release binaries
-    echo "3️⃣  Building release binaries (server + worker)..."
-    cargo build --release -p everruns-server -p everruns-worker
+    echo "3️⃣  Building release binaries (server)..."
+    cargo build --release -p everruns-server
     echo "   ✅ Release binaries built"
 
     # Build UI
@@ -842,22 +767,18 @@ case "$cmd" in
     fi
 
     # Start server
-    export API_PORT WORKER_GRPC_PORT CADDY_ADMIN_PORT UI_PORT PROXY_PORT VALKEY_PORT
+    export API_PORT CADDY_ADMIN_PORT UI_PORT PROXY_PORT VALKEY_PORT
     export HTTP_ADDR=${HTTP_ADDR:-${ADDR:-$HTTP_ADDR_DEFAULT}}
-    export SERVER_GRPC_BIND_ADDR=${SERVER_GRPC_BIND_ADDR:-${WORKER_GRPC_ADDR:-$SERVER_GRPC_BIND_ADDR_DEFAULT}}
-    export SERVER_GRPC_ADDRESS=${SERVER_GRPC_ADDRESS:-${WORKER_GRPC_ADDRESS:-$SERVER_GRPC_ADDRESS_DEFAULT}}
     export CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-$PROXY_URL_DEFAULT}
     export PUBLIC_APP_URL=${PUBLIC_APP_URL:-$PROXY_URL_DEFAULT}
     export APP_URL=${APP_URL:-$PUBLIC_APP_URL}
     export AUTH_BASE_URL=${AUTH_BASE_URL:-${PROXY_URL_DEFAULT}/api}
     export FRONTEND_URL=${FRONTEND_URL:-$PROXY_URL_DEFAULT}
     export DEPLOYMENT_GRADE=dev
-    if [ -z "${WORKER_GRPC_AUTH_TOKEN:-}" ]; then
-      _raw="$(head -c 32 /dev/urandom | base64 | tr -d '=+/\n\r\t')"
-      WORKER_GRPC_AUTH_TOKEN="${_raw:0:32}"
-    fi
-    export WORKER_GRPC_AUTH_TOKEN
     export RUST_LOG=${RUST_LOG:-info}
+    # The server is the control plane of a local data plane and puts every
+    # org on it (scripts/lib/data-plane-local.sh).
+    data_plane_local_env
 
     echo "5️⃣  Starting server (release)..."
     "$PROJECT_ROOT/target/release/everruns-server" &
@@ -876,14 +797,8 @@ case "$cmd" in
       sleep 2
     done
 
-    # Start worker
-    echo "7️⃣  Starting worker (release)..."
-    "$PROJECT_ROOT/target/release/everruns-worker" &
-    WORKER_PID=$!
-    CHILD_PIDS+=("$WORKER_PID")
-    record_pid worker "$WORKER_PID"
-    sleep 2
-    echo "   ✅ Worker is running (PID: $WORKER_PID)"
+    echo "7️⃣  Starting the local data plane (data plane v2)..."
+    data_plane_local_start || cleanup
 
     if [ "$NO_UI" = false ]; then
       # Start UI production server
@@ -917,7 +832,7 @@ case "$cmd" in
     else
       echo "   🌐 API:         http://localhost:${API_PORT}"
     fi
-    echo "   ⚙️ Worker:      running (release)"
+    echo "   ⚙️ Data plane:  v2 (local shard, executor and edge)"
     echo ""
     echo "💡 Press Ctrl+C to stop services"
     echo ""

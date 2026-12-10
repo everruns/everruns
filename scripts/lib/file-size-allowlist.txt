@@ -30,4 +30,3 @@ crates/server/tests/domain/mcp_endpoint_test.rs
 crates/server/tests/server_integration/repository_integration_test.rs
 crates/test-support/src/capabilities/fake_aws.rs
 crates/test-support/tests/integration/reason_atom_test.rs
-crates/worker/src/grpc_adapters.rs

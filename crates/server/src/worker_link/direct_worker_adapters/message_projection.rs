@@ -119,10 +119,7 @@ mod tests {
         }))
         .unwrap();
 
-        for message in [
-            event_to_message(event.clone()).unwrap(),
-            crate::worker_link::grpc_service::event_to_message(&event).unwrap(),
-        ] {
+        for message in [event_to_message(event.clone()).unwrap()] {
             assert_eq!(message.created_at, event.ts);
             assert_eq!(message.id.uuid(), event.id.uuid());
         }
@@ -152,10 +149,7 @@ mod tests {
         }))
         .unwrap();
 
-        for message in [
-            event_to_message(event.clone()).unwrap(),
-            crate::worker_link::grpc_service::event_to_message(&event).unwrap(),
-        ] {
+        for message in [event_to_message(event.clone()).unwrap()] {
             let images: Vec<_> = message
                 .content
                 .iter()

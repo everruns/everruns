@@ -25,9 +25,7 @@ pub struct DoctorEnv {
     pub auth_mode: AuthMode,
     pub base_url: String,
     pub jwt_secret_len: usize,
-    /// `WORKER_GRPC_AUTH_TOKEN` length, `None` when unset.
-    pub worker_token_len: Option<usize>,
-    /// `DEV_MODE`: embedded database and an in-process worker.
+    /// `DEV_MODE`: embedded database, development defaults.
     pub dev_mode: bool,
     pub utility_llm_configured: bool,
     pub nats_url: Option<String>,
@@ -60,7 +58,6 @@ impl DoctorEnv {
             auth_mode: auth.mode.clone(),
             base_url: auth.base_url.clone(),
             jwt_secret_len: auth.jwt.secret.len(),
-            worker_token_len: env_opt_string("WORKER_GRPC_AUTH_TOKEN").map(|token| token.len()),
             dev_mode: env_bool("DEV_MODE", false),
             utility_llm_configured,
             nats_url: env_opt_string("NATS_URL"),

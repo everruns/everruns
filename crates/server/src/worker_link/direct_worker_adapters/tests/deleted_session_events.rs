@@ -1,6 +1,6 @@
 //! EVE-1235: a worker still emitting for a session whose row is gone, renewing
 //! its actor lease on it, or starting a turn queued before it went, must get
-//! "session not found" naming the session on both transports, never an
+//! "session not found" naming the session, never an
 //! internal store error or a plain lost lease.
 //!
 //! A session's row goes only when its user or organization is erased; the
@@ -63,40 +63,6 @@ async fn direct_adapter_reports_deleted_session_as_not_found() {
     assert!(error.is_non_retryable());
 }
 
-fn grpc_service(
-    adapters: &super::DirectWorkerAdapters,
-) -> crate::worker_link::grpc_service::WorkerServiceImpl {
-    crate::worker_link::grpc_service::WorkerServiceImpl::new(
-        adapters.event_service.as_ref().clone(),
-        adapters.db.clone(),
-        None,
-        None,
-        crate::oss_host_composition_for_grade(everruns_core::DeploymentGrade::Dev),
-    )
-}
-
-#[tokio::test]
-async fn grpc_emit_reports_deleted_session_as_not_found() {
-    let adapters = test_adapters();
-    let session_id = deleted_session(&adapters).await;
-    let grpc_service = grpc_service(&adapters);
-
-    let status = grpc_service
-        .handle_emit_event(tonic::Request::new(
-            everruns_internal_protocol::proto::EmitEventRequest {
-                event: Some(everruns_internal_protocol::schema_event_request_to_proto(
-                    &late_event(session_id),
-                )),
-                actor_fence: None,
-                return_events: false,
-            },
-        ))
-        .await
-        .expect_err("emit for a deleted session must fail");
-    assert_eq!(status.code(), tonic::Code::NotFound, "{status:?}");
-    assert_eq!(status.message(), format!("Session not found: {session_id}"));
-}
-
 /// The batched insert behind `EmitEventStream` (and the worker's write-behind
 /// queue) fails on the `event_sequences` FK rather than the `events` one.
 #[tokio::test]
@@ -142,7 +108,7 @@ async fn service_mcp_tool_event_reports_deleted_session() {
     );
 }
 
-/// A turn queued before the delete loads its context first; both transports
+/// A turn queued before the delete loads its context first; the adapters
 /// name the missing session so the worker can stop the turn quietly.
 #[tokio::test]
 async fn turn_context_for_deleted_session_is_session_not_found() {
@@ -160,21 +126,6 @@ async fn turn_context_for_deleted_session_is_session_not_found() {
         matches!(error, AgentLoopError::SessionNotFound(id) if id == session_id),
         "expected SessionNotFound, got {error:?}"
     );
-
-    let status = grpc_service(&adapters)
-        .handle_get_turn_context(tonic::Request::new(
-            everruns_internal_protocol::proto::GetTurnContextRequest {
-                session_id: Some(everruns_internal_protocol::proto::Uuid {
-                    value: session_id.uuid().to_string(),
-                }),
-                org_id: DEFAULT_ORG_ID,
-                ..Default::default()
-            },
-        ))
-        .await
-        .expect_err("turn context for a deleted session must fail");
-    assert_eq!(status.code(), tonic::Code::NotFound, "{status:?}");
-    assert_eq!(status.message(), format!("Session not found: {session_id}"));
 }
 
 const ACTOR_TTL: std::time::Duration = std::time::Duration::from_secs(10);
@@ -207,8 +158,8 @@ async fn leased_then_deleted(adapters: &super::DirectWorkerAdapters) -> (Session
 }
 
 /// The actor row goes with its session, so the holder's renew finds no lease.
-/// That is a deleted session, not another holder's lease: both transports
-/// name it, so the actor runtime stops the turn quietly.
+/// That is a deleted session, not another holder's lease: the store
+/// names it, so the actor runtime stops the turn quietly.
 #[tokio::test]
 async fn actor_renew_for_a_deleted_session_is_session_not_found() {
     let adapters = test_adapters();
@@ -223,23 +174,6 @@ async fn actor_renew_for_a_deleted_session_is_session_not_found() {
         matches!(error, AgentLoopError::SessionNotFound(id) if id == session_id),
         "expected SessionNotFound, got {error:?}"
     );
-
-    let status = grpc_service(&adapters)
-        .handle_renew_actor_lease(tonic::Request::new(
-            everruns_internal_protocol::proto::RenewActorLeaseRequest {
-                session_id: Some(everruns_internal_protocol::uuid_to_proto_uuid(
-                    session_id.uuid(),
-                )),
-                holder: "worker-a".to_string(),
-                fence: i64::try_from(fence).unwrap(),
-                ttl_ms: 0,
-                consumed_seq: 0,
-            },
-        ))
-        .await
-        .expect_err("renew for a deleted session must fail");
-    assert_eq!(status.code(), tonic::Code::NotFound, "{status:?}");
-    assert_eq!(status.message(), format!("Session not found: {session_id}"));
 }
 
 /// A lease lost to another holder stays a plain lost lease.
@@ -288,25 +222,6 @@ async fn fenced_emit_for_a_deleted_session_is_session_not_found() {
         matches!(error, AgentLoopError::SessionNotFound(id) if id == session_id),
         "expected SessionNotFound, got {error:?}"
     );
-
-    let status = grpc_service(&adapters)
-        .handle_emit_event(tonic::Request::new(
-            everruns_internal_protocol::proto::EmitEventRequest {
-                event: Some(everruns_internal_protocol::schema_event_request_to_proto(
-                    &late_event(session_id),
-                )),
-                actor_fence: Some(everruns_internal_protocol::proto::ActorFence {
-                    holder: "worker-a".to_string(),
-                    fence: i64::try_from(fence).unwrap(),
-                    detached_tool_call_id: None,
-                }),
-                return_events: false,
-            },
-        ))
-        .await
-        .expect_err("fenced emit for a deleted session must fail");
-    assert_eq!(status.code(), tonic::Code::NotFound, "{status:?}");
-    assert_eq!(status.message(), format!("Session not found: {session_id}"));
 }
 
 /// Deleting a session keeps its row, so a worker finishing the turn still

@@ -27,8 +27,7 @@ auth:
 
 secrets:
   # Name of a Secret you manage instead of the generated one. It must hold
-  # SECRETS_ENCRYPTION_KEY, AUTH_JWT_SECRET, WORKER_GRPC_AUTH_TOKEN and
-  # AUTH_ADMIN_PASSWORD (and POSTGRES_PASSWORD with the bundled PostgreSQL).
+  # SECRETS_ENCRYPTION_KEY, AUTH_JWT_SECRET and AUTH_ADMIN_PASSWORD (and POSTGRES_PASSWORD with the bundled PostgreSQL).
   # The encryption key protects stored provider keys and secrets: never change it.
   existingSecret: ""
 
@@ -44,8 +43,7 @@ providerKeys:
   existingSecret: ""
 seedDefaultProviderKeys: false
 # The deployment's own model for internal calls (auto-approval review, chat
-# titles, summaries): the server, the workers and the data plane executors
-# all read it. Without a key those features stay off.
+# titles, summaries): the server and the data plane executors both read it. Without a key those features stay off.
 utilityLlm:
   openrouter: ""
   openai: ""
@@ -101,7 +99,7 @@ server:
   # Default with more than one replica: a soft spread over nodes.
   topologySpreadConstraints: []
   # The server drains on SIGTERM: 5 s linger, up to 20 s for requests (SSE
-  # streams end with a shutdown event), up to 5 s for worker gRPC calls.
+  # streams end with a shutdown event).
   # SERVER_SHUTDOWN_DELAY_SECS / SERVER_SHUTDOWN_GRACE_SECS change the first
   # two; keep this above their sum plus 5.
   terminationGracePeriodSeconds: 45
@@ -115,45 +113,10 @@ server:
   affinity: {}
   podAnnotations: {}
 
-worker:
-  replicas: 1
-  resources:
-    requests: { cpu: 250m, memory: 512Mi }
-    # The memory limit sets how many turns a worker admits (it reads its
-    # cgroup limit; about 2 MiB per turn).
-    limits: { memory: 2Gi }
-  # On SIGTERM a worker hands running turns off at their next step and gives
-  # other tasks this long to finish (WORKER_SHUTDOWN_GRACE_SECS).
-  shutdownGraceSeconds: 120
-  # Keep above shutdownGraceSeconds.
-  terminationGracePeriodSeconds: 150
-  # Background tasks per worker (MAX_CONCURRENT_TASKS); empty keeps the
-  # worker's default.
-  maxConcurrentTasks: ""
-  # Voluntary disruptions (node drains, consolidation) stop at most one worker
-  # at a time.
-  podDisruptionBudget:
-    enabled: true
-    maxUnavailable: 1
-  extraEnv: []
-  extraEnvFrom: []
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-  podAnnotations: {}
-  # Scale on queue depth with KEDA (installed separately). Replaces replicas.
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 10
-    # Demand per worker: claimable and running background tasks, waiting
-    # chat turns, and running chat turns at 1/25 each.
-    tasksPerWorker: 15
-
 # Where agents run: data plane v2. Shards keep each organization's sessions
 # (a Raft group with its history in an object store), executors run turns,
 # and an edge router sends session calls to the shard. (Data plane v1, the
-# workers' runtime, is deprecated and no longer selectable here.)
+# workers' runtime, is retired.)
 dataPlane:
   # Empty: <image.registry>/agentd at image.tag.
   image: ""
@@ -286,9 +249,6 @@ serviceAccount:
 # that call it. Needs a network plugin that enforces them.
 networkPolicy:
   enabled: false
-  # Namespace KEDA runs in, allowed to read queue depth from the bundled
-  # PostgreSQL when worker autoscaling is on.
-  kedaNamespace: keda
   # Ingress controller peers (NetworkPolicyPeer) required for direct Ingress.
   ingressFrom: []
   # Extra ingress rules for the server, such as an in-cluster client.
@@ -296,7 +256,7 @@ networkPolicy:
 
 # Isolated sandboxes: one pod per agent sandbox in its own namespace, with
 # the Everruns guest agent as entrypoint. Adds the "Isolated sandbox" target
-# to Sandbox Templates. The server and workers get a Role in that namespace
+# to Sandbox Templates. The server gets a Role in that namespace
 # only (pods, pods/proxy, volume claims, secrets, network policies).
 sandboxes:
   kubernetes:

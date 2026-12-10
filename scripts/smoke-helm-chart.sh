@@ -47,7 +47,7 @@ secrets() {
     kubectl -n "$NS" get secret "$REL-everruns-internal" -o jsonpath='{.data}'; } | sha256sum
 }
 wait_ready() {
-  for deploy in server worker ui proxy; do
+  for deploy in server ui proxy; do
     kubectl -n "$NS" rollout status "deploy/$REL-everruns-$deploy" --timeout 600s \
       || fail "$deploy did not become ready"
   done
@@ -97,7 +97,7 @@ step "Upgrade to the hosted service's shape keeps the generated secrets"
 # Two servers rolled one at a time, password-protected NATS and Valkey,
 # network policies (kind's network plugin enforces them) and the egress proxy.
 before="$(secrets)"
-install --set worker.replicas=2 --set server.replicas=2 --set valkey.enabled=true \
+install --set server.replicas=2 --set valkey.enabled=true \
   --set networkPolicy.enabled=true --set egressProxy.enabled=true || fail "helm upgrade failed"
 wait_ready
 kubectl -n "$NS" rollout status "deploy/$REL-everruns-egress-proxy" --timeout 300s || fail "egress proxy did not become ready"

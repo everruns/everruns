@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# The quickstart's environment-key option must reach the server, not workers/UI.
+# The quickstart's environment-key option must reach the server, not the data plane/UI.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AUTH_JWT_SECRET=compose-config-test \
 SECRETS_ENCRYPTION_KEY=compose-config-test \
-WORKER_GRPC_AUTH_TOKEN=compose-config-test \
 DEFAULT_OPENROUTER_API_KEY=compose-openrouter-fixture \
 SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV=true \
-COMPOSE_PROFILES=scale,metrics \
+COMPOSE_PROFILES=metrics \
 EXAMPLE_PROXY_BIND=127.0.0.1 \
 EXAMPLE_PROXY_PORT=19300 \
 VICTORIAMETRICS_PORT=127.0.0.1:18428 \
@@ -15,7 +14,7 @@ VICTORIAMETRICS_PORT=127.0.0.1:18428 \
   python3 -c '
 import json, sys
 services = json.load(sys.stdin)["services"]
-assert len(services) == 14, "Full E2E profiles must include all fourteen services (data plane v2: agentd, executor, edge, fsd)"
+assert len(services) == 11, "Full E2E profiles must include all eleven services (data plane v2: agentd, executor, edge, fsd)"
 assert services["caddy"]["ports"][0]["host_ip"] == "127.0.0.1", "E2E proxy must stay loopback-only"
 assert str(services["caddy"]["ports"][0]["published"]) == "19300", "E2E proxy port must be independent of its bind address"
 assert services["victoriametrics"]["ports"][0]["host_ip"] == "127.0.0.1", "E2E metrics must stay loopback-only"
@@ -30,7 +29,6 @@ print("Compose forwards the OpenRouter default credential only to the server")
 # An omitted or empty opt-in must keep host credentials out of the default org.
 AUTH_JWT_SECRET=compose-config-test \
 SECRETS_ENCRYPTION_KEY=compose-config-test \
-WORKER_GRPC_AUTH_TOKEN=compose-config-test \
 SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV= \
   docker compose -f "$ROOT/infra/docker-compose/docker-compose.yaml" config --format json |
   python3 -c '

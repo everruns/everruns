@@ -8,7 +8,6 @@ use everruns_core::config::{env_bool, env_list, env_or, env_string_any};
 
 pub const DEFAULT_API_PREFIX: &str = "/api";
 pub const DEFAULT_HTTP_ADDR: &str = "0.0.0.0:9000";
-pub const DEFAULT_SERVER_GRPC_BIND_ADDR: &str = "0.0.0.0:9001";
 
 /// Configurable resource limits for orgs and members.
 ///
@@ -65,7 +64,6 @@ pub struct ServerConfig {
     pub api_prefix: String,
     pub cors_origins: Vec<HeaderValue>,
     pub addr: String,
-    pub grpc_addr: String,
 }
 
 impl ServerConfig {
@@ -81,10 +79,6 @@ impl ServerConfig {
                 .filter_map(|s| s.parse::<HeaderValue>().ok())
                 .collect(),
             addr: env_string_any(&["HTTP_ADDR", "ADDR"], DEFAULT_HTTP_ADDR),
-            grpc_addr: env_string_any(
-                &["SERVER_GRPC_BIND_ADDR", "WORKER_GRPC_ADDR"],
-                DEFAULT_SERVER_GRPC_BIND_ADDR,
-            ),
         }
     }
 }

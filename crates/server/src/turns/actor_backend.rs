@@ -26,9 +26,6 @@
 //! - Workers hear about new work on the `task_available` channel: a database
 //!   trigger notifies on commit under PostgreSQL LISTEN, and under NATS this
 //!   backend publishes the same payload once the caller's transaction commits.
-//!   The in-process DEV_MODE worker has no channel; this backend wakes it
-//!   directly ([`ActorWakeups`]), also after the commit, so a lease never
-//!   races the transaction that made the actor runnable.
 //! - A wake-up for a session whose last worker is ready names that worker
 //!   (sticky sessions; the mark returns it, the PostgreSQL trigger reads the
 //!   same column), and only its subscriptions hear it. The other workers
@@ -46,8 +43,6 @@ use everruns_contracts::error::{AgentLoopError, Result};
 use everruns_contracts::turn::TurnStopReason;
 use everruns_contracts::typed_id::{SessionId, TurnId};
 use everruns_core::host::{TurnBackend, TurnInput, TurnRequest, TurnResult, TurnTicket};
-
-use everruns_worker::actor_runtime::ActorWakeups;
 
 use crate::live_updates::task_notifications::TaskBroadcaster;
 use crate::storage::{ActorCancel, StorageBackend};
@@ -76,8 +71,6 @@ const TERMINAL_TURN_EVENTS: [&str; 4] = [
 pub struct ActorTurnBackend {
     db: Arc<StorageBackend>,
     broadcaster: Option<Arc<TaskBroadcaster>>,
-    /// The in-process worker's wake-ups (DEV_MODE).
-    local: Option<ActorWakeups>,
     cancel_wait: Duration,
 }
 
@@ -86,15 +79,8 @@ impl ActorTurnBackend {
         Self {
             db,
             broadcaster,
-            local: None,
             cancel_wait: CANCEL_WAIT,
         }
-    }
-
-    /// Also wake an in-process worker through `wakeups`.
-    pub fn with_local_wakeups(mut self, wakeups: ActorWakeups) -> Self {
-        self.local = Some(wakeups);
-        self
     }
 
     /// Bound how long a cancel waits for the holder (default [`CANCEL_WAIT`]).
@@ -107,21 +93,11 @@ impl ActorTurnBackend {
     /// to `target` alone when one is named (sticky sessions).
     /// PostgreSQL LISTEN needs nothing: the actor table's trigger notifies.
     fn notify(&self, payload: &'static str, target: Option<String>) {
-        if self.broadcaster.is_none() && self.local.is_none() {
+        let Some(broadcaster) = self.broadcaster.clone() else {
             return;
-        }
-        let broadcaster = self.broadcaster.clone();
-        let local = self.local.clone();
+        };
         crate::storage::transaction::spawn_after_commit(async move {
-            if let Some(local) = local {
-                match payload {
-                    SESSION_ACTOR_CANCEL_NOTIFICATION => local.cancel_requested(),
-                    _ => local.runnable(),
-                }
-            }
-            if let Some(broadcaster) = broadcaster {
-                broadcaster.notify_worker(payload, target.as_deref()).await;
-            }
+            broadcaster.notify_worker(payload, target.as_deref()).await;
         });
     }
 

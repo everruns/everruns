@@ -160,7 +160,6 @@ async function startStack() {
   const lines = [
     `SECRETS_ENCRYPTION_KEY=kek-v1:${randomBytes(32).toString("base64")}`,
     `AUTH_JWT_SECRET=${randomBytes(32).toString("hex")}`,
-    `WORKER_GRPC_AUTH_TOKEN=${randomBytes(32).toString("hex")}`,
     `EVERRUNS_DP_TOKEN=${randomBytes(32).toString("hex")}`,
     `EVERRUNS_DP_KEY=${randomBytes(32).toString("base64")}`,
     "AUTH_ADMIN_EMAIL=admin@example.com",

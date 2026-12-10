@@ -62,7 +62,7 @@ pub enum K8sCommand {
         #[command(flatten)]
         instance: InstanceArgs,
 
-        /// Only this part (server, worker, ui, proxy, nats, postgresql, ...)
+        /// Only this part (server, agentd, ui, proxy, nats, postgresql, ...)
         component: Option<String>,
 
         /// Print what is there and exit instead of following
@@ -521,16 +521,7 @@ async fn up(args: UpArgs) -> Result<()> {
 
     let values = values::build(&known_value, &answers);
     let bundled = Known(&values).bundled_postgres();
-    let autoscaling = Known(&values).autoscaling()
-        || args
-            .set
-            .iter()
-            .any(|s| s.replace(' ', "") == "worker.autoscaling.enabled=true");
-    require(
-        &cluster_checks(&target, false, autoscaling),
-        first_install,
-        "Cluster",
-    )?;
+    require(&cluster_checks(&target, false), first_install, "Cluster")?;
 
     // The chart. A rerun keeps the deployed version; only `upgrade` moves it.
     let chart = match &args.chart {
@@ -1220,7 +1211,7 @@ fn doctor(args: &InstanceArgs) -> Result<()> {
     let target = record.target();
     let values = target.release_values()?.unwrap_or(Value::Null);
     let known = Known(&values);
-    let checks = cluster_checks(&target, known.bundled_postgres(), known.autoscaling());
+    let checks = cluster_checks(&target, known.bundled_postgres());
     ui::section("Cluster");
     for c in &checks {
         c.print();

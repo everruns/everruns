@@ -95,7 +95,7 @@ revocation. The database enforces agent/organization ownership. Replicas share
 the deployment credential but use independent holder identities.
 
 Operator SQL runs beside the CP. **The custom worker never receives
-`DATABASE_URL`, `WORKER_GRPC_AUTH_TOKEN` or the CP encryption key.** Its database
+`DATABASE_URL` or the CP encryption key.** Its database
 is an entirely separate application resource.
 
 ## 3. Expose the restricted listener
@@ -330,11 +330,11 @@ sample's region filter is a query parameter, not a per-Slack-user access policy.
 
 The runner uses a **real model**, creates an agent/session through the normal
 API, provisions its own isolated binding, seeds a private database and starts the
-actual worker executable. Run it against a disposable local stack with a live
-built-in worker and the custom listener enabled:
+actual worker executable. Run it against a disposable local stack with the custom
+listener enabled:
 
 ```bash
-cargo build -p everruns-server -p everruns-worker -p everruns-custom-data-agent
+cargo build -p everruns-server -p everruns-custom-data-agent
 # Start the normal local stack with CUSTOM_WORKER_GRPC_BIND_ADDR set on its CP.
 # Supply DATABASE_URL and OPENAI_API_KEY from your operator/application secret managers.
 python3 examples/custom-data-agent/smoke.py \

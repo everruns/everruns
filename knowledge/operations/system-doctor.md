@@ -101,7 +101,7 @@ Workers send their version, host name and
 [worker protocol version](../../crates/internal-protocol/src/lib.rs) when they
 register, and a short list of checks on their own setup at registration and
 every five minutes
-([`self_checks`](../../crates/worker/src/self_checks.rs)): whether the egress
+(`self_checks`): whether the egress
 proxy is reachable from the worker and whether sandbox egress settings are
 usable. Only what differs per worker
 is checked there; the server judges everything else. The server merges the

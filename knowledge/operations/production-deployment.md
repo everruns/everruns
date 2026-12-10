@@ -32,14 +32,14 @@ Production deployment guidance should:
 Production deployment consists of these roles:
 
 - Reverse proxy / ingress
-- Server (control plane)
-- Worker pool
+- Server (control plane, including its background jobs)
+- Data plane (agentd shards, executors and edge)
 - PostgreSQL
 - Optional Valkey
 - Optional NATS
 - Optional UI
 
-The server is the only public backend HTTP surface. Workers communicate with the control plane over gRPC only.
+The server is the only public backend HTTP surface besides the agentd edge's session routes. agentd talks to the control plane only over the private `/dp/v1` link.
 
 See:
 - [`knowledge/foundations/architecture.md`](../foundations/architecture.md)
@@ -55,7 +55,7 @@ Every production deployment must make explicit decisions for:
 - database connectivity and TLS mode
 - listener connectivity for PostgreSQL `LISTEN/NOTIFY` paths
 - auth mode
-- worker authentication
+- data plane link credentials (`EVERRUNS_DP_TOKEN`, `EVERRUNS_DP_KEY`)
 - secrets encryption keys
 - system email provider and verified sender domain, if email is enabled
 - observability and metrics exposure
@@ -145,7 +145,7 @@ Do not rewrite `/mcp` under `/api`. Do not rewrite `/.well-known/*` under `/api`
 - Exclude `text/event-stream` from response compression so events remain
   observable before stream completion
 - Preserve Host and standard forwarding headers, including `X-Request-ID` (pass through unchanged)
-- Keep gRPC worker traffic off the public ingress path
+- Keep the `/dp/v1` link and any custom worker gRPC listener off the public ingress path
 
 See [`knowledge/operations/correlation-ids.md`](correlation-ids.md) for the `X-Request-ID` contract: the server generates a UUID if the header is absent and always echoes it in the response. Stripping or rewriting it breaks client-injected request correlation.
 
@@ -182,11 +182,11 @@ Production deployments must satisfy these minimums:
 
 - HTTPS enabled for public traffic
 - `AUTH_JWT_SECRET` configured
-- `WORKER_GRPC_AUTH_TOKEN` configured
+- `EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY` configured
 - secrets encryption key configured
 - `EMAIL_PROVIDER`, provider API key, and verified sender domain configured when deployment features send email
 - explicit CORS policy when UI and API origins differ
-- private network or equivalent isolation for PostgreSQL, worker gRPC, Valkey, and NATS
+- private network or equivalent isolation for PostgreSQL, the data plane link, Valkey, and NATS
 
 See:
 - [`knowledge/security/threat-model.md`](../security/threat-model.md)
@@ -208,15 +208,13 @@ A rolling deploy must not cut running work. On SIGTERM the server keeps
 serving for `SERVER_SHUTDOWN_DELAY_SECS` (default 5) while proxies drop it,
 then stops accepting, ends SSE streams with a `disconnecting` event (reason
 `shutdown`) so clients resume on another replica, and lets in-flight requests
-finish for up to `SERVER_SHUTDOWN_GRACE_SECS` (default 20). Its worker gRPC
-listener stops last, after at most 5 s more; it ends workers' task
-notification subscriptions first, which never end on their own and would
-otherwise hold it for the whole 5 s. Workers poll until they resubscribe and
-re-resolve the server replica list every 10 s. Workers hand running turns off between steps
-([worker drain](durable-execution-engine.md#worker-drain-and-shutdown)).
-Set the orchestrator's kill timeout above the sum: for the server above
-delay + grace + 5 s, for workers above `WORKER_SHUTDOWN_GRACE_SECS`; the
-Helm chart's defaults do. Design
+finish for up to `SERVER_SHUTDOWN_GRACE_SECS` (default 20). A custom worker
+gRPC listener, when enabled, stops last, after at most 5 s more. A background
+task the replica held is reclaimed by another replica's stale-task reaper.
+Turns run on agentd, which drains its own executors
+([Data plane operations](../../docs/agentd/operations.md)).
+Set the orchestrator's kill timeout above delay + grace + 5 s; the Helm
+chart's defaults do. Design
 and the incident behind it: [`shutdown.rs`](../../crates/server/src/shutdown.rs).
 
 A database outage during authentication answers 503 with `Retry-After`, not

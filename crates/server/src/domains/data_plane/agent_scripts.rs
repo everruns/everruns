@@ -196,7 +196,7 @@ fn answer(result: Result<String, crate::domains::common::CommandError>) -> anyho
     Ok(match result {
         Ok(json) => Answer::Value(serde_json::from_str(&json)?),
         Err(error) => {
-            let error = crate::worker_link::grpc_service::command_error_to_proto(error);
+            let error = crate::worker_link::grpc::command_error_to_proto(error);
             Answer::Error {
                 kind: error.kind,
                 message: error.message,

@@ -92,7 +92,6 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - { name: http, containerPort: 9000 }
-            - { name: grpc, containerPort: 9001 }
             {{- if .Values.metrics.enabled }}
             - { name: metrics, containerPort: {{ .Values.metrics.port }} }
             {{- end }}
@@ -112,7 +111,7 @@ spec:
             - { name: AUTH_MODE, value: {{ .Values.auth.mode | quote }} }
             - { name: DEPLOYMENT_GRADE, value: {{ .Values.deploymentGrade | quote }} }
             - { name: AUTH_ADMIN_EMAIL, value: {{ .Values.auth.adminEmail | quote }} }
-            {{- range list "SECRETS_ENCRYPTION_KEY" "AUTH_JWT_SECRET" "WORKER_GRPC_AUTH_TOKEN" "AUTH_ADMIN_PASSWORD" }}
+            {{- range list "SECRETS_ENCRYPTION_KEY" "AUTH_JWT_SECRET" "AUTH_ADMIN_PASSWORD" }}
             - name: {{ . }}
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: {{ . }} } }
             {{- end }}
@@ -196,22 +195,6 @@ spec:
   selector: {{- include "everruns.selector" (list . "server") | nindent 4 }}
   ports:
     - { name: http, port: 9000, targetPort: http }
-    - { name: grpc, port: 9001, targetPort: grpc }
----
-# Headless: DNS returns every ready server pod, and workers balance each gRPC
-# call across them. Through the ClusterIP Service above, a worker's one
-# long-lived connection would pin all its calls to a single server.
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ $name }}-grpc
-  labels: {{- include "everruns.labels" . | nindent 4 }}
-    app.kubernetes.io/component: server
-spec:
-  clusterIP: None
-  selector: {{- include "everruns.selector" (list . "server") | nindent 4 }}
-  ports:
-    - { name: grpc, port: 9001, targetPort: grpc }
 {{- if .Values.metrics.enabled }}
 ---
 apiVersion: v1

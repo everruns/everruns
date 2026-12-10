@@ -93,7 +93,8 @@ fi
 
 # Verify server is running
 log_test "Checking server health..."
-if ! curl -s "$API_URL/health" > /dev/null; then
+# `all-in-one` serves the API under /api and its health check at the root.
+if ! curl -s "$API_URL/health" > /dev/null && ! curl -s "${API_URL%/api}/health" > /dev/null; then
   echo "Server not running at $API_URL"
   exit 1
 fi

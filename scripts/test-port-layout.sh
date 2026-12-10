@@ -66,7 +66,10 @@ check_example_ports() {
     echo "FAIL: example compose should use the server image HTTP_ADDR default" >&2
     exit 1
   fi
-  rg -q 'SERVER_GRPC_ADDRESS: server:9001' "$compose_file"
+  if rg -q 'everruns-worker|:9001' "$compose_file"; then
+    echo "FAIL: example compose still runs a v1 worker or its gRPC port" >&2
+    exit 1
+  fi
   rg -q 'PORT: "9305"' "$compose_file"
   rg -q 'reverse_proxy server:9000' "$compose_file"
   rg -q 'reverse_proxy ui:9305' "$compose_file"

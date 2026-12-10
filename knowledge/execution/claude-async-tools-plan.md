@@ -87,7 +87,7 @@ model capability metadata rather than assuming every Claude model supports it.
 | Hosting | PostgreSQL native journal is wired through workers and the Engine worker lane. Framework memory/SQLite and agentd do not install that native store by default. | Supply authority-backed state for supported hosts; existing worker support does not establish support on the default v2 shard path. |
 
 Hosting sources: [PostgreSQL native journal](../../crates/server/src/storage/runtime/native_async.rs),
-[worker Engine wiring](../../crates/worker/src/engine_host/extensions.rs),
+worker Engine wiring,
 [Framework backends](../../crates/core/src/host/backends.rs),
 [SQLite ports](../../crates/everruns/src/hosting/sqlite/ports.rs) and
 [agentd hosting](../../crates/agentd/src/hosting.rs).

@@ -20,7 +20,7 @@
 #   EVERRUNS_TAG=v0.34.0 scripts/smoke-docker-compose.sh
 #   KEEP_STACK=1 leaves the stack running for inspection.
 #   SMOKE_PROFILES= (empty) runs the lean default set instead of the guide's
-#   `scale,metrics` profiles.
+#   `metrics` profile.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,7 +37,7 @@ step() { printf '\n==> %s\n' "$*"; }
 fail() {
   echo "::error title=Compose smoke::$*" >&2
   docker compose ps -a >&2 || true
-  docker compose logs --tail 80 server worker-1 agentd executor edge fsd >&2 || true
+  docker compose logs --tail 80 server agentd executor edge fsd >&2 || true
   exit 1
 }
 cleanup() {
@@ -59,12 +59,11 @@ step "Generate secrets and write .env (guide steps 2-3)"
 {
   echo "SECRETS_ENCRYPTION_KEY=$(python3 -c "import os, base64; print('kek-v1:' + base64.b64encode(os.urandom(32)).decode())")"
   echo "AUTH_JWT_SECRET=$(openssl rand -hex 32)"
-  echo "WORKER_GRPC_AUTH_TOKEN=$(openssl rand -hex 32)"
   echo "AUTH_ADMIN_EMAIL=admin@example.com"
   echo "AUTH_ADMIN_PASSWORD=$(openssl rand -hex 16)"
   echo "EVERRUNS_DP_TOKEN=$(openssl rand -hex 32)"
   echo "EVERRUNS_DP_KEY=$(openssl rand -base64 32)"
-  echo "COMPOSE_PROFILES=${SMOKE_PROFILES-scale,metrics}"
+  echo "COMPOSE_PROFILES=${SMOKE_PROFILES-metrics}"
 } > .env
 # shellcheck disable=SC1091
 . ./.env
@@ -115,10 +114,6 @@ echo "ok"
 
 step "Check the selected profiles"
 running="$(docker compose ps --services --status running)"
-case ",$COMPOSE_PROFILES," in
-  *,scale,*) grep -qx worker-3 <<<"$running" || fail "scale profile set but worker-3 is not running" ;;
-  *) ! grep -qx worker-3 <<<"$running" || fail "worker-3 is running without the scale profile" ;;
-esac
 case ",$COMPOSE_PROFILES," in
   *,metrics,*) grep -qx victoriametrics <<<"$running" || fail "metrics profile set but victoriametrics is not running" ;;
   *) ! grep -qx victoriametrics <<<"$running" || fail "victoriametrics is running without the metrics profile" ;;
