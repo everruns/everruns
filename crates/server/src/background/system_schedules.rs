@@ -5,8 +5,9 @@
 // not another copy of find-compare-update-create. The durable scheduler then
 // fires each schedule once per cluster per trigger.
 //
-// Both jobs here run on workers (`TaskWorkerConfig` claims their activity
-// types), every 60 seconds:
+// Both run every 60 seconds. The lease sweep runs on the server's cluster job
+// pool (`worker_jobs.rs`); the session task reaper on v1 workers, until the v1
+// turn loop goes:
 // - `leased-resource-cleanup`: generic cleanup for leased provider resources,
 //   so any subsystem that registers leased resources joins the same durable
 //   cleanup and observability surface.

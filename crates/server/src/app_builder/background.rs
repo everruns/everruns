@@ -161,6 +161,65 @@ pub(super) fn spawn_dev_task_worker(
 ) {
     tracing::info!("DEV MODE: Starting task worker for in-process execution");
 
+    let adapters = direct_adapters(
+        deps,
+        extras.budget_service,
+        extras.durable_store,
+        extras.connection_resolver,
+    )
+    .with_dev_mode_in_memory_compaction_checkpoints();
+
+    let worker_config = TaskWorkerConfig::dev_mode();
+    let actor_wakeups = extras.actor_wakeups;
+    supervisor.spawn(
+        "dev_task_worker",
+        RestartPolicy::always_after(Duration::from_secs(5)),
+        move || {
+            let worker_config = worker_config.clone();
+            let shared_store = shared_store.clone();
+            let adapters = adapters.clone();
+            let actor_wakeups = actor_wakeups.clone();
+            async move {
+                let mut worker = TaskWorker::new(worker_config, shared_store, adapters);
+                if let Some(wakeups) = &actor_wakeups {
+                    worker = worker.with_actor_wakeups(wakeups);
+                }
+                if let Err(e) = worker.run().await {
+                    tracing::error!(error = %e, "Task worker error");
+                }
+            }
+        },
+    );
+
+    tracing::info!("DEV MODE: Task worker started - server is fully functional");
+}
+
+/// The adapters agent triggers, scheduled channels and the lease sweep run on
+/// in the cluster job pool, so they need no worker (`background::worker_jobs`).
+pub(super) fn job_adapters(
+    deps: &WorkerLinkDeps,
+    budget_service: &Arc<crate::domains::budgets::BudgetService>,
+    durable_store: &Option<Arc<dyn WorkflowEventStore + Send + Sync>>,
+) -> DirectWorkerAdapters {
+    direct_adapters(
+        deps.clone(),
+        budget_service.clone(),
+        durable_store.clone(),
+        None,
+    )
+}
+
+/// The control plane's own `WorkerAdapters`: what the DEV_MODE worker runs
+/// on, and what the cluster job pool runs the control plane activities on
+/// (`background::worker_jobs`).
+pub(super) fn direct_adapters(
+    deps: WorkerLinkDeps,
+    budget_service: Arc<crate::domains::budgets::BudgetService>,
+    durable_store: Option<Arc<dyn WorkflowEventStore + Send + Sync>>,
+    connection_resolver: Option<
+        Arc<dyn everruns_core::connection_services::UserConnectionResolver>,
+    >,
+) -> DirectWorkerAdapters {
     let db = deps.db.clone();
     let encryption = deps.encryption.clone();
     let host_composition = deps.host_composition.clone();
@@ -187,7 +246,7 @@ pub(super) fn spawn_dev_task_worker(
         }
     };
 
-    let mut adapters = DirectWorkerAdapters::new(
+    let adapters = DirectWorkerAdapters::new(
         db,
         deps.event_service,
         deps.provider_resolver,
@@ -199,9 +258,9 @@ pub(super) fn spawn_dev_task_worker(
     .with_slack_provisioner(deps.slack_provisioner)
     .with_channels(deps.channels)
     .with_connector_registry(deps.connector_registry)
-    .with_budget_service(extras.budget_service)
+    .with_budget_service(budget_service)
     .with_encryption(encryption)
-    .with_workflow_store(extras.durable_store)
+    .with_workflow_store(durable_store)
     .with_permission_resolver(deps.permission_resolver)
     .with_provider_services(deps.provider_services)
     .with_utility_llm_service(host_composition.utility_llm_service())
@@ -223,36 +282,9 @@ pub(super) fn spawn_dev_task_worker(
     // decrypt stored tokens, so install a no-op resolver instead of leaving the
     // slot empty — `runtime_host::connection_resolver(org_id)` always calls into the
     // adapter at runtime and would otherwise panic.
-    let connection_resolver = extras
-        .connection_resolver
-        .unwrap_or_else(|| Arc::new(crate::storage::NoopConnectionResolver));
-    adapters = adapters
-        .with_connection_resolver(connection_resolver)
-        .with_dev_mode_in_memory_compaction_checkpoints();
-
-    let worker_config = TaskWorkerConfig::dev_mode();
-    let actor_wakeups = extras.actor_wakeups;
-    supervisor.spawn(
-        "dev_task_worker",
-        RestartPolicy::always_after(Duration::from_secs(5)),
-        move || {
-            let worker_config = worker_config.clone();
-            let shared_store = shared_store.clone();
-            let adapters = adapters.clone();
-            let actor_wakeups = actor_wakeups.clone();
-            async move {
-                let mut worker = TaskWorker::new(worker_config, shared_store, adapters);
-                if let Some(wakeups) = &actor_wakeups {
-                    worker = worker.with_actor_wakeups(wakeups);
-                }
-                if let Err(e) = worker.run().await {
-                    tracing::error!(error = %e, "Task worker error");
-                }
-            }
-        },
-    );
-
-    tracing::info!("DEV MODE: Task worker started - server is fully functional");
+    let connection_resolver =
+        connection_resolver.unwrap_or_else(|| Arc::new(crate::storage::NoopConnectionResolver));
+    adapters.with_connection_resolver(connection_resolver)
 }
 
 /// Periodic provider model discovery. `MODEL_SYNC_INTERVAL_HOURS=0` disables it.
@@ -409,6 +441,10 @@ pub(super) struct MaintenanceDeps {
     pub egress: Arc<dyn everruns_core::EgressService>,
     /// The channel host, for schedule fires in channel sessions.
     pub channels: Option<Arc<crate::channels::host::ServerChannels>>,
+    /// The control plane's adapters the cluster job pool runs agent
+    /// triggers, scheduled channels and the lease sweep on.
+    /// From [`job_adapters`]; the connection resolver is added here.
+    pub worker_jobs: DirectWorkerAdapters,
 }
 
 /// Tool result timeouts, the session schedule poller, cluster-once jobs, and
@@ -517,7 +553,13 @@ pub(super) async fn start_maintenance(
         crate::domains::agent_definitions::sweep_job(deps.background_db.clone()),
     ];
     if let Some(store) = cluster_jobs_store {
-        let tasks = vec![tool_result_timeouts.deadline_task(store.clone())];
+        let mut tasks = vec![tool_result_timeouts.deadline_task(store.clone())];
+        tasks.extend(crate::background::worker_jobs::tasks(
+            match deps.connection_resolver.clone() {
+                Some(resolver) => deps.worker_jobs.with_connection_resolver(resolver),
+                None => deps.worker_jobs,
+            },
+        ));
         let pool = crate::background::cluster_jobs::start(store, cluster_jobs, tasks).await;
         supervisor.track_optional("cluster_jobs", pool);
     } else {

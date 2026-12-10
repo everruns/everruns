@@ -129,8 +129,14 @@ impl<S: TaskStore, A: WorkerAdapters> TaskDriver<S, A> {
     }
 }
 
-/// Run `task`'s activity on `adapters`.
-async fn run_activity<A: WorkerAdapters>(
+/// Run `task`'s activity on `adapters`. The server's cluster job pool runs
+/// the control plane activities through this too, over its direct adapters
+/// (`activities::CONTROL_PLANE`), so both sides share one body per activity.
+///
+/// # Errors
+///
+/// Returns the activity's error; the caller records the failure.
+pub async fn run_activity<A: WorkerAdapters>(
     adapters: &A,
     task: &ClaimedTask,
 ) -> Result<serde_json::Value> {

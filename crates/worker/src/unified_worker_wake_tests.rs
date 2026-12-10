@@ -22,9 +22,9 @@ async fn enqueue(store: &InMemoryWorkflowEventStore) -> Uuid {
             activity_id: Uuid::now_v7().to_string(),
             // Unparseable input fails the task at once; the test only needs
             // the task to finish, not to succeed. (Turns are not queued
-            // tasks; a non-turn activity stands in.)
-            activity_type: "leased_resource_cleanup".to_string(),
-            input: serde_json::json!({}),
+            // tasks; the one activity workers still claim stands in.)
+            activity_type: crate::activities::activity_types::SESSION_TASK_REAPER.to_string(),
+            input: serde_json::json!("not an object"),
             options: ActivityOptions::default(),
         },
     )
