@@ -132,6 +132,10 @@ pub fn prepare(args: AllInOneArgs) -> Result<Prepared> {
     env.set("HTTP_ADDR", control_plane.to_string());
     // Workers never connect; keep the worker port off the network.
     env.set("SERVER_GRPC_BIND_ADDR", "127.0.0.1:0");
+    env.set(
+        "WORKER_GRPC_AUTH_TOKEN",
+        secrets.get_or_create("WORKER_GRPC_AUTH_TOKEN", secrets::token)?,
+    );
     env.set("API_PREFIX", API_PREFIX);
     env.set("PUBLIC_APP_URL", &public_url);
     env.set(
