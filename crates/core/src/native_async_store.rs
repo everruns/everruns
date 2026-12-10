@@ -16,7 +16,7 @@ pub struct NativeAsyncLease {
     pub org_id: i64,
     /// Owning conversation identifier.
     pub session_id: SessionId,
-    /// Turn whose provider calls are checkpointed.
+    /// Journal anchor: the provider turn, or the first turn of a Messages lineage.
     pub turn_id: TurnId,
     /// Unique fencing token for this acquisition.
     pub owner: Uuid,

@@ -61,7 +61,7 @@ pub(crate) async fn run(
             .negotiate(&environment)
             .map_err(|e| AgentLoopError::config(e.to_string()))?;
     }
-    let backends = engine
+    let mut backends = engine
         .profile()?
         .prepare_activation_for_epoch(
             engine,
@@ -71,6 +71,29 @@ pub(crate) async fn run(
             backends,
         )
         .await?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if backends.native_async_store.is_none()
+        && (agent.capability_ids().contains("native_async_tools")
+            || harness.as_ref().is_some_and(|harness| {
+                harness
+                    .capabilities()
+                    .iter()
+                    .any(|cap| cap.capability_id() == "native_async_tools")
+            }))
+    {
+        let organization = backends
+            .session_store
+            .get_session(session)
+            .await?
+            .map(|session| session.organization_id)
+            .unwrap_or_else(|| everruns_contracts::runtime::DEFAULT_ORG_PUBLIC_ID.to_owned());
+        backends.native_async_store =
+            Some(Arc::new(super::native_async::EpochNativeAsyncStore::new(
+                epoch.clone(),
+                session,
+                everruns_core::host::in_process_internal_org_id(&organization),
+            )));
+    }
     let live = engine.hosted_live_controls(session).await?;
     let event_sink: Arc<dyn everruns_core::host::events::EventSink> = match epoch.live_deltas() {
         Some(deltas) => Arc::new(super::live_deltas::LiveDeltaTee::new(

@@ -1,6 +1,17 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-10
+
+- [Native async tools](execution/native-async-tools.md) adds a separate
+  Messages-style coordinator at shared turn boundaries, with authority-backed
+  protocol state, source validation, original-call results and bounded progress.
+
+
 ## 2026-12-09
+
+- [Claude asynchronous tools implementation plan](execution/claude-async-tools-plan.md)
+  records the current provider and runtime gaps, transcript and steering
+  requirements, host durability boundaries and staged acceptance gates.
 
 - [CI build time](project/ci-build-time.md) reserves server-only PostgreSQL
   completion headroom after steady repository-test progress reached the old

@@ -75,6 +75,7 @@ async fn stateless_gateway_request_replays_full_transcript_on_the_wire() {
                 arguments: json!({"path": "Cargo.toml"}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -86,6 +87,7 @@ async fn stateless_gateway_request_replays_full_transcript_on_the_wire() {
             content: MessageContent::Text("[package]…".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_1".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -200,6 +202,7 @@ async fn rejected_stateful_continuation_replays_repaired_transcript_once() {
                 arguments: json!({"path": "Cargo.toml"}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -211,6 +214,7 @@ async fn rejected_stateful_continuation_replays_repaired_transcript_once() {
             content: MessageContent::Text("[package]".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_1".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -634,6 +638,7 @@ fn test_build_input_reasoning_items_always_carry_a_summary() {
             content: MessageContent::Text("No summary on this one.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -649,6 +654,7 @@ fn test_build_input_reasoning_items_always_carry_a_summary() {
             content: MessageContent::Text("This one was summarized.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -703,6 +709,7 @@ fn test_build_input_replays_reasoning_before_its_message() {
             content: MessageContent::Text("I have thought about this.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -758,6 +765,7 @@ fn test_build_input_replays_reasoning_with_tool_calls() {
                 arguments: json!({}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -770,6 +778,7 @@ fn test_build_input_replays_reasoning_with_tool_calls() {
             content: MessageContent::Text("10:30 AM".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_123".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -813,6 +822,7 @@ fn test_build_input_without_thinking_signature() {
             content: MessageContent::Text("Hi there!".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -1294,6 +1304,7 @@ fn test_build_input_reasoning_items_keep_provider_ids() {
             content: MessageContent::Text("First answer.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -1310,6 +1321,7 @@ fn test_build_input_reasoning_items_keep_provider_ids() {
             content: MessageContent::Text("Second answer.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -1351,6 +1363,7 @@ fn test_build_input_with_phases_enabled() {
                 arguments: json!({}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: Some(ExecutionPhase::Commentary),
             reasoning: Vec::new(),
             configuration_update: None,
@@ -1362,6 +1375,7 @@ fn test_build_input_with_phases_enabled() {
             content: MessageContent::Text("result".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_1".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,

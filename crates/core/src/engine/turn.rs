@@ -495,7 +495,8 @@ pub fn plan_after_reason(
     let remind_to_send = reason_result.success && reason_result.send_reminder;
     if (retry_truncation
         || remind_to_send
-        || (reason_result.success && pending_user_message_count > 0))
+        || (reason_result.success
+            && (pending_user_message_count > 0 || reason_result.async_tools_pending)))
         && !max_turn_requests_reached
     {
         if pending_user_message_count > 1 {
@@ -522,7 +523,8 @@ pub fn plan_after_reason(
     } else if max_turn_requests_reached
         && (reason_result.has_tool_calls
             || pending_user_message_count > 0
-            || reason_result.truncation_retry)
+            || reason_result.truncation_retry
+            || reason_result.async_tools_pending)
     {
         TurnStopReason::MaxTurnRequests
     } else {

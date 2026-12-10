@@ -144,6 +144,11 @@ impl PendingInput {
 /// (it completed) or [`park`](Self::park) (it waits for tool results).
 #[async_trait]
 pub trait TurnInbox: Send + Sync {
+    /// Observe incoming input without consuming or closing it while tools run.
+    async fn pending_input(&self, _session_id: SessionId) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Optional explicit-redirection admission gate for the next tool batch.
     fn tool_batch_steering(
         &self,
@@ -282,6 +287,66 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
     adapter: &A,
     inbox: &dyn TurnInbox,
     drive: TurnDrive,
+    execution: InProcessExecution,
+    plan: TurnPlan,
+) -> Result<TurnResult> {
+    let slot = super::async_results::slot(
+        execution.state().llm_call_count,
+        inbox.tool_batch_steering(),
+    );
+    super::async_results::CURRENT
+        .scope(slot.clone(), async {
+            let mut running = Box::pin(drive_turn_inner(
+                adapter,
+                inbox,
+                drive.clone(),
+                execution,
+                plan,
+            ));
+            let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(10));
+            let result = loop {
+                tokio::select! {
+                    result = &mut running => break result,
+                    _ = heartbeat.tick() => {
+                        let turn = slot.turn.try_lock().ok().and_then(|guard| guard.clone());
+                        if let Some(turn) = turn
+                            && let Err(error) = turn.heartbeat().await { break Err(error); }
+                    }
+                }
+            };
+            if let Some(turn) = slot.turn.lock().await.as_ref() {
+                let input = ReasonInput {
+                    context: ExecutionContext::new(
+                        drive.session_id,
+                        drive.turn_id,
+                        drive.input_message_id,
+                    )
+                    .with_workspace_id(drive.workspace_id),
+                    org_id: drive.org_id,
+                    harness_id: drive.harness_id,
+                    agent_id: drive.agent_id,
+                    mcp_tool_definitions: vec![],
+                    previous_response_id: None,
+                    iteration: 1,
+                };
+                let cleanup = if result.as_ref().is_err_and(is_handed_off) {
+                    turn.suspend().await
+                } else {
+                    turn.finish(adapter, &input).await
+                };
+                if result.is_ok() {
+                    cleanup?;
+                }
+            }
+            result
+        })
+        .await
+}
+
+async fn drive_turn_inner<A: RuntimeHostAdapter>(
+    adapter: &A,
+    inbox: &dyn TurnInbox,
+    drive: TurnDrive,
     mut execution: InProcessExecution,
     mut plan: TurnPlan,
 ) -> Result<TurnResult> {
@@ -325,10 +390,28 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
                 // Iteration boundary: input that arrived during the previous
                 // step (or, for wakes, while the session was idle) joins this
                 // reason before the LLM call (EVE-681, part A).
+                if let Some(turn) = super::async_results::current().await {
+                    turn.boundary(
+                        adapter,
+                        inbox,
+                        &ReasonInput {
+                            context: base_context(true),
+                            org_id,
+                            harness_id,
+                            agent_id,
+                            mcp_tool_definitions: vec![],
+                            previous_response_id: None,
+                            iteration: state.iteration,
+                        },
+                    )
+                    .await?;
+                }
                 prompt_message_ids.extend(inbox.take(session_id).await?);
+                super::async_results::set_steering(inbox.tool_batch_steering());
                 if state.iteration == 1 {
                     prompt_message_ids.insert(0, input_message_id);
                 }
+                super::async_results::set_count(state.llm_call_count);
                 let reason_result = execute_reason_activity_with_prompt_messages(
                     adapter,
                     org_id,
@@ -345,7 +428,13 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
                 )
                 .await?;
 
-                iterations += 1;
+                iterations += reason_result
+                    .native_counts
+                    .as_ref()
+                    .map_or(1, |counts| counts.llm_calls as usize);
+                if let Some(counts) = &reason_result.native_counts {
+                    tool_calls_count += counts.tool_calls as usize;
+                }
                 reply.push_text(reason_result.said_text(), reason_result.has_tool_calls);
 
                 // Only a reason that would otherwise finish may close the
@@ -355,7 +444,8 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
                 // A send reminder reasons again, so the turn is not finishing.
                 let mut would_finish = !reason_schedules_act(&state, &reason_result)
                     && can_continue
-                    && !reason_result.send_reminder;
+                    && !reason_result.send_reminder
+                    && !reason_result.async_tools_pending;
                 // A reason that would finish the turn first passes the
                 // completion check, before the inbox takes input or closes,
                 // so a continuation keeps the inbox open like any steering

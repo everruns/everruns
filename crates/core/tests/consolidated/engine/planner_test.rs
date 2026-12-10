@@ -48,6 +48,7 @@ fn turn_state() -> TurnState {
 fn reason_result() -> ReasonResult {
     ReasonResult {
         native_counts: None,
+        async_tools_pending: false,
         success: true,
         text: String::new(),
         commentary: false,
@@ -908,4 +909,21 @@ fn model_calls_count_against_max_iterations() {
             ..
         }
     ));
+}
+
+#[test]
+fn intermediate_reply_with_pending_async_delivery_keeps_reasoning() {
+    let state = turn_state();
+    let result = ReasonResult {
+        text: "Answer to the quick question".into(),
+        async_tools_pending: true,
+        ..reason_result()
+    };
+    assert!(!reason_schedules_act(&state, &result));
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    assert!(matches!(plan, TurnPlan::ScheduleReason(_)));
+    assert!(
+        effects.is_empty(),
+        "no turn completion while original-call delivery remains"
+    );
 }

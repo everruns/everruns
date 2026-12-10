@@ -92,6 +92,133 @@ fn an_answered_turn_without_an_end_is_not_resumed() {
     assert_eq!(fold(turn_log(&[], &[], false).1), None);
 }
 
+#[test]
+fn async_response_accounting_survives_loss_of_reason_completed() {
+    let (turn_id, mut events) = turn_log(&["first"], &[], false);
+    let session = events[0].session_id;
+    let context = events[0].context.clone();
+    let output = |id: &str, tokens| {
+        let mut message = RuntimeMessage::assistant_with_tools("", vec![call(id)]);
+        message.metadata = Some(std::collections::HashMap::from([
+            (
+                "everruns.async_tools_turn".into(),
+                serde_json::json!(turn_id),
+            ),
+            (
+                "everruns.async_tools_pending".into(),
+                serde_json::json!(true),
+            ),
+        ]));
+        OutputMessageCompletedData::new(message).with_usage(TokenUsage {
+            input_tokens: tokens,
+            ..Default::default()
+        })
+    };
+    events[1] = Event::new(session, context.clone(), output("first", 7));
+    events.push(Event::new(
+        session,
+        context.clone(),
+        crate::events::ReasonCompletedData::success(
+            "",
+            true,
+            1,
+            None,
+            Some(TokenUsage {
+                input_tokens: 7,
+                ..Default::default()
+            }),
+        ),
+    ));
+    events.push(Event::new(
+        session,
+        context.clone(),
+        crate::events::ReasonStartedData {
+            harness_id: everruns_contracts::typed_id::HarnessId::new(),
+            agent_id: None,
+            metadata: None,
+        },
+    ));
+    let accepted = Event::new(session, context, output("second", 11));
+    events.push(accepted.clone());
+    events.push(accepted); // A replayed canonical event cannot charge twice.
+    let turn = TurnLogFold::from_events(events).unwrap();
+    assert_eq!(turn.reasons(), 2);
+    assert_eq!(turn.tool_call_count(), 2);
+    assert_eq!(turn.usage().unwrap().input_tokens, 18);
+    assert_eq!(turn.completed_data(Utc::now()).llm_call_count, Some(2));
+    assert_eq!(
+        turn.completed_data(Utc::now()).usage.unwrap().input_tokens,
+        18
+    );
+}
+
+#[test]
+fn async_reply_does_not_finish_before_terminal_output_was_consumed() {
+    let (turn_id, mut events) = turn_log(&["slow"], &[], false);
+    let session = events[0].session_id;
+    let context = events[0].context.clone();
+    let mark = |mut message: RuntimeMessage, pending: bool| {
+        message.metadata = Some(std::collections::HashMap::from([
+            (
+                "everruns.async_tools_turn".into(),
+                serde_json::json!(turn_id),
+            ),
+            (
+                "everruns.async_tools_pending".into(),
+                serde_json::json!(pending),
+            ),
+        ]));
+        message
+    };
+    if let EventData::OutputMessageCompleted(data) = &mut events[1].data {
+        data.message = mark(data.message.clone(), true);
+    }
+    events.push(Event::new(
+        session,
+        context.clone(),
+        OutputMessageCompletedData::new(mark(
+            RuntimeMessage::assistant("Answering a question while the tool runs."),
+            true,
+        )),
+    ));
+    let open = TurnLogFold::from_events(events.clone()).expect("open turn");
+    assert!(!open.is_answered());
+    assert_eq!(open.unfinished_calls(), vec![call("slow")]);
+    events.push(Event::new(
+        session,
+        context.clone(),
+        ToolCompletedData::success("slow".into(), "share".into(), vec![], None),
+    ));
+    // The execution finished while a response was in flight. That response
+    // cannot be a receipt for output that its request never contained.
+    events.push(Event::new(
+        session,
+        context.clone(),
+        OutputMessageCompletedData::new(mark(
+            RuntimeMessage::assistant("The question is answered."),
+            true,
+        )),
+    ));
+    assert!(
+        !TurnLogFold::from_events(events.clone())
+            .expect("open turn")
+            .is_answered()
+    );
+    events.push(Event::new(
+        session,
+        context,
+        OutputMessageCompletedData::new(mark(
+            RuntimeMessage::assistant("The late result is now consumed."),
+            false,
+        )),
+    ));
+    assert!(
+        TurnLogFold::from_events(events)
+            .expect("open turn")
+            .is_answered()
+    );
+}
+
 fn reason_started(session_id: SessionId, context: &EventContext) -> Event {
     Event::new(
         session_id,

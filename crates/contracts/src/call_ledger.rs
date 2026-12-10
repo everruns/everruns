@@ -219,6 +219,11 @@ impl ChatDriver for ObservedChatDriver {
         self.inner.batch_driver()
     }
 
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        self.inner.uses_async_tool_results()
+    }
+
     fn native_async_driver(
         &self,
         model: &str,

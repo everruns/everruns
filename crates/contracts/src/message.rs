@@ -46,6 +46,8 @@ pub struct Message {
     pub content: MessageContent,
     pub tool_calls: Option<Vec<ToolCall>>,
     pub tool_call_id: Option<String>,
+    /// Lifecycle of an original-call result; absent means an ordinary final result.
+    pub tool_result_status: Option<crate::native_async::ToolResultStatus>,
     /// Execution phase for assistant messages.
     /// Helps models distinguish between intermediate working commentary (`Commentary`)
     /// and completed answers (`FinalAnswer`) in multi-step tool-calling flows.
@@ -77,6 +79,7 @@ impl Message {
             content: MessageContent::Text(content.into()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -92,6 +95,7 @@ impl Message {
             content: MessageContent::Parts(parts),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
