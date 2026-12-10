@@ -2441,7 +2441,7 @@ jobs:
       # step.
       - name: Start API server
         env:
-          DOPPLER_TOKEN: ${{ needs.changes.outputs.provider_live == 'true' && secrets.DOPPLER_TOKEN || '' }}
+          DOPPLER_TOKEN: ''
           RUN_LIVE_TESTS: ${{ needs.changes.outputs.provider_live }}
         run: |
           set -euo pipefail
@@ -2490,7 +2490,7 @@ jobs:
       - name: Run workflow tests
         if: needs.changes.outputs.provider_live == 'true'
         env:
-          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          DOPPLER_TOKEN: ''
           EVERRUNS_REQUIRE_LIVE_TESTS: "1"
           # Live tests skipped by a provider account block append one line here.
           # Named in --preserve-env so the value survives `doppler run` whatever
