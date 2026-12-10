@@ -10855,13 +10855,13 @@ export interface paths {
      * List the accounts linked to you
      * @description External accounts (Slack, GitHub) that agents in this organization know as you.
      */
-    get: operations["list_links_get_v1_platform_user_links"];
+    get: operations["list_my_linked_accounts"];
     put?: never;
     /**
      * Start linking an account
      * @description Begin proving you own a Slack or GitHub account. Slack returns a code to send to an agent in a direct message; GitHub returns a sign-in URL.
      */
-    post: operations["start_link"];
+    post: operations["start_account_link"];
     delete?: never;
     options?: never;
     head?: never;
@@ -10879,7 +10879,7 @@ export interface paths {
      * Read a link in progress
      * @description Its status and, once you proved the account, what linking would join.
      */
-    get: operations["get_link_request"];
+    get: operations["get_account_link"];
     put?: never;
     post?: never;
     delete?: never;
@@ -10901,7 +10901,7 @@ export interface paths {
      * Link a proved account
      * @description Join the proved account to you. Its sessions, connections and roles become yours; its own identity is archived, not deleted.
      */
-    post: operations["confirm_link"];
+    post: operations["confirm_account_link"];
     delete?: never;
     options?: never;
     head?: never;
@@ -10921,7 +10921,7 @@ export interface paths {
      * Unlink one of your accounts
      * @description The account starts over as a separate person. Everything already joined stays with you.
      */
-    post: operations["unlink_post_v1_platform_user_links_binding_id_unlink"];
+    post: operations["unlink_my_account"];
     delete?: never;
     options?: never;
     head?: never;
@@ -67817,7 +67817,7 @@ export interface operations {
       };
     };
   };
-  list_links_get_v1_platform_user_links: {
+  list_my_linked_accounts: {
     parameters: {
       query?: never;
       header?: never;
@@ -67844,7 +67844,7 @@ export interface operations {
       };
     };
   };
-  start_link: {
+  start_account_link: {
     parameters: {
       query?: never;
       header?: never;
@@ -67882,7 +67882,7 @@ export interface operations {
       };
     };
   };
-  get_link_request: {
+  get_account_link: {
     parameters: {
       query?: never;
       header?: never;
@@ -67911,7 +67911,7 @@ export interface operations {
       };
     };
   };
-  confirm_link: {
+  confirm_account_link: {
     parameters: {
       query?: never;
       header?: never;
@@ -67947,7 +67947,7 @@ export interface operations {
       };
     };
   };
-  unlink_post_v1_platform_user_links_binding_id_unlink: {
+  unlink_my_account: {
     parameters: {
       query?: never;
       header?: never;

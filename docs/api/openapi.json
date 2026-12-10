@@ -40171,7 +40171,7 @@
         ],
         "summary": "List the accounts linked to you",
         "description": "External accounts (Slack, GitHub) that agents in this organization know as you.",
-        "operationId": "list_links",
+        "operationId": "list_my_linked_accounts",
         "responses": {
           "200": {
             "description": "Success",
@@ -40198,7 +40198,7 @@
         ],
         "summary": "Start linking an account",
         "description": "Begin proving you own a Slack or GitHub account. Slack returns a code to send to an agent in a direct message; GitHub returns a sign-in URL.",
-        "operationId": "start_link",
+        "operationId": "start_account_link",
         "requestBody": {
           "content": {
             "application/json": {
@@ -40242,7 +40242,7 @@
         ],
         "summary": "Read a link in progress",
         "description": "Its status and, once you proved the account, what linking would join.",
-        "operationId": "get_link_request",
+        "operationId": "get_account_link",
         "parameters": [
           {
             "name": "id",
@@ -40284,7 +40284,7 @@
         ],
         "summary": "Link a proved account",
         "description": "Join the proved account to you. Its sessions, connections and roles become yours; its own identity is archived, not deleted.",
-        "operationId": "confirm_link",
+        "operationId": "confirm_account_link",
         "parameters": [
           {
             "name": "id",
@@ -40329,7 +40329,7 @@
         ],
         "summary": "Unlink one of your accounts",
         "description": "The account starts over as a separate person. Everything already joined stays with you.",
-        "operationId": "unlink",
+        "operationId": "unlink_my_account",
         "parameters": [
           {
             "name": "binding_id",

@@ -95,7 +95,7 @@ fn github_realm(state: &AppState) -> String {
         .unwrap_or_else(|| "github.com".into())
 }
 
-#[utoipa::path(summary = "List the accounts linked to you", description = "External accounts (Slack, GitHub) that agents in this organization know as you.", get, path = "/v1/platform/user/links", responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required")), tag = "actors")]
+#[utoipa::path(operation_id = "list_my_linked_accounts", summary = "List the accounts linked to you", description = "External accounts (Slack, GitHub) that agents in this organization know as you.", get, path = "/v1/platform/user/links", responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required")), tag = "actors")]
 pub async fn list_links(
     State(state): State<AppState>,
     auth: ConnectionUser,
@@ -108,7 +108,7 @@ pub async fn list_links(
     Ok(Json(serde_json::json!({ "data": rows })))
 }
 
-#[utoipa::path(summary = "Start linking an account", description = "Begin proving you own a Slack or GitHub account. Slack returns a code to send to an agent in a direct message; GitHub returns a sign-in URL.", post, path = "/v1/platform/user/links", request_body = StartActorLinkRequest, responses((status = 200, description = "Success", body = ActorLinkRequestResponse), (status = 400, description = "Unknown provider"), (status = 401, description = "Authentication required")), tag = "actors")]
+#[utoipa::path(operation_id = "start_account_link", summary = "Start linking an account", description = "Begin proving you own a Slack or GitHub account. Slack returns a code to send to an agent in a direct message; GitHub returns a sign-in URL.", post, path = "/v1/platform/user/links", request_body = StartActorLinkRequest, responses((status = 200, description = "Success", body = ActorLinkRequestResponse), (status = 400, description = "Unknown provider"), (status = 401, description = "Authentication required")), tag = "actors")]
 pub async fn start_link(
     State(state): State<AppState>,
     auth: ConnectionUser,
@@ -161,7 +161,7 @@ pub async fn start_link(
     }))
 }
 
-#[utoipa::path(summary = "Read a link in progress", description = "Its status and, once you proved the account, what linking would join.", get, path = "/v1/platform/user/links/requests/{id}", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ActorLinkRequestResponse), (status = 404, description = "Not found")), tag = "actors")]
+#[utoipa::path(operation_id = "get_account_link", summary = "Read a link in progress", description = "Its status and, once you proved the account, what linking would join.", get, path = "/v1/platform/user/links/requests/{id}", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ActorLinkRequestResponse), (status = 404, description = "Not found")), tag = "actors")]
 pub async fn get_link_request(
     State(state): State<AppState>,
     auth: ConnectionUser,
@@ -231,7 +231,7 @@ pub async fn get_link_request(
     }))
 }
 
-#[utoipa::path(summary = "Link a proved account", description = "Join the proved account to you. Its sessions, connections and roles become yours; its own identity is archived, not deleted.", post, path = "/v1/platform/user/links/requests/{id}/confirm", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ConfirmActorLinkResponse), (status = 404, description = "Not found"), (status = 409, description = "Cannot link")), tag = "actors")]
+#[utoipa::path(operation_id = "confirm_account_link", summary = "Link a proved account", description = "Join the proved account to you. Its sessions, connections and roles become yours; its own identity is archived, not deleted.", post, path = "/v1/platform/user/links/requests/{id}/confirm", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ConfirmActorLinkResponse), (status = 404, description = "Not found"), (status = 409, description = "Cannot link")), tag = "actors")]
 pub async fn confirm_link(
     State(state): State<AppState>,
     auth: ConnectionUser,
@@ -278,7 +278,7 @@ pub async fn confirm_link(
     }
 }
 
-#[utoipa::path(summary = "Unlink one of your accounts", description = "The account starts over as a separate person. Everything already joined stays with you.", post, path = "/v1/platform/user/links/{binding_id}/unlink", params(("binding_id" = uuid::Uuid, Path)), responses((status = 204, description = "Unlinked"), (status = 404, description = "Not a linked account of yours")), tag = "actors")]
+#[utoipa::path(operation_id = "unlink_my_account", summary = "Unlink one of your accounts", description = "The account starts over as a separate person. Everything already joined stays with you.", post, path = "/v1/platform/user/links/{binding_id}/unlink", params(("binding_id" = uuid::Uuid, Path)), responses((status = 204, description = "Unlinked"), (status = 404, description = "Not a linked account of yours")), tag = "actors")]
 pub async fn unlink(
     State(state): State<AppState>,
     auth: ConnectionUser,
