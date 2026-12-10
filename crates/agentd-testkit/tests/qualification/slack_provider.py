@@ -31,9 +31,6 @@ openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
 (a.directory / "server.ext").write_text("subjectAltName=DNS:slack.com\nbasicConstraints=critical,CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth\n")
 openssl("x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
         "-CAcreateserial", "-days", "1", "-extfile", "server.ext", "-out", "server.pem")
-context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-context.minimum_version = ssl.TLSVersion.TLSv1_2
-context.load_cert_chain(a.directory / "server.pem", a.directory / "server.key")
 
 class Provider(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -80,6 +77,11 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         if self.path != "slack.com:443":
             self.send_error(403)
             return
+        # Configure and use the context in one scope so the minimum is visible
+        # to static analysis as well as enforced by the TLS implementation.
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(a.directory / "server.pem", a.directory / "server.key")
         self.send_response(200, "Connection established")
         self.end_headers()
         self.wfile.flush()
