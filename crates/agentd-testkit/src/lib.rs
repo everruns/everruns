@@ -209,10 +209,17 @@ impl everruns::ChatDriver for FilesSim {
                     .filter(|m| m.role == MessageRole::User)
                     .map(|m| m.content.to_text())
                     .collect();
-                // A command may sit on a line of its own inside a framed
-                // message (a thread's brief).
+                // A command may sit inside a thread brief, or follow the
+                // Framework's stable inline task-wake header. Interpret that
+                // real model framing without altering the admitted input.
+                let wake_header = everruns_contracts::message_origin::MessageOrigin::new(
+                    everruns_contracts::message_origin::MessageOriginKind::TaskWake,
+                )
+                .model_header();
                 let command_line = |text: &String| {
-                    text.lines()
+                    text.strip_prefix(&wake_header)
+                        .unwrap_or(text)
+                        .lines()
                         .find(|line| {
                             let verb = line.split_whitespace().next().unwrap_or_default();
                             FILES_COMMANDS.contains(&verb)
