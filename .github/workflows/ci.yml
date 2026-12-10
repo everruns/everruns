@@ -2332,7 +2332,7 @@ jobs:
       - build-binaries
       - agentd-history-custody
       - workflow-test-build
-    if: needs.changes.outputs.run_ci == 'true'
+    if: always() && needs.build-binaries.result == 'success' && needs.workflow-test-build.result == 'success'
     timeout-minutes: 30
     services:
       postgres:
