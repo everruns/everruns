@@ -107,7 +107,7 @@ jobs:
     # Same image as docker/Dockerfile.unified's builder, which Dependabot bumps;
     # scripts/test-docker-release-source.sh fails when the two drift apart.
     container:
-      image: rust:1.100.0-slim-bookworm
+      image: rust:1.100.1-slim-bookworm
       # Privileged with the host's /mnt only so the server group can add swap
       # on the runner (below). A hosted runner is a throwaway VM whose user
       # has sudo anyway, and this job holds no write token.
