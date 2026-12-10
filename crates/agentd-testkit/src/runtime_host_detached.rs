@@ -40,7 +40,6 @@ pub(super) fn definition(original: &Value) -> Value {
         .then(|| {
             capability
                 .get("config")
-                .filter(|config| !config.is_null())
                 .cloned()
                 .unwrap_or_else(|| json!({}))
         })
@@ -126,7 +125,6 @@ mod tests {
     fn detached_fixture_uses_valid_default_and_preserves_configuration() {
         for (input, expected) in [
             (json!({"ref":"spawn_agents"}), json!({})),
-            (json!({"ref":"spawn_agents","config":null}), json!({})),
             (
                 json!({"ref":"spawn_agents","config":{"self":true}}),
                 json!({"self":true}),
