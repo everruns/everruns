@@ -309,6 +309,12 @@ retry; attempt counts do not prove that an uncertain admission was rejected.
 The [fault tests](../../crates/server/src/background/session_scheduler/data_plane_fires/tests.rs)
 exercise lost admission replies, receipt rollback and concurrent stale claims.
 
+A stable admission identity belongs to any channel; it does not identify an
+email intake receipt. The [server port](../../crates/server/src/channels/host/port.rs)
+checks email receipt authority only for actual email intake metadata, independently
+of the canonical input id. Production-port regressions cover stable Slack ids,
+original actors and server-authored provenance on both execution planes.
+
 Durable channel-targeted agent triggers use this host handoff with their own
 prepared occurrence receipt. Their transaction and retry contract belongs to
 [Agent Triggers](../runtime-resources/agent-triggers.md#event-pipeline).
