@@ -41,7 +41,9 @@ device, browser and organization.
   resize from its top-left corner; **Docked** puts Chat in a column on the right
   of the page with a divider you can drag. **Command-J** (**Ctrl-J** on Windows
   and Linux) shows Chat and puts the cursor in its message box; press it again
-  there to hide Chat. **Command-Shift-J** goes full screen and back.
+  there to hide Chat. **Command-Shift-J** goes full screen and back. Clicking
+  **Main chat** or a side chat in the sidebar always opens it full screen; the
+  floating card and docked column open with **Command-J**.
 - **Chat first** keeps the conversation on the left of every page, with
   navigation in a rail on the right edge. The rail's » opens the full sidebar,
   and system pages and Settings sit under one menu.

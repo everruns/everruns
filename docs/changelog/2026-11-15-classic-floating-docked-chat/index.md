@@ -22,4 +22,5 @@ Either way Chat sees the page next to it, drafts changes right on the page, and
 opens threads inside the card or column. **Command-J** (**Ctrl-J**) shows or hides it,
 **Command-Shift-J** goes full screen, and one header button swaps floating and
 docked. The choice is saved to your account, so it follows you to every device.
+Clicking **Main chat** or a side chat in the sidebar opens it full screen.
 See [Platform Chat](/built-ins/harnesses/platform-chat/).
