@@ -680,6 +680,7 @@ export default defineConfig({
                       items: [
                         { label: "Infinity Context", slug: "capabilities/infinity-context" },
                         { label: "Tool Search", slug: "capabilities/tool-search" },
+                        { label: "Native Async Tools", slug: "capabilities/native-async-tools" },
                         { label: "Budgeting", slug: "capabilities/budgeting" },
                         { label: "Self-Budget", slug: "capabilities/self-budget" },
                         { label: "Parallel Tool Calls", slug: "capabilities/parallel-tool-calls" },

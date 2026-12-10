@@ -37,6 +37,8 @@ now `identity_id`; the runtime-auth token and simulated eval users carry
 ```
 
 Enum values and permissions say `actor` (`org:actors:manage`), and
-self-hosted installs rename the database in one migration on upgrade.
+self-hosted installs rename the database on upgrade. Agent identities hang
+off the `organization` principal (was `system`), not their creator, who is
+now the actor's `created_by`.
 
 See [Concepts](/getting-started/concepts/#everruns-user-and-actor).

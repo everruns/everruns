@@ -34,7 +34,7 @@ pub(crate) async fn create_test_principal(repo: &StorageBackend, label: &str) ->
     repo.create_principal(CreatePrincipalRow {
         id: PrincipalId::new(),
         org_id: DEFAULT_ORG_ID,
-        kind: "system".to_string(),
+        kind: "organization".to_string(),
         subject_id: Some(Uuid::now_v7()),
         parent_principal_id: None,
         resolved_user_id: None,

@@ -97,8 +97,13 @@ pub struct Actor {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub principal: Option<PrincipalSummary>,
     /// Effective human owner summary derived from the principal lineage.
+    /// Only people have one: agent, application and organization identities
+    /// hang off the organization principal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_owner: Option<PrincipalSummary>,
+    /// The person who created this identity by hand, when one did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<PrincipalSummary>,
     /// Optional avatar URL for UI surfaces.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,

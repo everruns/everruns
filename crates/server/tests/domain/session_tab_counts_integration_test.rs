@@ -22,7 +22,7 @@ async fn create_counted_session(server: &TestServer, org_id: i64) -> (Uuid, Uuid
         .create_principal(CreatePrincipalRow {
             id: everruns_contracts::typed_id::PrincipalId::new(),
             org_id,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,

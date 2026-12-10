@@ -11286,6 +11286,7 @@ export interface components {
        * @description Creation timestamp.
        */
       created_at: string;
+      created_by?: components["schemas"]["PrincipalSummary"] | null;
       /**
        * Format: date-time
        * @description Delete timestamp.
@@ -28081,6 +28082,7 @@ export interface components {
          * @description Creation timestamp.
          */
         created_at: string;
+        created_by?: components["schemas"]["PrincipalSummary"] | null;
         /**
          * Format: date-time
          * @description Delete timestamp.
@@ -29310,12 +29312,13 @@ export interface components {
       system_prompt?: string | null;
     };
     /**
-     * @description Class of principal that can hold permissions or own resources. `system`
-     *     is reserved for platform-internal callers and is never minted via the
-     *     public API.
+     * @description Class of principal that can hold permissions or own resources. The one
+     *     `organization` principal per org is the root that non-person identities
+     *     (agents, applications, the organization identity) hang off; it is never
+     *     minted via the public API.
      * @enum {string}
      */
-    PrincipalKind: "user" | "actor" | "system";
+    PrincipalKind: "user" | "actor" | "organization";
     /**
      * @description Compact view of a principal — id + kind + the subject-id pointer back
      *     into the user/actor row. Used wherever a full `Principal`

@@ -114,6 +114,7 @@ use transcript::repair_dangling_tool_calls;
 /// 10. Emits reason.completed event
 /// 11. Returns the result with tool calls (if any)
 pub struct ReasonAtom {
+    async_results: Option<Arc<dyn crate::engine::async_results::AsyncToolResponseSink>>,
     causal_context: crate::causal::CausalContext,
     native_async:
         Option<Arc<tokio::sync::Mutex<crate::engine::native_async::NativeAsyncCoordinator>>>,
@@ -420,7 +421,7 @@ impl ReasonAtom {
         // has a matching ToolResult before the LLM call. Consults durable_tool_results
         // when available to replay settled results or synthesize interrupted placeholders.
         let repair_event_context = EventContext::from_execution_context(context);
-        let patched_messages = if self.native_async.is_some() {
+        let patched_messages = if self.native_async.is_some() || self.async_results.is_some() {
             messages.clone()
         } else {
             repair_dangling_tool_calls(
@@ -554,6 +555,11 @@ impl ReasonAtom {
             .build();
         llm_config.background_call = self.background_call.clone();
         tool_changes.apply_to(&mut llm_config, &llm_messages);
+        if self.async_results.is_some() {
+            llm_config.tool_baseline = None;
+            llm_config.system_prompt_baseline = None;
+            llm_config.previous_response_id = None;
+        }
         let had_tool_baseline = llm_config.tool_baseline.is_some();
         if let Some(replay) = &reasoning_replay {
             llm_config.reasoning_effort = replay.state.baseline;
@@ -638,8 +644,10 @@ impl ReasonAtom {
         let buffer_output_deltas = !post_output_providers.is_empty();
         // Keep inspecting provider tokens for armed streaming guardrails and
         // native async tools; suppressing delivery must not change execution.
-        llm_config.prefer_non_streaming =
-            !output_streaming && armed_guardrails.is_empty() && self.native_async.is_none();
+        llm_config.prefer_non_streaming = !output_streaming
+            && armed_guardrails.is_empty()
+            && self.native_async.is_none()
+            && self.async_results.is_none();
         // Allocate the public message id before the first lifecycle event so
         // started/delta/replaced/completed can be grouped without turn-level
         // heuristics. Each reasoning iteration reaches this point separately.
@@ -1913,9 +1921,7 @@ impl ReasonAtom {
         tool_changes.stamp(&mut metadata);
         context_updates.stamp(&mut metadata);
 
-        // 18. Store and emit output.message.completed event with metadata and usage.
-        // Apply capability-owned response filters before persisting/returning
-        // the finalized assistant text.
+        // 18. Filter and persist the assistant message with metadata and usage.
         let text = filter_response_text(
             &self.capability_registry,
             &resolved_capability_configs,
@@ -1949,30 +1955,15 @@ impl ReasonAtom {
                 }
             }
         }
-        // Use the API-provided phase when available (preserving the provider's value),
-        // otherwise derive from state: Commentary for intermediate iterations (with tool
-        // calls), FinalAnswer for the completed response.
         let provider_type_for_reasoning = model_with_provider.provider_type.to_string();
-        // Record where the phase came from. A provider-reported phase is a real
-        // decision; a derived one is just `has_tool_calls` wearing a
-        // decision's name, and consumers must be able to tell.
-        let provider_phase = completion_metadata
-            .as_ref()
-            .and_then(|meta| meta.phase.as_deref())
-            .and_then(everruns_contracts::ExecutionPhase::from_provider_str);
-        let (phase, phase_source) = match provider_phase {
-            _ if explicit_communication => (
-                everruns_contracts::ExecutionPhase::Commentary,
-                everruns_contracts::PhaseSource::Communication,
-            ),
-            Some(phase) => (phase, everruns_contracts::PhaseSource::Provider),
-            None => (
-                everruns_contracts::ExecutionPhase::from_has_tool_calls(has_tool_calls),
-                everruns_contracts::PhaseSource::Derived,
-            ),
-        };
+        let (phase, phase_source) = self.response_phase(
+            completion_metadata.as_ref(),
+            explicit_communication,
+            has_tool_calls,
+        );
         assistant_message.phase = Some(phase);
         assistant_message.phase_source = Some(phase_source);
+        self.stamp_async_metadata(&mut metadata, context.turn_id, has_tool_calls);
         assistant_message.metadata = Some(metadata);
         // Reasoning artifacts lead the message content, preserving their order
         // among themselves. Every current provider emits reasoning ahead of the
@@ -2009,6 +2000,7 @@ impl ReasonAtom {
             Uuid::now_v7().to_string(),
             Some(reason_span_id.to_string()),
         );
+        let staged_async_message = assistant_message.clone();
         let mut output_message_data = OutputMessageCompletedData::new(assistant_message);
         if let Some(ref u) = usage {
             output_message_data = output_message_data.with_usage(u.clone());
@@ -2045,6 +2037,9 @@ impl ReasonAtom {
                 )
                 .await?;
         }
+        if let Some(sink) = &self.async_results {
+            sink.stage(&staged_async_message, &result).await?;
+        }
         let completed_output_event = self
             .event_emitter
             .emit(EventRequest::new(
@@ -2053,6 +2048,10 @@ impl ReasonAtom {
                 output_message_data,
             ))
             .await?;
+        if let Some(sink) = &self.async_results {
+            self.event_emitter.wait_stored(session_id).await?;
+            sink.committed(output_message_id).await?;
+        }
         compaction_lifecycle
             .finish_after_output(
                 self.compaction_checkpoint_store.as_deref(),

@@ -8,7 +8,7 @@
 //! a pending wake keeps steering from being taken or closed, exactly as the
 //! loop did before it was host-generic.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -64,6 +64,9 @@ const TURN_STEERING_CAPACITY: usize = 256;
 struct TurnSteeringState {
     open: bool,
     inputs: VecDeque<AcceptedTurnInput>,
+    redirect_sequence: u64,
+    consumed_redirect_sequence: u64,
+    redirects: HashMap<TurnId, u64>,
 }
 
 impl TurnSteering {
@@ -72,6 +75,7 @@ impl TurnSteering {
             state: Arc::new(Mutex::new(TurnSteeringState {
                 open: true,
                 inputs: VecDeque::new(),
+                ..Default::default()
             })),
         }
     }
@@ -95,8 +99,32 @@ impl TurnSteering {
         if state.inputs.len() >= TURN_STEERING_CAPACITY {
             return Err(TurnSteeringPushError::Full(Box::new(input)));
         }
+        if let Some(target) = input
+            .input
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get(crate::engine::tool_steering::REDIRECT_TURN))
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| value.parse::<TurnId>().ok())
+        {
+            state.redirect_sequence = state.redirect_sequence.saturating_add(1);
+            let sequence = state.redirect_sequence;
+            state.redirects.insert(target, sequence);
+        }
         state.inputs.push_back(input);
         Ok(())
+    }
+
+    fn batch_gate(&self) -> Arc<dyn crate::engine::tool_steering::ToolBatchSteering> {
+        let sequence = self
+            .state
+            .lock()
+            .expect("turn steering lock poisoned")
+            .consumed_redirect_sequence;
+        Arc::new(BatchGate {
+            steering: self.clone(),
+            sequence,
+        })
     }
 
     /// Explicitly redirect the identified turn; ordinary `try_push` messages
@@ -121,6 +149,7 @@ impl TurnSteering {
     /// boundaries, so this is public for them as well.
     pub fn drain(&self) -> Vec<AcceptedTurnInput> {
         let mut state = self.state.lock().expect("turn steering lock poisoned");
+        state.consumed_redirect_sequence = state.redirect_sequence;
         state.inputs.drain(..).collect()
     }
 
@@ -135,6 +164,7 @@ impl TurnSteering {
             state.open = false;
             return vec![];
         }
+        state.consumed_redirect_sequence = state.redirect_sequence;
         state.inputs.drain(..).collect()
     }
 
@@ -145,6 +175,7 @@ impl TurnSteering {
     pub fn close_and_drain(&self) -> Vec<AcceptedTurnInput> {
         let mut state = self.state.lock().expect("turn steering lock poisoned");
         state.open = false;
+        state.consumed_redirect_sequence = state.redirect_sequence;
         state.inputs.drain(..).collect()
     }
 }
@@ -247,10 +278,26 @@ impl<'a> InProcessInbox<'a> {
 
 #[async_trait]
 impl TurnInbox for InProcessInbox<'_> {
+    async fn pending_input(&self, session_id: SessionId) -> Result<bool> {
+        let pending = !self
+            .steering
+            .state
+            .lock()
+            .expect("turn steering lock poisoned")
+            .inputs
+            .is_empty();
+        Ok(pending
+            || self
+                .runtime
+                .session_wake_queue
+                .as_ref()
+                .is_some_and(|queue| queue.has_pending(session_id)))
+    }
+
     fn tool_batch_steering(
         &self,
     ) -> Option<Arc<dyn crate::engine::tool_steering::ToolBatchSteering>> {
-        Some(Arc::new(self.steering.clone()))
+        Some(self.steering.batch_gate())
     }
 
     async fn take(&self, session_id: SessionId) -> Result<Vec<MessageId>> {
@@ -323,5 +370,47 @@ impl crate::engine::tool_steering::ToolBatchSteering for TurnSteering {
         Ok(state.inputs.iter().any(|input| {
             crate::engine::tool_steering::targets(input.input().metadata.as_ref(), turn_id)
         }))
+    }
+}
+
+// A queued call keeps its response's admission boundary even after input is taken.
+struct BatchGate {
+    steering: TurnSteering,
+    sequence: u64,
+}
+#[async_trait]
+impl crate::engine::tool_steering::ToolBatchSteering for BatchGate {
+    async fn redirected(&self, turn_id: TurnId) -> Result<bool> {
+        let state = self
+            .steering
+            .state
+            .lock()
+            .expect("turn steering lock poisoned");
+        Ok(state
+            .redirects
+            .get(&turn_id)
+            .is_some_and(|sequence| *sequence > self.sequence))
+    }
+}
+
+#[cfg(test)]
+mod batch_gate_tests {
+    use super::*;
+    #[tokio::test]
+    async fn queued_batch_keeps_redirect_after_input_drain_and_new_batch_can_proceed() {
+        let steering = TurnSteering::new();
+        let turn = TurnId::new();
+        let old = steering.batch_gate();
+        steering
+            .try_redirect(
+                AcceptedTurnInput::new(InputMessage::user("Change direction")),
+                turn,
+            )
+            .unwrap();
+        assert!(steering.batch_gate().redirected(turn).await.unwrap());
+        assert_eq!(steering.drain().len(), 1);
+        assert!(old.redirected(turn).await.unwrap());
+        assert!(!old.redirected(TurnId::new()).await.unwrap());
+        assert!(!steering.batch_gate().redirected(turn).await.unwrap());
     }
 }

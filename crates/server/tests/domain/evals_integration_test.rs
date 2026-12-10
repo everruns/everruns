@@ -567,7 +567,7 @@ async fn seed_run_with_session_events(server: &TestServer) -> (String, String) {
         .create_principal(CreatePrincipalRow {
             id: everruns_contracts::typed_id::PrincipalId::new(),
             org_id: TEST_ORG_ID,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,
@@ -962,7 +962,7 @@ async fn seed_run_with_tool_iterations(
         .create_principal(CreatePrincipalRow {
             id: everruns_contracts::typed_id::PrincipalId::new(),
             org_id: TEST_ORG_ID,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,
@@ -1291,7 +1291,7 @@ async fn seed_session_with_raw_events(
         .create_principal(CreatePrincipalRow {
             id: everruns_contracts::typed_id::PrincipalId::new(),
             org_id: TEST_ORG_ID,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,

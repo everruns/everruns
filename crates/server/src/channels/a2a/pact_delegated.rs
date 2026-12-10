@@ -177,9 +177,7 @@ pub(super) async fn runtime_subject(
         })
         .await?;
     let principals = crate::domains::users::PrincipalService::new(state.db.clone());
-    let parent = principals
-        .ensure_system_principal(org_id, "external-users")
-        .await?;
+    let parent = principals.ensure_org_principal(org_id).await?;
     let principal = principals
         .ensure_actor_principal(org_id, user.id, parent.id)
         .await?;

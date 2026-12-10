@@ -200,6 +200,7 @@ pub fn builtin_capability_docs_slug(id: &str) -> Option<&'static str> {
         "session_file_system" => Some("file-system"),
         "infinity_context" => Some("infinity-context"),
         "image_generation" => Some("image-generation"),
+        "native_async_tools" => Some("native-async-tools"),
         "openai_tool_search" => Some("tool-search"),
         "tool_search" => Some("tool-search"),
         "auto_tool_search" => Some("tool-search"),

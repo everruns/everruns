@@ -15,6 +15,13 @@ an accepted call. Results belong to the original provider call and continue the
 latest response. They do not produce the handles or synthetic user messages used
 by [background execution](background-execution.md).
 
+Claude's running/late-result protocol uses the separate
+[Messages coordinator](../../crates/core/src/host/async_results.rs) at the shared
+turn's reason boundaries. It reuses ordinary Act execution and the fenced journal
+contract; it does not use OpenAI response-ID receipts. The
+[implementation investigation](claude-async-tools-plan.md) records the protocol
+analysis and qualification boundaries.
+
 The `native_async_tools` capability explicitly selects tools for supported
 providers. The [normal host Reason activity](../../crates/core/src/host/native_async.rs)
 uses the [streaming coordinator](../../crates/core/src/engine/native_async.rs) for
@@ -29,7 +36,7 @@ Distributed workers use an authenticated
 Custom hosts can install the same store contract or use the private local file
 journal with the lower-level coordinator API.
 
-## Execution contract
+## Responses-style execution contract
 
 - Only a complete streamed call may start execution. A completed sibling cannot
   make partially accumulated arguments executable. Async metadata and raw custom
@@ -133,3 +140,59 @@ submission or automatic reconciliation.
 Verified against official OpenAI documentation:
 [GPT-6 Astra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra)
 and [async tool calling](https://developers.openai.com/api/docs/guides/async-tool-calling).
+
+## Messages-style running and late results
+
+One checkpoint follows the conversation lineage, anchored by its first async
+turn. Later logical turns retain their own event identities and execution
+authorization; they reacquire that anchor instead of copying the full transcript
+into every turn. Epoch heartbeats write a small ownership proof, not the transcript.
+This bounds retained state and avoids quadratic checkpoint storage.
+
+The native turn loop owns pending jobs while preserving the normal inbox and
+prompt-hook boundary before each continuation. User input or newly available
+output wakes a held provider wait; an intermediate no-call response does not
+complete work with undelivered results. Running acknowledgements and coalesced
+progress are model exchanges, separate from the one terminal tool event.
+
+A private versioned checkpoint retains the provider transcript, staged response
+and result-delivery decisions. Canonical terminal results reconcile the window
+between Act completion and checkpoint persistence. Staged assistant messages
+reconcile their canonical event before another provider request. Accepted canonical
+responses own request counts and usage during recovery: losing the trailing phase
+event cannot erase that work, and replaying its event cannot charge it twice.
+Receipt replay also preserves the remaining request budget, including when only
+one request remains to consume the original-call result. Stateless
+request regeneration does not re-execute committed tools. Retained source
+fingerprints and the provider/model/tool baseline refuse incompatible history
+changes instead of replaying an abandoned branch. A fork without its matching
+journal must start with fresh context.
+
+The [Framework authority adapter](../../crates/everruns/src/hosting/native_async.rs)
+installs this store beneath native Engine activations, including shard-backed
+hosts. Authority epochs fence mutations; local ownership tokens additionally
+refuse competing jobs within one activation. Memory remains volatile and SQLite
+retains its authority records. The PostgreSQL worker journal remains encrypted
+and tenant scoped. These are ownership mechanisms, not a promise of exactly-once
+external effects or a proof of every deployment's restart behavior.
+
+Claude selected calls may be automatic direct functions; unselected calls remain
+synchronous. All jobs share scheduling limits and conflict ordering across
+responses, including queued cancellation and recovered admission order. Trusted
+redirection stops queued calls from the abandoned response without permanently
+blocking later responses. Replay-safe jobs are reauthorized after interruption; uncertain
+commands become terminal interrupted results. File-saving and non-read-only HTTP
+arguments cannot inherit the generic web-fetch read-only replay hint.
+
+Current composition limits are deliberate: approval/client tools, finalized
+output hooks, tool search, message threads, hosted toolsets, compaction and Wasm
+execution are excluded. Native async suppresses the Framework's implicit
+compaction default; explicitly requesting the incompatible combination fails.
+See the [public capability guide](../../docs/capabilities/native-async-tools.md).
+
+Native host qualification includes a funded canonical v2 stack smoke: new user
+input interrupted a held wait while an effectful Bash call kept running. Executor
+replacement retained a single interrupted original-call result and did not repeat
+the command. The [HTTP/runtime suite](../../crates/everruns/tests/host/integration/native_async_http/claude.rs)
+provides deterministic recovery and scheduling regressions alongside that provider
+evidence.

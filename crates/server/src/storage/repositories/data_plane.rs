@@ -774,10 +774,31 @@ impl Database {
 
     /// The public ids of `org_id`'s v2 sessions that run agent key
     /// `agent_key`, most recently active first.
+    ///
+    /// Decision (2026-12-10): matched through the session's own record (its
+    /// agent and harness, the key's target), not only the summary's
+    /// `agent_id`. The control plane writes the key there at create, but
+    /// the shard's feed then reports the package name (`definition["name"]`,
+    /// the agent's slug), so after its first turn an edited agent found none
+    /// of its sessions and they kept the old definition (prod 2026-12-10).
+    /// A session on no harness (the base one) is included for any key of
+    /// its agent: redefining it recomputes its own key, so an extra one only
+    /// gets what it runs already.
     pub async fn dp_agent_sessions(&self, org_id: i64, agent_key: &str) -> Result<Vec<String>> {
         Ok(sqlx::query_scalar(
-            "SELECT session_id FROM dp_session_summaries
-              WHERE org_id = $1 AND agent_id = $2 ORDER BY last_activity_at DESC",
+            "SELECT d.session_id FROM dp_session_summaries d
+              WHERE d.org_id = $1
+                AND (d.agent_id = $2 OR EXISTS (
+                     SELECT 1 FROM sessions s
+                       JOIN engine_agent_keys k ON k.agent_key = $2 AND k.org_id = s.org_id
+                      WHERE s.org_id = $1
+                        AND d.session_id ~ '^session_[0-9a-f]{32}$'
+                        AND s.id = (CASE WHEN d.session_id ~ '^session_[0-9a-f]{32}$'
+                                         THEN substring(d.session_id from 9)::uuid END)
+                        AND s.agent_id IS NOT DISTINCT FROM k.agent_id
+                        AND (s.harness_id = k.harness_id OR s.harness_id IS NULL)
+                        AND s.deleted_at IS NULL))
+              ORDER BY d.last_activity_at DESC",
         )
         .bind(org_id)
         .bind(agent_key)

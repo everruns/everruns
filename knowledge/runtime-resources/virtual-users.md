@@ -227,8 +227,13 @@ never a management user. Its AgentID `owner_sub` is kept beside it so an org
 can cap agents per human owner; see [AgentID](../integrations/agentid.md).
 
 Retain Principal as the ownership/provenance reference layer. Management user,
-virtual user, and system principals have distinct meanings. Both runtime usages
-refer to virtual-user principals; agent identity is no longer a separate kind.
+actor, and organization principals have distinct meanings. Every actor usage
+refers to an actor principal; agent identity is no longer a separate kind.
+Only people (`end_user` actors) sit under the person who brought them in.
+Agent, application and organization identities always hang off the org's one
+`organization` principal (formerly `system`), so their unattended work never
+resolves to whoever created them; that person is recorded separately as the
+actor's `created_by`.
 External speakers no longer masquerade as management `user` principals.
 Preserve principal IDs wherever possible so existing references stay valid.
 
