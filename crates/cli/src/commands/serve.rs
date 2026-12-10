@@ -141,7 +141,13 @@ fn local_base(listen: &str) -> String {
 /// Whether the server answered `/health` before giving up (first starts run
 /// migrations and download PostgreSQL, so allow minutes).
 async fn wait_healthy(base: &str) -> bool {
-    let http = reqwest::Client::new();
+    let Ok(http) = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(2))
+        .read_timeout(std::time::Duration::from_secs(5))
+        .build()
+    else {
+        return false;
+    };
     for _ in 0..1200 {
         if let Ok(reply) = http
             .get(format!("{base}/health"))

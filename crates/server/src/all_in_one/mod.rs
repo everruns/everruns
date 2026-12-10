@@ -343,7 +343,10 @@ fn ui_dir(given: Option<&Path>) -> Option<PathBuf> {
 }
 
 async fn wait_healthy(base: &str) -> Result<()> {
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(2))
+        .read_timeout(std::time::Duration::from_secs(5))
+        .build()?;
     let url = format!("{base}/health");
     // Migrations run before the server listens; a first start takes longest.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
