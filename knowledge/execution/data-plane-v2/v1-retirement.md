@@ -29,9 +29,8 @@ asked for the removal on 2026-12-10.
 
 ## Installs still on v1 move on their own
 
-Decision (2026-12-10, the recommended option, taken under the owner's standing rule to go with
-the recommendation; the owner may still choose refusing to start instead): a self-hosted install
-that upgrades is moved automatically, not refused at start. The move is the one proven on every hosted organization, keeps each session's
+Decision (owner, 2026-12-10): a self-hosted install that upgrades is moved automatically, not
+refused at start. The move is the one proven on every hosted organization, keeps each session's
 id, record and history, and is resumable, so an upgrade needs no operator step.
 
 - The v1 retirement job (`domains/data_plane/retire_v1.rs`) is a cluster job every two minutes on

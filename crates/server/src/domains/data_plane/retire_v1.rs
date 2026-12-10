@@ -2,8 +2,8 @@
 //! lets an install drop its v1 workers.
 //!
 //! Decisions:
-//! - Automatic (2026-12-10; the owner may still pick refuse-to-start). A
-//!   server with a default data plane ([`DefaultDataPlane`]) moves every org still on v1 there, and every
+//! - Automatic (user, 2026-12-10). A server with a default data plane
+//!   ([`DefaultDataPlane`]) moves every org still on v1 there, and every
 //!   session v1 still holds, the same move `everruns-dataplane move-orgs`
 //!   runs ([`moves::move_session`]). It was proven on every hosted org
 //!   (2026-12-09/10), keeps each session's id, record and history, and is
