@@ -10,7 +10,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use everruns_contracts::dataplane::OrgState;
 use everruns_server::domains::data_plane::{self, ControlPlane, Link};
-use everruns_server::storage::{Database, EncryptionService, ReturnToV1, StorageBackend};
+use everruns_server::storage::{Database, EncryptionService, StorageBackend};
 
 const HELP: &str = r#"
 everruns-dataplane - operate data planes (v2)
@@ -33,19 +33,12 @@ USAGE:
     everruns-dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
     everruns-dataplane check-orgs <org_public_id>... [--archived]
     everruns-dataplane settle-moved <org_public_id>...
-    everruns-dataplane to-v1 <data_plane_id> [<org_public_id>...]
 
 `enable` switches an org to a data plane: its new sessions run there. After a
 database restore, run `diff` for every v2 org, resolve what it lists, then
 `bump-epoch`: every data plane then takes a full snapshot. What a snapshot
 lacked the data plane sets aside: `reconcile` lists it, `--keep` sends it
 again as config, `--drop` forgets it. Running turns finish either way.
-
-`to-v1` sends orgs on a data plane back to the platform's own workers (v1):
-the named ones, or every org on it. Only an org that never ran a session
-there goes back; one that did is listed with its session count and left
-alone, since nothing moves a session from v2 back to v1. `enable` puts an org
-back on a data plane later.
 
 `rejoin` is for a data plane started over empty (new disks, new store
 prefix): every org on it is enabled again and sent a full snapshot, since
@@ -69,8 +62,10 @@ behind is in its report.
 `move-orgs` moves a batch of orgs, one after another: each v1 org is enabled
 on the data plane, then every v1 session of it moves as with `move`. Name the
 orgs, `-` to read them from stdin, one per line (a batch from a list kept
-elsewhere), or `all-v1` for every org on no data plane (one sent back with
-`to-v1` is left out). An org on another data plane, or one that fails, does not stop the
+elsewhere), or `all-v1` for every org on no data plane. The server does the
+same on its own for its default data plane (the v1 retirement job, every few
+minutes); `move-orgs` is for watching it happen or for another data plane.
+An org on another data plane, or one that fails, does not stop the
 batch; it prints one line per org and exits non-zero if any org or session
 did not move. Running it again picks up what was skipped or failed.
 
@@ -422,51 +417,6 @@ async fn main() -> Result<()> {
             }
             if failed > 0 {
                 anyhow::bail!("{failed} sandboxes could not be paused; run settle-moved again");
-            }
-        }
-        "to-v1" => {
-            let plane = args.get(1).context("a data plane id is required")?;
-            let orgs = if args.len() > 2 {
-                let mut orgs = Vec::new();
-                for name in &args[2..] {
-                    orgs.push(org(&db, Some(name)).await?);
-                }
-                orgs
-            } else {
-                db.dp_plane_orgs(plane).await?
-            };
-            let mut kept = 0;
-            for org_id in orgs {
-                let name = data_plane::org_public(org_id);
-                match db.dp_return_org_to_v1(org_id).await? {
-                    ReturnToV1::Returned(on) => {
-                        db.dp_insert_org_event(
-                            org_id,
-                            "returned_to_v1",
-                            &format!("left {on}"),
-                            "operator",
-                            chrono::Utc::now(),
-                        )
-                        .await?;
-                        println!("{name} back on v1 (was on {on})");
-                    }
-                    ReturnToV1::HasSessions(n) => {
-                        kept += 1;
-                        println!("{name} kept on {plane}: {n} sessions run there");
-                    }
-                    ReturnToV1::HasPendingFeed(n) => {
-                        kept += 1;
-                        println!(
-                            "{name} kept on {plane}: {n} acknowledged feed records still need processing"
-                        );
-                    }
-                    ReturnToV1::NotOnDataPlane => println!("{name} already on v1"),
-                }
-            }
-            if kept > 0 {
-                anyhow::bail!(
-                    "{kept} orgs have sessions or pending feed work on {plane} and stay there"
-                );
             }
         }
         other => {

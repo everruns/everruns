@@ -148,9 +148,8 @@ services:
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?AUTH_JWT_SECRET must be set when AUTH_MODE is admin/full}
       AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-}
       AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:-}
-      # Data plane v2: new orgs' sessions run on the shard below. An org an
-      # older install already ran on workers (deprecated v1) stays there.
-      EVERRUNS_DATA_PLANE: v2
+      # Data plane v2: every org's sessions run on the shard below. Orgs an
+      # older install ran on workers (v1, retired) move there on their own.
       EVERRUNS_DEFAULT_DATA_PLANE: local
       EVERRUNS_DEFAULT_DATA_PLANE_URL: http://agentd:7000
       EVERRUNS_DP_TOKEN: ${EVERRUNS_DP_TOKEN:-}

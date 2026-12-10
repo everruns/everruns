@@ -367,37 +367,6 @@ pub(super) async fn wait_for_lock(cp: &ControlPlane, needle: &str) {
 }
 
 #[tokio::test]
-async fn return_to_v1_cannot_read_before_and_after_one_projection_commit() {
-    let (cp, _, _) = control_plane().await;
-    enqueue(
-        &cp,
-        input("return-race", vec![record(1, outcome(1, "completed"))]),
-    )
-    .await;
-    let mut pause = everruns_durable::begin_transaction(cp.db.pool())
-        .await
-        .unwrap();
-    sqlx::query("LOCK TABLE dp_session_summaries IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *pause)
-        .await
-        .unwrap();
-    let worker_cp = cp.clone();
-    let worker =
-        tokio::spawn(async move { feed_worker::process_one(&worker_cp, &[], false).await });
-    wait_for_lock(&cp, "INSERT INTO dp_session_summaries").await;
-    let returning_cp = cp.clone();
-    let returning = tokio::spawn(async move { returning_cp.db.dp_return_org_to_v1(ORG).await });
-    wait_for_lock(&cp, "WHERE org_id = $1 AND returned_at IS NULL FOR UPDATE").await;
-    everruns_durable::commit_transaction(pause).await.unwrap();
-    worker.await.unwrap().unwrap();
-    assert!(matches!(
-        returning.await.unwrap().unwrap(),
-        crate::storage::ReturnToV1::HasSessions(1)
-    ));
-    assert!(cp.db.dp_org(ORG).await.unwrap().is_some());
-}
-
-#[tokio::test]
 async fn the_database_also_refuses_an_old_cli_return_while_custody_is_pending() {
     let (cp, _, _) = control_plane().await;
     enqueue(
@@ -434,10 +403,13 @@ async fn the_database_also_refuses_an_old_cli_return_while_custody_is_pending() 
     );
     tx.rollback().await.unwrap();
     drain(&cp).await;
-    assert!(matches!(
-        cp.db.dp_return_org_to_v1(ORG).await.unwrap(),
-        crate::storage::ReturnToV1::HasSessions(1)
-    ));
+    let summaries: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM dp_session_summaries WHERE org_id = $1")
+            .bind(ORG)
+            .fetch_one(cp.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(summaries, 1);
 }
 
 #[tokio::test]

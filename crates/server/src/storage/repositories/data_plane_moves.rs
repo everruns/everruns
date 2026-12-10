@@ -17,6 +17,32 @@ pub struct DpSessionMoveRow {
     pub report: Option<Value>,
 }
 
+/// Whether session `s` is still v1's, as one SQL condition: shared by
+/// [`Database::dp_v1_sessions`] and [`Database::dp_orgs_on_v1`].
+macro_rules! v1_session {
+    () => {
+        "(
+            -- A customer-hosted worker's sessions stay on the control
+            -- plane (`data_plane::sessions::runs_on_custom_worker`).
+            NOT EXISTS (
+                SELECT 1 FROM custom_workers w
+                 WHERE w.agent_id = s.agent_id AND w.enabled
+            )
+            -- Not on a data plane yet, or switched by a move that
+            -- stopped before its import: that one is resumed, since it
+            -- refuses messages until the move finishes.
+            AND (NOT EXISTS (
+                SELECT 1 FROM dp_session_summaries d
+                 WHERE d.session_id = 'session_' || replace(s.id::text, '-', '')
+            ) OR EXISTS (
+                SELECT 1 FROM dp_session_moves m
+                 WHERE m.session_id = 'session_' || replace(s.id::text, '-', '')
+                   AND m.state = 'switched'
+            ))
+        )"
+    };
+}
+
 /// Where a session's messages go while it moves: the summary that marks it
 /// as the data plane's, with this status until the import is done.
 pub const MOVING: &str = "moving";
@@ -141,34 +167,43 @@ impl Database {
         after: uuid::Uuid,
         limit: i64,
     ) -> Result<Vec<uuid::Uuid>> {
-        Ok(sqlx::query_scalar(
+        Ok(sqlx::query_scalar(concat!(
             "SELECT s.id FROM sessions s
               WHERE s.org_id = $1 AND s.deleted_at IS NULL
                 AND ($2 OR s.archived_at IS NULL)
-                AND s.id > $3
-                -- A customer-hosted worker's sessions stay on the control
-                -- plane (`data_plane::sessions::runs_on_custom_worker`).
-                AND NOT EXISTS (
-                    SELECT 1 FROM custom_workers w
-                     WHERE w.agent_id = s.agent_id AND w.enabled
-                )
-                -- Not on a data plane yet, or switched by a move that
-                -- stopped before its import: that one is resumed, since it
-                -- refuses messages until the move finishes.
-                AND (NOT EXISTS (
-                    SELECT 1 FROM dp_session_summaries d
-                     WHERE d.session_id = 'session_' || replace(s.id::text, '-', '')
-                ) OR EXISTS (
-                    SELECT 1 FROM dp_session_moves m
-                     WHERE m.session_id = 'session_' || replace(s.id::text, '-', '')
-                       AND m.state = 'switched'
-                ))
-              ORDER BY s.id
-              LIMIT $4",
-        )
+                AND s.id > $3 AND ",
+            v1_session!(),
+            " ORDER BY s.id LIMIT $4"
+        ))
         .bind(org_id)
         .bind(archived)
         .bind(after)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Orgs v1 still holds, by id: on no data plane (never placed, or sent
+    /// back by the retired `to-v1`), or with a session that is neither
+    /// deleted nor archived and still on v1. Archived ones stay readable
+    /// where they are; one unarchived later counts again. The v1 retirement
+    /// job moves these (`domains::data_plane::retire_v1`).
+    pub async fn dp_orgs_on_v1(&self, limit: i64) -> Result<Vec<i64>> {
+        Ok(sqlx::query_scalar(concat!(
+            "SELECT o.org_id FROM organizations o
+              WHERE NOT EXISTS (
+                        SELECT 1 FROM dp_orgs p
+                         WHERE p.org_id = o.org_id AND p.returned_at IS NULL
+                    )
+                 OR EXISTS (
+                        SELECT 1 FROM sessions s
+                         WHERE s.org_id = o.org_id AND s.deleted_at IS NULL
+                           AND s.archived_at IS NULL AND ",
+            v1_session!(),
+            "   )
+              ORDER BY o.org_id
+              LIMIT $1"
+        ))
         .bind(limit)
         .fetch_all(&self.pool)
         .await?)
