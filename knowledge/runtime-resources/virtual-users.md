@@ -226,7 +226,7 @@ retention so ingress cannot create unbounded durable accounts.
 A person joins their own Slack or GitHub account to their console identity by
 proving they own it, never by a matching email and never by an admin's word
 ([handlers](../../crates/server/src/api/user_connections/actor_links.rs),
-[storage](../../crates/server/src/storage/runtime_identity/links.rs)):
+[storage](../../crates/server/src/storage/runtime_identity/links/mod.rs)):
 
 - GitHub: the person starts a link, then signs in to GitHub; the sign-in writes
   their own GitHub connection, and a connection updated after the link started
