@@ -39,6 +39,10 @@ pub fn routes(state: ApiState) -> Router {
             axum::routing::delete(revoke_binding),
         )
         .route(
+            "/v1/platform/actors/{identity_id}/bindings/{binding_id}/unlink",
+            axum::routing::post(unlink_binding),
+        )
+        .route(
             "/v1/platform/actors/{identity_id}/preferences",
             get(list_preferences),
         )
@@ -495,6 +499,29 @@ async fn revoke_binding(
             ErrorResponse::new("Binding not found or cannot be unlinked")
                 .into_response(StatusCode::NOT_FOUND),
         )
+    }
+}
+/// Undo a person's self-service link: the account starts over as a separate
+/// actor. Admins can unlink (someone left) but never link: only the person
+/// can, by proving they own the account (api/user_connections/actor_links.rs).
+#[utoipa::path(summary = "Unlink an account a person linked to themselves.", description = "The external account starts over as a separate actor; what the link already joined stays with the person.", post, path = "/v1/platform/actors/{identity_id}/bindings/{binding_id}/unlink", params(("identity_id" = String, Path),("binding_id" = String, Path)),  responses((status = 204, description = "Unlinked"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied"), (status = 404, description = "Not a linked account")), tag = "actors")]
+pub(crate) async fn unlink_binding(
+    org: RuntimeAccount,
+    State(state): State<ApiState>,
+    Path((raw, binding)): Path<(String, uuid::Uuid)>,
+) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    let id = authorized_profile(&state, &org, &raw).await?;
+    match state
+        .db
+        .unlink_actor_binding(org.org_id, id, binding)
+        .await
+        .map_err(|_| {
+            ErrorResponse::new("Binding unavailable")
+                .into_response(StatusCode::INTERNAL_SERVER_ERROR)
+        })? {
+        Some(_) => Ok(StatusCode::NO_CONTENT),
+        None => Err(ErrorResponse::new("Not a linked account of this actor")
+            .into_response(StatusCode::NOT_FOUND)),
     }
 }
 fn preference_response(row: crate::storage::ActorPreferenceRow) -> serde_json::Value {

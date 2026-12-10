@@ -49,8 +49,10 @@ import { messages as catalog19 } from "./zh-CN/settings-02";
 import { messages as catalog20 } from "./zh-CN/semantic";
 import { messages as externalWorker } from "./zh-CN/external-agent";
 import { messages as roles } from "./zh-CN/roles";
+import { messages as linking } from "./zh-CN/linking";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  linking,
   roles,
   onboardingModels,
   modelDefaults,
