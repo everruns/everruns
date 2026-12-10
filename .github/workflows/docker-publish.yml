@@ -101,7 +101,9 @@ jobs:
     needs: resolve-source
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
-    timeout-minutes: 120
+    # everruns_server alone takes about 95 minutes when it has to finish at
+    # -j 1 (below).
+    timeout-minutes: 180
     # Same image as docker/Dockerfile.unified's builder, which Dependabot bumps;
     # scripts/test-docker-release-source.sh fails when the two drift apart.
     container:
@@ -113,7 +115,11 @@ jobs:
     strategy:
       matrix:
         arch: ${{ fromJSON(needs.resolve-source.outputs.arches) }}
-        group: [server, tools, worker, guest, shard]
+        # The server group also builds the admin tools (migrate,
+        # reencrypt-secrets, the dataplane CLI): they are bins of the same
+        # package, and compiling everruns_server twice, in two jobs, doubled
+        # the slowest part of the workflow.
+        group: [server, worker, guest, shard]
 
     steps:
       - name: Install build tools
@@ -153,8 +159,7 @@ jobs:
             exit 0
           fi
           case "$GROUP" in
-            server) bins=(everruns-server everruns-egress-proxy); pkg=everruns-server ;;
-            tools) bins=(reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
+            server) bins=(everruns-server everruns-egress-proxy reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
             worker) bins=(everruns-worker); pkg=everruns-worker ;;
             shard) bins=(agentd); pkg=everruns-agentd ;;
             *) echo "unknown binary group: $GROUP" >&2; exit 1 ;;
@@ -167,7 +172,8 @@ jobs:
           # 2026-12-08/09). At -j 1 it fits (the jobserver also caps rustc's
           # codegen threads), but a whole build at -j 1 takes about two hours.
           # So build at -j 2, and if that fails, finish at -j 1: the
-          # dependencies are done by then and only the big crate is rebuilt.
+          # dependencies are done by then and only the big crate is rebuilt
+          # (about 95 minutes on its own).
           if [ "$pkg" = everruns-server ]; then
             cargo build --locked --release -j 2 "${args[@]}" \
               || cargo build --locked --release -j 1 "${args[@]}"
@@ -176,7 +182,7 @@ jobs:
           fi
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
-          if [ "$GROUP" = tools ]; then
+          if [ "$GROUP" = server ]; then
             cargo install sqlx-cli --no-default-features --features postgres,rustls --locked --root /tmp/sqlx-cli
             cp /tmp/sqlx-cli/bin/sqlx "out/$ARCH/"
           fi
