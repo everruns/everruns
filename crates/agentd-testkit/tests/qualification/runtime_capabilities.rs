@@ -360,24 +360,20 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     let spawn = json!({"name":"runtime-helper","instructions":"answer 42","target":{"type":"subagent"},"mode":"foreground","model":"fast"});
     say(&http, &base, session, &format!("call spawn_agent {spawn}")).await;
     completed(fleet, session, 4, "42").await;
-    let (_, tasks) = request(
-        &http,
-        Method::GET,
-        format!("{base}/api/v1/platform/sessions/{session}/tasks"),
-        None,
-    )
-    .await;
-    assert!(
-        tasks.to_string().contains("fast"),
-        "helper key not recorded: {tasks}"
-    );
-    let (_, tasks) = request(
+    // Task details belong to the shard; CP authority is checked below against
+    // the canonical sessions row, independently of task observability.
+    let (status, tasks) = request(
         &fleet.http,
         Method::GET,
         format!("{gateway}/v1/sessions/{session}/tasks"),
         None,
     )
     .await;
+    assert_eq!(status, 200, "{tasks}");
+    assert!(
+        tasks.to_string().contains("fast"),
+        "helper key not recorded: {tasks}"
+    );
     let rows = tasks
         .as_array()
         .or_else(|| tasks["data"].as_array())
@@ -410,12 +406,14 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
         .is_some_and(|n| n > 0)
     })
     .await;
-    let detached = json!({"name":"runtime-peer","instructions":"answer 42","target":{"type":"subagent"},"mode":"foreground","lifetime":"detached","seed":"fresh","model":"fast"});
+    // Detached creation left the public spawn_agent schema. An explicitly
+    // composed operator tool drives its native delegate with this real input's
+    // authority; it cannot take caller-selected identity or budget fields.
     say(
         &http,
         &base,
         session,
-        &format!("call spawn_agent {detached}"),
+        "call runtime_fixture_detached_peer {}",
     )
     .await;
     completed(fleet, session, 5, "42").await;

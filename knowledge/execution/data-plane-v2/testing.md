@@ -660,7 +660,13 @@ digest before creating a database; zero executed tests never qualify.
 
 The composed fixture selects its simulator through the managed-provider driver
 registry, keeping arbitrary CP provider names and the real credential path.
-A local model alias would bypass that boundary. Replacing a fixture executor
+A local model alias would bypass that boundary. Helper task details are read
+from their owning shard and CP child authority is checked independently in its
+canonical sessions row. Detached spawning has left the public model tool schema;
+an explicitly composed operator-only fixture tool invokes the native delegate
+with the original input-bound context and fixed arguments. Its real CP authority,
+child preparation and budget-root assertions remain required. This proves the
+lower runtime boundary, not a public detached-spawn model API. Replacing a fixture executor
 also requires restoring its operator-owned encryption authority. See
 [`runtime_host.rs`](../../../crates/agentd-testkit/src/runtime_host.rs) and
 [`runtime_capabilities.rs`](../../../crates/agentd-testkit/tests/qualification/runtime_capabilities.rs).
