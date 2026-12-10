@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-10
+
+- [Data plane testing](execution/data-plane-v2/testing.md) keeps managed-model
+  fixtures on their real credential path and preserves the hosted entry point's
+  established allocator policy during catalog composition.
+
 ## 2026-12-09
 
 - [Engine sessions](framework/engine-durable-sessions.md) requires recovery

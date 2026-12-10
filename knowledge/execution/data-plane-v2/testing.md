@@ -658,6 +658,13 @@ four-minute bound inside a twenty-minute setup-and-run job budget. Artifact
 selection verifies both inventories, the current source revision and binary
 digest before creating a database; zero executed tests never qualify.
 
+The composed fixture selects its simulator through the managed-provider driver
+registry, keeping arbitrary CP provider names and the real credential path.
+A local model alias would bypass that boundary. Replacing a fixture executor
+also requires restoring its operator-owned encryption authority. See
+[`runtime_host.rs`](../../../crates/agentd-testkit/src/runtime_host.rs) and
+[`runtime_capabilities.rs`](../../../crates/agentd-testkit/tests/qualification/runtime_capabilities.rs).
+
 The case creates/publishes a channel in its private fixture, sends two HMAC-
 verified ingress messages into one requester session, then runs actual
 `send_message` through the declared generic MCP sender and canonical CP action
@@ -703,6 +710,9 @@ current crate from compiling against same-version artifacts from the old source;
 ambiguous metadata, source mismatch or failed cleanup stops the proof.
 
 ## Generic and hosted executable composition
+
+Both entry points retain the established allocator and page reclamation policy;
+extracting catalog composition preserves that operational configuration.
 
 The required full-Rust runtime composition CI job consumes same-run generic,
 hosted and edge binaries. Generic is built alone under the existing functional
