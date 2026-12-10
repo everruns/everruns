@@ -135,9 +135,14 @@ mod tests {
     }
 
     #[test]
-    fn worker_claims_both_activity_types() {
-        let types = everruns_worker::TaskWorkerConfig::default().activity_types;
-        assert!(types.iter().any(|t| t == LEASED_RESOURCE_CLEANUP_ACTIVITY));
-        assert!(types.iter().any(|t| t == SESSION_TASK_REAPER_ACTIVITY));
+    fn each_scheduled_activity_has_one_claimer() {
+        // The lease sweep runs on the server's cluster pool; only the v1
+        // task reaper is still claimed by workers.
+        let worker = everruns_worker::TaskWorkerConfig::default().activity_types;
+        assert!(worker.iter().any(|t| t == SESSION_TASK_REAPER_ACTIVITY));
+        assert!(!worker.iter().any(|t| t == LEASED_RESOURCE_CLEANUP_ACTIVITY));
+        assert!(
+            everruns_worker::activities::CONTROL_PLANE.contains(&LEASED_RESOURCE_CLEANUP_ACTIVITY)
+        );
     }
 }
