@@ -42014,6 +42014,7 @@
       },
       "ActorLinkRequestResponse": {
         "type": "object",
+        "description": "A link in progress: how to prove the account and, once proved, what it joins.",
         "required": [
           "id",
           "provider",
@@ -42044,15 +42045,20 @@
               "string",
               "null"
             ],
-            "description": "Slack: the code to send to an agent in a direct message."
+            "description": "Slack: the code to send to an agent in a direct message.",
+            "example": "K7QM-3XPA"
           },
           "expires_at": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When an unproved request stops working.",
+            "example": "2026-12-10T16:30:00Z"
           },
           "id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Link request id.",
+            "example": "01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9a"
           },
           "preview": {
             "oneOf": [
@@ -42066,11 +42072,14 @@
             ]
           },
           "provider": {
-            "type": "string"
+            "type": "string",
+            "description": "`github` or `slack`.",
+            "example": "slack"
           },
           "status": {
             "type": "string",
-            "description": "`pending`, `proved`, `linked` or `cancelled`."
+            "description": "`pending`, `proved`, `linked` or `cancelled`.",
+            "example": "pending"
           }
         }
       },
@@ -48371,17 +48380,22 @@
       },
       "ConfirmActorLinkResponse": {
         "type": "object",
+        "description": "Result of confirming a link.",
         "required": [
           "binding_id",
           "already_linked"
         ],
         "properties": {
           "already_linked": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when the account was already yours.",
+            "example": false
           },
           "binding_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "The account binding now pointing at you.",
+            "example": "01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9b"
           },
           "merged_actor_id": {
             "oneOf": [
@@ -61126,7 +61140,8 @@
           "connections": {
             "type": "integer",
             "format": "int64",
-            "description": "Connections the account had; they stay behind (ownership is immutable)."
+            "description": "Connections the account had; they stay behind (ownership is immutable).",
+            "example": 0
           },
           "existing_actor_id": {
             "oneOf": [
@@ -61143,24 +61158,31 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "That actor's display name.",
+            "example": "Slack U02GHIJKL"
           },
           "roles": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Names of the roles the actor holds."
+            "description": "Names of the roles the actor holds.",
+            "example": [
+              "reviewer"
+            ]
           },
           "sessions": {
             "type": "integer",
             "format": "int64",
-            "description": "Sessions that actor took part in."
+            "description": "Sessions that actor took part in.",
+            "example": 3
           }
         }
       },
       "LinkedAccount": {
         "type": "object",
+        "description": "The external account a link request proved.",
         "required": [
           "realm",
           "subject"
@@ -61170,13 +61192,19 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Name the provider shows for the account.",
+            "example": "dana"
           },
           "realm": {
-            "type": "string"
+            "type": "string",
+            "description": "Slack team id, or the GitHub host.",
+            "example": "T01ABCDEF"
           },
           "subject": {
-            "type": "string"
+            "type": "string",
+            "description": "The account id within the realm.",
+            "example": "U02GHIJKL"
           }
         }
       },
@@ -85256,13 +85284,15 @@
       },
       "StartActorLinkRequest": {
         "type": "object",
+        "description": "Which kind of account to start linking.",
         "required": [
           "provider"
         ],
         "properties": {
           "provider": {
             "type": "string",
-            "description": "`github` or `slack`."
+            "description": "`github` or `slack`.",
+            "example": "slack"
           }
         }
       },

@@ -38,12 +38,17 @@ pub struct ActorLinkRequestRow {
 pub struct LinkPreview {
     /// The external identity's own actor, when agents have already met it.
     pub existing_actor_id: Option<ActorId>,
+    /// That actor's display name.
+    #[schema(example = "Slack U02GHIJKL")]
     pub existing_actor_name: Option<String>,
     /// Sessions that actor took part in.
+    #[schema(example = 3)]
     pub sessions: i64,
     /// Connections the account had; they stay behind (ownership is immutable).
+    #[schema(example = 0)]
     pub connections: i64,
     /// Names of the roles the actor holds.
+    #[schema(example = json!(["reviewer"]))]
     pub roles: Vec<String>,
 }
 

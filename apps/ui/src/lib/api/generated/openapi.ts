@@ -11426,19 +11426,38 @@ export interface components {
       /** @description Immutable runtime account purpose. */
       usage: components["schemas"]["ActorUsage"];
     };
+    /** @description A link in progress: how to prove the account and, once proved, what it joins. */
     ActorLinkRequestResponse: {
       account?: components["schemas"]["LinkedAccount"] | null;
       /** @description GitHub: the API path (under the API base URL) that signs the browser in. */
       authorize_url?: string | null;
-      /** @description Slack: the code to send to an agent in a direct message. */
+      /**
+       * @description Slack: the code to send to an agent in a direct message.
+       * @example K7QM-3XPA
+       */
       code?: string | null;
-      /** Format: date-time */
+      /**
+       * Format: date-time
+       * @description When an unproved request stops working.
+       * @example 2026-12-10T16:30:00Z
+       */
       expires_at: string;
-      /** Format: uuid */
+      /**
+       * Format: uuid
+       * @description Link request id.
+       * @example 01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9a
+       */
       id: string;
       preview?: components["schemas"]["LinkPreview"] | null;
+      /**
+       * @description `github` or `slack`.
+       * @example slack
+       */
       provider: string;
-      /** @description `pending`, `proved`, `linked` or `cancelled`. */
+      /**
+       * @description `pending`, `proved`, `linked` or `cancelled`.
+       * @example pending
+       */
       status: string;
     };
     /**
@@ -14856,9 +14875,18 @@ export interface components {
      * @enum {string}
      */
     CompletionVerdict: "achieved" | "in_progress" | "blocked";
+    /** @description Result of confirming a link. */
     ConfirmActorLinkResponse: {
+      /**
+       * @description True when the account was already yours.
+       * @example false
+       */
       already_linked: boolean;
-      /** Format: uuid */
+      /**
+       * Format: uuid
+       * @description The account binding now pointing at you.
+       * @example 01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9b
+       */
       binding_id: string;
       merged_actor_id?: components["schemas"]["identityId"] | null;
     };
@@ -21905,21 +21933,45 @@ export interface components {
       /**
        * Format: int64
        * @description Connections the account had; they stay behind (ownership is immutable).
+       * @example 0
        */
       connections: number;
       existing_actor_id?: components["schemas"]["identityId"] | null;
+      /**
+       * @description That actor's display name.
+       * @example Slack U02GHIJKL
+       */
       existing_actor_name?: string | null;
-      /** @description Names of the roles the actor holds. */
+      /**
+       * @description Names of the roles the actor holds.
+       * @example [
+       *       "reviewer"
+       *     ]
+       */
       roles: string[];
       /**
        * Format: int64
        * @description Sessions that actor took part in.
+       * @example 3
        */
       sessions: number;
     };
+    /** @description The external account a link request proved. */
     LinkedAccount: {
+      /**
+       * @description Name the provider shows for the account.
+       * @example dana
+       */
       display_name?: string | null;
+      /**
+       * @description Slack team id, or the GitHub host.
+       * @example T01ABCDEF
+       */
       realm: string;
+      /**
+       * @description The account id within the realm.
+       * @example U02GHIJKL
+       */
       subject: string;
     };
     /**
@@ -35095,8 +35147,12 @@ export interface components {
       /** @description The API value (e.g., "flex", "priority") */
       value: components["schemas"]["Speed"];
     };
+    /** @description Which kind of account to start linking. */
     StartActorLinkRequest: {
-      /** @description `github` or `slack`. */
+      /**
+       * @description `github` or `slack`.
+       * @example slack
+       */
       provider: string;
     };
     /** @description Current revision and acknowledgement required to start a configured installation. */

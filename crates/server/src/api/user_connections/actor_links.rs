@@ -12,20 +12,31 @@ use crate::storage::runtime_identity::links::{
     LinkOutcome, LinkPreview, LinkProofKey, LinkRefusal, link_code_hash,
 };
 
+/// Which kind of account to start linking.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct StartActorLinkRequest {
     /// `github` or `slack`.
+    #[schema(example = "slack")]
     pub provider: String,
 }
 
+/// A link in progress: how to prove the account and, once proved, what it joins.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ActorLinkRequestResponse {
+    /// Link request id.
+    #[schema(example = "01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9a")]
     pub id: uuid::Uuid,
+    /// `github` or `slack`.
+    #[schema(example = "slack")]
     pub provider: String,
     /// `pending`, `proved`, `linked` or `cancelled`.
+    #[schema(example = "pending")]
     pub status: String,
+    /// When an unproved request stops working.
+    #[schema(example = "2026-12-10T16:30:00Z")]
     pub expires_at: DateTime<Utc>,
     /// Slack: the code to send to an agent in a direct message.
+    #[schema(example = "K7QM-3XPA")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// GitHub: the API path (under the API base URL) that signs the browser in.
@@ -39,33 +50,51 @@ pub struct ActorLinkRequestResponse {
     pub preview: Option<LinkPreview>,
 }
 
+/// The external account a link request proved.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LinkedAccount {
+    /// Slack team id, or the GitHub host.
+    #[schema(example = "T01ABCDEF")]
     pub realm: String,
+    /// The account id within the realm.
+    #[schema(example = "U02GHIJKL")]
     pub subject: String,
+    /// Name the provider shows for the account.
+    #[schema(example = "dana")]
     pub display_name: Option<String>,
 }
 
+/// Result of confirming a link.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ConfirmActorLinkResponse {
+    /// The account binding now pointing at you.
+    #[schema(example = "01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9b")]
     pub binding_id: uuid::Uuid,
     /// The external account's own actor, archived and joined to you.
     pub merged_actor_id: Option<ActorId>,
+    /// True when the account was already yours.
+    #[schema(example = false)]
     pub already_linked: bool,
 }
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/v1/platform/user/links", get(list_links).post(start_link))
+        .route(
+            "/v1/platform/user/links",
+            get(list_my_linked_accounts).post(start_account_link),
+        )
         .route(
             "/v1/platform/user/links/requests/{id}",
-            get(get_link_request),
+            get(get_account_link),
         )
         .route(
             "/v1/platform/user/links/requests/{id}/confirm",
-            post(confirm_link),
+            post(confirm_account_link),
         )
-        .route("/v1/platform/user/links/{binding_id}/unlink", post(unlink))
+        .route(
+            "/v1/platform/user/links/{binding_id}/unlink",
+            post(unlink_my_account),
+        )
 }
 
 fn error(status: StatusCode, message: &str) -> (StatusCode, String) {
@@ -96,7 +125,7 @@ fn github_realm(state: &AppState) -> String {
 }
 
 #[utoipa::path(operation_id = "list_my_linked_accounts", summary = "List the accounts linked to you", description = "External accounts (Slack, GitHub) that agents in this organization know as you.", get, path = "/v1/platform/user/links", responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required")), tag = "actors")]
-pub async fn list_links(
+pub async fn list_my_linked_accounts(
     State(state): State<AppState>,
     auth: ConnectionUser,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
@@ -109,7 +138,7 @@ pub async fn list_links(
 }
 
 #[utoipa::path(operation_id = "start_account_link", summary = "Start linking an account", description = "Begin proving you own a Slack or GitHub account. Slack returns a code to send to an agent in a direct message; GitHub returns a sign-in URL.", post, path = "/v1/platform/user/links", request_body = StartActorLinkRequest, responses((status = 200, description = "Success", body = ActorLinkRequestResponse), (status = 400, description = "Unknown provider"), (status = 401, description = "Authentication required")), tag = "actors")]
-pub async fn start_link(
+pub async fn start_account_link(
     State(state): State<AppState>,
     auth: ConnectionUser,
     Json(req): Json<StartActorLinkRequest>,
@@ -162,7 +191,7 @@ pub async fn start_link(
 }
 
 #[utoipa::path(operation_id = "get_account_link", summary = "Read a link in progress", description = "Its status and, once you proved the account, what linking would join.", get, path = "/v1/platform/user/links/requests/{id}", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ActorLinkRequestResponse), (status = 404, description = "Not found")), tag = "actors")]
-pub async fn get_link_request(
+pub async fn get_account_link(
     State(state): State<AppState>,
     auth: ConnectionUser,
     Path(id): Path<uuid::Uuid>,
@@ -232,7 +261,7 @@ pub async fn get_link_request(
 }
 
 #[utoipa::path(operation_id = "confirm_account_link", summary = "Link a proved account", description = "Join the proved account to you. Its sessions and roles become yours; its connections stay behind; its own identity is archived, not deleted.", post, path = "/v1/platform/user/links/requests/{id}/confirm", params(("id" = uuid::Uuid, Path)), responses((status = 200, description = "Success", body = ConfirmActorLinkResponse), (status = 404, description = "Not found"), (status = 409, description = "Cannot link")), tag = "actors")]
-pub async fn confirm_link(
+pub async fn confirm_account_link(
     State(state): State<AppState>,
     auth: ConnectionUser,
     Path(id): Path<uuid::Uuid>,
@@ -279,7 +308,7 @@ pub async fn confirm_link(
 }
 
 #[utoipa::path(operation_id = "unlink_my_account", summary = "Unlink one of your accounts", description = "The account starts over as a separate person. Everything already joined stays with you.", post, path = "/v1/platform/user/links/{binding_id}/unlink", params(("binding_id" = uuid::Uuid, Path)), responses((status = 204, description = "Unlinked"), (status = 404, description = "Not a linked account of yours")), tag = "actors")]
-pub async fn unlink(
+pub async fn unlink_my_account(
     State(state): State<AppState>,
     auth: ConnectionUser,
     Path(binding): Path<uuid::Uuid>,
