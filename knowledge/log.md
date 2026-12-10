@@ -8,7 +8,9 @@
 
 - [Data plane testing](execution/data-plane-v2/testing.md) keeps managed-model
   fixtures on their real credential path and preserves the hosted entry point's
-  established allocator policy during catalog composition.
+  established allocator policy during catalog composition. Detached authority
+  qualification explicitly composes the native delegate below the retired
+  model-tool syntax while retaining the real input and CP budget authority.
 
 ## 2026-12-09
 

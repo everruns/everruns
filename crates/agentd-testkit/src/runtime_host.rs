@@ -1,4 +1,6 @@
 //! Explicit operator composition for integration fixtures; never a native fallback.
+#[path = "runtime_host_detached.rs"]
+mod detached;
 use everruns_agentd::{Host, StandardHost};
 use everruns_contracts::runtime::capability_catalog::CapabilityCatalog;
 use std::sync::Arc;
@@ -24,14 +26,15 @@ impl Host for Composed {
         Some(self.catalog.clone())
     }
     fn agent(&self, definition: &serde_json::Value) -> Result<everruns::Agent, String> {
-        self.inner.agent(definition)
+        self.agent_with(definition, None)
     }
     fn agent_with(
         &self,
         definition: &serde_json::Value,
         orgs: Option<&everruns_agentd::host::OrgServices>,
     ) -> Result<everruns::Agent, String> {
-        self.inner.agent_with(definition, orgs)
+        self.inner
+            .agent_with(&detached::definition(definition), orgs)
     }
     fn tools(&self) -> Vec<serde_json::Value> {
         self.inner.tools()
@@ -51,8 +54,11 @@ impl Host for Composed {
 #[allow(clippy::expect_used)]
 pub fn host_with_catalog(catalog: CapabilityCatalog) -> Arc<dyn Host> {
     catalog.validate().expect("valid operator test catalog");
+    let inner = super::host();
+    let mut registry = (*inner.capability_registry()).clone();
+    detached::register(&mut registry).expect("detached proof provider");
     Arc::new(Composed {
-        inner: super::host(),
+        inner: inner.with_capability_registry(Arc::new(registry)),
         catalog: Arc::new(catalog),
     })
 }
