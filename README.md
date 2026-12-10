@@ -130,8 +130,8 @@ same open-source code and is a demo, not a hosted service.
 
 ### Platform capabilities
 
-The Platform, self-hosted or on the demo instance, adds durable execution, a stateless worker
-pool, a web UI, and a remote API. It also publishes agents to Slack, web chat,
+The Platform, self-hosted or on the demo instance, adds durable execution, a data plane that
+scales across shards, a web UI, and a remote API. It also publishes agents to Slack, web chat,
 A2A, webhooks, schedules, voice, HTTP, and MCP; manages organizations and
 permissions; and supports observation, budgeting, and evaluation.
 
