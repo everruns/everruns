@@ -317,7 +317,7 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     say(&http, &base, session, "sh tools scripts proof").await;
     completed(fleet, session, 2, "runtime-script-ok").await;
     checkpoint(&evidence, "runtime5-real-cp-saved-script-shell");
-    let trigger=cp_post(&http,&base,&format!("/agents/{}/triggers",agent["id"].as_str().unwrap()),json!({"name":"runtime-script","cron_expression":"0 0 0 1 1 * 2099","message":"Run the proof script","script":{"script":"proof"},"enabled":true})).await;
+    let trigger=cp_post(&http,&base,&format!("/agents/{}/triggers",agent["id"].as_str().unwrap()),json!({"name":"runtime-script","cron_expression":"0 0 0 1 1 * 2099","message":"Run the proof script","session_mode":"session_per_invocation","script":{"script":"proof"},"enabled":true})).await;
     let fired = cp_post(
         &http,
         &base,
