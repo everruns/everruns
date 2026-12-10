@@ -37,11 +37,41 @@ pub(super) fn definition(original: &Value) -> Value {
             capability["ref"].as_str(),
             Some("spawn_agents" | "subagents")
         )
-        .then(|| capability.get("config").cloned().unwrap_or(Value::Null))
+        .then(|| {
+            capability
+                .get("config")
+                .filter(|config| !config.is_null())
+                .cloned()
+                .unwrap_or_else(|| json!({}))
+        })
     }) {
         capabilities.push(json!({"ref":CAPABILITY,"config":config}));
     }
     definition
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detached_fixture_uses_valid_default_and_preserves_configuration() {
+        for (input, expected) in [
+            (json!({"ref":"spawn_agents"}), json!({})),
+            (json!({"ref":"spawn_agents","config":null}), json!({})),
+            (
+                json!({"ref":"spawn_agents","config":{"self":true}}),
+                json!({"self":true}),
+            ),
+        ] {
+            let mut team = crate::definition("team").unwrap();
+            team["capabilities"] = json!([input]);
+            let projected = definition(&team);
+            assert_eq!(projected["capabilities"][1]["config"], expected);
+            everruns_agentd::host::package(&projected).unwrap();
+        }
+    }
 }
 
 struct DetachedProof(Arc<dyn Capability>);

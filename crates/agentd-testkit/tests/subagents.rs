@@ -320,9 +320,6 @@ async fn a_background_subagent_wakes_its_parent() {
 /// signing secret is kept sealed with the org's data key, never shown.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_org_subagent_is_recorded_and_its_push_secret_is_not_kept() {
-    // Capture activation errors if the turn cannot start, instead of only
-    // reporting a timeout after the shard repeatedly retries it.
-    everruns_agentd::cli::init_tracing();
     let (fleet, cp) = org_fleet(&[]).await;
     let team = everruns_agentd_testkit::definition("team").unwrap();
     let catalog = cp.runtime_catalog();
