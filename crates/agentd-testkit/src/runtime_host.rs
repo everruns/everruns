@@ -37,7 +37,13 @@ impl Host for Composed {
         self.inner.tools()
     }
     fn register_drivers(&self, drivers: &mut everruns::hosting::services::DriverRegistry) {
-        self.inner.register_drivers(drivers)
+        self.inner.register_drivers(drivers);
+        // Managed CP providers resolve by driver type, not the local model
+        // aliases. Preserve that credential path while driving actual tools.
+        drivers.register_or_replace(
+            everruns_contracts::driver_registry::DriverId::LlmSim,
+            |_| Box::new(super::FilesSim),
+        );
     }
 }
 /// # Panics
