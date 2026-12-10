@@ -6,7 +6,6 @@
   Messages-style coordinator at shared turn boundaries, with authority-backed
   protocol state, source validation, original-call results and bounded progress.
 
-
 ## 2026-12-09
 
 - [Claude asynchronous tools implementation plan](execution/claude-async-tools-plan.md)

@@ -141,7 +141,6 @@ Verified against official OpenAI documentation:
 [GPT-6 Astra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra)
 and [async tool calling](https://developers.openai.com/api/docs/guides/async-tool-calling).
 
-
 ## Messages-style running and late results
 
 One checkpoint follows the conversation lineage, anchored by its first async
@@ -190,7 +189,6 @@ output hooks, tool search, message threads, hosted toolsets, compaction and Wasm
 execution are excluded. Native async suppresses the Framework's implicit
 compaction default; explicitly requesting the incompatible combination fails.
 See the [public capability guide](../../docs/capabilities/native-async-tools.md).
-
 
 Native host qualification includes a funded canonical v2 stack smoke: new user
 input interrupted a held wait while an effectful Bash call kept running. Executor

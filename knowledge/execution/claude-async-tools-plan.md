@@ -337,7 +337,6 @@ contracts, public tool documentation and any applicable changelog in the same
 change. Observe existing publication holds for Engine/DO announcements; this
 planning document does not authorize lifting them.
 
-
 ## Implementation qualification
 
 The implementation is based on upstream `e4390a1c439d62520725884a46414051a9f927ed`.
@@ -361,7 +360,6 @@ budget exhaustion before new side effects. Authority conformance covers memory
 and SQLite, wrong tenant/session, competing owners and stale epochs. These
 checks do not claim exactly-once external effects or qualify excluded
 compositions.
-
 
 Funded smoke checks on the canonical self-hosted stack verified its default v2
 placement: the agent answered the injected question before a foreground Bash
