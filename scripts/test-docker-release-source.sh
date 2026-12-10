@@ -71,7 +71,9 @@ class ReleaseSourceTests(unittest.TestCase):
         result = source.resolve(env, no_network)
         self.assertEqual((result["ref"], result["sha"], result["sha_short"], result["tag"]),
                          (MAIN, MAIN, MAIN[:7], ""))
-        self.assertEqual((result["is_release"], result["is_latest"]), ("false", "false"))
+        # TEMPORARY: "true" while one snapshot becomes `latest` (see
+        # docker-release-source.py); the fsd deployment PR puts "false" back.
+        self.assertEqual((result["is_release"], result["is_latest"]), ("false", "true"))
         self.assertEqual(json.loads(result["arches"]), ["amd64", "arm64"])
 
     def test_snapshot_may_ask_for_amd64_only_and_a_release_may_not(self):
