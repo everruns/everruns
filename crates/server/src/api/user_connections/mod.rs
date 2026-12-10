@@ -392,6 +392,7 @@ pub fn routes(state: AppState) -> Router {
             get(connection_oauth_callback),
         )
         .route("/v1/connection-callbacks/github", get(github_callback))
+        .merge(actor_links::routes())
         .with_state(state.clone())
         .merge(github_org::routes(state))
 }
@@ -1226,6 +1227,7 @@ async fn list_signed_in_catalog_server(
     }
 }
 
+pub(crate) mod actor_links;
 pub(crate) mod github_org;
 mod github_setup;
 use github_org::*;

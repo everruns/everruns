@@ -1520,6 +1520,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/actors/{identity_id}/bindings/{binding_id}/unlink": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Unlink an account a person linked to themselves
+     * @description The external account starts over as a separate actor; what the link already joined stays with the person.
+     */
+    post: operations["unlink_binding"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/actors/{identity_id}/connections": {
     parameters: {
       query?: never;
@@ -10824,6 +10844,90 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/user/links": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the accounts linked to you
+     * @description External accounts (Slack, GitHub) that agents in this organization know as you.
+     */
+    get: operations["list_links_get_v1_platform_user_links"];
+    put?: never;
+    /**
+     * Start linking an account
+     * @description Begin proving you own a Slack or GitHub account. Slack returns a code to send to an agent in a direct message; GitHub returns a sign-in URL.
+     */
+    post: operations["start_link"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/user/links/requests/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read a link in progress
+     * @description Its status and, once you proved the account, what linking would join.
+     */
+    get: operations["get_link_request"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/user/links/requests/{id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Link a proved account
+     * @description Join the proved account to you. Its sessions, connections and roles become yours; its own identity is archived, not deleted.
+     */
+    post: operations["confirm_link"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/user/links/{binding_id}/unlink": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Unlink one of your accounts
+     * @description The account starts over as a separate person. Everything already joined stays with you.
+     */
+    post: operations["unlink_post_v1_platform_user_links_binding_id_unlink"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/user/mcp-connections": {
     parameters: {
       query?: never;
@@ -11321,6 +11425,21 @@ export interface components {
       updated_at: string;
       /** @description Immutable runtime account purpose. */
       usage: components["schemas"]["ActorUsage"];
+    };
+    ActorLinkRequestResponse: {
+      account?: components["schemas"]["LinkedAccount"] | null;
+      /** @description GitHub: the API path (under the API base URL) that signs the browser in. */
+      authorize_url?: string | null;
+      /** @description Slack: the code to send to an agent in a direct message. */
+      code?: string | null;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: uuid */
+      id: string;
+      preview?: components["schemas"]["LinkPreview"] | null;
+      provider: string;
+      /** @description `pending`, `proved`, `linked` or `cancelled`. */
+      status: string;
     };
     /**
      * @description Actor lifecycle status.
@@ -14737,6 +14856,12 @@ export interface components {
      * @enum {string}
      */
     CompletionVerdict: "achieved" | "in_progress" | "blocked";
+    ConfirmActorLinkResponse: {
+      already_linked: boolean;
+      /** Format: uuid */
+      binding_id: string;
+      merged_actor_id?: components["schemas"]["identityId"] | null;
+    };
     /** @description Reviewed package location and concurrency tokens required to enable source sync. */
     ConnectSourceRequest: components["schemas"]["SourceLocation"] & {
       /**
@@ -21774,6 +21899,28 @@ export interface components {
       ref_type?: string | null;
       /** @description Session context for this entry. */
       session_id?: string | null;
+    };
+    /** @description What a proved link would join, for the confirm screen. */
+    LinkPreview: {
+      /**
+       * Format: int64
+       * @description Connections that move (one per provider the person does not have yet).
+       */
+      connections: number;
+      existing_actor_id?: components["schemas"]["identityId"] | null;
+      existing_actor_name?: string | null;
+      /** @description Names of the roles the actor holds. */
+      roles: string[];
+      /**
+       * Format: int64
+       * @description Sessions that actor took part in.
+       */
+      sessions: number;
+    };
+    LinkedAccount: {
+      display_name?: string | null;
+      realm: string;
+      subject: string;
     };
     /**
      * @description Query parameters for listing executions of a schedule — optional status
@@ -34948,6 +35095,10 @@ export interface components {
       /** @description The API value (e.g., "flex", "priority") */
       value: components["schemas"]["Speed"];
     };
+    StartActorLinkRequest: {
+      /** @description `github` or `slack`. */
+      provider: string;
+    };
     /** @description Current revision and acknowledgement required to start a configured installation. */
     StartSetupRequest: {
       /**
@@ -41412,6 +41563,11 @@ export interface components {
      */
     harnessId: string;
     /**
+     * @description Prefixed identifier with 'identity' prefix
+     * @example identity_01933b5a000070008000000000000001
+     */
+    identityId: string;
+    /**
      * @description Prefixed identifier with 'message' prefix
      * @example message_01933b5a000070008000000000000001
      */
@@ -45580,6 +45736,48 @@ export interface operations {
       };
       /** @description Permission denied */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unlink_binding: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity_id: string;
+        binding_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unlinked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not a linked account */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -67612,6 +67810,163 @@ export interface operations {
       };
       /** @description Permission denied */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_links_get_v1_platform_user_links: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  start_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartActorLinkRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActorLinkRequestResponse"];
+        };
+      };
+      /** @description Unknown provider */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  get_link_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActorLinkRequestResponse"];
+        };
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  confirm_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfirmActorLinkResponse"];
+        };
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cannot link */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unlink_post_v1_platform_user_links_binding_id_unlink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        binding_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unlinked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not a linked account of yours */
+      404: {
         headers: {
           [name: string]: unknown;
         };

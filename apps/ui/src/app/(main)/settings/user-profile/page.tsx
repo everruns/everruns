@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { LOCALE_OPTIONS, TIMEZONE_OPTIONS } from "@/lib/locale-data";
 import type { UpdateVirtualUserRequest } from "@/lib/api/types";
+import { MyLinkedAccounts } from "@/components/virtual-user/my-linked-accounts";
 const profileSchema = z.strictObject({
   name: z.string(),
   locale: z.string(),
@@ -127,6 +128,7 @@ export default function UserProfilePage() {
         )}
         {update.error && <p className="text-destructive">{update.error.message}</p>}
       </form>
+      <MyLinkedAccounts />
     </div>
   );
 }

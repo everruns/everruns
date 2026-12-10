@@ -221,6 +221,33 @@ Anonymous visitors get a bounded visitor binding and lifetime, not membership
 or management authority. Provisioning needs per-org limits and inactive-visitor
 retention so ingress cannot create unbounded durable accounts.
 
+### Self-service linking
+
+A person joins their own Slack or GitHub account to their console identity by
+proving they own it, never by a matching email and never by an admin's word
+([handlers](../../crates/server/src/api/user_connections/actor_links.rs),
+[storage](../../crates/server/src/storage/runtime_identity/links.rs)):
+
+- GitHub: the person starts a link, then signs in to GitHub; the sign-in writes
+  their own GitHub connection, and a connection updated after the link started
+  proves the numeric account id (realm = the GitHub host, as GitHub senders are
+  recorded).
+- Slack: the console shows a one-time code (15 minutes, stored hashed); the
+  person sends it to any agent in a direct message. The signed event proves the
+  sender, the workspace must be the channel's own, and the code never reaches
+  the agent ([Slack side](../../crates/server/src/channels/slack/events/account_link.rs)).
+- The person then confirms on a screen that shows what moves. The proof stays
+  valid for 15 minutes.
+
+Linking moves the account's bindings, its own connections (one per provider:
+the person's existing one wins) and role assignments (duplicates revoked, not
+deleted) to the person. The account's previous actor is archived with
+`merged_into_actor_id`; its sessions stay where they are and the person's
+session lists include actors merged into them. A revoked (admin-blocked)
+account or another console user's own identity cannot be linked. Unlinking,
+by the person or an admin, moves the binding to a fresh actor: the account
+starts over as a separate person and what it brought stays. Admins cannot link.
+
 An AgentID agent is a provider binding like any other (provider `agentid`,
 realm `https://auth.agentid.com`, subject `sub`) and an end-user virtual user,
 never a management user. Its AgentID `owner_sub` is kept beside it so an org

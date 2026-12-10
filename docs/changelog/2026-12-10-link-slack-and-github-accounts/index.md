@@ -1,0 +1,27 @@
+---
+title: "Link your Slack and GitHub accounts to yourself"
+description: "Prove you own a Slack or GitHub account and agents treat it as you: your roles, approvals and sessions, with its past sessions and connections moved over."
+date: 2026-12-10
+kind: feature
+significance: minor
+products: [platform, cloud]
+surfaces: [ui, api]
+links:
+  docs: [/getting-started/concepts/]
+---
+
+Until now the Slack user who asked an agent for something and the console user
+who approved it were two different actors, even when they were the same person.
+**Settings → Profile → Linked accounts** joins them:
+
+- **GitHub:** sign in to GitHub from the card.
+- **Slack:** send the one-time code to any agent in a direct message, for example
+  `link K7QM-3XPA`. The agent never sees it.
+
+A confirm screen shows what moves: the account's sessions, its connections and
+its roles. Its old actor is archived, not deleted. Unlinking starts the account
+over as a separate person and keeps what it brought with you.
+
+Only the person can link, by proving the account is theirs. Admins can unlink
+from the actor's **Linked identities** tab, and accounts are never matched by
+email.

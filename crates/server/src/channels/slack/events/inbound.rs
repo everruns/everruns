@@ -239,6 +239,23 @@ pub(crate) async fn handle_slack_event(
         return Ok((StatusCode::OK, Json(body)));
     }
 
+    // A link code is the person proving their Slack account to the console,
+    // never a message for the agent.
+    if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&body)
+        && super::account_link::link_code_message(&parsed).is_some()
+    {
+        let state = state.clone();
+        let org = ingress.org_id;
+        tokio::spawn(async move {
+            if !super::account_link::try_link_code(&state, org, &slack_config, &parsed).await
+                && let Err(error) = channels.host.try_handle(&resolved, &request).await
+            {
+                tracing::warn!(ingress_id = %ingress_id, %error, "Failed to handle Slack event");
+            }
+        });
+        return Ok((StatusCode::OK, Json(ack_json())));
+    }
+
     // Slack wants an answer within three seconds and redelivers otherwise, so
     // the host runs the event after the acknowledgement. Its failures only log:
     // a non-200 would bring a redelivery storm for nothing a retry fixes.

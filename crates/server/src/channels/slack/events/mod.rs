@@ -17,6 +17,7 @@ use crate::services::EventService;
 use crate::storage::StorageBackend;
 
 // Split out of one 5500-line file; the module's public surface is unchanged.
+pub(crate) mod account_link;
 mod api;
 mod content;
 mod inbound;
