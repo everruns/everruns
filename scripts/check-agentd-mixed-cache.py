@@ -25,6 +25,12 @@ if value("CARGO_TARGET_DIR") != "${{ github.workspace }}/" + relative:
     raise SystemExit("Cargo and rust-cache must select the same target directory")
 if re.search(r"^\s*export CARGO_TARGET_DIR=", source, re.MULTILINE):
     raise SystemExit("a build-step override bypasses the shared cached target")
+# The previous revision must build in a directory of its own (mtime freshness
+# would otherwise mix the two revisions), nested so the cache still covers it.
+if 'CARGO_TARGET_DIR="$CARGO_TARGET_DIR/previous" cargo build' not in source:
+    raise SystemExit("the previous revision must build in the nested previous target")
+if '"$CARGO_TARGET_DIR/previous/debug/agentd-testnode"' not in source:
+    raise SystemExit("the old binary must come from the nested previous target")
 for binary in ("agentd-testnode", "agentd-drive"):
     if f'$CARGO_TARGET_DIR/debug/{binary}' not in source:
         raise SystemExit(f"the upgrade proof must use {binary} from the cached target")

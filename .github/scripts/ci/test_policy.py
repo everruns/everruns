@@ -603,7 +603,7 @@ fn case(name: &str) {
     def test_ordinary_pr_does_not_build_binaries_or_run_broad_matrix(self):
         values=self.values()
         self.assertTrue(evaluate(self.jobs['focused-rust']['if'],values))
-        for name in ['unit-test','integration-test','worker-test','workflow-test','workflow-test-build','build-binaries','sdk-compat-test','openapi-check','docker-build','msrv','wasm-portability']:
+        for name in ['unit-test','integration-test','workflow-test','workflow-test-build','build-binaries','sdk-compat-test','openapi-check','docker-build','msrv','wasm-portability']:
             self.assertFalse(evaluate(self.jobs[name]['if'],values),name)
 
     def test_focused_tests_restore_main_produced_caches(self):
@@ -632,7 +632,7 @@ fn case(name: &str) {
 
     def test_main_keeps_offline_coverage(self):
         values=self.values('batch')
-        for name in ['unit-test','worker-test','integration-test','workflow-test','workflow-test-build','build-binaries']:
+        for name in ['unit-test','integration-test','workflow-test','workflow-test-build','build-binaries']:
             self.assertTrue(evaluate(self.jobs[name]['if'],values),name)
         self.assertFalse(evaluate(self.jobs['live-provider-matrix']['if'],values))
 

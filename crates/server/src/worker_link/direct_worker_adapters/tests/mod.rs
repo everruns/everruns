@@ -30,7 +30,7 @@ pub(super) fn test_adapters() -> DirectWorkerAdapters {
         None,
     ));
     let cap_registry = CapabilityRegistry::new();
-    let driver_registry = everruns_worker::create_driver_registry();
+    let driver_registry = crate::worker_runtime::create_driver_registry();
     let sqldb_backend = Arc::new(crate::session_sqldb::InMemorySqlDbBackend::new());
     let sqldb_store: std::sync::Arc<dyn everruns_contracts::session_sqldb::SessionSqlDbStore> =
         Arc::new(crate::session_sqldb::InMemorySqlDbStore::new(sqldb_backend));
@@ -789,7 +789,7 @@ fn test_adapters_with_encryption() -> DirectWorkerAdapters {
         Some(encryption),
     ));
     let cap_registry = CapabilityRegistry::new();
-    let driver_registry = everruns_worker::create_driver_registry();
+    let driver_registry = crate::worker_runtime::create_driver_registry();
     let sqldb_backend = Arc::new(crate::session_sqldb::InMemorySqlDbBackend::new());
     let sqldb_store: std::sync::Arc<dyn everruns_contracts::session_sqldb::SessionSqlDbStore> =
         Arc::new(crate::session_sqldb::InMemorySqlDbStore::new(sqldb_backend));

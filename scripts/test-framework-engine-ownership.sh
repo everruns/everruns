@@ -56,7 +56,7 @@ for forbidden_api in (
 PY
 
 legacy_worker_aliases='GrpcAgentStore|GrpcEventEmitter|GrpcMessageRetriever|GrpcProviderStore|GrpcSessionFileStore|GrpcSessionStore|AdapterAgentStore|AdapterEventEmitter|AdapterMessageRetriever|AdapterProviderStore|AdapterSessionFileStore|AdapterSessionStore'
-if rg -n "$legacy_worker_aliases" crates/worker/src crates/server/src </dev/null; then
+if rg -n "$legacy_worker_aliases" crates/server/src </dev/null; then
   echo "worker compatibility adapter aliases must not return." >&2
   exit 1
 fi

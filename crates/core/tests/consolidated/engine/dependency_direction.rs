@@ -22,7 +22,6 @@ fn core_manifest_has_no_edge_to_deployment_hosts_or_backends() {
         "everruns-host",
         "everruns-drivers",
         "everruns-server",
-        "everruns-worker",
         "everruns-capabilities",
         "everruns-durable",
         "everruns-scale",

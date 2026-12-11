@@ -102,7 +102,7 @@ BUILTINS_TREE=$(cargo tree -p everruns-core --features builtins -e normal --pref
 assert_tree_excludes \
   "everruns-core builtins normal dependency tree" \
   "$BUILTINS_TREE" \
-  everruns-host everruns-capabilities everruns-server everruns-worker everruns-mcp \
+  everruns-host everruns-capabilities everruns-server everruns-mcp \
   everruns-integrations everruns-integrations-experimental \
   reqwest sqlx bashkit fetchkit mlua
 

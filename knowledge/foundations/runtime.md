@@ -336,9 +336,9 @@ This keeps `everruns-core` storage traits read-oriented where they already were,
 while making custom embedded backends a supported public path.
 
 `everruns-core` (`host` feature) owns the public extension boundary for embedder-supplied
-backends. `everruns-worker` keeps the server-backed host adapter
+backends. The server's `worker_runtime` module keeps the server-backed host adapter
 (`WorkerRuntimeHost`) that bridges control-plane storage into the runtime host
-contract for custom-worker sessions; it folds into the server next.
+contract for control plane activities and custom-worker sessions.
 
 ### Canonical event log
 
@@ -552,7 +552,7 @@ test binaries in `crates/everruns/tests/host/`.
 - `examples/weekend-concierge-host/src/main.rs`
 - `crates/everruns/tests/host/integration/in_process_runtime_test.rs`
 - `crates/everruns/tests/host/integration/runtime_host_test.rs`
-- `crates/worker/src/runtime_host.rs`
+- `crates/server/src/worker_runtime/runtime_host/mod.rs`
 - `crates/core/src/runtime_context.rs`
 - `crates/core/src/engine/turn.rs`
 - `crates/core/src/host/composition.rs`

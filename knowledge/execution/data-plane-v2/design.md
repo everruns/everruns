@@ -3055,7 +3055,7 @@ Self-review, 2026-11-09, after a day of design changes. Other reviewers (people 
 - funout `0a0c0ec` (`crates/funout/src/hosting.rs`, `authority.rs`, `state.rs`, `docs/architecture.md`, README results);
 - everruns `crates/everruns/src/hosting/` and `engine/hosting.rs` (Engine hosting);
 - `crates/core/src/host/session_actor/` (the shared driver);
-- `crates/worker/src/runtime_host.rs` (today's platform host);
+- `crates/server/src/worker_runtime/runtime_host/mod.rs` (today's platform host);
 - `scripts/stress/` (bench and 8k budgets).
 
 **Decisions the user has already made.** Challenge one only with new evidence:

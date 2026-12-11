@@ -24,8 +24,8 @@ tags:
 > below records the original problem state that motivated the extraction.
 
 The MCP client already works on the control plane: org-managed and scoped
-`mcpServers` are discovered and executed by `everruns-worker` /
-`everruns-server`. Originally the **in-process runtime could not reach any of
+`mcpServers` are discovered and executed by the server (then `everruns-worker` /
+`everruns-server`). Originally the **in-process runtime could not reach any of
 it**: the dependency direction is `core ← runtime ← worker ← server`, the live
 MCP client (`call_mcp_tool`, `fetch_mcp_tools`, auth resolution) lived in
 `worker`/`server`, and the runtime hardcoded `mcp_tool_definitions: vec![]`. The

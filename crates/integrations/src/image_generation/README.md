@@ -25,7 +25,7 @@ let _capability = ImageGenerationCapability::new();
 ```
 
 The capability publishes an `IntegrationPlugin` const named by the integration catalog, so
-linking this crate into a binary (e.g. `everruns-server`, `everruns-worker`) is
+linking this crate into a binary (e.g. `everruns-server`) is
 enough to make it available. An embedding application without a provider credential store
 passes its own with `ImageGenerationCapability::with_credentials`.
 

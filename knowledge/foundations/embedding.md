@@ -104,7 +104,7 @@ This preset centralizes the current OSS runtime surface, including inventory-dis
 
 ### Worker preset
 
-`crates/worker/src/platform.rs` defines:
+`crates/server/src/worker_runtime/platform.rs` defines:
 
 - `default_host_composition()`
 - `default_host_composition_for_grade()`
@@ -476,7 +476,7 @@ Those may be added later, but they are outside the current embedding contract.
 - `crates/server/src/platform.rs`
 - `crates/server/src/setup/seed/mod.rs`
 - `crates/server/src/setup/org_init/mod.rs`
-- `crates/worker/src/platform.rs`
-- `crates/worker/src/activities.rs`
+- `crates/server/src/worker_runtime/platform.rs`
+- `crates/server/src/worker_runtime/activities.rs`
 - `apps/ui/src/lib/ui-route-manifest.ts`
 - `apps/ui/package.json`

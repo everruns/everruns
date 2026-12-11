@@ -3,7 +3,7 @@
 //! Decisions:
 //! - Starting a turn is marking the session's actor runnable, nothing more.
 //!   A worker leases the actor, folds the session's log and runs the whole
-//!   turn (crates/worker `actor_runtime`). The server never enqueues a step.
+//!   turn (the v1 actor runtime, retired). The server never enqueues a step.
 //! - The mark goes through the request pool, so a caller inside a command
 //!   transaction (message intake) commits it with the input it persisted: a
 //!   worker never sees one without the other, and a rolled-back message

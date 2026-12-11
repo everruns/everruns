@@ -160,7 +160,7 @@ worker binary and operator `DATABASE_URL`; authenticated stacks also need
 `EVERRUNS_TOKEN` and optionally `--org org_...`.
 
 ```bash
-cargo build -p everruns-server -p everruns-worker -p everruns-custom-data-agent
+cargo build -p everruns-server -p everruns-custom-data-agent
 # Start your normal stack with CUSTOM_WORKER_GRPC_BIND_ADDR=127.0.0.1:28704.
 # Supply DATABASE_URL and OPENAI_API_KEY through your secret manager.
 python3 examples/custom-data-agent/smoke.py \

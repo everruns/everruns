@@ -466,8 +466,8 @@ jobs:
               - 'crates/internal-protocol/src/commands/code_execution.rs'
               - 'crates/server/src/domains/code_execution.rs'
               - 'crates/server/src/storage/runtime/durable_tool_results.rs'
-              - 'crates/worker/src/runtime_host.rs'
-              - 'crates/worker/src/worker_adapters.rs'
+              - 'crates/server/src/worker_runtime/runtime_host/mod.rs'
+              - 'crates/server/src/worker_runtime/worker_adapters/mod.rs'
               - 'crates/everruns/Cargo.toml'
               - 'crates/everruns/src/batteries.rs'
               - 'crates/everruns/src/lib.rs'
@@ -475,7 +475,6 @@ jobs:
               - 'crates/capabilities/src/capabilities/mod.rs'
               - 'crates/agentd/Cargo.toml'
               - 'crates/server/Cargo.toml'
-              - 'crates/worker/Cargo.toml'
               - 'crates/integrations/Cargo.toml'
               - 'Cargo.toml'
               - 'rust-toolchain.toml'
@@ -1281,47 +1280,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Durable-worker PR coverage. Catches regressions in the worker crate's
-  # durable execution paths (act/reason/input task handling, DLQ emission,
-  # session.idled, org_id roundtripping, task error mapping) before merge.
-  # Serialized because a handful of tests mutate process-wide env vars.
-  worker-test:
-    name: Worker Tests (Durable Execution)
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 30
-
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      # Must match the other jobs on the `integration` rust-cache key: RUSTFLAGS
-      # is part of cargo's fingerprint, so a job sharing the key without the same
-      # linker flag would invalidate their artifacts on every run.
-      - name: Install fast linker
-        timeout-minutes: 5
-        run: |
-          bash scripts/ci-prepare-linker.sh
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: "integration-v2"
-          save-if: false
-
-      - name: Run worker tests
-        # Whole crate (lib + integration), not just --lib: the network_reliability
-        # integration test is pure (no network/credentials) and was being skipped.
-        run: cargo test -p everruns-worker --all-features -- --test-threads=1
-
   shell-test:
     name: Shell Tests (Repo Scripts)
     runs-on: ubuntu-latest
@@ -1531,7 +1489,7 @@ jobs:
       # Exactly one producer per cache key. A shared key is only useful if the
       # target/ stored under it matches what its consumers need, and entries are
       # immutable so the FIRST job to finish wins the save. Before this was
-      # pinned, `worker-test` (3m, everruns-worker only) could beat the shards to
+      # pinned, a small job (the retired `worker-test`, 3m) could beat the shards to
       # it and store a thin target/: the key then reported `full match: true`
       # while 490 of 532 crates still recompiled. The domain shard is the
       # heaviest consumer of this key, so it is the one that writes it; every
@@ -1573,7 +1531,7 @@ jobs:
         run: |
           python3 .github/scripts/ci/libtest.py compile "$RUNNER_TEMP/server-tests.jsonl" -- \
             cargo test --locked -p everruns-server --lib --test contracts \
-            --test server_integration --no-run --message-format=json
+            --test server_integration --test worker_runtime_test --no-run --message-format=json
           python3 .github/scripts/ci/libtest.py run "$RUNNER_TEMP/server-tests.jsonl" --serial server_integration --batch server_integration
 
       # Domain suite: the blob-offload contracts against the in-memory
@@ -3195,7 +3153,6 @@ jobs:
       - monty
       - focused-rust
       - unit-test
-      - worker-test
       - shell-test
       - integration-test
       - live-provider-matrix

@@ -208,7 +208,7 @@ the core stream heartbeater, and the old crash and recovery-matrix suites
   cursor replace both.
 
 The worker keeps a small task loop of its own
-([`task_driver.rs`](../../crates/worker/src/task_driver.rs)) for the queued
+([`task_driver.rs`](../../crates/server/src/worker_runtime/task_driver.rs)) for the queued
 activities that are not turns (leased-resource cleanup, the session task
 reaper, scheduled channel and agent-trigger invocations).
 

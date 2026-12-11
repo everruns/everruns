@@ -82,7 +82,7 @@ fn host_does_not_depend_on_control_plane_or_database_crates() {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest =
         fs::read_to_string(crate_root.join("../core/Cargo.toml")).expect("host manifest");
-    for forbidden in ["everruns-server", "everruns-worker", "sqlx"] {
+    for forbidden in ["everruns-server", "sqlx"] {
         assert!(
             !manifest.lines().any(|line| {
                 let line = line.trim_start();

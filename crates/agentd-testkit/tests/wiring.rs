@@ -6,8 +6,8 @@
 //! `wiring` tool, which reports what its context carries (services and
 //! extensions, by name) and the tools registered for the turn, then answers
 //! with that and the tools the turn offered the model. The result per capability is kept in
-//! `verifiers/v2-parity/wiring/agentd.json`; the worker's
-//! `wiring_manifest_tests` keeps the v1 half beside it, and the verifier's W1
+//! `verifiers/v2-parity/wiring/agentd.json`; the v1 half,
+//! `wiring/v1.json`, was frozen when v1 retired, and the verifier's W1
 //! check compares the two.
 //!
 //! Decisions:

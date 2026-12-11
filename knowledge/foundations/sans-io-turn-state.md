@@ -121,7 +121,7 @@ the default kernel contains no atom implementation or compatibility module.
 `everruns_core::host::InProcessExecution` retains it for the turn lifetime;
 the retired per-step durable driver restored a `TurnExecution` from a
 checkpoint between activities. A cross-driver conformance test
-(`crates/worker/tests/execution_conformance.rs`) still restores the machine
+(`crates/server/tests/worker_runtime/execution_conformance.rs`) still restores the machine
 from a serialized checkpoint between every phase and compares it with the
 continuous driver, which keeps `TurnExecution` serializable.
 
