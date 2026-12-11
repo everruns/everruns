@@ -45,7 +45,7 @@ async fn a_real_pod_runs_commands_keeps_files_across_pause_and_cleans_up() {
         .expect("KUBERNETES_SANDBOX_IMAGE must name an image with the sandbox guest");
     settings.guest_route = GuestRoute::ApiProxy;
     settings.egress = EgressRoute::None;
-    let client = kube::Client::try_default()
+    let client = everruns_integrations::kubernetes_sandbox::client::KubeClient::try_default()
         .await
         .expect("a kubeconfig for the live cluster");
     let provider = KubernetesSandboxProvider::new(client, settings);

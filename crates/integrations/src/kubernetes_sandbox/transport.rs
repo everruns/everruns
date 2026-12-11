@@ -4,10 +4,11 @@
 
 use async_trait::async_trait;
 
+use super::client::KubeClient;
 use crate::sandbox_guest::client::{GuestRequest, GuestResponse, GuestTransport};
 
 pub struct ApiProxyTransport {
-    pub client: kube::Client,
+    pub client: KubeClient,
     pub namespace: String,
     pub pod: String,
     pub port: u16,
@@ -16,29 +17,29 @@ pub struct ApiProxyTransport {
 #[async_trait]
 impl GuestTransport for ApiProxyTransport {
     async fn send(&self, request: GuestRequest) -> Result<GuestResponse, String> {
-        let uri = format!(
+        let path = format!(
             "/api/v1/namespaces/{}/pods/{}:{}/proxy{}",
             self.namespace, self.pod, self.port, request.path_and_query
         );
-        let mut builder = http::Request::builder()
-            .method(request.method.as_str())
-            .uri(uri);
-        for (name, value) in &request.headers {
-            builder = builder.header(name, value);
-        }
-        let http_request = builder
-            .body(kube::client::Body::from(request.body))
+        let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())
             .map_err(|err| err.to_string())?;
         let call = async {
-            let response = self
+            let mut builder = self
                 .client
-                .send(http_request)
+                .request(method, &path)
+                .await
+                .map_err(|err| err.to_string())?;
+            for (name, value) in &request.headers {
+                builder = builder.header(name, value);
+            }
+            let response = builder
+                .body(request.body)
+                .send()
                 .await
                 .map_err(|err| format!("Kubernetes API proxy: {err}"))?;
             let status = response.status().as_u16();
             let body = response
-                .into_body()
-                .collect_bytes()
+                .bytes()
                 .await
                 .map_err(|err| format!("Kubernetes API proxy answer cut off: {err}"))?;
             Ok(GuestResponse {
