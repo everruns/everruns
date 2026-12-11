@@ -284,6 +284,9 @@ CREATE TABLE IF NOT EXISTS durable_schedule_executions (
 
 CREATE INDEX IF NOT EXISTS idx_durable_schedule_executions_schedule
     ON durable_schedule_executions (schedule_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_durable_schedule_executions_dispatched
+    ON durable_schedule_executions (schedule_id, created_at DESC)
+    WHERE task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_durable_schedule_executions_running
     ON durable_schedule_executions (schedule_id)
     WHERE status = 'running';
