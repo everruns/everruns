@@ -210,6 +210,8 @@ pub trait Host: Send + Sync + 'static {
 type ToolFactory = Arc<dyn Fn() -> FunctionTool + Send + Sync>;
 type ModelFactory = Arc<dyn Fn(&str) -> Option<Model> + Send + Sync>;
 type DriverFactory = Arc<dyn Fn(&mut DriverRegistry) + Send + Sync>;
+/// Catalog ids a host serves with its own implementation.
+type CapabilityOverrides = BTreeMap<&'static str, Arc<dyn everruns_core::capabilities::Capability>>;
 
 /// A host built from named tools and model providers.
 ///
@@ -225,6 +227,9 @@ pub struct StandardHost {
     egress: Option<Arc<dyn everruns_core::EgressService>>,
     /// Model drivers beyond the open-source set.
     drivers: Vec<DriverFactory>,
+    /// The deployment's own web search, offered to every agent whose
+    /// definition reaches `web_search` ([`Self::hosted_web_search`]).
+    web_search: Option<Arc<dyn everruns_core::capabilities::Capability>>,
 }
 
 impl StandardHost {
@@ -278,11 +283,56 @@ impl StandardHost {
         self
     }
 
+    /// Offer the deployment's own web search to every agent that uses
+    /// `web_search`: Automatic tries it after the organization's accounts and
+    /// before free search, as the control plane's Web search page shows it.
+    ///
+    /// Decision: a distribution's search (SaaS: Everruns search, billed per
+    /// call through its permit gate) runs where the turn runs. With the v1
+    /// worker retired, the executor is the only place that can call it, so
+    /// the host brings it as it brings model drivers; the open-source build
+    /// registers none.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use everruns_agentd::StandardHost;
+    /// use everruns_integrations::web_search::{BraveSearchDriver, HostedWebSearch};
+    ///
+    /// let search = HostedWebSearch::new(
+    ///     "Deployment search",
+    ///     "Search included with this deployment",
+    ///     Arc::new(BraveSearchDriver::new("platform-key".to_string())),
+    /// );
+    /// let host = StandardHost::new().hosted_web_search(search);
+    /// # let _ = host;
+    /// ```
+    pub fn hosted_web_search(
+        mut self,
+        hosted: everruns_integrations::web_search::HostedWebSearch,
+    ) -> Self {
+        self.web_search = Some(Arc::new(
+            everruns_integrations::web_search::WebSearchCapability::default().and_hosted(hosted),
+        ));
+        self
+    }
+
     /// Send the agents' outbound calls (MCP servers, web tools) through
     /// `egress`: a test node answers its stub servers in process with it.
     pub fn egress(mut self, egress: Arc<dyn everruns_core::EgressService>) -> Self {
         self.egress = Some(egress);
         self
+    }
+
+    /// Catalog capabilities this host serves with its own implementation.
+    fn overrides(&self) -> CapabilityOverrides {
+        let mut overrides = CapabilityOverrides::new();
+        if let Some(search) = &self.web_search {
+            overrides.insert(
+                everruns_integrations::web_search::WEB_SEARCH_CAPABILITY_ID,
+                search.clone(),
+            );
+        }
+        overrides
     }
 
     /// The tool schemas this host offers, for clients writing definitions.
@@ -414,7 +464,7 @@ impl Host for StandardHost {
             services =
                 services.register(everruns_capabilities::capabilities::SpawnAgentsCapability);
         }
-        services = hosted_capabilities(services, &manifest.capabilities);
+        services = hosted_capabilities(services, &manifest.capabilities, &self.overrides());
         let model = match (manifest.model.as_ref(), orgs) {
             (Some(spec), orgs) => {
                 // A direct host provider takes precedence over the org's provider.
@@ -513,9 +563,13 @@ pub(crate) fn hosted_registry() -> &'static everruns_core::capabilities::Capabil
 /// What a capability's tools need at call time (an org's keys, the control
 /// plane's stores) is checked per capability by the matrix in
 /// `shard-testkit/tests/capabilities.rs`.
+///
+/// A capability in `overrides` (the host's own, such as its web search) is
+/// registered in place of the catalog's, dependencies followed the same way.
 fn hosted_capabilities(
     mut services: HostServices,
     named: &[everruns::CapabilityRef],
+    overrides: &CapabilityOverrides,
 ) -> HostServices {
     let registry = hosted_registry();
     let served: std::collections::BTreeSet<String> =
@@ -526,7 +580,11 @@ fn hosted_capabilities(
         if !seen.insert(id.clone()) {
             continue;
         }
-        let Some(capability) = registry.get(&id) else {
+        let Some(capability) = overrides
+            .get(id.as_str())
+            .cloned()
+            .or_else(|| registry.get(&id).cloned())
+        else {
             continue;
         };
         // Decision: a capability the Framework or this host already serves
@@ -649,6 +707,134 @@ mod tests {
             "schema_version": 1,
             "name": "generic",
             "instructions": ""
+        });
+        let orgs = OrgServices {
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
+            mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
+            services: BTreeMap::new(),
+        };
+        if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
+            panic!("no agent built: {error}");
+        }
+    }
+
+    /// A stand-in for a distribution's search backend.
+    struct DeploymentSearch;
+
+    #[async_trait::async_trait]
+    impl everruns_contracts::runtime::web_search::SearchDriver for DeploymentSearch {
+        fn id(&self) -> &str {
+            "deployment"
+        }
+        fn label(&self) -> &str {
+            "Deployment search"
+        }
+        fn capabilities(
+            &self,
+        ) -> everruns_contracts::runtime::web_search::SearchDriverCapabilities {
+            Default::default()
+        }
+        fn egress_hosts(&self) -> &'static [&'static str] {
+            &[]
+        }
+        async fn search(
+            &self,
+            _: &everruns_contracts::runtime::web_search::SearchRequest,
+            _: &everruns_contracts::runtime::web_search::SearchContext,
+        ) -> Result<
+            everruns_contracts::runtime::web_search::SearchResponse,
+            everruns_contracts::runtime::web_search::SearchFailure,
+        > {
+            Ok(everruns_contracts::runtime::web_search::SearchResponse {
+                hits: vec![everruns_contracts::runtime::web_search::SearchHit::new(
+                    "Tokio",
+                    "https://tokio.rs/",
+                )],
+                answer: None,
+                notes: Vec::new(),
+                exchanges: Vec::new(),
+            })
+        }
+    }
+
+    fn with_deployment_search() -> StandardHost {
+        StandardHost::new().hosted_web_search(
+            everruns_integrations::web_search::HostedWebSearch::new(
+                "Deployment search",
+                "Search included with this deployment",
+                Arc::new(DeploymentSearch),
+            ),
+        )
+    }
+
+    fn web_search_ref() -> Vec<everruns::CapabilityRef> {
+        vec![everruns::CapabilityRef::new("web_search")]
+    }
+
+    /// The executor runs the deployment's own search: Automatic tries it
+    /// before free search, as on the control plane's Web search page.
+    #[tokio::test]
+    async fn an_agent_naming_web_search_gets_the_deployment_search() {
+        let host = with_deployment_search();
+        let overrides = host.overrides();
+        let search = overrides
+            .get(everruns_integrations::web_search::WEB_SEARCH_CAPABILITY_ID)
+            .expect("the host serves web_search");
+        let tool = search.tools().pop().expect("web_search tool");
+        let result = tool
+            .execute(serde_json::json!({"query": "tokio"}))
+            .await
+            .into_tool_result("call_1", "web_search");
+        let details = result.details.expect("details");
+        assert_eq!(details["plan"], serde_json::json!(["hosted", "free"]));
+        assert_eq!(details["provider"], "hosted");
+        assert_eq!(details["provider_label"], "Deployment search");
+
+        let services = hosted_capabilities(HostServices::new(), &web_search_ref(), &overrides);
+        assert_eq!(
+            services
+                .capability_ids()
+                .iter()
+                .filter(|id| id.as_str() == "web_search")
+                .count(),
+            1,
+            "registered once, in place of the catalog's"
+        );
+    }
+
+    /// Without a deployment search the catalog's serves the agent, and a
+    /// host's search never reaches an agent that does not name it.
+    #[test]
+    fn the_catalog_search_serves_when_the_host_brings_none() {
+        assert!(StandardHost::new().overrides().is_empty());
+        let services = hosted_capabilities(
+            HostServices::new(),
+            &web_search_ref(),
+            &CapabilityOverrides::new(),
+        );
+        assert!(
+            services
+                .capability_ids()
+                .contains(&"web_search".to_string())
+        );
+
+        let unnamed = hosted_capabilities(
+            HostServices::new(),
+            &[],
+            &with_deployment_search().overrides(),
+        );
+        assert!(unnamed.capability_ids().is_empty());
+    }
+
+    #[test]
+    fn an_agent_with_the_deployment_search_builds() {
+        let host = with_deployment_search();
+        let definition = serde_json::json!({
+            "schema_version": 1,
+            "name": "researcher",
+            "instructions": "Look things up.",
+            "capabilities": ["web_search"]
         });
         let orgs = OrgServices {
             providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
