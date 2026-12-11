@@ -309,6 +309,7 @@ async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
     );
     let app = front::router(
         linked.router.clone().merge(edge.router()),
+        &cp,
         ui.as_ref().map(|_| ui_port),
     );
     let front = tokio::spawn(async move { axum::serve(public, app.into_make_service()).await });

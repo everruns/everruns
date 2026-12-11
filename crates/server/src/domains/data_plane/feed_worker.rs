@@ -16,24 +16,95 @@ use super::{ControlPlane, feed};
 use crate::domains::budgets::BudgetService;
 use crate::storage::{DpFeedInboxClaim, transaction};
 
-const IDLE: Duration = Duration::from_millis(100);
 const CORE_WORKERS: usize = 8;
 const EFFECT_WORKERS: usize = 4;
 
+// Decision: the feed and Health workers share one gate sized to half the
+// background pool they run on (`FeedGate::for_pool`). Twelve feed and four
+// Health workers on an 8-connection pool, each polling every 100 ms and
+// holding a transaction per attempt, kept prod's background pool at 8 of 8
+// in bursts from the day protocol four shipped (2026-12-10): sweeps,
+// schedules, the config dispatcher and the event listener feed share that
+// pool and waited behind them. The other half stays theirs.
+//
+// Decision: an idle worker backs off from 100 ms to 1 s and wakes early
+// when this server stores feed or Health records (`wake_workers`). Records
+// another server stores wait at most the backoff. Idle polling used to run
+// 160 claim transactions a second per server with nothing to claim.
+const IDLE_MIN: Duration = Duration::from_millis(100);
+const IDLE_MAX: Duration = Duration::from_secs(1);
+
+static ARRIVED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Wake this server's idle feed and Health workers: records were just stored.
+pub fn wake_workers() {
+    ARRIVED.notify_waiters();
+}
+
+/// How many feed and Health attempts may run at once on one server.
+#[derive(Clone)]
+pub struct FeedGate(Arc<tokio::sync::Semaphore>);
+
+impl FeedGate {
+    pub fn new(permits: usize) -> Self {
+        Self(Arc::new(tokio::sync::Semaphore::new(permits.max(1))))
+    }
+
+    /// Half of `pool`'s connections, at least one.
+    pub fn for_pool(pool: &sqlx::PgPool) -> Self {
+        Self::new(pool.options().get_max_connections() as usize / 2)
+    }
+
+    pub fn permits(&self) -> usize {
+        self.0.available_permits()
+    }
+
+    pub(super) async fn enter(&self) -> tokio::sync::SemaphorePermit<'_> {
+        self.0
+            .acquire()
+            .await
+            .expect("the feed gate is never closed")
+    }
+}
+
+/// The wait after a pass that found nothing; doubles up to `IDLE_MAX`.
+pub(super) struct Idle(Duration);
+
+impl Idle {
+    pub(super) fn new() -> Self {
+        Self(IDLE_MIN)
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.0 = IDLE_MIN;
+    }
+
+    pub(super) async fn wait(&mut self) {
+        let _ = tokio::time::timeout(self.0, ARRIVED.notified()).await;
+        self.0 = (self.0 * 2).min(IDLE_MAX);
+    }
+}
+
 /// Owned by the server task supervisor in every startup mode. Each worker
 /// holds at most one bounded record, never a whole source's backlog in RAM.
-pub async fn run(cp: ControlPlane, listeners: Vec<Arc<dyn EventListener>>) {
+pub async fn run(cp: ControlPlane, listeners: Vec<Arc<dyn EventListener>>, gate: FeedGate) {
     let mut workers = tokio::task::JoinSet::new();
     for post in
         std::iter::repeat_n(false, CORE_WORKERS).chain(std::iter::repeat_n(true, EFFECT_WORKERS))
     {
         let cp = cp.clone();
         let listeners = listeners.clone();
+        let gate = gate.clone();
         workers.spawn(async move {
+            let mut idle = Idle::new();
             loop {
-                match process_one(&cp, &listeners, post).await {
-                    Ok(true) => {}
-                    Ok(false) => tokio::time::sleep(IDLE).await,
+                let worked = {
+                    let _permit = gate.enter().await;
+                    process_one(&cp, &listeners, post).await
+                };
+                match worked {
+                    Ok(true) => idle.reset(),
+                    Ok(false) => idle.wait().await,
                     Err(error) => {
                         tracing::warn!(post, %error, "durable data plane feed retry failed");
                         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -357,5 +428,76 @@ mod deadline_tests {
         .await;
         assert!(result.is_err());
         assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::{FeedGate, IDLE_MAX, IDLE_MIN, Idle, wake_workers};
+
+    fn pool(max: u32) -> sqlx::PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(max)
+            .connect_lazy("postgres://localhost/unused")
+            .expect("lazy pool")
+    }
+
+    #[tokio::test]
+    async fn the_gate_leaves_half_the_background_pool_to_other_jobs() {
+        assert_eq!(FeedGate::for_pool(&pool(8)).permits(), 4);
+        assert_eq!(FeedGate::for_pool(&pool(9)).permits(), 4);
+        assert_eq!(FeedGate::for_pool(&pool(1)).permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn sixteen_workers_never_hold_more_than_the_gate_allows() {
+        let gate = FeedGate::new(4);
+        let inside = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let most = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut workers = tokio::task::JoinSet::new();
+        for _ in 0..16 {
+            let (gate, inside, most) = (gate.clone(), inside.clone(), most.clone());
+            workers.spawn(async move {
+                for _ in 0..5 {
+                    let _permit = gate.enter().await;
+                    let now = inside.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    most.fetch_max(now, std::sync::atomic::Ordering::SeqCst);
+                    tokio::task::yield_now().await;
+                    inside.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            });
+        }
+        while workers.join_next().await.is_some() {}
+        assert_eq!(most.load(std::sync::atomic::Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_worker_backs_off_to_a_second_and_resets_after_work() {
+        let mut idle = Idle::new();
+        let started = tokio::time::Instant::now();
+        idle.wait().await;
+        assert_eq!(started.elapsed(), IDLE_MIN);
+        for _ in 0..10 {
+            idle.wait().await;
+        }
+        assert_eq!(idle.0, IDLE_MAX);
+        idle.reset();
+        assert_eq!(idle.0, IDLE_MIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stored_records_wake_an_idle_worker_before_its_backoff_ends() {
+        let mut idle = Idle::new();
+        idle.0 = IDLE_MAX;
+        let waiter = tokio::spawn(async move {
+            let started = tokio::time::Instant::now();
+            idle.wait().await;
+            started.elapsed()
+        });
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+        }
+        wake_workers();
+        assert!(waiter.await.expect("waiter") < IDLE_MAX);
     }
 }

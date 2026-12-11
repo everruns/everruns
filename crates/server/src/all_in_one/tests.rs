@@ -76,20 +76,50 @@ async fn without_a_console_only_api_paths_reach_the_edge() {
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt as _;
 
+    // The API's health check answers with its status; the edge's own
+    // `/health` is a bare "ok" that must not stand in for it.
+    let api = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_url = format!("http://{}", api.local_addr().unwrap());
+    tokio::spawn(async move {
+        let app = axum::Router::new()
+            .route(
+                "/health",
+                axum::routing::get(|| async { r#"{"status":"ok"}"# }),
+            )
+            .route("/health/ready", axum::routing::get(|| async { "ready" }));
+        axum::serve(api, app).await.unwrap();
+    });
     let edge = axum::Router::new()
         .route("/health", axum::routing::get(|| async { "edge" }))
-        .route("/metrics", axum::routing::get(|| async { "secret" }));
-    let app = front::router(edge, None);
-    let status = |path: &'static str| {
+        .route("/metrics", axum::routing::get(|| async { "secret" }))
+        .route("/api/v1/x", axum::routing::get(|| async { "edge api" }));
+    let app = front::router(edge, &api_url, None);
+    let get = |path: &'static str| {
         let app = app.clone();
         async move {
-            app.oneshot(Request::get(path).body(Body::empty()).unwrap())
+            let response = app
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
                 .await
-                .unwrap()
-                .status()
+                .unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+                .await
+                .unwrap();
+            (status, String::from_utf8_lossy(&body).into_owned())
         }
     };
-    assert_eq!(status("/health").await, StatusCode::OK);
-    assert_eq!(status("/metrics").await, StatusCode::NOT_FOUND);
-    assert_eq!(status("/agents").await, StatusCode::NOT_FOUND);
+    assert_eq!(
+        get("/health").await,
+        (StatusCode::OK, r#"{"status":"ok"}"#.to_owned())
+    );
+    assert_eq!(
+        get("/health/ready").await,
+        (StatusCode::OK, "ready".to_owned())
+    );
+    assert_eq!(
+        get("/api/v1/x").await,
+        (StatusCode::OK, "edge api".to_owned())
+    );
+    assert_eq!(get("/metrics").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(get("/agents").await.0, StatusCode::NOT_FOUND);
 }

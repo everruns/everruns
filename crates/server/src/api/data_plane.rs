@@ -228,11 +228,13 @@ async fn feed_health(
     // Validation errors are explicit and preserve the primary cursor.
     dp_domain::feed_health::validate(&part)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
-    cp.db
+    let ack = cp
+        .db
         .dp_enqueue_health(&part, &cursor)
         .await
-        .map(Json)
-        .map_err(internal)
+        .map_err(internal)?;
+    dp_domain::feed_worker::wake_workers();
+    Ok(Json(ack))
 }
 
 async fn allowances(

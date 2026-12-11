@@ -6281,6 +6281,54 @@
         }
       }
     },
+    "/v1/platform/actors/{identity_id}/bindings/{binding_id}/unlink": {
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Unlink an account a person linked to themselves",
+        "description": "The external account starts over as a separate actor; what the link already joined stays with the person.",
+        "operationId": "unlink_binding",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "binding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unlinked"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Not a linked account"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/actors/{identity_id}/connections": {
       "get": {
         "tags": [
@@ -40116,6 +40164,199 @@
         }
       }
     },
+    "/v1/platform/user/links": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "List the accounts linked to you",
+        "description": "External accounts (Slack, GitHub) that agents in this organization know as you.",
+        "operationId": "list_my_linked_accounts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Start linking an account",
+        "description": "Begin proving you own a Slack or GitHub account. Slack returns a code to send to an agent in a direct message; GitHub returns a sign-in URL.",
+        "operationId": "start_account_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartActorLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActorLinkRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown provider"
+          },
+          "401": {
+            "description": "Authentication required"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/user/links/requests/{id}": {
+      "get": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Read a link in progress",
+        "description": "Its status and, once you proved the account, what linking would join.",
+        "operationId": "get_account_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActorLinkRequestResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/user/links/requests/{id}/confirm": {
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Link a proved account",
+        "description": "Join the proved account to you. Its sessions and roles become yours; its connections stay behind; its own identity is archived, not deleted.",
+        "operationId": "confirm_account_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmActorLinkResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Cannot link"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/user/links/{binding_id}/unlink": {
+      "post": {
+        "tags": [
+          "actors"
+        ],
+        "summary": "Unlink one of your accounts",
+        "description": "The account starts over as a separate person. Everything already joined stays with you.",
+        "operationId": "unlink_my_account",
+        "parameters": [
+          {
+            "name": "binding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unlinked"
+          },
+          "404": {
+            "description": "Not a linked account of yours"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/user/mcp-connections": {
       "get": {
         "tags": [
@@ -41768,6 +42009,77 @@
           "usage": {
             "$ref": "#/components/schemas/ActorUsage",
             "description": "Immutable runtime account purpose."
+          }
+        }
+      },
+      "ActorLinkRequestResponse": {
+        "type": "object",
+        "description": "A link in progress: how to prove the account and, once proved, what it joins.",
+        "required": [
+          "id",
+          "provider",
+          "status",
+          "expires_at"
+        ],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkedAccount",
+                "description": "Who was proved, once proved."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "authorize_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GitHub: the API path (under the API base URL) that signs the browser in."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slack: the code to send to an agent in a direct message.",
+            "example": "K7QM-3XPA"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When an unproved request stops working.",
+            "example": "2026-12-10T16:30:00Z"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Link request id.",
+            "example": "01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9a"
+          },
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkPreview",
+                "description": "What linking would join, once proved."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "`github` or `slack`.",
+            "example": "slack"
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `proved`, `linked` or `cancelled`.",
+            "example": "pending"
           }
         }
       },
@@ -48074,6 +48386,38 @@
           "in_progress",
           "blocked"
         ]
+      },
+      "ConfirmActorLinkResponse": {
+        "type": "object",
+        "description": "Result of confirming a link.",
+        "required": [
+          "binding_id",
+          "already_linked"
+        ],
+        "properties": {
+          "already_linked": {
+            "type": "boolean",
+            "description": "True when the account was already yours.",
+            "example": false
+          },
+          "binding_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The account binding now pointing at you.",
+            "example": "01938a6e-7c1a-7d2e-9a4b-3f5c2d1e0b9b"
+          },
+          "merged_actor_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/identityId",
+                "description": "The external account's own actor, archived and joined to you."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ConnectSourceRequest": {
         "allOf": [
@@ -60790,6 +61134,86 @@
               "null"
             ],
             "description": "Session context for this entry."
+          }
+        }
+      },
+      "LinkPreview": {
+        "type": "object",
+        "description": "What a proved link would join, for the confirm screen.",
+        "required": [
+          "sessions",
+          "connections",
+          "roles"
+        ],
+        "properties": {
+          "connections": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections the account had; they stay behind (ownership is immutable).",
+            "example": 0
+          },
+          "existing_actor_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/identityId",
+                "description": "The external identity's own actor, when agents have already met it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "existing_actor_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That actor's display name.",
+            "example": "Slack U02GHIJKL"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the roles the actor holds.",
+            "example": [
+              "reviewer"
+            ]
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sessions that actor took part in.",
+            "example": 3
+          }
+        }
+      },
+      "LinkedAccount": {
+        "type": "object",
+        "description": "The external account a link request proved.",
+        "required": [
+          "realm",
+          "subject"
+        ],
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name the provider shows for the account.",
+            "example": "dana"
+          },
+          "realm": {
+            "type": "string",
+            "description": "Slack team id, or the GitHub host.",
+            "example": "T01ABCDEF"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The account id within the realm.",
+            "example": "U02GHIJKL"
           }
         }
       },
@@ -84876,6 +85300,20 @@
           }
         }
       },
+      "StartActorLinkRequest": {
+        "type": "object",
+        "description": "Which kind of account to start linking.",
+        "required": [
+          "provider"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "`github` or `slack`.",
+            "example": "slack"
+          }
+        }
+      },
       "StartSetupRequest": {
         "type": "object",
         "description": "Current revision and acknowledgement required to start a configured installation.",
@@ -96497,6 +96935,12 @@
         "description": "Prefixed identifier with 'harness' prefix",
         "example": "harness_01933b5a000070008000000000000001",
         "pattern": "^harness_[0-9a-f]{32}$"
+      },
+      "identityId": {
+        "type": "string",
+        "description": "Prefixed identifier with 'identity' prefix",
+        "example": "identity_01933b5a000070008000000000000001",
+        "pattern": "^identity_[0-9a-f]{32}$"
       },
       "messageId": {
         "type": "string",

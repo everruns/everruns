@@ -78,12 +78,12 @@ export function OverviewCountBadge({ className }: { className?: string }) {
 function NavLink({ item, pathname }: { item: NavigationItem; pathname: string }) {
   const ui = useUiTranslations();
   const router = useRouter();
+  // Main chat is a plain link to full-screen Chat. The sidebar's Chat section
+  // only exists in Classic, where clicking a chat opens it full screen even
+  // with floating or docked Chat (knowledge/ui/chat-mode.md, Navigation rules).
   const chatMode = useChatMode();
 
   const activePath = item.activePrefix ?? item.href;
-  // Main chat opens beside the current page; on a Chat route it is a plain link.
-  const onChatRoute = pathname === "/chats" || pathname.startsWith("/chats/");
-  const opensBeside = item.href === "/chats" && !!chatMode?.openBeside && !onChatRoute;
   const isActive = item.exact
     ? pathname === activePath
     : pathname === activePath || pathname.startsWith(`${activePath}/`);
@@ -95,15 +95,6 @@ function NavLink({ item, pathname }: { item: NavigationItem; pathname: string })
       aria-current={isActive ? "page" : undefined}
       onMouseEnter={item.prefetch === false ? undefined : () => router.prefetch(item.href)}
       onFocus={item.prefetch === false ? undefined : () => router.prefetch(item.href)}
-      onClick={
-        opensBeside
-          ? (event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-              event.preventDefault();
-              chatMode?.openBeside?.();
-            }
-          : undefined
-      }
       className={cn(
         // The active item tracks the route commit. A color transition keeps
         // painting after the page is already on screen, which reads as the

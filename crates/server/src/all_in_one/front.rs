@@ -2,9 +2,12 @@
 //! (`infra/docker-compose`), in process.
 //!
 //! - The API's paths (`/api`, OAuth, MCP, well-known documents, the agent
-//!   documents, `/health`) and the file service go to the edge router, which
-//!   serves a data plane session's calls from the shard and passes every
-//!   other call to the API unchanged.
+//!   documents) and the file service go to the edge router, which serves a
+//!   data plane session's calls from the shard and passes every other call to
+//!   the API unchanged.
+//! - `/health` and `/health/ready` go straight to the API, as Caddy sends
+//!   them: the edge answers its own `/health` with a bare `ok`, while callers
+//!   of the public one read the API's status and version.
 //! - Everything else goes to the console, when it runs; without it, a 404
 //!   that says so. The edge's own routes (`/metrics`) are never public.
 //! - `/` asked for as Markdown is the API's `/llms.txt`, as in Compose.
@@ -21,11 +24,12 @@ use tower::ServiceExt as _;
 
 /// Paths the API (through the edge) serves, by prefix.
 const API_PREFIXES: &[&str] = &["/api/", "/oauth/", "/.well-known/", "/api-doc/", "/v1/fsd/"];
+/// The API's health checks, answered by the API itself, never the edge.
+const HEALTH_PATHS: &[&str] = &["/health", "/health/ready"];
 /// Paths the API serves exactly.
 const API_PATHS: &[&str] = &[
     "/api",
     "/mcp",
-    "/health",
     "/auth.md",
     "/llms.txt",
     "/robots.txt",
@@ -34,20 +38,25 @@ const API_PATHS: &[&str] = &[
 
 /// Whether the API, not the console, answers `path`.
 pub(super) fn is_api(path: &str) -> bool {
-    API_PATHS.contains(&path) || API_PREFIXES.iter().any(|p| path.starts_with(p))
+    HEALTH_PATHS.contains(&path)
+        || API_PATHS.contains(&path)
+        || API_PREFIXES.iter().any(|p| path.starts_with(p))
 }
 
 #[derive(Clone)]
 struct Front {
     edge: Router,
+    api: String,
     console: Option<String>,
     http: reqwest::Client,
 }
 
-/// The public router over the edge's, and the console on `console_port`.
-pub(super) fn router(edge: Router, console_port: Option<u16>) -> Router {
+/// The public router over the edge's, the API at `api` (its health checks)
+/// and the console on `console_port`.
+pub(super) fn router(edge: Router, api: &str, console_port: Option<u16>) -> Router {
     let front = Front {
         edge,
+        api: api.trim_end_matches('/').to_owned(),
         console: console_port.map(|port| format!("http://127.0.0.1:{port}")),
         http: reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -68,6 +77,9 @@ async fn route(State(front): State<Front>, mut request: Request) -> Response {
             *request.uri_mut() = uri;
         }
         return to_edge(front.edge, request).await;
+    }
+    if HEALTH_PATHS.contains(&path.as_str()) {
+        return forward(&front.http, &front.api, request).await;
     }
     if is_api(&path) {
         return to_edge(front.edge, request).await;
@@ -134,7 +146,7 @@ async fn forward(http: &reqwest::Client, base: &str, request: Request) -> Respon
         }
         Err(error) => (
             StatusCode::BAD_GATEWAY,
-            format!("the console did not answer: {error}"),
+            format!("{base} did not answer: {error}"),
         )
             .into_response(),
     }

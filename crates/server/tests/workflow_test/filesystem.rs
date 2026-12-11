@@ -60,7 +60,7 @@ async fn test_session_filesystem() {
     assert_eq!(list_response.status(), 200);
     let list_result: Value = list_response.json().await.expect("Failed to parse");
     let root_entries = list_result["data"].as_array().unwrap();
-    assert_eq!(root_entries.len(), 1);
+    assert_eq!(root_entries.len(), 1, "{list_result}");
     assert_eq!(root_entries[0]["path"], "/memory");
     assert_eq!(root_entries[0]["is_directory"], true);
     println!("Root directory contains scoped memory mount");

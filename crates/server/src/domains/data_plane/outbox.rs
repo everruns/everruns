@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use everruns_contracts::dataplane::{self as dp, ConfigAck, ConfigChange, ConfigUpdate};
 use everruns_contracts::dataplane_seal as seal;
+use futures::StreamExt;
 use serde_json::Value;
 
 use super::{ControlPlane, DataPlane, org_public};
@@ -27,6 +28,8 @@ use crate::storage::{DP_CONFIG_CHANNEL, DpOrgRow};
 const POLL: Duration = Duration::from_secs(1);
 /// Orgs delivered per pass.
 const BATCH: i64 = 64;
+/// Orgs delivered concurrently within a pass.
+const DELIVERIES_AT_ONCE: usize = 4;
 
 /// Deliver due orgs until the process stops.
 pub async fn run_dispatcher(cp: ControlPlane) {
@@ -69,20 +72,21 @@ pub async fn deliver_due(cp: &ControlPlane) -> anyhow::Result<usize> {
     let epoch = cp.db.dp_epoch().await?;
     let due = cp.db.dp_orgs_due(epoch, BATCH).await?;
     let n = due.len();
-    let mut tasks = tokio::task::JoinSet::new();
-    for org in due {
-        let cp = cp.clone();
-        tasks.spawn(async move {
-            if let Err(error) = deliver(&cp, &org, epoch).await {
+    // Decision: a few orgs at a time, not the whole batch at once. The
+    // dispatcher runs on the background pool; 64 deliveries in parallel
+    // took every one of its connections whenever many orgs fell due
+    // together (an epoch change, a platform agent republish).
+    futures::stream::iter(due)
+        .for_each_concurrent(DELIVERIES_AT_ONCE, |org| async move {
+            if let Err(error) = deliver(cp, &org, epoch).await {
                 tracing::debug!(org_id = org.org_id, %error, "data plane config delivery failed");
                 let _ = cp
                     .db
                     .dp_delivery_failed(org.org_id, &format!("{error:#}"))
                     .await;
             }
-        });
-    }
-    while tasks.join_next().await.is_some() {}
+        })
+        .await;
     Ok(n)
 }
 

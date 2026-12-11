@@ -118,7 +118,8 @@
     "settings/ai-clients/page.tsx",
     "settings/connections/page.tsx",
     "settings/features/page.tsx",
-    "settings/slack/page.tsx"
+    "settings/slack/page.tsx",
+    "settings/user-profile/link/[requestId]/page.tsx"
   ],
   "redirect": [
     "agents/[agentId]/edit/page.tsx",

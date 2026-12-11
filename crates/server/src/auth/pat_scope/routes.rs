@@ -1300,6 +1300,22 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
         "/v1/platform/actors/{identity_id}/bindings/{binding_id}",
         Write,
     ),
+    (
+        "POST",
+        "/v1/platform/actors/{identity_id}/bindings/{binding_id}/unlink",
+        Write,
+    ),
+    // Self-service linking proves and binds another account to the caller:
+    // identity binding, like an OAuth start, so no token may do it.
+    ("GET", "/v1/platform/user/links", Read),
+    ("POST", "/v1/platform/user/links", Never),
+    ("GET", "/v1/platform/user/links/requests/{id}", Read),
+    (
+        "POST",
+        "/v1/platform/user/links/requests/{id}/confirm",
+        Never,
+    ),
+    ("POST", "/v1/platform/user/links/{binding_id}/unlink", Never),
     ("GET", "/v1/platform/actors/{identity_id}/connections", Read),
     (
         "DELETE",

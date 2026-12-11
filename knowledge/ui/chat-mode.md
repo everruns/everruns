@@ -160,12 +160,18 @@ library. These rules are the contract; a change that breaks one changes this
 section first.
 
 1. **Chat stays where you put it.** Picking a chat, opening a thread, going back,
-   branching a reply, forking a recording, Continue in chat, a sidebar side chat
-   and the sidebar **+** never move Chat between placements. Beside a page they
-   open beside the page (and show a hidden floating or docked Chat); full screen
-   stays full screen. Only the placement buttons (Full screen, Show beside page,
-   Float/Dock, Hide) and Cmd/Ctrl-Shift-J move it. Classic with the full-screen
-   preference has no beside placement, so those open full screen.
+   branching a reply, forking a recording and Continue in chat never move Chat
+   between placements. Beside a page they open beside the page (and show a
+   hidden floating or docked Chat); full screen stays full screen. Only the
+   placement buttons (Full screen, Show beside page, Float/Dock, Hide),
+   Cmd/Ctrl-Shift-J and the Classic sidebar move it. Classic with the
+   full-screen preference has no beside placement, so those open full screen.
+   **The Classic sidebar always opens full screen** (decided 2026-12-10):
+   Main chat, a side chat and **+** go to `/chats`, `/chats/{chat}` and
+   `/chats/new` even with floating or docked Chat. The sidebar is navigation
+   between pages, and Chat is a page there; the floating card or docked column
+   is reached with Cmd/Ctrl-J or its **Chat ⌘J** button. Chat first's expanded
+   sidebar has no Chat section.
 2. **One header everywhere.** The chat picker at the start; **Threads · N**, then
    the placement buttons, at the end. Full screen has the picker too.
 3. **Threads open inside their chat, never in the page.** The hierarchy is
@@ -200,6 +206,7 @@ page.
 | Full screen | Show beside page / Cmd-Shift-J with a thread open | Last page, same chat and thread beside it |
 | Full screen | Pick a chat or New side chat | `/chats/{chat}` or `/chats/new`, still full screen |
 | Beside a page | Pick a chat or New side chat | That chat or an empty draft beside the page; open thread closes |
+| Classic, any Chat preference | Sidebar Main chat, side chat or + | `/chats`, `/chats/{chat}` or `/chats/new`, full screen |
 | Any | Branch a reply, fork a recording, Continue in chat | The new chat opens in the current placement |
 | Any | `/threads/{id}` or `/chats/{thread}` | Redirects to `/chats/{chat}/threads/{thread}` |
 
@@ -209,7 +216,10 @@ Tests that hold these rules:
 [`chat-mode-shell.test.tsx`](../../apps/ui/src/__tests__/chat-mode-shell.test.tsx)
 (placement kept, thread carried both ways, keys),
 [`chat-switcher.test.tsx`](../../apps/ui/src/__tests__/chat-switcher.test.tsx)
-(chats only) and the browser history case in
+(chats only),
+[`sidebar.test.tsx`](../../apps/ui/src/__tests__/sidebar.test.tsx) and
+[`sidebar-chat-threads.test.tsx`](../../apps/ui/src/__tests__/sidebar-chat-threads.test.tsx)
+(Classic sidebar opens full screen) and the browser history case in
 [`chat-page-coverage.spec.ts`](../../apps/ui/e2e/chat-page-coverage.spec.ts).
 
 ## Threads panel

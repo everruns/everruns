@@ -179,7 +179,7 @@ impl SessionFilterSql {
         let owner_predicate = match filters.owner_user_id {
             Some(_) => {
                 let p = format!(
-                    " AND owner_principal_id IN (SELECT p.id FROM principals p JOIN actor_bindings b ON b.org_id=p.org_id AND b.actor_id=p.subject_id WHERE p.kind='actor' AND b.management_user_id = ${param_idx})"
+                    " AND owner_principal_id IN (SELECT p.id FROM principals p JOIN actors a ON a.org_id=p.org_id AND a.id=p.subject_id JOIN actor_bindings b ON b.org_id=a.org_id AND b.actor_id=COALESCE(a.merged_into_actor_id, a.id) WHERE p.kind='actor' AND b.management_user_id = ${param_idx})"
                 );
                 param_idx += 1;
                 p

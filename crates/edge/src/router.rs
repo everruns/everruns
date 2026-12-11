@@ -115,6 +115,10 @@ fn route(path: &str) -> Route {
     let path = native_path(path);
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match parts.as_slice() {
+        // A session's Memory lives in the control plane (`memory.rs`), which
+        // serves its files as it does for every session; the shard lists
+        // only where it hangs.
+        ["v1", "sessions", _, "fs", rest @ ..] if memory_file(rest) => Route::ControlPlane,
         // Which plane serves a session route is declared once, in the
         // contracts' session route table; the server's API and the shard's
         // gateway are both checked against it.
@@ -137,6 +141,21 @@ fn route(path: &str) -> Route {
         },
         _ => Route::ControlPlane,
     }
+}
+
+/// Whether the file API path after `fs/` names a Memory file: `/memory`
+/// or below, also as `/workspace/memory` and through the download and
+/// preview actions.
+fn memory_file(rest: &[&str]) -> bool {
+    let rest = match rest {
+        ["_", "download" | "preview", rest @ ..] => rest,
+        rest => rest,
+    };
+    let rest = match rest {
+        ["workspace", rest @ ..] => rest,
+        rest => rest,
+    };
+    rest.first() == Some(&"memory")
 }
 
 impl Edge {
@@ -776,6 +795,27 @@ mod tests {
             route(&format!("/v1/platform/sessions/{id}/fs/a.md")),
             Route::Session(id)
         );
+        assert_eq!(
+            route(&format!("/v1/platform/sessions/{id}/fs")),
+            Route::Session(id)
+        );
+        assert_eq!(
+            route(&format!("/v1/platform/sessions/{id}/fs/memoryx/a.md")),
+            Route::Session(id)
+        );
+        for memory in [
+            "memory",
+            "memory/user/a.md",
+            "workspace/memory/agent",
+            "_/download/memory/user/a.md",
+            "_/preview/workspace/memory/user/a.png",
+        ] {
+            assert_eq!(
+                route(&format!("/v1/platform/sessions/{id}/fs/{memory}")),
+                Route::ControlPlane,
+                "{memory}"
+            );
+        }
         let workspace = everruns_contracts::typed_id::WorkspaceId::from_uuid(id.uuid());
         assert_eq!(
             route(&format!(

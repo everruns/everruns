@@ -5,6 +5,7 @@ use everruns_contracts::typed_id::{ActorId, SessionId};
 use uuid::Uuid;
 
 mod continuations;
+pub mod links;
 
 #[derive(Debug, Clone)]
 pub struct VerifiedRuntimeIdentity {
@@ -37,6 +38,10 @@ pub struct ActorBindingRow {
     pub realm: String,
     pub subject: String,
     pub management_user_id: Option<Uuid>,
+    /// Set when the person proved they own this account and joined it to
+    /// themselves (self-service linking); unset for bindings made on first use.
+    #[sqlx(default)]
+    pub linked_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl StorageBackend {
@@ -124,6 +129,7 @@ impl StorageBackend {
             realm: input.realm,
             subject: input.subject,
             management_user_id: input.management_user_id,
+            linked_at: None,
         };
         {
             let db = self.database();
@@ -243,7 +249,7 @@ impl StorageBackend {
     pub async fn list_actor_sessions(&self, org: i64, user: ActorId) -> Result<Vec<SessionRow>> {
         {
             let db = self.database();
-            Ok(sqlx::query_as("SELECT s.* FROM sessions s LEFT JOIN principals p ON p.id=s.owner_principal_id LEFT JOIN agents a ON a.id=s.agent_id WHERE s.org_id=$1 AND s.deleted_at IS NULL AND s.status<>'deleted' AND ((p.org_id=$1 AND p.kind='actor' AND p.subject_id=$2) OR s.actor_id=$2 OR a.actor_id=$2 OR EXISTS(SELECT 1 FROM session_participants sp JOIN principals pp ON pp.id=sp.principal_id WHERE sp.org_id=$1 AND sp.session_id=s.id AND pp.kind='actor' AND pp.subject_id=$2)) ORDER BY s.updated_at DESC LIMIT 100").bind(org).bind(user).fetch_all(db.pool()).await?)
+            Ok(sqlx::query_as("SELECT s.* FROM sessions s LEFT JOIN principals p ON p.id=s.owner_principal_id LEFT JOIN agents a ON a.id=s.agent_id WHERE s.org_id=$1 AND s.deleted_at IS NULL AND s.status<>'deleted' AND ((p.org_id=$1 AND p.kind='actor' AND p.subject_id IN (SELECT $2::uuid UNION SELECT id FROM actors WHERE org_id=$1 AND merged_into_actor_id=$2)) OR s.actor_id=$2 OR a.actor_id=$2 OR EXISTS(SELECT 1 FROM session_participants sp JOIN principals pp ON pp.id=sp.principal_id WHERE sp.org_id=$1 AND sp.session_id=s.id AND pp.kind='actor' AND pp.subject_id IN (SELECT $2::uuid UNION SELECT id FROM actors WHERE org_id=$1 AND merged_into_actor_id=$2))) ORDER BY s.updated_at DESC LIMIT 100").bind(org).bind(user).fetch_all(db.pool()).await?)
         }
     }
 

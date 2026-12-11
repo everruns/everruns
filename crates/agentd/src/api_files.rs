@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::api::{ShardReply, reply_of};
-use crate::files::{Change, Entry};
+use crate::files::{Change, Content, Entry};
 use crate::hosting::files::{ShardFiles, info};
 use crate::node::Node;
 
@@ -257,6 +257,40 @@ async fn fs(
     Ok(Json(reply))
 }
 
+/// The top-level folder each of the session's Memory mounts hangs in
+/// (`/memory` for `/memory/user`), listed at the root as the control plane
+/// lists it for a v1 session. Its files live in the control plane, which the
+/// edge sends `/memory` paths to (`edge::route`); only knowledge and the
+/// routing-only `/application` mounts stay out, as on the control plane.
+fn memory_roots(
+    session: SessionId,
+    entries: &BTreeMap<String, Entry>,
+    mounts: &[String],
+) -> Vec<FileInfo> {
+    let mut roots: Vec<&str> = mounts
+        .iter()
+        .filter_map(|mount| mount.strip_prefix("/memory/").map(|_| "/memory"))
+        .collect();
+    roots.dedup();
+    roots
+        .into_iter()
+        .filter(|root| !entries.contains_key(*root))
+        .map(|root| {
+            let dir = Entry {
+                dir: true,
+                readonly: false,
+                encoding: "text".into(),
+                content: Content::None,
+                size: 0,
+                version: 0,
+                created_ms: 0,
+                updated_ms: 0,
+            };
+            info(session, root, &dir)
+        })
+        .collect()
+}
+
 /// An error as the caller's failure, or as where the session is.
 fn outcome(error: AgentLoopError) -> Result<FsResult, ShardReply> {
     match error {
@@ -345,9 +379,13 @@ async fn run(
             let path = path_of(&path);
             let entries = files.entries(session).await?;
             if path == "/" {
-                return Ok(done(
-                    json!({ "data": listing(session, &entries, "/", recursive) }),
+                let mut data = listing(session, &entries, "/", recursive);
+                data.extend(memory_roots(
+                    session,
+                    &entries,
+                    &files.memory_mounts(session).await?,
                 ));
+                return Ok(done(json!({ "data": data })));
             }
             match entries.get(&path) {
                 None => failed(StatusCode::NOT_FOUND, "Not found"),
