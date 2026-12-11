@@ -14,10 +14,10 @@
 // only to qualified Claude models; other models keep their native default
 // (30 minutes for Ergo, 5 minutes for Claude/Nova).
 
-use aws_sdk_bedrockruntime::types::{
-    CachePointBlock, CachePointType, CacheTtl, ContentBlock, Message as BedrockMessage,
-};
 use everruns_contracts::driver_registry::{LlmCallConfig, PromptCacheStrategy};
+use serde_json::{Value, json};
+
+use super::driver::WireMessage;
 
 /// Conversation cache points, after the system and tool points.
 const MESSAGE_CACHE_POINTS: usize = 2;
@@ -27,7 +27,8 @@ const MESSAGE_CACHE_POINTS: usize = 2;
 pub(super) struct CachePlan {
     pub tools: bool,
     pub messages: usize,
-    ttl: Option<CacheTtl>,
+    /// Wire TTL of every point: `"1h"`, or the 5-minute default when absent.
+    ttl: Option<&'static str>,
 }
 
 impl CachePlan {
@@ -53,43 +54,29 @@ impl CachePlan {
                 MESSAGE_CACHE_POINTS
             },
             ttl: (supports_one_hour(&model) && cache.retention.anthropic_ttl() == Some("1h"))
-                .then_some(CacheTtl::OneHour),
+                .then_some("1h"),
         })
     }
 
     /// A cache point; `None` only if the SDK rejects the block, which it does
     /// solely for a missing type, and the type is always set.
-    pub fn point(&self) -> Option<CachePointBlock> {
-        CachePointBlock::builder()
-            .r#type(CachePointType::Default)
-            .set_ttl(self.ttl.clone())
-            .build()
-            .ok()
+    /// The `cachePoint` body: `{"type":"default"}` plus the TTL when extended.
+    pub fn point(&self) -> Value {
+        match self.ttl {
+            Some(ttl) => json!({"type": "default", "ttl": ttl}),
+            None => json!({"type": "default"}),
+        }
     }
 
-    /// Append a cache point to the last `messages` messages.
-    pub fn mark_messages(&self, messages: &mut [BedrockMessage]) {
-        let Some(point) = self.point() else {
-            return;
-        };
+    pub fn mark_messages(&self, messages: &mut [WireMessage]) {
+        let point = json!({"cachePoint": self.point()});
         let start = messages.len().saturating_sub(self.messages);
         for message in &mut messages[start..] {
-            let mut content = message.content().to_vec();
-            content.push(ContentBlock::CachePoint(point.clone()));
-            if let Ok(marked) = BedrockMessage::builder()
-                .role(message.role().clone())
-                .set_content(Some(content))
-                .build()
-            {
-                *message = marked;
-            }
+            message.content.push(point.clone());
         }
     }
 }
 
-// AWS grants the extended TTL per model, not to the whole Claude family.
-// Unknown models keep the default rather than risking a ValidationException.
-// https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
 fn supports_one_hour(model: &str) -> bool {
     let model = model.rsplit('/').next().unwrap_or(model);
     let model = ["us.", "eu.", "apac.", "global."]
@@ -121,7 +108,6 @@ fn supports_one_hour(model: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aws_sdk_bedrockruntime::types::ConversationRole;
     use everruns_contracts::driver_registry::{PromptCacheConfig, PromptCacheRetention};
 
     fn config(
@@ -146,15 +132,9 @@ mod tests {
             PromptCacheRetention::TwelveHours,
         ] {
             for (model, expected) in [
-                ("anthropic.claude-sonnet-4-6", Some(&CacheTtl::OneHour)),
-                (
-                    "us.anthropic.claude-opus-4-5-20251101-v1:0",
-                    Some(&CacheTtl::OneHour),
-                ),
-                (
-                    "global.anthropic.claude-sonnet-5-5",
-                    Some(&CacheTtl::OneHour),
-                ),
+                ("anthropic.claude-sonnet-4-6", Some("1h")),
+                ("us.anthropic.claude-opus-4-5-20251101-v1:0", Some("1h")),
+                ("global.anthropic.claude-sonnet-5-5", Some("1h")),
                 ("anthropic.claude-3-5-sonnet-20241022-v2:0", None),
                 ("anthropic.claude-sonnet-4-5-20250929-v1:0", None),
                 ("anthropic.claude-unknown", None),
@@ -163,7 +143,7 @@ mod tests {
                 let plan =
                     CachePlan::for_call(&config(model, PromptCacheStrategy::Auto, retention))
                         .unwrap();
-                assert_eq!(plan.point().unwrap().ttl(), expected, "{model}");
+                assert_eq!(plan.point()["ttl"].as_str(), expected, "{model}");
             }
         }
     }
@@ -201,14 +181,14 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(explicit.messages, 0);
-        assert_eq!(explicit.point().unwrap().ttl(), Some(&CacheTtl::OneHour));
+        assert_eq!(explicit.point()["ttl"], "1h");
         let nova = CachePlan::for_call(&config(
             "amazon.nova-lite-v1:0",
             PromptCacheStrategy::Auto,
             PromptCacheRetention::OneHour,
         ))
         .unwrap();
-        assert_eq!(nova.point().unwrap().ttl(), None);
+        assert_eq!(nova.point(), json!({"type": "default"}));
     }
 
     #[test]
@@ -219,24 +199,25 @@ mod tests {
             PromptCacheRetention::Default,
         ))
         .unwrap();
-        let text = |role, text: &str| {
-            BedrockMessage::builder()
-                .role(role)
-                .content(ContentBlock::Text(text.into()))
-                .build()
-                .unwrap()
+        let text = |role, text: &str| WireMessage {
+            role,
+            content: vec![json!({"text": text})],
         };
         let mut messages = vec![
-            text(ConversationRole::User, "one"),
-            text(ConversationRole::Assistant, "two"),
-            text(ConversationRole::User, "three"),
+            text("user", "one"),
+            text("assistant", "two"),
+            text("user", "three"),
         ];
         plan.mark_messages(&mut messages);
         let marked: Vec<bool> = messages
             .iter()
-            .map(|m| matches!(m.content().last(), Some(ContentBlock::CachePoint(_))))
+            .map(|m| {
+                m.content
+                    .last()
+                    .is_some_and(|block| block.get("cachePoint").is_some())
+            })
             .collect();
         assert_eq!(marked, [false, true, true]);
-        assert_eq!(messages[2].content()[0], ContentBlock::Text("three".into()));
+        assert_eq!(messages[2].content[0], json!({"text": "three"}));
     }
 }
