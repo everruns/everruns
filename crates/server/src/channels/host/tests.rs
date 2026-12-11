@@ -541,7 +541,7 @@ async fn stable_slack_input_keeps_its_actor_and_server_authored_provenance() {
     assert!(participants.iter().any(|row| {
         row.id == participant_id
             && row.kind == "user"
-            && row.display_name.as_deref() == Some("Stable sender")
+            && row.principal_id == fixture.scope.context.owner_principal_id
     }));
     let mut expected = crate::execution_metadata::channel_message_metadata(
         fixture.scope.context.public_id,
