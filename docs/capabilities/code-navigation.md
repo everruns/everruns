@@ -108,7 +108,7 @@ patterns. `$NAME` matches one node and `$$$ARGS` matches any number:
 }
 ```
 
-It reads Rust, Python, TypeScript, TSX, JavaScript, Go, C#, CSS, HTML and Bash.
+It reads Rust, Python, TypeScript, TSX, JavaScript, Go, CSS, HTML and Bash.
 Each match comes back with its file, position, text and captured variables.
 
 ## Structural edit
@@ -136,8 +136,13 @@ subdirectory, grouped by file: functions, types, methods and their signatures.
 It is the first thing to call in unfamiliar code. `repo_symbols` returns the
 same symbols as a flat list ranked against a `query`.
 
-Both read Rust, Python, JavaScript, TypeScript, C#, Go, Zig, CSS, HTML, Bash,
-SQL, Java, C, C++, PHP, Ruby, Kotlin and Scala.
+Both read Rust, Python, JavaScript, TypeScript, Go, CSS, HTML, Bash, Java, C and
+C++.
+
+The `everruns-coding` crate also reads C#, SQL, PHP, Ruby, Kotlin, Scala and Zig
+(and `ast_grep` C#) through its `extra-languages` feature, which is on by
+default for library users. The Everruns server leaves it off to keep its binary
+small, so these languages are not available to hosted agents.
 
 ## Limits
 

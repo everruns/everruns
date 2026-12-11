@@ -248,12 +248,8 @@ async fn run_scan(
         .filter(|path| !path.is_empty())
         .map(str::to_string);
     let filter = SourceFilter::new(
-        LANGUAGES
-            .iter()
-            .flat_map(|language| language.extensions.iter().copied()),
-        LANGUAGES
-            .iter()
-            .flat_map(|language| language.filenames.iter().copied()),
+        languages().flat_map(|language| language.extensions.iter().copied()),
+        languages().flat_map(|language| language.filenames.iter().copied()),
     );
     let tree: SourceTree = host.materialize(context, path.as_deref(), &filter).await?;
     if let Some(object) = arguments.as_object_mut() {
@@ -479,9 +475,7 @@ fn collect_repo_symbols(
     let scope = resolve_scope(&root, options.path.as_deref())?;
     let language_filter = options.language.as_deref().map(normalize_language_filter);
     if let Some(filter) = language_filter.as_deref()
-        && !LANGUAGES
-            .iter()
-            .any(|language| language.matches_filter(filter))
+        && !languages().any(|language| language.matches_filter(filter))
     {
         bail!("unsupported language `{filter}`");
     }
@@ -648,6 +642,7 @@ fn tsx_language() -> Language {
     tree_sitter_typescript::LANGUAGE_TSX.into()
 }
 
+#[cfg(feature = "extra-languages")]
 fn csharp_language() -> Language {
     tree_sitter_c_sharp::LANGUAGE.into()
 }
@@ -656,6 +651,7 @@ fn go_language() -> Language {
     tree_sitter_go::LANGUAGE.into()
 }
 
+#[cfg(feature = "extra-languages")]
 fn zig_language() -> Language {
     tree_sitter_zig::LANGUAGE.into()
 }
@@ -672,6 +668,7 @@ fn bash_language() -> Language {
     tree_sitter_bash::LANGUAGE.into()
 }
 
+#[cfg(feature = "extra-languages")]
 fn sql_language() -> Language {
     tree_sitter_sequel::LANGUAGE.into()
 }
@@ -688,18 +685,22 @@ fn cpp_language() -> Language {
     tree_sitter_cpp::LANGUAGE.into()
 }
 
+#[cfg(feature = "extra-languages")]
 fn php_language() -> Language {
     tree_sitter_php::LANGUAGE_PHP.into()
 }
 
+#[cfg(feature = "extra-languages")]
 fn ruby_language() -> Language {
     tree_sitter_ruby::LANGUAGE.into()
 }
 
+#[cfg(feature = "extra-languages")]
 fn kotlin_language() -> Language {
     tree_sitter_kotlin_ng::LANGUAGE.into()
 }
 
+#[cfg(feature = "extra-languages")]
 fn scala_language() -> Language {
     tree_sitter_scala::LANGUAGE.into()
 }
@@ -742,6 +743,7 @@ const TS_KINDS: &[KindMap] = &[
     kind("type_alias_declaration", "type"),
 ];
 
+#[cfg(feature = "extra-languages")]
 const CSHARP_KINDS: &[KindMap] = &[
     kind("class_declaration", "class"),
     kind("constructor_declaration", "constructor"),
@@ -761,6 +763,7 @@ const GO_KINDS: &[KindMap] = &[
     kind("type_declaration", "type"),
 ];
 
+#[cfg(feature = "extra-languages")]
 const ZIG_KINDS: &[KindMap] = &[
     kind("enum_declaration", "enum"),
     kind("function_declaration", "function"),
@@ -778,6 +781,7 @@ const HTML_KINDS: &[KindMap] = &[kind("element", "element"), kind("script_elemen
 
 const BASH_KINDS: &[KindMap] = &[kind("function_definition", "function")];
 
+#[cfg(feature = "extra-languages")]
 const SQL_KINDS: &[KindMap] = &[
     kind("create_database", "database"),
     kind("create_extension", "extension"),
@@ -819,6 +823,7 @@ const CPP_KINDS: &[KindMap] = &[
     kind("union_specifier", "union"),
 ];
 
+#[cfg(feature = "extra-languages")]
 const PHP_KINDS: &[KindMap] = &[
     kind("class_declaration", "class"),
     kind("enum_declaration", "enum"),
@@ -829,6 +834,7 @@ const PHP_KINDS: &[KindMap] = &[
     kind("trait_declaration", "trait"),
 ];
 
+#[cfg(feature = "extra-languages")]
 const RUBY_KINDS: &[KindMap] = &[
     kind("class", "class"),
     kind("method", "method"),
@@ -836,6 +842,7 @@ const RUBY_KINDS: &[KindMap] = &[
     kind("singleton_method", "method"),
 ];
 
+#[cfg(feature = "extra-languages")]
 const KOTLIN_KINDS: &[KindMap] = &[
     kind("class_declaration", "class"),
     kind("function_declaration", "function"),
@@ -843,6 +850,7 @@ const KOTLIN_KINDS: &[KindMap] = &[
     kind("property_declaration", "property"),
 ];
 
+#[cfg(feature = "extra-languages")]
 const SCALA_KINDS: &[KindMap] = &[
     kind("class_definition", "class"),
     kind("function_definition", "function"),
@@ -852,7 +860,7 @@ const SCALA_KINDS: &[KindMap] = &[
     kind("val_definition", "val"),
 ];
 
-static LANGUAGES: &[LanguageSpec] = &[
+static CORE_LANGUAGES: &[LanguageSpec] = &[
     LanguageSpec {
         name: "rust",
         aliases: &["rs"],
@@ -909,21 +917,6 @@ static LANGUAGES: &[LanguageSpec] = &[
         parent_kinds: &["class_declaration"],
     },
     LanguageSpec {
-        name: "csharp",
-        aliases: &["c#", "cs"],
-        extensions: &["cs"],
-        filenames: &[],
-        grammar: csharp_language,
-        symbol_kinds: CSHARP_KINDS,
-        parent_kinds: &[
-            "class_declaration",
-            "interface_declaration",
-            "namespace_declaration",
-            "record_declaration",
-            "struct_declaration",
-        ],
-    },
-    LanguageSpec {
         name: "go",
         aliases: &["golang"],
         extensions: &["go"],
@@ -931,15 +924,6 @@ static LANGUAGES: &[LanguageSpec] = &[
         grammar: go_language,
         symbol_kinds: GO_KINDS,
         parent_kinds: &[],
-    },
-    LanguageSpec {
-        name: "zig",
-        aliases: &["zed"],
-        extensions: &["zig", "zon"],
-        filenames: &[],
-        grammar: zig_language,
-        symbol_kinds: ZIG_KINDS,
-        parent_kinds: &["struct_declaration", "enum_declaration"],
     },
     LanguageSpec {
         name: "css",
@@ -966,15 +950,6 @@ static LANGUAGES: &[LanguageSpec] = &[
         filenames: &[".bashrc", ".bash_profile", ".zshrc", "bashrc", "zshrc"],
         grammar: bash_language,
         symbol_kinds: BASH_KINDS,
-        parent_kinds: &[],
-    },
-    LanguageSpec {
-        name: "sql",
-        aliases: &[],
-        extensions: &["sql"],
-        filenames: &[],
-        grammar: sql_language,
-        symbol_kinds: SQL_KINDS,
         parent_kinds: &[],
     },
     LanguageSpec {
@@ -1012,6 +987,46 @@ static LANGUAGES: &[LanguageSpec] = &[
             "namespace_definition",
             "struct_specifier",
         ],
+    },
+];
+
+/// Grammars for less common languages, behind `extra-languages` (on by default).
+/// Hosted servers leave it off: SQL, C#, Scala and Kotlin alone carry ~30 MB of
+/// parse tables.
+#[cfg(feature = "extra-languages")]
+static EXTRA_LANGUAGES: &[LanguageSpec] = &[
+    LanguageSpec {
+        name: "csharp",
+        aliases: &["c#", "cs"],
+        extensions: &["cs"],
+        filenames: &[],
+        grammar: csharp_language,
+        symbol_kinds: CSHARP_KINDS,
+        parent_kinds: &[
+            "class_declaration",
+            "interface_declaration",
+            "namespace_declaration",
+            "record_declaration",
+            "struct_declaration",
+        ],
+    },
+    LanguageSpec {
+        name: "zig",
+        aliases: &["zed"],
+        extensions: &["zig", "zon"],
+        filenames: &[],
+        grammar: zig_language,
+        symbol_kinds: ZIG_KINDS,
+        parent_kinds: &["struct_declaration", "enum_declaration"],
+    },
+    LanguageSpec {
+        name: "sql",
+        aliases: &[],
+        extensions: &["sql"],
+        filenames: &[],
+        grammar: sql_language,
+        symbol_kinds: SQL_KINDS,
+        parent_kinds: &[],
     },
     LanguageSpec {
         name: "php",
@@ -1055,6 +1070,18 @@ static LANGUAGES: &[LanguageSpec] = &[
         parent_kinds: &["class_definition", "object_definition", "trait_definition"],
     },
 ];
+#[cfg(not(feature = "extra-languages"))]
+static EXTRA_LANGUAGES: &[LanguageSpec] = &[];
+
+type Languages = std::iter::Chain<
+    std::slice::Iter<'static, LanguageSpec>,
+    std::slice::Iter<'static, LanguageSpec>,
+>;
+
+/// Every language this build supports.
+fn languages() -> Languages {
+    CORE_LANGUAGES.iter().chain(EXTRA_LANGUAGES)
+}
 
 fn normalize_language_filter(language: &str) -> String {
     language.trim().to_ascii_lowercase()
@@ -1124,7 +1151,7 @@ fn language_for_path(path: &Path, language_filter: Option<&str>) -> Option<&'sta
         .extension()
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase);
-    LANGUAGES.iter().find(|language| {
+    languages().find(|language| {
         language_filter.is_none_or(|filter| language.matches_filter(filter))
             && (language.filenames.contains(&file_name)
                 || extension
