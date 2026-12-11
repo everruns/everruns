@@ -88,6 +88,11 @@ impl CapabilityService {
         self
     }
 
+    /// The embedded MCP server service (shares this service's egress boundary).
+    pub fn mcp_service(&self) -> &McpServerService {
+        &self.mcp_service
+    }
+
     pub fn registry(&self) -> &CapabilityRegistry {
         &self.registry
     }
