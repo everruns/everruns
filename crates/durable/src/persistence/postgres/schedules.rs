@@ -2,6 +2,29 @@
 
 use super::*;
 
+impl PostgresWorkflowEventStore {
+    /// Whether the task this schedule last dispatched is still pending.
+    ///
+    /// Decision: find the task id first, through the partial index
+    /// `idx_durable_schedule_executions_dispatched` (`task_id IS NOT NULL`), then
+    /// look the task up by key. While a task stays pending, every tick records a
+    /// skipped execution without a task; walking past those through the plain
+    /// (schedule_id, created_at) index grew with every tick, and in prod it was
+    /// the single largest load on the database (~730k buffers per call).
+    #[doc(hidden)] // Public only so the plan test can EXPLAIN the same SQL.
+    pub const LAST_DISPATCHED_TASK_PENDING: &'static str = r#"
+    SELECT t.status = 'pending'
+    FROM durable_task_queue t
+    WHERE t.id = (
+        SELECT e.task_id
+        FROM durable_schedule_executions e
+        WHERE e.schedule_id = $1 AND e.task_id IS NOT NULL
+        ORDER BY e.created_at DESC
+        LIMIT 1
+    )
+"#;
+}
+
 #[async_trait]
 impl Schedules for PostgresWorkflowEventStore {
     fn schedule_transaction_pool(&self) -> Option<PgPool> {
@@ -312,17 +335,11 @@ impl Schedules for PostgresWorkflowEventStore {
         .fetch_one(&mut *tx)
         .await
         .map_err(db_error)?;
-        let pending: Option<bool> = sqlx::query_scalar(
-            r#"SELECT t.status = 'pending'
-               FROM durable_schedule_executions e
-               JOIN durable_task_queue t ON t.id = e.task_id
-               WHERE e.schedule_id = $1 AND e.task_id IS NOT NULL
-               ORDER BY e.created_at DESC LIMIT 1"#,
-        )
-        .bind(schedule_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let pending: Option<bool> = sqlx::query_scalar(Self::LAST_DISPATCHED_TASK_PENDING)
+            .bind(schedule_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?;
         let reason = if row
             .get::<Option<i32>, _>("max_concurrent")
             .is_some_and(|max| running >= i64::from(max))
@@ -647,24 +664,14 @@ impl Schedules for PostgresWorkflowEventStore {
 
     #[instrument(skip(self))]
     async fn last_scheduled_task_pending(&self, schedule_id: Uuid) -> Result<bool, StoreError> {
-        // Reads one execution through idx_durable_schedule_executions_schedule.
-        let pending: Option<bool> = sqlx::query_scalar(
-            r#"
-            SELECT t.status = 'pending'
-            FROM durable_schedule_executions e
-            JOIN durable_task_queue t ON t.id = e.task_id
-            WHERE e.schedule_id = $1 AND e.task_id IS NOT NULL
-            ORDER BY e.created_at DESC
-            LIMIT 1
-            "#,
-        )
-        .bind(schedule_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| {
-            error!(error = %e, "Failed to read the last scheduled task");
-            StoreError::Database(e.to_string())
-        })?;
+        let pending: Option<bool> = sqlx::query_scalar(Self::LAST_DISPATCHED_TASK_PENDING)
+            .bind(schedule_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| {
+                error!(error = %e, "Failed to read the last scheduled task");
+                StoreError::Database(e.to_string())
+            })?;
         Ok(pending.unwrap_or(false))
     }
 
