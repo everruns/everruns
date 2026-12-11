@@ -17,7 +17,6 @@ lua = ["everruns-capabilities/lua", "everruns/lua"]
 everruns-integrations = { workspace = true, features = ["bashkit", "daytona", "browserless", "e2b", "typesafe", "openai-decisions"] }
 
 
-mimalloc.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -26,8 +25,8 @@ anyhow.workspace = true
 tracing.workspace = true
 
 everruns-contracts = { workspace = true, default-features = false }
-# The durable queue the worker claims its non-turn activities from (the
-# control plane serves it over gRPC; DEV_MODE runs on the server's store).
+# Activity names and the store the control plane's cluster job pool runs
+# them on (`task_driver`).
 everruns-durable.workspace = true
 # Source reaches core through the `crate::core` re-export (lib.rs); see
 # scripts/lib/check-durable-isolation.sh.
@@ -56,30 +55,10 @@ everruns-internal-protocol = { path = "../internal-protocol" }
 
 chrono.workspace = true
 async-trait.workspace = true
-futures.workspace = true
 reqwest.workspace = true
-base64.workspace = true
-hostname = "0.4"
-
-# gRPC dependencies
-tonic.workspace = true
-prost.workspace = true
-prost-types.workspace = true
-moka.workspace = true
-# One-frame request body for uploads on the control-plane channel (already in
-# the tree through tonic).
-http-body-util = "0.1"
-bytes.workspace = true
 
 everruns = { workspace = true, default-features = false, features = ["bashkit", "utility-llm"] }
 [dev-dependencies]
-# The in-process runtime as the actor runtime's test host (`actor_runtime`
-# tests): `.llm_sim_as_default(...)` needs the simulator's `host` feature.
-everruns-llmsim = { workspace = true, features = ["host"] }
-# Deterministic network simulator. Used by tests/network_reliability_test.rs to
-# exercise worker↔control-plane transport faults (partitions, latency, reorder)
-# with a simulated clock. See knowledge/runtime-resources/agent-reliability-tests.md scenario 3.
-turmoil.workspace = true
 tokio = { workspace = true }
 
 [lints]

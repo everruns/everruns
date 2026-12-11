@@ -184,9 +184,7 @@ impl InternalCommandTransport for DirectInternalCommands {
                 Ok(json) => Ok(serde_json::from_str(&json).map_err(|error| {
                     AgentLoopError::store(format!("Failed to decode command response: {error}"))
                 })?),
-                Err(error) => Err(crate::worker_link::grpc_service::command_error_to_proto(
-                    error,
-                )),
+                Err(error) => Err(crate::worker_link::grpc::command_error_to_proto(error)),
             },
         )
     }

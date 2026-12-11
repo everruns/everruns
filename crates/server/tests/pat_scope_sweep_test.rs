@@ -53,7 +53,6 @@ fn configure_server_environment(database_url: &str) {
         std::env::set_var("DEPLOYMENT_GRADE", "dev");
         std::env::set_var("AUTH_MODE", "full");
         std::env::set_var("AUTH_JWT_SECRET", "pat-scope-sweep-test-secret-0123456789");
-        std::env::set_var("WORKER_GRPC_AUTH_TOKEN", "pat-scope-sweep-test");
         // One request per route, twice: the per-IP API limiter must not trip.
         std::env::set_var("RATE_LIMIT_API_REQUESTS_PER_MINUTE", "0");
     }
@@ -74,7 +73,6 @@ async fn start_real_server(port: u16) -> ServerContext {
         api_prefix: String::new(),
         cors_origins: vec![],
         addr: format!("127.0.0.1:{port}"),
-        grpc_addr: "127.0.0.1:0".to_string(),
     };
     let (context_tx, context_rx) = tokio::sync::oneshot::channel();
     let mut server = tokio::spawn(

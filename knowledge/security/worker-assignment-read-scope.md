@@ -17,7 +17,7 @@ a compromised legacy/shared worker or host.
 
 ## Implemented boundary
 
-The [canonical worker authority](../../crates/server/src/worker_link/grpc_service/authority/mod.rs)
+The canonical worker authority
 is a server-owned request context shared by RPC and HTTP. The existing bearer
 authenticator explicitly establishes trusted legacy authority, or development
 authority when authentication is deliberately disabled. Missing context is
@@ -25,20 +25,20 @@ unauthenticated; it never implies legacy access. Reauthentication refuses an
 already-established context rather than overwriting it.
 
 A trusted server identity adapter can establish journal-only authority with an
-[actor journal scope](../../crates/server/src/worker_link/grpc_service/assignment_scope/mod.rs).
+actor journal scope.
 The value is not a credential, identity verifier or wire format. Its constructor validates shape only. No production adapter currently
 creates it, and request metadata cannot supply or change it. An adapter must
 verify executor identity and current assignment authority before constructing
 one; the shared bearer is insufficient proof.
 
-The [worker RPC delegation gate](../../crates/server/src/worker_link/grpc_service/worker_service_impl.rs)
+The worker RPC delegation gate
 requires explicit authority for every delegated operation and denies every
 operation except actor-journal reads for journal-only authority.
 New delegated RPCs inherit denial. Generic command dispatch, provider credential
 resolution, work claiming, event publishing and notification discovery do not
 fall back to internal/Owner authority for such a request.
 
-The same listener's [blob HTTP routes](../../crates/server/src/api/internal_blobs.rs)
+The same listener's blob HTTP routes
 refuse journal-only scopes before path/query extraction, upload-body buffering,
 signature processing or storage. Even an otherwise-valid legacy signed URL does
 not grant byte access to this role. Missing or ambiguous authority is refused
@@ -47,7 +47,7 @@ retains its existing bearer/signature behavior. A standalone scope from an old
 adapter is rejected even beside canonical legacy authority; silently ignoring
 that marker would downgrade a scoped request to broad access.
 
-The [journal handler](../../crates/server/src/worker_link/grpc_service/worker/actors.rs)
+The journal handler
 rejects a contradictory session selector before reading its data. Each permitted
 read performs [online admission](../../crates/server/src/storage/repositories/session_actors/journal_admission.rs)
 against the session's org and live actor lease, including its holder, generation
@@ -56,7 +56,7 @@ positive admission is cached across calls or reconnects; database failure does
 not grant access. Foreign and absent selectors receive the same refusal.
 
 Scoped reads bind the protection floor, online authority, journal page and head
-metadata to one [read-only snapshot](../../crates/server/src/storage/repositories/session_actors/journal_snapshot.rs).
+metadata to one read-only snapshot.
 Revocation committed before that snapshot is refused. An earlier snapshot may
 finish after revocation, but cannot include journal events committed later.
 Already delivered bytes cannot be retracted. Each subsequent page and reconnect
@@ -96,7 +96,7 @@ remains outside this component's trust boundary. Deadlines are finite and
 bounded by the actor maximum lease window; effective admission ends at the
 earlier grant or actual lease expiry. Renewing a lease never extends the grant.
 
-[Grant regressions](../../crates/server/src/worker_link/grpc_service/tests/assignment_scope/grants.rs)
+Grant regressions
 first reproduced six lease-only admission failures, including foreign journal
 reads with a contradictory grant binding and equal holder/fence values. They
 exercise revocation without releasing the lease, reconnect/replay after
@@ -108,7 +108,7 @@ production identity or credential qualification.
 
 ## Qualification of this slice
 
-[Network regressions](../../crates/server/src/worker_link/grpc_service/tests/assignment_scope/mod.rs)
+Network regressions
 use the actual gRPC service and isolated PostgreSQL with two fixture tenants.
 A fixed trusted test interceptor stands in for identity integration; it issues
 no credentials and is not evidence of production workload authentication.
@@ -182,7 +182,7 @@ these dependencies and adversarial deployment qualification pass, the scoped
 reader is not a runnable replacement for a worker and must not be presented as
 production tenant isolation.
 
-[Combined-listener regressions](../../crates/server/src/worker_link/grpc_service/tests/scoped_blobs/mod.rs)
+Combined-listener regressions
 exercise the actual outer bearer layer and merged gRPC/HTTP routes with a fixed
 trusted scope adapter. They cover signed image/file URLs, own/foreign uploads,
 malformed requests, stalled/oversized bodies and unavailable storage, alongside

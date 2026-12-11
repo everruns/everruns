@@ -118,7 +118,7 @@ reviewer on the data plane. */}}
 {{- end }}
 {{- end -}}
 
-{{/* Env entries for isolated sandboxes, on server and workers. */}}
+{{/* Env entries for isolated sandboxes, on the server. */}}
 {{- define "everruns.sandboxEnv" -}}
 {{- with .Values.sandboxes.kubernetes }}
 {{- if .enabled }}
@@ -165,7 +165,7 @@ reviewer on the data plane. */}}
 {{- end }}
 {{- end -}}
 
-{{/* The ServiceAccount server and workers run as when they manage sandboxes. */}}
+{{/* The ServiceAccount the server runs as when it manages sandboxes. */}}
 {{- define "everruns.sandboxServiceAccount" -}}
 {{- include "everruns.serverServiceAccount" . | default "default" -}}
 {{- end -}}

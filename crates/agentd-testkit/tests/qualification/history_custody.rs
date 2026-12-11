@@ -279,8 +279,6 @@ async fn real_cp_history_custody_survives_lifecycle() {
             "EVERRUNS_DP_KEY",
             base64::engine::general_purpose::STANDARD.encode(key),
         )
-        .env("WORKER_GRPC_AUTH_TOKEN", &token)
-        .env("SERVER_GRPC_BIND_ADDR", "127.0.0.1:0")
         .env_remove("STORAGE_BLOB_BACKEND")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")

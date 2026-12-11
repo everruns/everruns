@@ -1,35 +1,19 @@
 # everruns-worker
 
-> Execution worker for the Everruns control plane.
+> Control plane runtime adapters for Everruns.
 
-`everruns-worker` is the worker binary that executes Everruns agent work. Workers
-connect to the control-plane server over gRPC and run the agent loop,
-reasoning, tool calls, and capability execution, while the server owns
-persistence and coordination. It is an internal component of an Everruns
-deployment, composed via the worker app builder.
+`everruns-worker` holds the runtime pieces the control plane runs in its own
+process: the `WorkerAdapters` trait the server implements, the activity driver
+its cluster job pool uses for schedules, triggers and leased resource cleanup,
+and the host adapters (MCP executor, platform tools, engine session helpers).
 
-Part of the [Everruns](https://everruns.com) ecosystem, the durable agentic
-harness engine for building unstoppable agents. The control plane it connects to
-lives in `everruns-server`.
+The v1 worker binary, its gRPC link and its turn loop are gone: agent turns run
+on data plane v2 (`everruns-agentd`). What remains here moves into
+`everruns-server` next.
 
-## Usage
-
-```bash
-# Start PostgreSQL, server, worker, and UI together for local development
-just start-all
-```
-
-## What It Provides
-
-- Runs the Everruns agent loop against a control-plane server
-- Connects to the server over the `everruns-internal-protocol` gRPC API
-- Composable setup via the worker app builder
+Part of the [Everruns](https://everruns.com) ecosystem. It is an internal crate
+and is not published.
 
 ## Documentation
 
 - [Architecture](https://everruns.com/docs/explanation/architecture/)
-- [Everruns documentation](https://everruns.com/docs)
-
-## License
-
-Licensed under the [MIT License](https://github.com/everruns/everruns/blob/main/LICENSE).

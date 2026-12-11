@@ -76,7 +76,7 @@ const env = Object.fromEntries(
 );
 Object.assign(env, {
   COMPOSE_PROJECT_NAME: project,
-  COMPOSE_PROFILES: "scale,metrics",
+  COMPOSE_PROFILES: "metrics",
   EVERRUNS_TAG: process.env.EVERRUNS_TAG || "latest",
 });
 
@@ -257,7 +257,6 @@ try {
   const secrets = [
     `SECRETS_ENCRYPTION_KEY=kek-v1:${randomBytes(32).toString("base64")}`,
     `AUTH_JWT_SECRET=${randomBytes(32).toString("hex")}`,
-    `WORKER_GRPC_AUTH_TOKEN=${randomBytes(32).toString("hex")}`,
     `EVERRUNS_DP_TOKEN=${randomBytes(32).toString("hex")}`,
     `EVERRUNS_DP_KEY=${randomBytes(32).toString("base64")}`,
     "AUTH_ADMIN_EMAIL=admin@example.com",

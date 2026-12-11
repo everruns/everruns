@@ -381,12 +381,12 @@ just test-integration  # Starts Docker, runs migrations, tests
 **What to test:**
 - Session creation and message handling
 - LLM provider integration
-- Worker job execution
+- Background job execution
 - SSE event streaming
 
 **Requirements:**
 - Running API server (`everruns-server`)
-- Running Worker (`everruns-worker`)
+- Running data plane (`everruns-server all-in-one` includes one)
 - PostgreSQL database
 - `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`
 

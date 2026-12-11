@@ -33,9 +33,3 @@ crates/server/src/live_updates/notification_notifications.rs
 crates/server/src/live_updates/task_notifications.rs
 crates/server/src/storage/runtime/message.rs
 crates/server/src/worker_link/direct_worker_adapters/mod.rs
-crates/server/src/worker_link/grpc_service/mod.rs
-crates/server/src/worker_link/grpc_service/worker/events.rs
-crates/server/src/worker_link/grpc_service/worker/leases.rs
-crates/server/src/worker_link/grpc_service/worker/messages.rs
-crates/server/src/worker_link/grpc_service/worker/sessions.rs
-crates/worker/src/unified_worker.rs

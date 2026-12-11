@@ -22,6 +22,20 @@ HISTORICAL_REPO_PATHS = frozenset(
         "apps/ui/design-reference.json",
         "crates/durable-engine/src/turn_driver.rs",
         "crates/funout/src/hosting.rs",
+        # Removed with data plane v1 (2026-12-10); concepts keep them as the
+        # record of where the v1 worker's behavior and tests lived.
+        "crates/server/benches/turn_latency.rs",
+        "crates/server/src/api/internal_blobs.rs",
+        "crates/server/src/worker_link/grpc_service/tests/history_cache.rs",
+        "crates/server/src/worker_link/grpc_service/tests/mod.rs",
+        "crates/worker/src/actor_runtime/",
+        "crates/worker/src/actor_runtime/tests/completion_check.rs",
+        "crates/worker/src/actor_runtime/tests/credit_shortfall.rs",
+        "crates/worker/src/engine_host/",
+        "crates/worker/src/grpc_adapters/history_cache.rs",
+        "crates/worker/src/session_task_reaper.rs",
+        "crates/worker/src/task_wakeup.rs",
+        "crates/worker/tests/network_reliability_test.rs",
     }
 )
 TEST_CASE_FILENAME = re.compile(r"^(TC\d{3})_.+\.md$")

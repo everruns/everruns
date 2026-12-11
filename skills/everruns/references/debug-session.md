@@ -36,9 +36,9 @@ session has. Other filters: see `--help`
 1. **Errors**: model provider errors, tool errors, `connection_required`
    (the user must connect an account: MCP `connect`), budget stops.
    A `turn.failed` with a generic `processing_error` hides its cause from the
-   session; on the person's own install the worker log has it:
-   `everruns docker logs worker-1 --no-follow` or
-   `everruns k8s logs worker --no-follow`.
+   session; on the person's own install the data plane log has it:
+   `everruns docker logs agentd --no-follow` or
+   `everruns k8s logs executor --no-follow`.
 2. **A tool that kept failing or was called in a loop**: usually missing
    credentials, a wrong argument shape, or instructions that do not say when
    to stop.

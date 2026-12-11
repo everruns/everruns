@@ -16,7 +16,7 @@ This spec defines the contract for embedding. See `crates/core/src/host/composit
 
 ## Goals
 
-1. Let downstream Rust services start from `ServerAppBuilder` and `WorkerAppBuilder` instead of forking Everruns binaries.
+1. Let downstream Rust services start from `ServerAppBuilder` instead of forking Everruns binaries.
 2. Let downstream Rust services run application-facing agents through the
    Framework, while specialized hosts retain low-level in-process composition.
 3. Let embedders add or remove built-in runtime components without patching internal call sites.
@@ -127,18 +127,7 @@ server-owned product services:
 - Built-in harness templates for org initialization
 - Session filesystem factory for session file operations
 - Seed behavior for providers, models, harnesses, and agents
-- gRPC worker service capability/session registries
-- DEV_MODE in-process worker registries
-
-### Worker
-
-`WorkerAppBuilder` accepts an optional `HostComposition`. When absent, it uses the worker preset.
-
-The worker must derive the following from its host composition:
-
-- Capability registry used during `reason` and `act`
-- LLM driver registry used during `reason`
-- gRPC worker adapter registries when adapter-based execution paths are used
+- Capability registry and LLM driver registry for the control plane's in-process activities
 
 ## Seeding Contract
 
@@ -172,14 +161,6 @@ Embedders may extend the control plane by:
 - Installing a vendor-neutral error reporter (see "Error Reporting Contract" below)
 - Adding migrations
 - Adding background tasks
-
-### WorkerAppBuilder
-
-Embedders may extend execution by:
-
-- Replacing the `HostComposition`
-- Installing a vendor-neutral error reporter (see "Error Reporting Contract" below)
-- Reusing Everruns worker runtime and lifecycle handling
 
 ## UI Route Manifest Contract
 
@@ -256,11 +237,7 @@ Implementations must be best-effort: a slow or failing reporter must never propa
 - No OSS code references Sentry, Datadog, or any other vendor type.
 - Failures that repeat on every request or poll tick (datastore timeouts, pool exhaustion, a fail-open rate-limit backend) are bounded per call site by [`report_throttle`](../../crates/core/src/report_throttle.rs): the first occurrence is reported at once, then at most one report per interval carrying `suppressed_since_last_report`. Suppressed occurrences stay in the logs at `info`, so a wrapper that turns `warn` and `error` events into vendor issues sees a bounded count through an outage (EVE-1328).
 
-### Worker hook
-
-`WorkerAppBuilder::error_reporter(reporter)` installs the same reporter on the worker side. OSS forwards fatal `TaskWorker::run()` failures through the reporter with the `task_worker` component in scope. Fatal-path calls are bounded by a short timeout so a stalled reporter cannot block worker termination or supervisor restart.
-
-Panic interception and per-task / per-workflow scoping are wrapper responsibilities today: wrappers that want that granularity wrap task execution themselves and emit their own reports. See **Not goals** below.
+The removed worker binary had its own hook; the control plane's background tasks now report through the server's reporter. Panic interception and per-task / per-workflow scoping are wrapper responsibilities today: wrappers that want that granularity wrap task execution themselves and emit their own reports. See **Not goals** below.
 
 ### UI hook
 
@@ -329,8 +306,6 @@ ServerAppBuilder::new(config)
     .run()
     .await?;
 ```
-
-`everruns-worker::WorkerAppBuilder::error_reporter` takes the same trait object and completes the worker-side of the contract.
 
 ## CLI Auth Extension Point
 
@@ -501,9 +476,7 @@ Those may be added later, but they are outside the current embedding contract.
 - `crates/server/src/platform.rs`
 - `crates/server/src/setup/seed/mod.rs`
 - `crates/server/src/setup/org_init/mod.rs`
-- `crates/worker/src/app_builder.rs`
 - `crates/worker/src/platform.rs`
-- `crates/worker/src/unified_worker.rs`
 - `crates/worker/src/activities.rs`
 - `apps/ui/src/lib/ui-route-manifest.ts`
 - `apps/ui/package.json`

@@ -24,8 +24,6 @@ pub(crate) struct StorageInit {
     pub(crate) database_unpooled_url: Option<String>,
     pub(crate) task_broadcaster:
         Option<Arc<crate::live_updates::task_notifications::TaskBroadcaster>>,
-    /// Wake-ups the turn backend sends the in-process DEV_MODE worker.
-    pub(crate) actor_wakeups: Option<everruns_worker::actor_runtime::ActorWakeups>,
 }
 
 pub(crate) async fn init_storage(
@@ -40,8 +38,9 @@ pub(crate) async fn init_storage(
         // repositories as production. DATABASE_URL is ignored on purpose, so a
         // dev run never writes into a real database. Durable state shares that
         // database (records reference durable rows by foreign key, trigger
-        // schedules for one) and the in-process worker executes it, turns
-        // included: it leases session actors exactly as a remote worker does.
+        // schedules for one). No turn runs here: turns run on a data plane,
+        // which `everruns-server all-in-one` brings along (data plane v1, and
+        // with it the in-process worker, retired 2026-12-10).
         tracing::info!("Starting in DEV MODE (embedded PostgreSQL, deleted on exit)");
         let pg = crate::storage::embedded_postgres::EmbeddedPostgres::shared()
             .await
@@ -52,16 +51,11 @@ pub(crate) async fn init_storage(
             .await
             .context("Failed to connect to embedded PostgreSQL")?;
         run_migrations(&backend, migrations).await?;
-        // Direct execution shares trusted server stores, not scoped ingress.
-        backend.require_legacy_worker_hosting().await?;
 
         let pool = backend.pool().clone();
         let shared_store = Arc::new(PostgresWorkflowEventStore::new(pool));
         let db = Arc::new(backend);
-        // The in-process worker has no push channel: the backend wakes it.
-        let wakeups = everruns_worker::actor_runtime::ActorWakeups::new();
-        let runner: Arc<dyn TurnBackend> =
-            Arc::new(ActorTurnBackend::new(db.clone(), None).with_local_wakeups(wakeups.clone()));
+        let runner: Arc<dyn TurnBackend> = Arc::new(ActorTurnBackend::new(db.clone(), None));
         return Ok(StorageInit {
             db,
             background_runner: runner.clone(),
@@ -70,7 +64,6 @@ pub(crate) async fn init_storage(
             database_url: None,
             database_unpooled_url,
             task_broadcaster: None,
-            actor_wakeups: Some(wakeups),
         });
     }
 
@@ -146,7 +139,6 @@ pub(crate) async fn init_storage(
         database_url: Some(database_url),
         database_unpooled_url,
         task_broadcaster,
-        actor_wakeups: None,
     })
 }
 
@@ -182,7 +174,6 @@ mod tests {
             api_prefix: String::new(),
             cors_origins: vec![],
             addr: "127.0.0.1:0".to_string(),
-            grpc_addr: "127.0.0.1:0".to_string(),
         };
 
         let storage = init_storage(&config, vec![])

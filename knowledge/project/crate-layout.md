@@ -38,7 +38,7 @@ layer, never upward.
 | Layer | Crate | Owns | Published |
 |---|---|---|---|
 | Apps and hosts | `everruns-server` | management API, business logic, control-plane records, the control-plane database | no |
-| | `everruns-worker` | the execution process, orchestrated by the server | no |
+| | `everruns-worker` | control plane activity bodies and the custom worker session path; folding into the server (the worker process is retired) | no |
 | | `everruns-serve` (+ `-macros`, `-build`, `-agentcore`, `-celld`) | serving one app as a service | yes |
 | | yolop | terminal coding agent, own repository | own repo |
 | Entry crates | `everruns` | the Framework facade; its features pick drivers, integrations, and capabilities, and it owns the default "batteries" wiring | yes |

@@ -125,7 +125,7 @@ jobs:
         # reencrypt-secrets, the dataplane CLI): they are bins of the same
         # package, and compiling everruns_server twice, in two jobs, doubled
         # the slowest part of the workflow.
-        group: [server, worker, guest, shard]
+        group: [server, guest, shard]
 
     steps:
       - name: Install build tools
@@ -180,7 +180,6 @@ jobs:
           fi
           case "$GROUP" in
             server) bins=(everruns-server everruns-egress-proxy reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
-            worker) bins=(everruns-worker); pkg=everruns-worker ;;
             shard) bins=(agentd); pkg=everruns-agentd ;;
             *) echo "unknown binary group: $GROUP" >&2; exit 1 ;;
           esac
@@ -281,31 +280,6 @@ jobs:
           tags: ${{ steps.meta-server.outputs.tags }}
           labels: ${{ steps.meta-server.outputs.labels }}
 
-      - name: Extract metadata (worker)
-        id: meta-worker
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
-        with:
-          images: ${{ env.IMAGE_BASE }}/everruns-worker
-          labels: |
-            org.opencontainers.image.revision=${{ needs.resolve-source.outputs.sha }}
-          tags: |
-            type=ref,event=tag
-            type=raw,value=${{ needs.resolve-source.outputs.tag }},enable=${{ needs.resolve-source.outputs.is_release == 'true' }}
-            type=raw,value=latest,enable=${{ needs.resolve-source.outputs.is_latest == 'true' }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha_short }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha }}
-
-      - name: Build and push worker
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
-        with:
-          context: .
-          file: docker/Dockerfile.prebuilt
-          target: worker
-          platforms: ${{ needs.resolve-source.outputs.platforms }}
-          push: true
-          tags: ${{ steps.meta-worker.outputs.tags }}
-          labels: ${{ steps.meta-worker.outputs.labels }}
-
       - name: Extract metadata (admin)
         id: meta-admin
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
@@ -396,7 +370,7 @@ jobs:
               arm64) target=aarch64-unknown-linux-gnu; musl=aarch64-unknown-linux-musl ;;
             esac
             # agentd: the single binary `agentd serve` runs a whole install from.
-            for bin in everruns-server everruns-worker agentd everruns-sandbox-guest; do
+            for bin in everruns-server agentd everruns-sandbox-guest; do
               triple="$target"
               # The Dev Container Feature downloads this one by its musl name.
               [ "$bin" = everruns-sandbox-guest ] && triple="$musl"

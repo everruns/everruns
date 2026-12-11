@@ -120,11 +120,12 @@ def risk_filters(paths):
                          'crates/server/src/domains/mcp_servers/',
                          'crates/server/src/worker_link/'))
            or p in ('crates/server/src/oauth_client.rs',
-                    'crates/server/tests/domain/mcp_acts_as_grpc_test.rs',
+                    'crates/server/tests/domain/service_mcp_oauth_lifecycle_test.rs',
+                    'crates/server/tests/domain/mcp_endpoint_test/capability_mcp_acts_as.rs',
                     '.github/scripts/ci/focused.py') for p in paths):
         # Refresh and credential changes must preserve native OAuth's identity
-        # and connection-required behavior over the actual worker transport.
-        filters.add('mcp_acts_as_grpc_test::')
+        # and connection-required behavior for the person a turn acts as.
+        filters.update(['service_mcp_oauth_lifecycle_test::', 'mcp_endpoint_test::capability_mcp_acts_as::'])
     if any(p.startswith(('crates/server/src/api/', 'crates/server/src/openapi/')) for p in paths):
         # Reuse the domain invocation: API shape and prose are public contracts.
         filters.update(['openapi_coverage_test::', 'openapi_descriptions_test::', 'pat_scope_coverage_test::'])

@@ -1,9 +1,9 @@
 ---
 title: Docker Compose
-description: "Deploy the Everruns platform with Docker Compose: control plane, workers, UI, and PostgreSQL."
+description: "Deploy the Everruns platform with Docker Compose: control plane, data plane, UI, and PostgreSQL."
 ---
 
-Deploy the complete Everruns platform using Docker Compose. This guide sets up the control plane, workers, UI, and database in a single command.
+Deploy the complete Everruns platform using Docker Compose. This guide sets up the control plane, data plane, UI, and database in a single command.
 
 On your own computer, [`everruns docker up`](/getting-started/run-locally/) does
 these steps for you. On a cluster, use the [Helm chart](/getting-started/kubernetes/).
@@ -38,35 +38,32 @@ curl -o docker-compose.yaml https://raw.githubusercontent.com/everruns/everruns/
 ### 2. Generate Secrets
 
 Everruns encrypts LLM API keys at rest, signs login sessions, and authenticates
-workers to the control plane. Generate one value for each:
+the data plane to the control plane. Generate one value for each:
 
 ```bash
 python3 -c "import os, base64; print('kek-v1:' + base64.b64encode(os.urandom(32)).decode())"  # encryption key
 openssl rand -hex 32  # JWT secret
-openssl rand -hex 32  # worker token
 openssl rand -hex 32  # data plane token
 openssl rand -base64 32  # data plane key
 ```
 
 ### 3. Create Environment File
 
-Create a `.env` file next to `docker-compose.yaml`. The first seven values are
-required: Compose refuses to start without `AUTH_JWT_SECRET`, the server
-refuses to start without `WORKER_GRPC_AUTH_TOKEN`, and without the two data
-plane values no organization can run an agent.
+Create a `.env` file next to `docker-compose.yaml`. The first six values are
+required: Compose refuses to start without `AUTH_JWT_SECRET`, and without the
+two data plane values no organization can run an agent.
 
 ```bash
 # .env
 SECRETS_ENCRYPTION_KEY=kek-v1:<your-generated-key>
 AUTH_JWT_SECRET=<jwt-secret>
-WORKER_GRPC_AUTH_TOKEN=<worker-token>
 AUTH_ADMIN_EMAIL=admin@example.com
 AUTH_ADMIN_PASSWORD=<choose-a-password>
 EVERRUNS_DP_TOKEN=<data-plane-token>
 EVERRUNS_DP_KEY=<data-plane-key>
 
-# Optional: two extra workers and VictoriaMetrics (see Profiles below)
-COMPOSE_PROFILES=scale,metrics
+# Optional: VictoriaMetrics (see Profiles below)
+COMPOSE_PROFILES=metrics
 
 # Optional, single-tenant admin mode: encrypt these keys into the default org.
 # The explicit seeding opt-in is required to skip UI credential configuration.
@@ -99,8 +96,7 @@ EXAMPLE_PROXY_PORT=10300 VICTORIAMETRICS_PORT=18428 docker compose up -d
 This starts:
 - PostgreSQL database
 - Valkey (rate limiting) and NATS (event delivery and task notifications)
-- Control plane (`server`): HTTP API and worker gRPC
-- 1 worker, or 3 with the `scale` profile
+- Control plane (`server`): HTTP API, background jobs and the platform's own agents
 - Data plane v2: a shard (`shard`), an executor that runs its turns
   (`executor`), and the edge router (`edge`) that sends session calls to it
 - Next.js UI
@@ -127,14 +123,15 @@ Sign in to the UI with `AUTH_ADMIN_EMAIL` and `AUTH_ADMIN_PASSWORD`.
 Agents run on data plane v2: the `agentd` shard keeps each session (its
 history goes to the `agentd_store` volume), the `executor` runs turns, and
 the proxy sends session calls through the `edge` router, which passes
-everything that is not a v2 session on to the API. The workers run background
-tasks (agent triggers, schedules, cleanup) and the platform's own agents.
+everything that is not a v2 session on to the API. The server itself runs
+background tasks (agent triggers, schedules, cleanup) and the platform's own
+agents.
 
-Data plane v1, where the workers ran every agent, is retired and the stack
-no longer offers it: `EVERRUNS_DATA_PLANE`, `DATA_PLANE_REPLICAS` and
-`DATA_PLANE_PULL_POLICY` in `.env` are ignored. Upgrading an install that
+Data plane v1, where workers ran every agent, is retired and the stack has
+no workers: `EVERRUNS_DATA_PLANE`, `DATA_PLANE_REPLICAS`,
+`DATA_PLANE_PULL_POLICY` and `WORKER_GRPC_AUTH_TOKEN` in `.env` are ignored. Upgrading an install that
 used v1 starts the shard, and the server moves the organizations and
-sessions still on the workers to it on its own
+sessions still on v1 to it on its own
 ([Moving from data plane v1](/agentd/operations/#moving-from-data-plane-v1)).
 The stack needs images that ship `ghcr.io/everruns/agentd`, so an older
 `EVERRUNS_TAG` does not run.
@@ -201,8 +198,8 @@ is 56.
 
 ### Repeatable real-provider E2E (repository checkout)
 
-The opt-in test downloads the same Compose file, starts all ten services with the
-`scale,metrics` profiles in a unique project with loopback ports and disposable
+The opt-in test downloads the same Compose file, starts every service with the
+`metrics` profile in a unique project with loopback ports and disposable
 volumes, opts in to application startup encrypting an existing OpenRouter
 environment key into the disposable database, signs in through the UI,
 verifies the configured provider, creates an agent through Chat, and runs the
@@ -259,12 +256,11 @@ curl -X POST http://localhost:9300/api/v1/platform/sessions/{session_id}/message
 ## Profiles
 
 Without profiles the stack is the lean set: PostgreSQL, Valkey, NATS, the
-server, one worker, the UI and Caddy. Two optional
+server, the data plane, the UI and Caddy. Optional
 [Compose profiles](https://docs.docker.com/compose/how-tos/profiles/) add the rest:
 
 | Profile | Adds |
 |---------|------|
-| `scale` | `worker-2` and `worker-3` |
 | `metrics` | VictoriaMetrics at http://localhost:8428/vmui |
 | `tailscale` | A public `*.ts.net` address through Tailscale Funnel (`TS_AUTHKEY`) |
 | `cloudflare` | A Cloudflare named tunnel (`CLOUDFLARE_TUNNEL_TOKEN`); its hostname points at `http://caddy:9300` |
@@ -277,21 +273,9 @@ OAuth callbacks and links use it. Never give a public address to an instance
 with `AUTH_MODE=none`. [`everruns docker up --tunnel`](/getting-started/run-locally/#give-it-a-public-address)
 sets all of this up for you.
 
-Set them in `.env` as `COMPOSE_PROFILES=scale,metrics` (as above), or per
+Set them in `.env` as `COMPOSE_PROFILES=metrics` (as above), or per
 command: `docker compose --profile metrics up -d`. Profiles need Docker
 Compose 2.20 or newer.
-
-## Scaling Workers
-
-Add more workers by scaling the worker services (`worker-2` and `worker-3`
-need the `scale` profile):
-
-```bash
-# Scale to 5 workers
-docker compose --profile scale up -d --scale worker-1=1 --scale worker-2=1 --scale worker-3=3
-```
-
-Or modify `docker-compose.yaml` to add more worker services.
 
 ## Monitoring
 
@@ -303,7 +287,7 @@ docker compose logs -f
 
 # Specific service
 docker compose logs -f server
-docker compose logs -f worker-1
+docker compose logs -f executor
 ```
 
 ### Distributed Tracing
@@ -357,19 +341,6 @@ docker compose restart server
 ```
 
 To inspect migration status, use the [admin container](/sre/admin-container/).
-
-### Worker Not Processing
-
-Verify workers can reach the control plane:
-
-```bash
-# Check worker logs
-docker compose logs worker-1
-```
-
-A worker that logs authentication errors has a different `WORKER_GRPC_AUTH_TOKEN`
-from the server. Both read it from the same `.env`, so recreate them after
-changing it: `docker compose up -d --force-recreate`.
 
 ## Next Steps
 

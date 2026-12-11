@@ -16,14 +16,14 @@ Custom PostgreSQL-backed durable execution engine: a distributed task queue with
 schedules, with no `everruns-*` dependency (enforced by
 `scripts/lib/check-durable-isolation.sh`). Agent semantics live above it.
 
-Platform turns no longer run on it. Since the actor cutover (step 6c,
-2026-10-11) a turn is a session actor: intake marks the session runnable, a
-worker leases it and runs the whole turn, and the session's event log is the
-only turn state ([Session actors](#session-actors-turn-execution)). The queue
-still carries the activities that are not turns: leased-resource cleanup, the
-session task reaper, and scheduled channel and agent-trigger invocations,
-which the worker runs through its own task loop
-(`crates/worker/src/task_driver.rs`). The per-step turn path
+Platform turns no longer run on it, nor in the control plane at all: they run on the data plane
+([agentd](../execution/data-plane-v2/design.md)). The queue carries the control plane's own
+activities: leased-resource cleanup and scheduled channel and agent-trigger invocations, which
+every server replica's cluster job pool claims and runs in process
+(`crates/server/src/background/worker_jobs.rs`, through
+`crates/worker/src/task_driver.rs`). The separate worker process that used to claim them over gRPC,
+and its session actor turn loop, are retired with data plane v1
+([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)). The per-step turn path
 (`everruns-durable-engine`, its turn workflow and signals) was deleted in step
 7 ([Execution Backends](../framework/execution-backends.md#retired-the-per-step-durable-backend)).
 The durable crate owns persistence, retries, and activity scheduling.
@@ -188,43 +188,19 @@ Reasoning:
 - PostgreSQL `LISTEN/NOTIFY` through a pooler/proxy can fail intermittently and surface as protocol errors on unrelated query traffic
 - failing fast on an invalid listener URL is better than allowing a deployment that corrupts the control-plane's normal database interactions
 
-### Worker Concurrency & Sizing
+### Who claims tasks
 
-External/gRPC workers and the in-process worker both run `crates/worker/src/unified_worker.rs`. Its two loops are sized differently. Queued activities take one of `MAX_CONCURRENT_TASKS` execution slots. Session turns take no slot: turn admission (`crates/worker/src/actor_runtime/admission.rs`) leases a new turn while the worker has memory and its async runtime keeps up. `CLAIM_BATCH_SIZE` bounds one claim or lease call for both:
+Every server replica runs the cluster job pool (`crates/server/src/background/cluster_jobs.rs`)
+against the PostgreSQL store. A claim is exclusive (`SKIP LOCKED`), so each task runs once across
+replicas, and a replica that dies mid-task leaves a stale claim that the stale-task reaper hands to
+another. The pool claims only the activity types it registers: the system schedules and the control
+plane activities. Customer-hosted custom workers claim nothing from this queue; they lease their
+agent's sessions through their own listener ([custom workers](custom-workers.md)).
 
-| Setting | Env var | Default | Purpose |
-| --- | --- | --- | --- |
-| Execution concurrency | `MAX_CONCURRENT_TASKS` | `50` | Queued activities a worker runs at once. Turns do not count against it. |
-| Running turns | `WORKER_MAX_RUNNING_TURNS` | from the memory limit | Most turns running at once. Unset or `0`: 85% of the memory limit over about 2 MiB per turn, within 100..10000; 2000 when the limit is unknown. |
-| Memory limit | `WORKER_MEMORY_LIMIT_MIB` | the cgroup limit | What the ceiling and the memory brake are measured against. |
-| Runtime lag brake | `WORKER_MAX_RUNTIME_LAG_MS` | `25` | No new turn while a 50 ms timer fires this late on average; `0` turns it off. |
-| Claim batch size | `CLAIM_BATCH_SIZE` | `50` | Upper bound on one `claim_task` or lease call, regardless of free room. |
-| Fallback poll interval | `WORKER_POLL_INTERVAL_MS` | `100` | Base interval when push notifications are unavailable. |
-| Fallback poll backoff cap | `WORKER_POLL_BACKOFF_MAX_MS` | `5000` | Idle polling backs off exponentially from the base up to this cap. |
-| Shutdown grace | `WORKER_SHUTDOWN_GRACE_SECS` | `25` | How long a stopping worker lets in-flight tasks finish before it aborts them. Keep it under the orchestrator's kill timeout. |
-| Actor stall bound | `WORKER_ACTOR_STALL_TIMEOUT_SECS` | `300` | How long a leased session may sit before or after its turn writing nothing before the worker lets its lease expire ([stall watchdog](#session-actors-turn-execution)). |
-| Control-plane call deadline | `WORKER_GRPC_REQUEST_TIMEOUT_SECS` | `120` | Deadline of each worker call to the control plane; past it the call fails as a retryable error. |
+Sizing guidance that still applies:
 
-Guidance:
-
-- **The default concurrency is intentionally modest (50, matching the default DB pool).** Historically it was `1000`, so a few replicas advertised thousands of slots and a single idle poll issued `claim_task max_tasks=1000`; when the DB was already slow this amplified pool pressure into acquire timeouts (EVE-606). 1000-way concurrency is now opt-in via `MAX_CONCURRENT_TASKS`.
-- **Turns are admitted by memory and runtime lag, not by a slot count (2026-11-05).** A turn waits on the model's stream, a sandbox or the network far more than it computes, so it costs the worker memory, not a thread. The earlier design gave a turn a task slot and handed it back only while it waited on the model (`MAX_CONCURRENT_MODEL_WAITS`); tool waits and everything between kept the slot, so 20 slots per hosted worker, not the box, bounded pickup: p99 28 s at 250 agents with worker CPU low (load test, 2026-11-05). Now the worker leases a turn while it runs fewer than its ceiling, its resident memory is under 85% of its limit, and a timer on its runtime fires less than `WORKER_MAX_RUNTIME_LAG_MS` late. The lag brake is how CPU-heavy turns (Bashkit, in-process interpreters, large prompt assembly) hold back new ones without a count cap that would also hold back the waiting ones. Both brakes apply only from 32 running turns, so a worker always makes progress, and neither touches a running turn. The per-turn memory figure is an estimate; the engine simulator bench (`crates/server/benches/engine_sim.rs`) measures it.
-- **The control plane brakes leases by its database pool.** A lease call takes nothing while the request pool has every connection open and in use (`request_pool_exhausted` in `crates/server/src/storage/repositories/session_actors/mod.rs`). New turns then wait in the runnable index, where waiting costs nothing, instead of queueing their setup reads in front of running turns' writes. The database stays the shared limit: about 400 statements per turn means turns per second, not turns held, is what a database size buys.
-- **Raising concurrency does not raise claim cost:** the claim batch is bounded by `CLAIM_BATCH_SIZE` independently, so a high-concurrency worker still claims in modest batches.
-- **Pool sizing, not pool inflation, is the lever.** Size against `pg_max_connections / replicas − margin`; do not raise the pool to mask worker over-claiming. Worker-side concurrency and claim batch should be tuned down first for small instances.
-- **Size against the total, not `DATABASE_POOL_MAX` alone (EVE-1081).** A control-plane instance opens three pools: the request pool (`DATABASE_POOL_MAX`), a smaller background pool for sweeps (`DATABASE_BACKGROUND_POOL_MAX`, default 8) and one connection for actor lease renewals (`DATABASE_LIVENESS_POOL_MAX`, default 1). The number to compare against `pg_max_connections / replicas` is their sum — `DatabasePoolConfig::total_max_connections()` in `crates/server/src/storage/repositories/mod.rs`, which is also what the startup sizing warning uses. An instance previously tuned so `DATABASE_POOL_MAX` exactly filled the budget will over-subscribe Postgres by the background pool's size per replica and start getting connection refusals, so reduce `DATABASE_POOL_MAX` by that much when upgrading. Setting `DATABASE_BACKGROUND_POOL_MAX=0` restores the single-pool budget exactly, at the cost of the isolation it buys.
-- Effective worker settings (id, concurrency, claim batch, poll interval/backoff, turn ceiling, memory limit, lag brake) are logged at worker init for troubleshooting. The registry's `max_concurrency` is the task slots plus the turn ceiling, and the heartbeat's load is running tasks plus running turns.
-
-### Worker Drain and Shutdown
-
-A worker is drained two ways, and both end in the same registry state (`status = 'draining'`), so the queue hands it no new claims:
-
-- **Operator drain.** `POST /v1/platform/durable/workers/{id}/drain` (and `/resume`) flips the registry row. The worker learns it from its next heartbeat, whose reply carries `draining`, and stops claiming; a heartbeat that reports the drain lifted wakes the poll loop at once. Running tasks are left alone.
-- **Shutdown.** SIGTERM or Ctrl+C stops the poll loop and the actor lease loop, and the worker drains itself (`DrainDurableWorker`). It keeps heartbeating while in-flight tasks and running turns finish, waits up to `WORKER_SHUTDOWN_GRACE_SECS`, aborts what is left, then deregisters, which returns the aborted tasks to the queue. A running turn is handed off instead of held: at the next step boundary (after its act, before its next reason) it stores what it wrote and hands the lease back with `HandOffActor`, which leaves the actor runnable, so another worker resumes the turn from the log within about a second. A turn mid-step finishes that step first. A turn still running when the grace runs out is aborted and keeps its actor lease until it expires (10 s); another worker then resumes it the same way. A server without `HandOffActor` answers `UNIMPLEMENTED` and the worker falls back to letting the lease expire, so mixed-version rollouts are safe. A second signal exits at once.
-
-A drained worker leases no actors either; turns it already runs go on.
-
-The grace period must fit inside the orchestrator's kill timeout (Kubernetes `terminationGracePeriodSeconds`, Compose `stop_grace_period`), or the worker is killed mid-drain and its tasks wait for claim expiry instead. See `crates/worker/src/unified_worker.rs` and `crates/worker/src/app_builder.rs`.
+- **Size against the total, not `DATABASE_POOL_MAX` alone (EVE-1081).** A control-plane instance opens three pools: the request pool (`DATABASE_POOL_MAX`), a smaller background pool for sweeps (`DATABASE_BACKGROUND_POOL_MAX`, default 8) and one connection for actor lease renewals (`DATABASE_LIVENESS_POOL_MAX`, default 1). The number to compare against `pg_max_connections / replicas` is their sum — `DatabasePoolConfig::total_max_connections()` in `crates/server/src/storage/repositories/mod.rs`, which is also what the startup sizing warning uses. Setting `DATABASE_BACKGROUND_POOL_MAX=0` restores the single-pool budget exactly, at the cost of the isolation it buys.
+- **The claim batch is bounded.** `CLAIM_BATCH_SIZE` bounds one claim call regardless of free room. A historical default of 1000 claim slots amplified pool pressure into acquire timeouts when the database was slow (EVE-606).
 
 ### Generic Queue (Standalone Tasks)
 
@@ -296,6 +272,11 @@ already runs a reaper with a real handler.
 
 ### Session actors (turn execution)
 
+> **Status (2026-12-10).** Platform turns run on agentd, not on this actor loop: the v1 worker
+> that leased sessions here is removed ([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)).
+> The `session_actors` index, its leases and fencing stay for customer-hosted custom workers and for
+> sessions still being moved off v1. The section below records the contract they keep.
+
 Turns run on the actor model the framework already runs
 ([Execution Backends](../framework/execution-backends.md#the-default-sessions-as-actors)):
 each session is an actor, a worker leases a session and runs its whole turn,
@@ -310,7 +291,7 @@ and serves six worker-link calls, `LeaseActors`, `RenewActorLease`,
 database. The server's turn backend is
 [`ActorTurnBackend`](../../crates/server/src/turns/actor_backend.rs) in
 production and DEV_MODE alike; the worker side is
-[`actor_runtime`](../../crates/worker/src/actor_runtime/mod.rs).
+`actor_runtime`.
 
 - **Intake marks the actor runnable in the input's transaction.** Starting a
   turn is an upsert the caller runs in the transaction that persists the
@@ -393,7 +374,7 @@ production and DEV_MODE alike; the worker side is
   this way; a long model stream or tool call is progress with its own
   timeouts. Every worker control-plane call also has a deadline
   (`WORKER_GRPC_REQUEST_TIMEOUT_SECS`, default 120 s,
-  [`connect/mod.rs`](../../crates/worker/src/grpc_adapters/connect/mod.rs)), so a call
+  `connect/mod.rs`), so a call
   nobody answers fails as a retryable store error instead of hanging the turn.
   The task subscription stream has its own channel and no deadline.
 - **A stranded `active` session is resumed.** Only a leased or runnable actor
@@ -595,9 +576,9 @@ ring-buffer collector remain in `crates/server/src/api/durable/mod.rs`.
 
 Each counter uses delta accounting (increment on entering a counted state, decrement on leaving or deletion), so it is always exactly equal to the `COUNT(*)` it replaces, there is no staleness window. Reads are O(1) point lookups independent of history size. The per-transition trigger writes touch one shared counter row per metric; this is acceptable at the engine's task throughput, and can be sharded later if a single counter row becomes a write hotspot.
 
-### Worker Heartbeat & Stale Worker Handling
+### Claim Heartbeat & Stale Claim Handling
 
-Workers heartbeat every 5s. `WORKER_HEARTBEAT_TIMEOUT_SECS` (60s, in `crates/durable/src/persistence/store.rs`) is the single source of truth for stale detection, used by `get_system_health`, `list_workers`, and `reclaim_stale_tasks`.
+Claim holders heartbeat every 5s. `WORKER_HEARTBEAT_TIMEOUT_SECS` (60s, in `crates/durable/src/persistence/store.rs`) is the single source of truth for stale detection, used by `get_system_health`, `list_workers`, and `reclaim_stale_tasks`.
 
 ## Decisions
 
@@ -615,44 +596,17 @@ Workers heartbeat every 5s. `WORKER_HEARTBEAT_TIMEOUT_SECS` (60s, in `crates/dur
 
 ### Worker Communication
 
-**Decision**: Workers communicate via gRPC only, no direct database access. Clear separation between control-plane (owns state) and workers (stateless executors).
+**Decision (retired 2026-12-10)**: the shared v1 workers talked to the control plane only over an
+authenticated gRPC link (`WORKER_GRPC_AUTH_TOKEN`, optional mTLS) and held no database
+credentials. That link, its listener on port 9001, its signed blob routes and the unactivated
+journal capability verifier and journal read path beside it are removed with data plane v1; the control plane's tasks run
+in process, and turns run on agentd behind `/dp/v1`. The only gRPC listener left serves
+customer-hosted custom workers (`CUSTOM_WORKER_GRPC_BIND_ADDR`), with TLS from `WORKER_GRPC_TLS_*`
+(`crates/server/src/worker_link/grpc.rs`).
 
-**Authentication**: Two layered mechanisms (see `knowledge/security/threat-model.md` TM-DURABLE-002):
-1. Bearer token (`WORKER_GRPC_AUTH_TOKEN`) -- required in production
-2. Mutual TLS (`WORKER_GRPC_TLS_*`) -- optional transport encryption
-
-Both the durable/task client and the normal turn client, including its raw blob
-fetcher, use the shared TLS configuration. TLS retains the endpoint hostname for
-certificate verification and bypasses the plaintext DNS replica balancer. The
-turn client's deadline bounds connection establishment and TLS handshake as
-well as requests; TLS failures never select a plaintext fallback. Unset or empty
-CA configuration preserves plaintext compatibility. See the
-[turn connection implementation](../../crates/worker/src/grpc_adapters/connect/mod.rs)
-and [environment variables](../../docs/sre/environment-variables.md#worker_grpc_tls_ca_cert).
-
-This verifies transport peers, not an assignment or tenant. A shared worker's
-bearer still grants cross-org authority; a per-executor application identity and
-assignment admission must be enforced separately before scoped issuance.
-
-The unactivated [journal capability verifier](../../crates/server/src/worker_link/grpc_service/journal_capability/mod.rs)
-is the next component: it binds an exact TLS-verified client leaf certificate to
-a registered executor and requires an opaque proof whose stored digest selects
-that executor's journal grant. It creates a distinct verified context, strips the
-proof header, and rechecks identity, capability, grant and lease in one database
-statement at each read admission. Caller identity headers and legacy bearers
-cannot substitute for either proof. Middleware accepts only the exact journal
-RPC wire route; the RPC and raw blob gates also refuse other operations under
-the verified context.
-
-No production listener calls the verifier and no production registration or
-capability issuer exists. The migration creates empty records. Identity and
-capability bindings cannot be retargeted, extended, un-revoked or recycled;
-parent purge leaves unusable digest tombstones. Trusted issuance still needs
-certificate enrollment/validity policy, secure proof delivery, retention and
-resource budgets, and complete underlying user/custom-policy provenance before
-activation. A qualified listener must supply actual verified mTLS connection
-evidence; a TLS-terminating proxy's headers are insufficient. Transport peers
-sharing one process's identities or proofs still share its authority.
+The database records of the scoped assignment design below (grants, revocation triggers, the ingress
+floor) stay until the worker crate folds into the server: they were never activated and have no
+production issuer. The text below records the design as it stood.
 
 The source-only [lifecycle admission](../../crates/server/src/storage/repositories/session_actors/capability_admission.rs)
 also requires explicit supporting grants. These are revocation prerequisites,
@@ -678,7 +632,7 @@ Registration locks source records before the assignment. Creation serializes
 against lifecycle changes. Online admission checks current versions as well as
 revocation, so a racing uncommitted registration cannot escape by missing an
 update notification. Scoped reads use one
-[read-only snapshot](../../crates/server/src/storage/repositories/session_actors/journal_snapshot.rs)
+read-only snapshot
 for the protection floor, authority, journal page and head metadata. A revocation
 committed before that snapshot is denied. An earlier snapshot may finish afterward,
 but cannot fetch later-committed journal events or head metadata. Retained contexts,
@@ -702,7 +656,7 @@ selector-only journal assertions are all refused once protection is required.
 A qualified verified journal reader retains only its existing journal operation;
 an unknown future floor version refuses it too. The floor cannot be removed or
 downgraded, including after grants expire or their parent data is deleted.
-[Wire admission](../../crates/server/src/worker_link/grpc_service/authority/mod.rs)
+Wire admission
 does not derive scope from caller org/session identifiers or identity headers.
 
 Event streams admitted earlier recheck before publishing/storing their collected

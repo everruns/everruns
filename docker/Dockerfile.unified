@@ -1,12 +1,11 @@
 # syntax=docker/dockerfile:1.4
 #
 # Unified multi-target Dockerfile for everruns services
-# Builds both server and worker in a single build with shared dependency cache
+# Builds the server (with its all-in-one data plane) and its tools in one build
 # Supports cross-compilation for ARM64 builds using xx toolchain
 #
 # Usage:
 #   docker build --target server -f docker/Dockerfile.unified -t everruns-server .
-#   docker build --target worker -f docker/Dockerfile.unified -t everruns-worker .
 
 # ============================================================================
 # Stage 1: Builder base - Set up cross-compilation environment
@@ -63,14 +62,14 @@ COPY crates crates
 COPY docs docs
 COPY skills skills
 # examples/ are workspace members so cargo metadata needs them present, even
-# though the server/worker targets below don't depend on any of them.
+# though the server target below doesn't depend on any of them.
 COPY examples examples
 
 # ============================================================================
 # Stage 2: Build all Rust binaries in a single invocation
 # ============================================================================
-# Compiles server, worker, and reencrypt-secrets together so shared dependencies
-# (tokio, axum, sqlx, etc.) are compiled once per architecture instead of 3x.
+# Compiles the server and its tools together so shared dependencies (tokio,
+# axum, sqlx, etc.) are compiled once per architecture.
 FROM builder-base AS builder-all
 
 ARG TARGETPLATFORM
@@ -80,9 +79,8 @@ ARG TARGETPLATFORM
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-${TARGETPLATFORM} \
     --mount=type=cache,target=/usr/local/cargo/git,id=cargo-git-${TARGETPLATFORM} \
     --mount=type=cache,target=/app/target,id=target-${TARGETPLATFORM} \
-    xx-cargo build --release -p everruns-server -p everruns-worker --features everruns-server/all-in-one && \
+    xx-cargo build --release -p everruns-server --features everruns-server/all-in-one && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-server /app/everruns-server && \
-    cp target/$(xx-cargo --print-target-triple)/release/everruns-worker /app/everruns-worker && \
     cp target/$(xx-cargo --print-target-triple)/release/reencrypt-secrets /app/reencrypt-secrets && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-migrate /app/everruns-migrate && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-dataplane /app/everruns-dataplane && \
@@ -108,19 +106,6 @@ ENV RUST_LOG=info
 ENV HTTP_ADDR=0.0.0.0:9000
 
 CMD ["/app/everruns-server"]
-
-# ============================================================================
-# Stage 3b: Worker Runtime image (distroless for minimal size and security)
-# ============================================================================
-FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS worker
-
-WORKDIR /app
-
-COPY --from=builder-all /app/everruns-worker /app/everruns-worker
-
-ENV RUST_LOG=info
-
-CMD ["/app/everruns-worker"]
 
 # ============================================================================
 # Stage 3c: Admin Runtime image

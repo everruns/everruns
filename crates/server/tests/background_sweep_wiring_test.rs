@@ -36,7 +36,6 @@ fn configure_server_environment(database_url: &str) {
         std::env::set_var("DATABASE_BACKGROUND_ACQUIRE_TIMEOUT_SECS", "10");
         std::env::set_var("DEPLOYMENT_GRADE", "dev");
         std::env::set_var("AUTH_MODE", "none");
-        std::env::set_var("WORKER_GRPC_AUTH_TOKEN", "background-sweep-wiring-test");
         std::env::set_var("TOOL_RESULT_TIMEOUT_SECS", "0");
         // Production waits 15s/30s for the first scheduler poll and timeout
         // sweep; the wiring under test is the same at 1s.
@@ -67,7 +66,6 @@ async fn start_real_server() -> (JoinHandle<anyhow::Result<()>>, ServerContext) 
         api_prefix: String::new(),
         cors_origins: vec![],
         addr: "127.0.0.1:0".to_string(),
-        grpc_addr: "127.0.0.1:0".to_string(),
     };
     let (context_tx, context_rx) = tokio::sync::oneshot::channel();
     let mut server = tokio::spawn(

@@ -173,7 +173,7 @@ The server's turn backend is
 [`ActorTurnBackend`](../../crates/server/src/turns/actor_backend.rs), in
 production and DEV_MODE alike. Starting a turn marks the session's actor
 runnable in the transaction that stored the input; a worker's
-[`actor_runtime`](../../crates/worker/src/actor_runtime/mod.rs) leases the
+`actor_runtime` leases the
 actor, folds the log's tail, and runs one whole turn with `drive_turn`
 (fresh through `turn_entry_plan`, or resumed through `resume_open_turn`),
 renewing the lease every third of its life and releasing it with the input

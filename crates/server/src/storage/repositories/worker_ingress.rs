@@ -19,14 +19,4 @@ impl Database {
         .fetch_optional(connection)
         .await?)
     }
-
-    /// Direct/in-process workers have no scoped protocol authority. This is a
-    /// startup refusal, not a guard on already captured direct store handles.
-    pub(crate) async fn require_legacy_worker_hosting(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.worker_ingress_minimum_version().await?.is_none(),
-            "Protected worker ingress does not support legacy in-process execution"
-        );
-        Ok(())
-    }
 }

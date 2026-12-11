@@ -5,8 +5,8 @@
 //!
 //! # Integration
 //!
-//! The gRPC service (`grpc_service.rs`) instantiates `DistributedCircuitBreaker`
-//! for each check/record call. The durable worker uses per-provider keys
+//! Callers instantiate `DistributedCircuitBreaker` for each check/record
+//! call, with per-provider keys
 //! (e.g. `llm:openai`, `llm:anthropic`) so a provider outage only trips
 //! that provider's breaker. Admin API endpoints and the UI dashboard allow
 //! listing, force-opening, and force-closing breakers.

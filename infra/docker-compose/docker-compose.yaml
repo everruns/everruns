@@ -3,13 +3,10 @@
 # This configuration deploys the complete Everruns platform:
 # - PostgreSQL database
 # - Valkey (distributed rate limiting)
-# - Server (control plane): HTTP API + gRPC server
+# - Server (control plane): HTTP API, background jobs and control plane agents
 # - Data plane v2: one shard node, one executor, the edge router and the
 #   file service sandboxes mount session files from. Every
 #   new org's sessions run there.
-# - 1 Worker by default; 3 with the `scale` profile (background tasks such as
-#   agent triggers and schedules, control plane agents such as Platform Chat,
-#   and sessions of orgs an older install placed on deprecated data plane v1)
 # - UI (Next.js dashboard)
 # - Caddy reverse proxy (unified entry point)
 # - VictoriaMetrics (scrapes Prometheus /metrics from server), `metrics` profile
@@ -21,7 +18,6 @@
 #
 #   2. Create .env file with:
 #      SECRETS_ENCRYPTION_KEY=kek-v1:<your-generated-key>
-#      WORKER_GRPC_AUTH_TOKEN=<your-token>  # Required: worker gRPC auth token
 #      AUTH_JWT_SECRET=<your-random-secret> # Required: JWT signing secret
 #      AUTH_ADMIN_EMAIL=admin@example.com   # Required: admin login email
 #      AUTH_ADMIN_PASSWORD=<your-password>  # Required: admin login password
@@ -36,9 +32,8 @@
 #   3. Start everything:
 #      docker compose -f docker-compose.yaml up -d
 #
-#      The default set is the lean stack (one worker, no metrics). Add profiles
+#      The default set is the lean stack (no metrics). Add profiles
 #      for the full shape, on the command line or as COMPOSE_PROFILES in .env:
-#        scale             two more workers (worker-2, worker-3)
 #        metrics           VictoriaMetrics
 #        tailscale         public HTTPS address through Tailscale Funnel (TS_AUTHKEY)
 #        cloudflare        Cloudflare named tunnel (CLOUDFLARE_TUNNEL_TOKEN)
@@ -48,7 +43,7 @@
 #      HTTPS origin (Slack Request URLs, OAuth callbacks and links use it), and
 #      never combine a public address with AUTH_MODE=none.
 #      `everruns docker up --tunnel ...` does all of this for you.
-#      COMPOSE_PROFILES=scale,metrics docker compose -f docker-compose.yaml up -d
+#      COMPOSE_PROFILES=metrics docker compose -f docker-compose.yaml up -d
 #
 #   4. Open UI at: http://localhost:9300
 #   5. VictoriaMetrics UI (`metrics` profile): http://localhost:8428/vmui
@@ -132,7 +127,6 @@ services:
       UTILITY_LLM_MODEL: ${UTILITY_LLM_MODEL:-}
       # Explicit single-tenant opt-in; production never borrows host keys implicitly.
       SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV: ${SEED_DEFAULT_PROVIDER_KEYS_FROM_ENV:-false}
-      WORKER_GRPC_AUTH_TOKEN: ${WORKER_GRPC_AUTH_TOKEN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # Optional 10-second shard detail in Monitoring, read from a Prometheus-compatible
       # store. With the `metrics` profile: MONITORING_DETAIL=prometheus and
@@ -153,6 +147,11 @@ services:
       EVERRUNS_DEFAULT_DATA_PLANE: local
       EVERRUNS_DEFAULT_DATA_PLANE_URL: http://agentd:7000
       EVERRUNS_DP_TOKEN: ${EVERRUNS_DP_TOKEN:-}
+      # Servers released before the worker's removal refuse to start without a
+      # worker gRPC token. This file pulls `latest` images, so keep feeding one
+      # (the data plane token unless set) until those images age out; newer
+      # servers ignore it.
+      WORKER_GRPC_AUTH_TOKEN: ${WORKER_GRPC_AUTH_TOKEN:-${EVERRUNS_DP_TOKEN:-}}
       EVERRUNS_DP_KEY: ${EVERRUNS_DP_KEY:-}
       # Where the data plane calls this server's injected capabilities and
       # Memory: its AGENTD_CONTROL_PLANE, which it trusts.
@@ -170,44 +169,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-
-  # ==========================================================================
-  # Workers: worker-1 always, worker-2 and worker-3 with the `scale` profile
-  # ==========================================================================
-  worker-1:
-    image: ghcr.io/everruns/everruns-worker:${EVERRUNS_TAG:-latest}
-    environment:
-      SERVER_GRPC_ADDRESS: server:9001
-      WORKER_GRPC_AUTH_TOKEN: ${WORKER_GRPC_AUTH_TOKEN:-}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-    depends_on:
-      server:
-        condition: service_started
-    restart: unless-stopped
-
-  worker-2:
-    profiles: [scale]
-    image: ghcr.io/everruns/everruns-worker:${EVERRUNS_TAG:-latest}
-    environment:
-      SERVER_GRPC_ADDRESS: server:9001
-      WORKER_GRPC_AUTH_TOKEN: ${WORKER_GRPC_AUTH_TOKEN:-}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-    depends_on:
-      server:
-        condition: service_started
-    restart: unless-stopped
-
-  worker-3:
-    profiles: [scale]
-    image: ghcr.io/everruns/everruns-worker:${EVERRUNS_TAG:-latest}
-    environment:
-      SERVER_GRPC_ADDRESS: server:9001
-      WORKER_GRPC_AUTH_TOKEN: ${WORKER_GRPC_AUTH_TOKEN:-}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-    depends_on:
-      server:
-        condition: service_started
-    restart: unless-stopped
 
   # ==========================================================================
   # Data plane v2: a shard of one node (sessions, Raft log, snapshots), an
@@ -383,7 +344,6 @@ services:
   #
   # Key queries to try:
   #   - everruns_workflows_running
-  #   - everruns_workers_active
   #   - rate(everruns_http_request_duration_seconds_count[5m])
   #   - histogram_quantile(0.95, rate(everruns_http_request_duration_seconds_bucket[5m]))
   # ==========================================================================

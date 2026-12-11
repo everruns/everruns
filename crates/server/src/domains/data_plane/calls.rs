@@ -223,7 +223,7 @@ async fn dispatch(call: &Call, params: serde_json::Value, ctx: &Ctx) -> anyhow::
         match crate::domains::common::dispatch(call.command, params, ctx).await {
             Ok(json) => Answer::Value(serde_json::from_str(&json)?),
             Err(error) => {
-                let error = crate::worker_link::grpc_service::command_error_to_proto(error);
+                let error = crate::worker_link::grpc::command_error_to_proto(error);
                 Answer::Error {
                     kind: error.kind,
                     message: error.message,

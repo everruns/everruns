@@ -107,7 +107,6 @@ class Lab:
         self.env["NO_PROXY"] = self.env["no_proxy"] = bypass
         self.prefix = str(args.port_prefix)
         self.http = int(self.prefix + "01")
-        self.grpc = int(self.prefix + "02")
         self.proxy = int(self.prefix + "00")
         self.bff = int(self.prefix + "05")
         self.idp = int(self.prefix + "91")
@@ -125,7 +124,6 @@ class Lab:
         self.idp_url = f"https://localhost:{self.idp}"
         self.issuer = f"https://capacity-bench.invalid:{self.idp}"
         self.password = secrets.token_urlsafe(32)
-        self.worker_token = secrets.token_urlsafe(32)
         self.chat_key = secrets.token_hex(32)
         self.fixture_secret = secrets.token_urlsafe(32)
         self.cert_path = self.private_dir / "tls.pem"
@@ -256,7 +254,7 @@ class Lab:
             verify=str(self.cert_path),
         )
 
-    def start_platform(self, *, start_worker=True):
+    def start_platform(self):
         env = {
             **self.env,
             "CAPACITY_ISOLATED": "1",
@@ -265,7 +263,6 @@ class Lab:
             "CAPACITY_USERS": str(self.args.users),
             "DATABASE_URL": self.dburl,
             "HTTP_ADDR": f"127.0.0.1:{self.http}",
-            "SERVER_GRPC_BIND_ADDR": f"127.0.0.1:{self.grpc}",
             "AUTH_MODE": "full",
             "AUTH_JWT_SECRET": secrets.token_hex(32),
             "AUTH_ADMIN_EMAIL": "capacity-admin@bench.invalid",
@@ -274,7 +271,6 @@ class Lab:
             "PUBLIC_APP_URL": "https://console.capacity.localhost",
             "FRONTEND_URL": "https://console.capacity.localhost",
             "AUTH_JWT_ACCESS_TOKEN_LIFETIME": "14400",
-            "WORKER_GRPC_AUTH_TOKEN": self.worker_token,
             "SECRETS_ENCRYPTION_KEY": "capacity-v1:"
             + __import__("base64").b64encode(secrets.token_bytes(32)).decode(),
             "DEV_MODE": "false",
@@ -300,15 +296,6 @@ class Lab:
             if time.monotonic() > deadline:
                 raise RuntimeError("identity fixture did not finish")
             time.sleep(0.25)
-        if not start_worker:
-            return
-        worker_env = {
-            **env,
-            "SERVER_GRPC_ADDRESS": f"127.0.0.1:{self.grpc}",
-            "MAX_CONCURRENT_TASKS": str(self.args.worker_slots),
-            "WORKER_MAX_RUNNING_TURNS": str(self.args.max_running_turns),
-        }
-        self.start("worker", [str(self.args.worker_bin)], worker_env)
 
     def start_host_and_proxy(self):
         env = {

@@ -52,11 +52,17 @@ id, record and history, and is resumable, so an upgrade needs no operator step.
    `EVERRUNS_DEFAULT_DATA_PLANE_SINCE`, local `DATA_PLANE=v1` and `everruns-dataplane to-v1` are
    gone; the retirement job moves what is left.
 2. **The worker turn loop goes** (second removal PR): the task worker, its session actor runtime,
-   the engine host and the trusted worker gRPC link, with the worker binary and image and its
-   Deployment in Helm, Compose, local dev and the hosted service. What is left of the worker crate
-   folds into the server.
+   the engine host and the trusted worker gRPC link (port 9001, `WORKER_GRPC_AUTH_TOKEN`, the
+   signed internal blob paths), with the worker binary and image and its Deployment in Helm,
+   Compose, local dev and CI. `DEV_MODE` no longer runs a worker in-process: a single-process
+   install is `everruns-server all-in-one`, which carries its own one-node data plane. The chaos
+   and stress harnesses, the turn-latency benches and the local v1 capacity lab went with it, since
+   each drove v1 workers. The hosted service drops its worker on adoption.
+3. **The worker crate folds into the server** (third removal PR): what is left (the control plane
+   activity bodies the cluster job pool runs, the session-path adapters custom workers use) moves
+   into the server, with the `WorkerService` protocol and the worker ingress floor.
 
-Both ship in one release, after the release that moved background jobs off the workers.
+The first two ship in one release, after the release that moved background jobs off the workers.
 
 ## What stays
 
