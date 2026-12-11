@@ -23,6 +23,8 @@ pub mod discord_channel;
 pub mod duckduckgo;
 #[cfg(feature = "e2b")]
 pub mod e2b;
+#[cfg(feature = "floo")]
+pub mod floo;
 #[cfg(feature = "filesystem")]
 pub mod filesystem;
 #[cfg(feature = "github")]

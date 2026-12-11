@@ -33,6 +33,7 @@ let _ = std::any::type_name::<FileSystemCapability>();
 | `duckduckgo` | `duckduckgo` | DuckDuckGo search |
 | `e2b` | `e2b` | E2B sandboxes and computer use |
 | `event-webhooks` | `standard_webhooks` | Standard Webhooks signing and verification |
+| `floo` | `floo` | Floo sandboxes |
 | `filesystem` | `filesystem` | Session filesystem tools |
 | `github` | `github` | GitHub repository tools and the application-owned `GitHub` Framework adapter |
 | `image-generation` | `image_generation` | Image generation (GPT Image, Muse, Gemini; stills, GIF, SVG) |
