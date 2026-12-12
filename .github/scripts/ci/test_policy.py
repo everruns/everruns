@@ -108,6 +108,64 @@ class Policy(unittest.TestCase):
             with self.subTest(shard=shard):
                 self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), minutes)
 
+    def test_process_qualification_survives_a_failed_unit_sibling(self):
+        self.assertIs(self.jobs['unit-test']['strategy']['fail-fast'], False)
+        self.assertIn('unit-test', self.jobs['ci-success']['needs'])
+        self.assertNotIn('continue-on-error', self.jobs['unit-test'])
+        job = self.jobs['agentd-history-custody']
+        self.assertNotIn('continue-on-error', job)
+        condition = job['if']
+        self.assertIn('!cancelled()', condition)
+        for mode in ['full', 'batch', 'nightly', 'pr']:
+            for unit in ['success', 'failure', 'cancelled', 'skipped']:
+                for build in ['success', 'failure', 'cancelled', 'skipped']:
+                    for cancelled in [False, True]:
+                        values = {'needs.changes.result': 'success',
+                                  'needs.build-binaries.result': build,
+                                  'needs.unit-test.result': unit,
+                                  'needs.changes.outputs.mode': mode,
+                                  'needs.changes.outputs.run_ci': 'true',
+                                  'needs.changes.outputs.rust': 'true',
+                                  'needs.changes.outputs.skip_slow_rust': 'false'}
+                        with self.subTest(mode=mode, unit=unit, build=build, cancelled=cancelled):
+                            actual = evaluate(condition.replace('!cancelled()', str(not cancelled)), values)
+                            self.assertEqual(actual, not cancelled and mode != 'pr'
+                                             and build == 'success' and unit in ['success', 'failure'])
+        # Required same-run artifact download and exact-case execution remain
+        # enforced by the custody policy, including missing-artifact controls.
+        for key in ['needs.changes.outputs.run_ci', 'needs.changes.outputs.rust']:
+            values = {'needs.changes.result': 'success', 'needs.build-binaries.result': 'success',
+                      'needs.unit-test.result': 'failure', 'needs.changes.outputs.mode': 'full',
+                      'needs.changes.outputs.run_ci': 'true', 'needs.changes.outputs.rust': 'true',
+                      'needs.changes.outputs.skip_slow_rust': 'false', key: 'false'}
+            self.assertFalse(evaluate(condition.replace('!cancelled()', 'True'), values))
+
+    def test_compiled_process_artifact_survives_an_ordinary_producer_test_failure(self):
+        steps = self.jobs['unit-test']['steps']
+        inventory = next(step for step in steps if step.get('id') == 'custody_inventory')
+        upload = next(step for step in steps if step.get('name') == 'Upload existing agentd qualification executable')
+        self.assertIn('agentd_custody_artifact.py', inventory['run'])
+        self.assertNotRegex(inventory['run'], r'\bcargo\s+(build|test)\b')
+        for step in [inventory, upload]:
+            self.assertIn('!cancelled()', step['if'])
+            self.assertNotIn('continue-on-error', step)
+        for shard in ['llm-core', 'provider-engine', 'host-mcp', 'facade-cli']:
+            for rust in ['true', 'false']:
+                for cancelled in [False, True]:
+                    values = {'matrix.shard': shard, 'needs.changes.outputs.rust': rust}
+                    self.assertEqual(evaluate(inventory['if'].replace('!cancelled()', str(not cancelled)), values),
+                                     not cancelled and shard == 'llm-core' and rust == 'true')
+        for outcome in ['success', 'failure', 'skipped', 'cancelled']:
+            for cancelled in [False, True]:
+                self.assertEqual(evaluate(upload['if'].replace('!cancelled()', str(not cancelled)),
+                                          {'steps.custody_inventory.outcome': outcome}),
+                                 not cancelled and outcome == 'success')
+        # The ordinary unit step is still required. Inventory cannot turn its
+        # failure green, and a missing/invalid binary fails inventory itself.
+        unit = next(step for step in steps if step.get('name', '').startswith('Run pure unit tests'))
+        self.assertNotIn('continue-on-error', unit)
+        self.assertIn('unit-test', self.jobs['ci-success']['needs'])
+
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
         cleanup = load('cache_cleanup')
         def cache(identity, ref):
@@ -645,7 +703,14 @@ fn case(name: &str) {
 
     def test_full_manual_validation_includes_cli_workflows(self):
         values=self.values('full');values['github.event_name']='workflow_dispatch'
-        self.assertTrue(evaluate(self.jobs['cli-e2e-test']['if'],values))
+        job = self.jobs['cli-e2e-test']
+        self.assertTrue(evaluate(job['if'],values))
+        values['github.ref'] = 'refs/heads/candidate'
+        self.assertTrue(evaluate(job['if'],values))
+        self.assertFalse(evaluate(job['if'],self.values()))
+        test = next(step for step in job['steps'] if step.get('name') == 'Run CLI E2E tests')
+        self.assertEqual(test['env']['CLI_E2E_LLMSIM'], '1')
+        self.assertNotIn('secrets.',str(job))
 
     def test_unchanged_nightly_runs_provider_health_without_offline_matrix(self):
         outputs=self.jobs['changes']['outputs'];values={'steps.plan.outputs.force':'false','steps.plan.outputs.mode':'nightly'}

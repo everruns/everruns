@@ -121,11 +121,15 @@ fn only_what_the_injected_servers_serve_is_a_call() {
 /// resolves `platform`; without a person it runs as no one.
 #[tokio::test]
 async fn a_platform_call_runs_as_the_named_member_and_never_as_the_org() {
+    check_platform_call_authority("platform").await;
+    check_platform_call_authority("injected:platform_chat").await;
+}
+
+async fn check_platform_call_authority(capability: &str) {
     const PLATFORM_COMMAND_SURFACE: &str = "platform_command_surface";
 
     let (cp, _, _) = control_plane().await;
-    // The default org, where the built-in harness the v1 worker's test uses
-    // lives.
+    // The default org owns the built-in harness.
     let org = everruns_core::DEFAULT_ORG_ID;
     // A session without a harness reads as the org's base harness.
     crate::setup::org_init::initialize_org_harnesses(&cp.db, org)
@@ -140,7 +144,7 @@ async fn a_platform_call_runs_as_the_named_member_and_never_as_the_org() {
     let platform = cp
         .db
         .create_session(crate::storage::CreateSessionRow {
-            capabilities: json!([{ "ref": "platform" }]),
+            capabilities: json!([{ "ref": capability }]),
             ..crate::storage::test_database::test_session_row(org)
         })
         .await

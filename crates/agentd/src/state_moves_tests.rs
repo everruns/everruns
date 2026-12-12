@@ -91,6 +91,7 @@ fn a_move_installs_prepared_commits_in_the_directory_then_runs() {
         ttl_ms: 1000,
         now_ms: 0,
         claim_id: None,
+        injected_runtime: false,
     };
     assert!(matches!(apply(&mut b, claim), Response::Frozen));
 

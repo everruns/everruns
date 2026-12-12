@@ -141,6 +141,27 @@ impl SessionPlane {
         }
     }
 
+    /// Exact input bodies for CP provenance verification; never public history.
+    /// The dedicated read keeps the ordinary events projection unchanged.
+    pub async fn canonical_inputs_page(
+        &self,
+        from: i32,
+        messages: &[String],
+        last: Option<usize>,
+    ) -> anyhow::Result<SessionEventPage> {
+        let query = events_query(from, i32::MAX, &[INPUT_MESSAGE], messages, last);
+        let value = self
+            .plane
+            .session_read(
+                &self.org,
+                self.session,
+                &session_commands::CANONICAL_INPUTS,
+                &query,
+            )
+            .await?;
+        page_of(value)
+    }
+
     async fn select(
         &self,
         from: i32,

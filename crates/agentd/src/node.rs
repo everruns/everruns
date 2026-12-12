@@ -128,6 +128,11 @@ pub fn engine(
     host: Arc<dyn Host>,
     orgs: Option<crate::host::OrgServices>,
 ) -> everruns::Engine {
+    hosting.set_host_services(host.as_ref());
+    hosting.set_capability_registry(host.capability_registry());
+    if let Some(catalog) = host.capability_catalog() {
+        hosting.set_capability_catalog(catalog);
+    }
     everruns::Engine::builder()
         .hosting(hosting.clone())
         .definition_environment(hosting.files())
@@ -1274,6 +1279,8 @@ impl Node {
             }
             if matches!(self.cfg.executors, ExecutorMode::Pull { .. }) {
                 self.dispatch.mark(session, a.attempts);
+                self.dispatch
+                    .require_runtime(session, crate::runtime_services::required_at_claim(s));
             }
             if self.tenants.admit(s.tenant.as_deref()) != crate::tenants::Admit::Yes {
                 return; // suspended, deleted, or no word from the directory

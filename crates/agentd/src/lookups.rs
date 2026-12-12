@@ -1,58 +1,21 @@
-//! What a tool on the data plane needs from the org at call time: its
-//! pushed settings and the credentials only the control plane holds.
+//! Runtime credential and pushed-policy adapters for one activation.
 //!
-//! Decisions:
-//! - The org's own settings (web search settings and account keys, the tool
-//!   approval policy and each member's own approval settings, the egress
-//!   grants, the helper model catalog) are read from its pushed config
-//!   (`dataplane::ORG_SETTING`, the control plane's `org_settings.rs`), so
-//!   they keep answering while the control plane is down. One that has not
-//!   arrived yet answers as a host without org settings would: no web
-//!   search account, no egress grant, the agent's own approval config,
-//!   each of which only asks or refuses more.
-//! - A credential (a connection token, an MCP grant, a GitHub token, a
-//!   service API key) is asked of the control plane's credentials server
-//!   (`injected::CREDENTIALS`, sent with the create), as the person who
-//!   sent the turn the call belongs to. The shared resolver
-//!   ([`CommandConnectionResolver`]) runs over [`OrgLookups`], which
-//!   forwards only those four lookups; anything else is refused before it
-//!   leaves the executor. Sandbox keys are sealed org secrets the control
-//!   plane wrote when it pinned the sandbox (`sandbox.rs`), and MCP OAuth
-//!   credentials are the org's MCP secrets (`mcp.rs`).
-//! - A standalone shard has no control plane: its sessions carry no
-//!   credentials server, so its tools get no connections, as a host
-//!   without org settings.
-//! - A lookup that cannot reach the credentials server fails the tool call:
-//!   a credential never falls back to a default.
-//! - The org's model accounts for tools that call a provider themselves
-//!   (image generation, OpenRouter, model scout, Jev, the org's decision
-//!   default for guardrail checks) are asked of the same server
-//!   ([`ShardProviderCredentials`]), acting for no one, as a v1 worker asks
-//!   its control plane. The key comes back to the executor that asked, is
-//!   used for that call and is never kept; the org's decision choice is
-//!   kept for [`DECISION_SOURCE_KEEP`] within one activation, so each
-//!   guardrail check does not cross the link.
-//! - `get_session_info`'s spend is priced by the control plane (price
-//!   tables, the org's rates, sandbox spans) on its platform commands
-//!   server (`injected::PLATFORM_COMMANDS`, operation `spend`), reading the
-//!   model calls from this shard's log; it acts for no one.
+//! The operator selects the credential server. A closed credential protocol
+//! carries no target URL or arbitrary command, and signed session context binds
+//! its group, input, and principal. Refusal never falls back to another service.
+//! Knowledge and session spend are separately declared runtime query services;
+//! this adapter contains no product command dispatcher or model tool catalog.
+//! Typed approval, egress, helper-model and web-search policy is read as a
+//! controller-owned RuntimePolicy, independently of credential records.
 
 use std::sync::{Arc, Once, Weak};
 
+use crate::credential_resolver::{McpConnections, call_secret};
 use async_trait::async_trait;
-use everruns_contracts::dataplane::{
-    EGRESS_SETTING, ORG_SETTING, TOOL_APPROVAL_SETTING, WEB_SEARCH_SETTING,
-    personal_approval_setting, web_search_key_secret,
-};
+use everruns_contracts::dataplane::web_search_key_secret;
 use everruns_contracts::error::{AgentLoopError, Result};
-use everruns_contracts::knowledge::{
-    KnowledgeCatalog, KnowledgeCatalogQuery, KnowledgeQuery, KnowledgeResults, KnowledgeRuntime,
-    KnowledgeRuntimeExt,
-};
 use everruns_contracts::runtime::capabilities::injected::{
-    CONNECTION_TOKEN, CREDENTIAL_SERVICE, CREDENTIAL_TOOL, CREDENTIALS, GITHUB_TOKEN,
-    MCP_CONNECTION_TOKEN, PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, PROVIDER_CREDENTIALS, ROLES,
-    SERVICE_API_KEY,
+    CREDENTIAL_TOOL, CredentialCall, CredentialError,
 };
 use everruns_contracts::runtime::credential_services::{
     CapturePlan, CapturePreparation, CapturedCredential, CredentialInfo, CredentialInvocation,
@@ -60,24 +23,17 @@ use everruns_contracts::runtime::credential_services::{
 };
 use everruns_contracts::runtime::organization::org_public_id_from_internal;
 use everruns_contracts::runtime::resource_access::CredentialUsage;
-use everruns_contracts::runtime::session_spend::{
-    SessionSpend, SessionSpendReader, SessionSpendReaderExt,
-};
 use everruns_contracts::runtime::web_search::WebSearchOrgSettings;
 use everruns_contracts::runtime::{OrgEgressAllowlist, OrgEgressGrant};
 use everruns_contracts::session_sandbox::SessionSandboxCredential;
 use everruns_contracts::tool_approval_policy::{PersonalToolApproval, SessionToolApprovalPolicy};
-use everruns_contracts::typed_id::{MessageId, OrgId, SessionId, TurnId};
+use everruns_contracts::typed_id::{MessageId, OrgId, SessionId};
 use everruns_core::connection_services::{
-    DecisionModelBinding, DecisionModelExecutorExt, GitHubAccess, ImageModelBinding,
-    McpResolvedCredential, ProviderCredentialStore, ProviderCredentials, ServiceApiKeyConnection,
-    SystemDecisionModel, UserConnectionResolver,
+    DecisionModelBinding, GitHubAccess, ImageModelBinding, McpResolvedCredential,
+    ProviderCredentialStore, ProviderCredentials, ServiceApiKeyConnection, SystemDecisionModel,
+    UserConnectionResolver,
 };
 use everruns_core::host::HostBackends;
-use everruns_internal_protocol::commands::{
-    CommandConnectionResolver, InternalCommandTransport, call_secret,
-};
-use everruns_internal_protocol::proto;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -87,50 +43,42 @@ use crate::providers::OrgMaterial;
 /// The `input_message_id` of a lookup for the turn the session has open.
 pub const OPEN_TURN: &str = "open";
 
-/// The credentials server's call for v1 worker command `command`, the one
-/// the shared resolver sends.
-fn credential_call(command: &str) -> Option<&'static str> {
-    Some(match command {
-        "worker_get_connection_token" => CONNECTION_TOKEN,
-        "worker_get_mcp_connection_token" => MCP_CONNECTION_TOKEN,
-        "worker_get_github_token" => GITHUB_TOKEN,
-        "worker_get_service_api_key_connection" => SERVICE_API_KEY,
-        "worker_credentials" => CREDENTIAL_SERVICE,
-        "worker_provider_credentials" => PROVIDER_CREDENTIALS,
-        "worker_roles" => ROLES,
-        _ => return None,
-    })
-}
-
-/// One org's lookups: its pushed settings, and its credentials as the
-/// internal command transport the shared resolver runs over.
+/// One org's pushed settings and its declared credential capability.
 #[derive(Clone)]
 pub struct OrgLookups {
     material: Weak<dyn OrgMaterial>,
     org: String,
+    /// A credential adapter belongs to one activation; org-only policy reads have none.
+    session: Option<SessionId>,
 }
 
-#[async_trait]
-impl InternalCommandTransport for OrgLookups {
-    async fn execute_internal_command(
+impl OrgLookups {
+    /// Calls only a typed credential operation. The signing authority and
+    /// target are host material, never caller-supplied arguments.
+    pub(crate) async fn credential(
         &self,
-        name: &str,
+        call: CredentialCall,
         params: Value,
-    ) -> Result<std::result::Result<Value, proto::CommandError>> {
-        let Some(call) = credential_call(name) else {
-            return Ok(Err(proto::CommandError {
-                kind: proto::command_error::Kind::Forbidden as i32,
-                message: format!("{name} is not available on the data plane"),
-            }));
-        };
+    ) -> Result<std::result::Result<Value, CredentialError>> {
         let material = self
             .material
             .upgrade()
             .ok_or_else(|| AgentLoopError::store("the executor is stopping"))?;
+        let session = params["session_id"]
+            .as_str()
+            .and_then(|id| SessionId::parse(id).ok());
+        if session != self.session
+            || session.is_none()
+            || session.and_then(|id| material.tenant(id)).as_deref() != Some(self.org.as_str())
+        {
+            return Ok(Err(CredentialError::bad_request(
+                "a credential lookup needs a session in its own group",
+            )));
+        }
         match credentials_server(&self.material, &material, &params) {
             Some(Ok(server)) => credential_once_recorded(&server, call, params).await,
             Some(Err(refused)) => Ok(Err(refused)),
-            // No control plane (a standalone shard): no connections.
+            // A standalone host without a credential capability has no grants.
             None => Ok(Ok(Value::Null)),
         }
     }
@@ -144,23 +92,13 @@ fn credentials_server(
     weak: &Weak<dyn OrgMaterial>,
     material: &Arc<dyn OrgMaterial>,
     params: &Value,
-) -> Option<std::result::Result<ControllerServer, proto::CommandError>> {
+) -> Option<std::result::Result<ControllerServer, CredentialError>> {
     let session = params["session_id"]
         .as_str()
         .and_then(|id| SessionId::parse(id).ok())?;
-    let Some(url) = material.controller_url(session, CREDENTIALS) else {
-        // A data plane a control plane wraps always has the server; one
-        // missing is a wiring gap, not a missing connection, and must not
-        // read as one.
-        if material.data_plane_key().is_some() {
-            tracing::warn!(%session, "no credentials server for the session; the lookup answers nothing");
-        }
-        return None;
-    };
-    let bad = |message: &str| proto::CommandError {
-        kind: proto::command_error::Kind::BadRequest as i32,
-        message: message.to_owned(),
-    };
+    let hook = material.credential_mcp_hook()?;
+    let (name, url) = (hook.name().to_owned(), hook.url().to_owned());
+    let bad = |message: &str| CredentialError::bad_request(message);
     let acting = match params["input_message_id"]
         .as_str()
         .filter(|id| !id.is_empty())
@@ -176,7 +114,7 @@ fn credentials_server(
         },
     };
     Some(
-        ControllerServer::acting(Some(weak), session, acting, CREDENTIALS, &url)
+        ControllerServer::acting(Some(weak), session, acting, &name, &url)
             .ok_or_else(|| bad("this node holds no session tokens for the credential lookup")),
     )
 }
@@ -199,16 +137,16 @@ const UNRECORDED_RETRIES_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
 /// answer, and a session that never appears, comes back as before.
 async fn credential_once_recorded(
     server: &ControllerServer,
-    call: &str,
+    call: CredentialCall,
     params: Value,
-) -> Result<std::result::Result<Value, proto::CommandError>> {
+) -> Result<std::result::Result<Value, CredentialError>> {
     let mut waits = UNRECORDED_RETRIES_MS.iter();
     loop {
         let answer = credential(server, call, params.clone()).await?;
         match (&answer, waits.next()) {
             (Err(error), Some(wait)) if session_not_recorded(error) => {
                 tracing::debug!(
-                    call,
+                    call = call.as_str(),
                     wait_ms = wait,
                     "the session has no record yet; asking again"
                 );
@@ -219,17 +157,16 @@ async fn credential_once_recorded(
     }
 }
 
-fn session_not_recorded(error: &proto::CommandError) -> bool {
-    error.kind == proto::command_error::Kind::NotFound as i32
-        && error.message == "Session not found"
+fn session_not_recorded(error: &CredentialError) -> bool {
+    error.is_not_found() && error.message == "Session not found"
 }
 
 /// Credential lookup `call` on the control plane's credentials server.
 async fn credential(
     server: &ControllerServer,
-    call: &str,
+    call: CredentialCall,
     mut params: Value,
-) -> Result<std::result::Result<Value, proto::CommandError>> {
+) -> Result<std::result::Result<Value, CredentialError>> {
     // The server names the session and the person from the token.
     if let Some(params) = params.as_object_mut() {
         for key in ["session_id", "input_message_id", "acting_user"] {
@@ -237,43 +174,43 @@ async fn credential(
         }
     }
     let text = server
-        .call_tool(CREDENTIAL_TOOL, json!({ "call": call, "params": params }))
+        .call_tool(
+            CREDENTIAL_TOOL,
+            json!({ "call": call.as_str(), "params": params }),
+        )
         .await
         .map_err(|error| {
-            tracing::warn!(call, %error, "credential lookup failed");
-            AgentLoopError::store("the control plane could not be reached for this lookup")
+            tracing::warn!(call = call.as_str(), %error, "credential lookup failed");
+            AgentLoopError::store("the credential service could not be reached for this lookup")
         })?;
     let answer: Value = serde_json::from_str(&text)
         .map_err(|_| AgentLoopError::store("the credential answer did not parse"))?;
-    if let Some(error) = answer.get("error") {
-        return Ok(Err(proto::CommandError {
-            kind: error["kind"].as_i64().unwrap_or_default() as i32,
-            message: error["message"].as_str().unwrap_or_default().to_owned(),
-        }));
+    // Refuse ambiguous/malformed envelopes without including credential data.
+    let invalid = || AgentLoopError::store("the credential answer did not parse");
+    let object = answer
+        .as_object()
+        .filter(|object| object.contains_key("ok") != object.contains_key("error"))
+        .ok_or_else(invalid)?;
+    if let Some(error) = object.get("error") {
+        let error = serde_json::from_value(error.clone()).map_err(|_| invalid())?;
+        return Ok(Err(error));
     }
-    Ok(Ok(answer.get("ok").cloned().unwrap_or(Value::Null)))
+    object.get("ok").cloned().map(Ok).ok_or_else(invalid)
 }
 
 impl OrgLookups {
-    /// The org setting `id` the control plane pushed with the org's config
-    /// (`dataplane::ORG_SETTING`), read from the directory shard; `None`
-    /// before it arrives or when the directory shard cannot be read.
-    pub(crate) async fn setting<T: serde::de::DeserializeOwned>(&self, id: &str) -> Option<T> {
-        let material = self.material.upgrade()?;
-        match material.connection(&self.org, id).await {
-            Ok(Some(connection)) if connection.kind == ORG_SETTING => {
-                serde_json::from_value(connection.settings)
-                    .inspect_err(|error| {
-                        tracing::warn!(org = %self.org, setting = id, %error, "a pushed setting did not parse");
-                    })
-                    .ok()
-            }
-            Ok(_) => None,
-            Err(error) => {
-                tracing::debug!(org = %self.org, setting = id, %error, "a pushed setting was not read");
-                None
-            }
-        }
+    /// Whole controller-owned typed policy. A failed lookup remains an error.
+    pub(crate) async fn policy(
+        &self,
+    ) -> Result<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>> {
+        let material = self
+            .material
+            .upgrade()
+            .ok_or_else(|| AgentLoopError::store("the executor is stopping"))?;
+        material.runtime_policy(&self.org).await.map_err(|error| {
+            tracing::warn!(org=%self.org,%error,"runtime policy lookup failed");
+            AgentLoopError::store("the runtime policy could not be read")
+        })
     }
 
     /// The person who owns `session`, from its shard state.
@@ -306,15 +243,37 @@ impl OrgLookups {
         provider: &str,
         acts_as: &str,
     ) -> Result<Option<String>> {
+        self.mcp_token(session, server_prefix, provider, acts_as, None)
+            .await
+    }
+    pub(crate) async fn mcp_token_for_input(
+        &self,
+        session: SessionId,
+        server_prefix: &str,
+        provider: &str,
+        acts_as: &str,
+        input: MessageId,
+    ) -> Result<Option<String>> {
+        self.mcp_token(session, server_prefix, provider, acts_as, Some(input))
+            .await
+    }
+    async fn mcp_token(
+        &self,
+        session: SessionId,
+        server_prefix: &str,
+        provider: &str,
+        acts_as: &str,
+        input: Option<MessageId>,
+    ) -> Result<Option<String>> {
         let params = json!({
             "session_id": session.to_string(),
             "server_prefix": server_prefix,
             "provider": provider,
             "acts_as": acts_as,
-            "input_message_id": OPEN_TURN,
+            "input_message_id": input.map(|input|input.to_string()).unwrap_or_else(||OPEN_TURN.into()),
         });
         match self
-            .execute_internal_command("worker_get_mcp_connection_token", params)
+            .credential(CredentialCall::McpConnectionToken, params)
             .await?
         {
             Ok(Value::String(token)) => Ok(Some(token)),
@@ -329,8 +288,8 @@ impl OrgLookups {
 
 /// A session's scoped credentials (the `$NAME` bindings web_fetch and
 /// MCP sign-ins use), over the control plane's credentials server as the
-/// person whose message the invocation names: the v1 worker's
-/// `worker_credentials` command, one call per operation. Values come back
+/// person whose message the invocation names, one credential operation per
+/// call. Values come back
 /// to the node that asked and go nowhere else.
 pub(crate) struct ShardCredentials {
     pub(crate) material: Weak<dyn OrgMaterial>,
@@ -348,7 +307,7 @@ impl ShardCredentials {
         call_secret(
             &lookups,
             "Credential service",
-            "worker_credentials",
+            CredentialCall::CredentialService,
             json!({
                 "session_id": invocation.session_id.to_string(),
                 "input_message_id": invocation.input_message_id,
@@ -418,6 +377,7 @@ pub(crate) fn org_lookups(
     Some(OrgLookups {
         material: weak.clone(),
         org,
+        session: Some(session),
     })
 }
 
@@ -439,7 +399,7 @@ fn with_lookups(
     match lookups {
         Some(lookups) => Arc::new(ShardConnections {
             keys,
-            credentials: Arc::new(CommandConnectionResolver::new(lookups.clone())),
+            credentials: Arc::new(McpConnections::new(lookups.clone())),
             pushed: lookups,
         }),
         None => keys,
@@ -464,19 +424,6 @@ pub fn attach(
         backends.extensions.stores.provider_credentials = Some(Arc::new(
             ShardProviderCredentials::new(lookups.clone(), session),
         ));
-        // The org's decision default answers guardrail checks on the Jev
-        // tool's budget, egress and usage path, as on a v1 worker.
-        let embedder = backends.tool_context_extensions_factory.take();
-        backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
-            let mut extensions = embedder
-                .as_ref()
-                .map(|factory| factory(org, session))
-                .unwrap_or_default();
-            extensions.insert(Arc::new(DecisionModelExecutorExt(Arc::new(
-                everruns_integrations::typesafe::BoundDecisionExecutor,
-            ))));
-            extensions
-        }));
     }
     // Managed sandboxes are labelled with the session's real org, not the
     // cell's default one, so the control plane's orphan scan finds them.
@@ -496,26 +443,6 @@ pub fn attach(
     }
     if backends.connection_resolver.is_none() {
         backends.connection_resolver = Some(with_lookups(keys, lookups));
-    }
-    let server = material.and_then(|weak| {
-        let url = weak.upgrade()?.controller_url(session, PLATFORM_COMMANDS)?;
-        ControllerServer::acting(Some(weak), session, Acting::NoOne, PLATFORM_COMMANDS, &url)
-    });
-    if let Some(server) = server {
-        let spend = Arc::new(SessionSpendReaderExt(Arc::new(ShardSpend {
-            server: server.clone(),
-        })));
-        let knowledge = Arc::new(KnowledgeRuntimeExt(Arc::new(ShardKnowledge { server })));
-        let embedder = backends.tool_context_extensions_factory.take();
-        backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
-            let mut extensions = embedder
-                .as_ref()
-                .map(|factory| factory(org, session))
-                .unwrap_or_default();
-            extensions.insert(spend.clone());
-            extensions.insert(knowledge.clone());
-            extensions
-        }));
     }
     backends
 }
@@ -557,7 +484,13 @@ impl ShardProviderCredentials {
             )));
         }
         params["session_id"] = Value::String(session.to_string());
-        call_secret(&self.lookups, what, "worker_provider_credentials", params).await
+        call_secret(
+            &self.lookups,
+            what,
+            CredentialCall::ProviderCredentials,
+            params,
+        )
+        .await
     }
 }
 
@@ -647,97 +580,6 @@ impl ProviderCredentialStore for ShardProviderCredentials {
     }
 }
 
-/// The session's knowledge for the shell's `knowledge` builtin, searched
-/// and browsed by the control plane's platform commands server (operation
-/// `knowledge`), as the Knowledge tools are; it acts for no one. Automatic
-/// context stays off on a data plane, as for the injected Knowledge tools.
-struct ShardKnowledge {
-    server: ControllerServer,
-}
-
-impl ShardKnowledge {
-    async fn ask<T: serde::de::DeserializeOwned>(&self, what: &str, arguments: Value) -> Result<T> {
-        let text = self
-            .server
-            .call_tool(
-                PLATFORM_COMMAND_TOOL,
-                json!({ "operation": "knowledge", "arguments": arguments }),
-            )
-            .await
-            .map_err(|error| {
-                tracing::warn!(%error, "{what} failed");
-                AgentLoopError::tool(format!("{what} is unavailable right now"))
-            })?;
-        serde_json::from_str(&text)
-            .map_err(|_| AgentLoopError::tool(format!("{what} returned unexpected shape")))
-    }
-}
-
-#[async_trait]
-impl KnowledgeRuntime for ShardKnowledge {
-    async fn search(&self, _session: SessionId, query: KnowledgeQuery) -> Result<KnowledgeResults> {
-        self.ask(
-            "Knowledge search",
-            json!({ "operation": "search", "query": query }),
-        )
-        .await
-    }
-
-    async fn files(
-        &self,
-        _session: SessionId,
-        query: KnowledgeCatalogQuery,
-    ) -> Result<KnowledgeCatalog> {
-        self.ask(
-            "Knowledge browsing",
-            json!({ "operation": "files", "catalog": query }),
-        )
-        .await
-    }
-
-    async fn automatic_context(
-        &self,
-        _session: SessionId,
-        _input: MessageId,
-        _query: String,
-    ) -> Result<Option<String>> {
-        Ok(None)
-    }
-}
-
-/// A session's spend, priced by the control plane's platform commands
-/// server for the session its token names.
-struct ShardSpend {
-    server: ControllerServer,
-}
-
-#[async_trait]
-impl SessionSpendReader for ShardSpend {
-    async fn session_spend(
-        &self,
-        _session: SessionId,
-        turn: Option<TurnId>,
-    ) -> Result<Option<SessionSpend>> {
-        let text = self
-            .server
-            .call_tool(
-                PLATFORM_COMMAND_TOOL,
-                json!({
-                    "operation": "spend",
-                    "arguments": { "turn_id": turn.map(|turn| turn.to_string()) },
-                }),
-            )
-            .await
-            .map_err(|error| {
-                tracing::warn!(%error, "session spend failed");
-                AgentLoopError::store("the control plane could not price this session")
-            })?;
-        serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|_| AgentLoopError::store("the session spend did not parse"))
-    }
-}
-
 /// Executors of this process, for [`ShardOrgEgress`].
 static EXECUTORS: parking_lot::Mutex<Vec<Weak<dyn OrgMaterial>>> =
     parking_lot::Mutex::new(Vec::new());
@@ -774,7 +616,7 @@ impl OrgEgressAllowlist for ShardOrgEgress {
 }
 
 /// `org_id`'s egress grants from the org's pushed config
-/// (`dataplane::EGRESS_SETTING`); nothing granted before it arrives, or
+/// (`RuntimePolicy::egress`); nothing granted before it arrives, or
 /// without a control plane (fail closed).
 async fn org_grant(material: Option<Weak<dyn OrgMaterial>>, org_id: &OrgId) -> OrgEgressGrant {
     let Some(material) = material else {
@@ -784,23 +626,17 @@ async fn org_grant(material: Option<Weak<dyn OrgMaterial>>, org_id: &OrgId) -> O
     let lookups = OrgLookups {
         material,
         org: org_public_id_from_internal(org),
+        session: None,
     };
-    match lookups.setting::<Enforced>(EGRESS_SETTING).await {
-        // Patterns are pushed only for a granted org.
-        Some(enforced) => {
-            everruns_contracts::runtime::org_egress_grant(enforced.open, true, &enforced.patterns)
-        }
-        None => OrgEgressGrant::default(),
+    match lookups.policy().await {
+        Ok(Some(policy)) => everruns_contracts::runtime::org_egress_grant(
+            policy.egress.open,
+            true,
+            &policy.egress.patterns,
+        ),
+        // Egress never widens while policy is missing or unreadable.
+        _ => OrgEgressGrant::default(),
     }
-}
-
-/// The egress grants as pushed (`org_settings.rs` on the control plane).
-#[derive(serde::Deserialize)]
-struct Enforced {
-    #[serde(default)]
-    patterns: Vec<String>,
-    #[serde(default)]
-    open: bool,
 }
 
 /// Sandbox keys from the shard, the org's settings and search keys from its
@@ -894,7 +730,7 @@ impl UserConnectionResolver for ShardConnections {
         &self,
         _session_id: SessionId,
     ) -> Result<Option<WebSearchOrgSettings>> {
-        Ok(self.pushed.setting(WEB_SEARCH_SETTING).await)
+        Ok(self.pushed.policy().await?.map(|policy| policy.web_search))
     }
 
     /// Roles live with the control plane: asked of its credentials server
@@ -914,19 +750,19 @@ impl UserConnectionResolver for ShardConnections {
         &self,
         session_id: SessionId,
     ) -> Result<Option<SessionToolApprovalPolicy>> {
-        let Some(org) = self.pushed.setting(TOOL_APPROVAL_SETTING).await else {
+        let Some(policy) = self.pushed.policy().await? else {
             return Ok(None);
         };
-        let personal = match self.pushed.owner(session_id) {
-            Some(owner) => self
-                .pushed
-                .setting::<PersonalToolApproval>(&personal_approval_setting(&owner))
-                .await
-                .map(PersonalToolApproval::sanitized)
-                .unwrap_or_default(),
-            None => PersonalToolApproval::default(),
-        };
-        Ok(Some(SessionToolApprovalPolicy { org, personal }))
+        let personal = self
+            .pushed
+            .owner(session_id)
+            .and_then(|owner| policy.personal_approval.get(&owner).cloned())
+            .map(PersonalToolApproval::sanitized)
+            .unwrap_or_default();
+        Ok(Some(SessionToolApprovalPolicy {
+            org: policy.approval,
+            personal,
+        }))
     }
 
     /// An account key the org pushed with its search settings; none for an

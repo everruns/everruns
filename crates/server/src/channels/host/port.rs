@@ -258,7 +258,7 @@ impl ChannelSessionPort for ServerChannelPort {
         } = scope(channel)?;
         let session = session_id(session)?;
         let mut message = message;
-        let client_message_id = if scope(channel)?.channel.channel_type == ChannelType::Email {
+        let email_intake_id = if scope(channel)?.channel.channel_type == ChannelType::Email {
             message
                 .metadata
                 .as_ref()
@@ -268,13 +268,19 @@ impl ChannelSessionPort for ServerChannelPort {
         } else {
             None
         };
+        let client_message_id = scope(channel)?
+            .stable_input_id
+            .map(|id| id.uuid())
+            .or(email_intake_id);
         // A session schedule's fire keeps the id its budget and invocation
         // records name (`slack::session_schedules`).
         let scheduled_message_id =
             crate::channels::slack::session_schedules::take_scheduled_message_id(
                 &mut message.metadata,
             );
-        if let Some(intake) = client_message_id {
+        // A durable input id also names Slack schedule messages. Only the
+        // email intake receipt authorizes consuming an inbox delivery.
+        if let Some(intake) = email_intake_id {
             let email: crate::channels::email::EmailChannelConfig =
                 serde_json::from_value(scope(channel)?.channel.channel_config.clone())
                     .map_err(anyhow::Error::from)?;
@@ -360,7 +366,8 @@ impl ChannelSessionPort for ServerChannelPort {
                     )
                     .await?;
             }
-            return dp.send(&message, Some(id)).await;
+            let cp = self.messages.data_plane();
+            return dp.send(&cp, &message, Some(id), &event_metadata).await;
         }
         let tags = (!message.tags.is_empty()).then_some(message.tags);
         let created = self

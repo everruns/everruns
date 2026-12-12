@@ -906,3 +906,6 @@ async fn real_cp_history_custody_survives_lifecycle() {
 
     std::fs::write(evidence.join("report.json"),serde_json::to_vec_pretty(&json!({"ok":true,"executed_cases":1,"fast_ack_ms":ack_ms,"session":session,"original_event_id":event_id,"original_turn_id":turn_id,"reused_sequence":sequence,"original_source":row["shard"],"incarnation":row["incarnation"],"index":row["record_index"],"ordinal":row["record_ordinal"],"gc_deleted":swept.deleted,"deferred_listener_rows":1,"legacy_prefix_guard":true,"old_peer_event_posts":0})).unwrap()).unwrap();
 }
+
+#[path = "runtime_capabilities.rs"]
+mod runtime_capabilities;

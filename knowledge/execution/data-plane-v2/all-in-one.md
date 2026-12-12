@@ -26,7 +26,9 @@ Code: `crates/server/src/all_in_one/`, `crates/agentd/src/linked.rs`,
 - **The API** (control plane), unchanged: the same `ServerAppBuilder` every
   deployment runs.
 - **One data plane v2 node** (shard 0) and **an executor** that pulls its turns.
-  New orgs are placed on it.
+  New orgs are placed on it. The executor uses the product host and loads its
+  capability catalog from the local control plane with the data-plane link token;
+  startup fails if that catalog cannot be authenticated or validated.
 - **The edge router and the file service**, as in Compose.
 - **PostgreSQL**, bundled (`postgresql_embedded`, persistent in `<data>/postgres`),
   unless `DATABASE_URL` names one.

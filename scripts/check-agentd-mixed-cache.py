@@ -34,4 +34,22 @@ if '"$CARGO_TARGET_DIR/previous/debug/agentd-testnode"' not in source:
 for binary in ("agentd-testnode", "agentd-drive"):
     if f'$CARGO_TARGET_DIR/debug/{binary}' not in source:
         raise SystemExit(f"the upgrade proof must use {binary} from the cached target")
+# Both checkouts can give identically-versioned workspace packages the same
+# output paths. Preserve the old executable, then invalidate old workspace
+# artifacts before current source can reuse them; dependency caches remain.
+ordered = [
+    '(cd previous-agentd && CARGO_TARGET_DIR="$CARGO_TARGET_DIR/previous" cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode)',
+    'cp "$CARGO_TARGET_DIR/previous/debug/agentd-testnode" "$RUNNER_TEMP/agentd-old-testnode"',
+    'old_sha256="$(sha256sum "$RUNNER_TEMP/agentd-old-testnode"',
+    'CARGO_TARGET_DIR="$CARGO_TARGET_DIR/previous" python3 scripts/agentd/clean_mixed_workspace.py',
+    '--workspace previous-agentd',
+    '--expected-revision "${{ steps.baseline.outputs.revision }}"',
+    '--old-bin "$RUNNER_TEMP/agentd-old-testnode" --sha256 "$old_sha256"',
+    'cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive',
+]
+positions = [source.find(part) for part in ordered]
+if any(position < 0 for position in positions) or positions != sorted(positions):
+    raise SystemExit("stage/hash the old executable, clean its explicit workspace artifacts, then build current source")
+if 'python3 -B scripts/agentd/test_clean_mixed_workspace.py' not in source:
+    raise SystemExit("workspace cleanup command-selection controls must run before builds")
 print("Mixed-version builds, cache, and proof select the same Cargo target")

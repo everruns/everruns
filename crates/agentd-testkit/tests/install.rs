@@ -78,6 +78,8 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
         slots: 8,
         memory_budget_mb: MEMORY_BUDGET_MB,
         services: Default::default(),
+        turn_mcp: None,
+        credential_mcp: None,
         tls: None,
     }
 }
@@ -1472,6 +1474,9 @@ async fn standalone_fork_copies_a_closed_complete_image_and_session_credentials(
 
 #[path = "install/transport_recovery.rs"]
 mod transport_recovery;
+
+#[path = "install/runtime_injection.rs"]
+mod runtime_injection;
 
 #[path = "install/capabilities.rs"]
 mod capabilities;

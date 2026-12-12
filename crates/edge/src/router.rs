@@ -1,4 +1,4 @@
-//! The edge router (`app edge`): one public URL for the Everruns API while
+//! The Everruns platform edge router (`everruns-edge`): one public URL for the Everruns API while
 //! some orgs run on a data plane (design.md, step 8).
 //!
 //! Decisions:
@@ -44,9 +44,10 @@ use tower::ServiceExt as _;
 
 use serde_json::Value;
 
-use crate::edge_commands;
-use crate::gateway::Gateway;
-use crate::org_token::OrgTokens;
+use crate::commands as edge_commands;
+use agentd::gateway::Gateway;
+use agentd::org_token::OrgTokens;
+use everruns_agentd as agentd;
 use lru::LruCache;
 
 /// How long "not on a data plane" is believed.
@@ -73,7 +74,7 @@ pub struct Edge {
     exchanged: Mutex<LruCache<[u8; 32], Exchanged>>,
     unknown: Mutex<LruCache<SessionId, Instant>>,
     /// Requests by route, for the bench.
-    pub routed: crate::prom::Counters,
+    pub routed: agentd::prom::Counters,
 }
 
 #[derive(Clone)]
@@ -134,7 +135,7 @@ fn route(path: &str) -> Route {
         }
         // A session's workspace has the session's id; the workspace record
         // (get, rename, archive) stays with the control plane.
-        ["v1", "workspaces", id, "fs", ..] => match crate::gateway_fs::session_of(id) {
+        ["v1", "workspaces", id, "fs", ..] => match agentd::gateway_fs::session_of(id) {
             Ok(id) => Route::Session(id),
             Err(_) => Route::ControlPlane,
         },
@@ -173,7 +174,7 @@ impl Edge {
         prefix: &str,
     ) -> Arc<Self> {
         gateway.require_org_tokens(tokens.clone());
-        let app = crate::gateway::router(gateway.clone());
+        let app = agentd::gateway::router(gateway.clone());
         Arc::new(Self {
             gateway,
             app,
@@ -350,11 +351,12 @@ impl Edge {
     }
 
     /// Serve `request` from the data plane, as the org `token` names.
+    // THREAT[TM-TENANT-028]: caller credentials never cross into native gateways.
     async fn to_data_plane(&self, mut request: Request, token: &str) -> Response {
         self.routed.inc(&[("route", "data_plane")]);
         let headers = request.headers_mut();
         headers.remove(header::COOKIE);
-        headers.remove(crate::org_token::HEADER);
+        headers.remove(agentd::org_token::HEADER);
         let Ok(value) = HeaderValue::from_str(&format!("Bearer {token}")) else {
             return (StatusCode::BAD_GATEWAY, "unusable org token").into_response();
         };
@@ -456,7 +458,7 @@ async fn handle_canonical(State(edge): State<Arc<Edge>>, request: Request) -> Re
     // (`gateway_input.rs`); every other message goes straight to the shard.
     let request = if request.method() == Method::POST && is_messages(path) {
         let (parts, body) = request.into_parts();
-        let Ok(bytes) = axum::body::to_bytes(body, crate::gateway::max_request_bytes()).await
+        let Ok(bytes) = axum::body::to_bytes(body, agentd::gateway::max_request_bytes()).await
         else {
             return (StatusCode::PAYLOAD_TOO_LARGE, "message too large").into_response();
         };
@@ -581,7 +583,7 @@ impl Edge {
 }
 
 async fn metrics(State(edge): State<Arc<Edge>>) -> String {
-    let mut w = crate::prom::Writer::new(&[]);
+    let mut w = agentd::prom::Writer::new(&[]);
     w.counters(
         "everruns_edge_requests_total",
         "Requests by where the edge sent them, and token exchanges by answer.",
@@ -592,7 +594,7 @@ async fn metrics(State(edge): State<Arc<Edge>>) -> String {
 
 /// An org token the caller sent itself.
 fn explicit(headers: &HeaderMap) -> Option<&str> {
-    let token = crate::org_token::bearer(headers)?;
+    let token = agentd::org_token::bearer(headers)?;
     // An API key or a console session token is not an org token: only an
     // EdDSA JWT can be.
     let header = jsonwebtoken::decode_header(token).ok()?;
@@ -632,6 +634,7 @@ fn hop_by_hop(name: &HeaderName) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
@@ -650,8 +653,8 @@ mod tests {
                 async move {
                     match reply_state.load(Ordering::Relaxed) {
                         0 => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-                        1 => axum::Json(None::<crate::state::Placed>).into_response(),
-                        2 => axum::Json(Some(crate::state::Placed {
+                        1 => axum::Json(None::<agentd::state::Placed>).into_response(),
+                        2 => axum::Json(Some(agentd::state::Placed {
                             shard: 0,
                             generation: 1,
                         }))
@@ -667,14 +670,14 @@ mod tests {
         let path = dir.path().join("topology.json");
         std::fs::write(
             &path,
-            serde_json::to_vec(&crate::cluster::Topology {
+            serde_json::to_vec(&agentd::cluster::Topology {
                 directory_shard: 0,
                 shards: BTreeMap::from([(0, BTreeMap::from([(1, addr)]))]),
             })
             .unwrap(),
         )
         .unwrap();
-        let gateway = Gateway::new(crate::cluster::TopologySource { path });
+        let gateway = Gateway::new(agentd::cluster::TopologySource { path });
         let edge = Edge::new(
             gateway,
             "http://127.0.0.1:9",

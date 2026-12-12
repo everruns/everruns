@@ -64,7 +64,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/stats", get(stats::stats))
         .route("/shard/usage", get(usage))
         .route("/shard/inspect", get(crate::inspect::shard))
-        .route("/shard/protocol/finalize", post(protocol::finalize))
+        .merge(protocol::routes())
         .route(
             "/shard/sessions/{session}/inspect",
             get(crate::inspect::session),
@@ -901,7 +901,7 @@ async fn image(
 
 /// One event on a node stream: durable (with a sequence) or ephemeral.
 pub fn sse_event(event: &Event) -> SseEvent {
-    let data = serde_json::to_string(event).unwrap_or_default();
+    let data = serde_json::to_string(&event.clone().into_public()).unwrap_or_default();
     let sse = SseEvent::default()
         .event(event.event_type.clone())
         .data(data);

@@ -6,7 +6,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::McpServerActsAs;
 use everruns_core::connection_services::UserConnectionResolver;
 use parking_lot::Mutex;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::connections;
 use crate::providers::OrgMaterial;
@@ -16,25 +16,33 @@ use crate::providers::OrgMaterial;
 #[derive(Default)]
 struct Material {
     /// What the control plane pushed: settings and secrets, by id.
-    pushed: Mutex<std::collections::HashMap<String, Value>>,
+    policy: Mutex<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>>,
+    policy_failed: std::sync::atomic::AtomicBool,
     secrets: Mutex<std::collections::HashMap<String, Vec<u8>>>,
     owner: Mutex<Option<String>>,
+    group: Mutex<Option<String>>,
 }
 
 #[async_trait::async_trait]
 impl OrgMaterial for Material {
     fn tenant(&self, _session: SessionId) -> Option<String> {
-        Some("org-a".into())
+        Some(self.group.lock().clone().unwrap_or_else(|| "org-a".into()))
     }
 
-    async fn connection(&self, _org: &str, id: &str) -> anyhow::Result<Option<Connection>> {
-        Ok(self.pushed.lock().get(id).map(|settings| Connection {
-            connection_id: id.to_owned(),
-            kind: everruns_contracts::dataplane::ORG_SETTING.to_owned(),
-            settings: settings.clone(),
-            token_secret_id: String::new(),
-            refresh_owner: Default::default(),
-        }))
+    async fn connection(&self, _org: &str, _id: &str) -> anyhow::Result<Option<Connection>> {
+        Ok(None)
+    }
+    async fn runtime_policy(
+        &self,
+        _org: &str,
+    ) -> anyhow::Result<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>> {
+        anyhow::ensure!(
+            !self
+                .policy_failed
+                .load(std::sync::atomic::Ordering::Relaxed),
+            "directory unavailable"
+        );
+        Ok(self.policy.lock().clone())
     }
 
     async fn secret(&self, _org: &str, _secret_id: &str) -> anyhow::Result<Vec<u8>> {
@@ -152,32 +160,39 @@ async fn a_shard_without_a_control_plane_answers_as_a_host_without_org_settings(
     );
 }
 
-/// Anything but the credential lookups is refused before it leaves
-/// the executor.
-#[tokio::test]
-async fn only_credential_lookups_cross_to_the_control_plane() {
-    use everruns_internal_protocol::commands::InternalCommandTransport as _;
-    let material = Arc::new(Material::default());
-    let weak: Arc<dyn OrgMaterial> = material.clone();
-    let lookups = super::org_lookups(Some(&Arc::downgrade(&weak)), SessionId::new()).unwrap();
-    for command in [
-        "worker_knowledge",
-        "worker_poppy_call",
-        "worker_get_tool_approval_policy",
-        "worker_get_sandbox_connection_token",
+/// The adapter has no arbitrary command tunnel: only the credential MCP
+/// protocol's typed operations can cross this boundary.
+#[test]
+fn only_credential_operations_can_be_named() {
+    use everruns_contracts::runtime::capabilities::injected::{CREDENTIAL_CALLS, CredentialCall};
+    for name in CREDENTIAL_CALLS {
+        let operation: CredentialCall = serde_json::from_value(json!(name)).unwrap();
+        assert_eq!(operation.as_str(), name);
+    }
+    for name in [
         "agents_delete",
+        "arbitrary_credential_command",
+        "worker_knowledge",
+        "platform_command",
     ] {
-        let refused = lookups
-            .execute_internal_command(command, json!({}))
-            .await
-            .unwrap()
-            .unwrap_err();
-        assert_eq!(
-            refused.kind,
-            everruns_internal_protocol::proto::command_error::Kind::Forbidden as i32,
-            "{command}"
+        assert!(
+            serde_json::from_value::<CredentialCall>(json!(name)).is_err(),
+            "{name}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_credential_adapter_refuses_a_session_that_no_longer_belongs_to_its_group() {
+    let material = Arc::new(Material::default());
+    let session = SessionId::new();
+    let resolver = resolver(&material, session);
+    *material.group.lock() = Some("org-b".into());
+    let error = resolver
+        .get_connection_token(session, "github")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("own group"));
 }
 
 /// The org's settings, search keys and each member's own approval settings
@@ -185,22 +200,13 @@ async fn only_credential_lookups_cross_to_the_control_plane() {
 /// plane is down.
 #[tokio::test]
 async fn pushed_org_settings_are_read_without_asking_the_control_plane() {
-    use everruns_contracts::dataplane::{
-        TOOL_APPROVAL_SETTING, WEB_SEARCH_SETTING, personal_approval_setting, web_search_key_secret,
-    };
+    use everruns_contracts::dataplane::web_search_key_secret;
     let material = Arc::new(Material::default());
     let account = uuid::Uuid::new_v4();
-    material.pushed.lock().insert(
-        WEB_SEARCH_SETTING.into(),
-        serde_json::to_value(
-            everruns_contracts::runtime::web_search::WebSearchOrgSettings::default(),
-        )
-        .unwrap(),
-    );
-    material.pushed.lock().insert(
-        TOOL_APPROVAL_SETTING.into(),
-        json!({ "allowed_modes": ["normal"] }),
-    );
+    *material.policy.lock() = Some(everruns_contracts::runtime::runtime_policy::RuntimePolicy {
+        approval: serde_json::from_value(json!({"allowed_modes":["normal"]})).unwrap(),
+        ..Default::default()
+    });
     material
         .secrets
         .lock()
@@ -245,10 +251,13 @@ async fn pushed_org_settings_are_read_without_asking_the_control_plane() {
         default_mode: Some("normal".into()),
         ..Default::default()
     };
-    material.pushed.lock().insert(
-        personal_approval_setting(&owner),
-        serde_json::to_value(&personal).unwrap(),
-    );
+    material
+        .policy
+        .lock()
+        .as_mut()
+        .unwrap()
+        .personal_approval
+        .insert(owner.clone(), personal.clone());
     let policy = resolver
         .get_tool_approval_policy(session)
         .await
@@ -269,10 +278,13 @@ async fn pushed_egress_grants_are_enforced_and_nothing_is_granted_without_them()
             .is_empty()
     );
     assert!(super::org_grant(None, &org).await.is_empty());
-    material.pushed.lock().insert(
-        everruns_contracts::dataplane::EGRESS_SETTING.into(),
-        json!({ "patterns": ["api.example.com"], "open": false }),
-    );
+    *material.policy.lock() = Some(everruns_contracts::runtime::runtime_policy::RuntimePolicy {
+        egress: everruns_contracts::runtime::runtime_policy::RuntimeEgressPolicy {
+            patterns: vec!["api.example.com".into()],
+            open: false,
+        },
+        ..Default::default()
+    });
     let grant = super::org_grant(Some(Arc::downgrade(&weak)), &org).await;
     assert!(!grant.open);
     let extension = grant.extension.expect("granted");
@@ -286,11 +298,11 @@ mod credentials_server {
 
     use std::sync::Arc;
 
+    use everruns_contracts::runtime::capabilities::injected::CredentialCall;
     use everruns_contracts::runtime::capabilities::injected::{
         CREDENTIAL_TOOL, CREDENTIALS, SessionActor,
     };
     use everruns_contracts::typed_id::{MessageId, SessionId};
-    use everruns_internal_protocol::commands::InternalCommandTransport;
     use serde_json::{Value, json};
 
     use crate::controller_fixture::Fixture;
@@ -321,8 +333,8 @@ mod credentials_server {
             let lookups = lookups.clone();
             async move {
                 lookups
-                    .execute_internal_command(
-                        "worker_get_connection_token",
+                    .credential(
+                        CredentialCall::ConnectionToken,
                         json!({
                             "session_id": session.to_string(),
                             "provider": "github",
@@ -373,8 +385,8 @@ mod credentials_server {
         let session = SessionId::new();
         let lookups = super::super::org_lookups(Some(&fixture.material), session).unwrap();
         let refused = lookups
-            .execute_internal_command(
-                "worker_get_github_token",
+            .credential(
+                CredentialCall::GithubToken,
                 json!({ "session_id": session.to_string(), "input_message_id": null }),
             )
             .await
@@ -647,167 +659,66 @@ mod credentials_server {
     }
 }
 
-mod platform_commands_server {
-    //! What the control plane's platform commands server answers besides
-    //! the platform commands: the session's spend and its agent's saved
-    //! scripts.
+#[tokio::test]
+async fn an_unreadable_runtime_policy_cannot_become_a_default_approval_or_search_answer() {
+    let material = Arc::new(Material::default());
+    let session = SessionId::new();
+    let resolver = resolver(&material, session);
+    material
+        .policy_failed
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(resolver.get_tool_approval_policy(session).await.is_err());
+    assert!(resolver.get_web_search_settings(session).await.is_err());
+    let weak: Arc<dyn OrgMaterial> = material;
+    assert!(
+        super::org_grant(
+            Some(Arc::downgrade(&weak)),
+            &everruns_contracts::typed_id::OrgId::new()
+        )
+        .await
+        .is_empty()
+    );
+}
 
-    use std::sync::Arc;
-
-    use everruns_contracts::runtime::capabilities::injected::{
-        PLATFORM_COMMAND_TOOL, PLATFORM_COMMANDS, SessionActor,
-    };
-    use everruns_contracts::runtime::saved_scripts::{SavedScript, SavedScriptStore};
-    use everruns_contracts::runtime::session_spend::SessionSpendReaderExt;
-    use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
-    use serde_json::json;
-
+#[tokio::test]
+async fn a_sampled_discovery_input_does_not_borrow_a_newer_turn_actor() {
     use crate::controller_fixture::Fixture;
-
-    const URL: &str = "https://93.184.215.14/api/v1/injected/platform_commands/mcp";
-
-    #[tokio::test]
-    async fn a_sessions_spend_is_priced_by_the_control_plane_for_no_one() {
-        use everruns_contracts::runtime::session_spend::{SessionSpend, SpendBasis};
-        let spend = SessionSpend {
-            session_id: "session_1".into(),
-            total_usd: 0.25,
-            basis: SpendBasis::PriceList,
-            partial: false,
-            models: Default::default(),
-            background: Default::default(),
-            images: Default::default(),
-            sandboxes: Vec::new(),
-            subagents: Default::default(),
-            current_turn_usd: Some(0.01),
-            wasted_usd: 0.0,
-            not_included: Vec::new(),
-        };
-        let fixture = Fixture::new(
-            PLATFORM_COMMANDS,
-            URL,
-            &[(PLATFORM_COMMAND_TOOL, serde_json::to_value(&spend).unwrap())],
-        );
-        let session = SessionId::new();
-        fixture.executor.open.lock().insert(
-            session,
-            SessionActor {
-                sub: "usr_1".into(),
-                turn: None,
-            },
-        );
-        let backends = super::super::attach(
-            everruns_core::host::HostBackends::in_memory(),
-            Arc::new(super::Keys),
-            Some(&fixture.material),
-            session,
-        );
-        let extensions = backends.tool_context_extensions_factory.expect("spend")(0, session);
-        let reader = extensions
-            .get::<SessionSpendReaderExt>()
-            .expect("spend")
-            .0
-            .clone();
-        let turn = TurnId::new();
-        let read = reader.session_spend(session, Some(turn)).await.unwrap();
-        assert_eq!(read, Some(spend));
-        let asked = fixture.asked.lock();
-        let (tool, arguments, act) = &asked[0];
-        assert_eq!(tool, PLATFORM_COMMAND_TOOL);
-        assert_eq!(arguments["operation"], "spend");
-        assert_eq!(arguments["arguments"]["turn_id"], json!(turn.to_string()));
-        assert_eq!(*act, None, "acts for no one");
-    }
-
-    /// The shell's `knowledge` builtin searches the session's knowledge on
-    /// the control plane, for no one, as the injected Knowledge tools do.
-    #[tokio::test]
-    async fn the_shells_knowledge_builtin_searches_on_the_control_plane_for_no_one() {
-        use everruns_contracts::knowledge::{KnowledgeQuery, KnowledgeRuntimeExt};
-
-        let fixture = Fixture::new(
-            PLATFORM_COMMANDS,
-            URL,
-            &[(PLATFORM_COMMAND_TOOL, json!({ "results": [] }))],
-        );
-        let session = SessionId::new();
-        let backends = super::super::attach(
-            everruns_core::host::HostBackends::in_memory(),
-            Arc::new(super::Keys),
-            Some(&fixture.material),
-            session,
-        );
-        let extensions = backends.tool_context_extensions_factory.expect("knowledge")(0, session);
-        let runtime = extensions
-            .get::<KnowledgeRuntimeExt>()
-            .expect("the knowledge builtin's runtime")
-            .0
-            .clone();
-        let query: KnowledgeQuery = serde_json::from_value(json!({ "query": "refunds" })).unwrap();
-        let _ = runtime.search(session, query).await;
-        assert_eq!(
-            runtime
-                .automatic_context(session, MessageId::new(), "q".into())
-                .await
-                .unwrap(),
-            None,
-            "automatic context stays off on a data plane"
-        );
-        let asked = fixture.asked.lock();
-        let (tool, arguments, act) = &asked[0];
-        assert_eq!(tool, PLATFORM_COMMAND_TOOL);
-        assert_eq!(arguments["operation"], "knowledge");
-        assert_eq!(arguments["arguments"]["operation"], "search");
-        assert_eq!(arguments["arguments"]["query"]["query"], "refunds");
-        assert_eq!(*act, None, "acts for no one");
-    }
-
-    #[tokio::test]
-    async fn saved_scripts_list_for_no_one_and_save_as_the_turns_sender() {
-        let fixture = Fixture::new(
-            PLATFORM_COMMANDS,
-            URL,
-            &[(
-                PLATFORM_COMMAND_TOOL,
-                json!([{ "name": "deploy", "description": "d", "body": "echo hi" }]),
-            )],
-        );
-        let session = SessionId::new();
-        let input = MessageId::new();
-        fixture
-            .executor
-            .senders
-            .lock()
-            .insert(input, "usr_2".into());
-        let store = crate::saved_scripts::ShardSavedScripts::new(
-            fixture.material.clone(),
-            session,
-            URL.to_owned(),
-        );
-        let listed = store.list().await.unwrap();
-        assert_eq!(listed[0].name, "deploy");
-
-        let script = SavedScript {
-            name: "deploy".into(),
-            description: "d".into(),
-            input_schema: None,
-            body: "echo hi".into(),
-        };
-        // Unbound: refused before anything is sent.
-        assert!(store.save(script.clone()).await.is_err());
-        // The fixture answers a list for the save too, which is no script.
-        let bound = store.for_execution(input.uuid()).unwrap();
-        assert!(bound.save(script).await.is_err());
-
-        let asked = fixture.asked.lock();
-        assert_eq!(asked.len(), 2);
-        assert_eq!(asked[0].1["operation"], "scripts");
-        assert_eq!(asked[0].2, None);
-        assert_eq!(asked[1].1["operation"], "save_script");
-        assert_eq!(asked[1].1["arguments"]["name"], "deploy");
-        assert_eq!(
-            asked[1].2.as_ref().map(|act| act.sub.as_str()),
-            Some("usr_2")
-        );
-    }
+    use everruns_contracts::runtime::capabilities::injected::{
+        CREDENTIAL_TOOL, CREDENTIALS, SessionActor,
+    };
+    use everruns_contracts::typed_id::MessageId;
+    let fixture = Fixture::new(
+        CREDENTIALS,
+        "https://93.184.215.14/credentials",
+        &[(CREDENTIAL_TOOL, json!({"ok":"frozen-token"}))],
+    );
+    let session = SessionId::new();
+    let input = MessageId::new();
+    fixture
+        .executor
+        .senders
+        .lock()
+        .insert(input, "original-person".into());
+    fixture.executor.open.lock().insert(
+        session,
+        SessionActor {
+            sub: "newer-person".into(),
+            turn: Some(MessageId::new().uuid().to_string()),
+        },
+    );
+    let lookups = super::org_lookups(Some(&fixture.material), session).unwrap();
+    assert_eq!(
+        lookups
+            .mcp_token_for_input(session, "notes", "notes_provider", "user", input)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("frozen-token")
+    );
+    let asked = fixture.asked.lock();
+    assert_eq!(asked[0].2.as_ref().unwrap().sub, "original-person");
+    assert_eq!(
+        asked[0].2.as_ref().unwrap().turn,
+        Some(input.uuid().to_string())
+    );
 }

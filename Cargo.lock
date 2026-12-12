@@ -3904,7 +3904,6 @@ dependencies = [
  "everruns-core",
  "everruns-drivers",
  "everruns-integrations",
- "everruns-internal-protocol",
  "everruns-llmsim",
  "futures",
  "hex",
@@ -3958,6 +3957,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "everruns-agentd-hosted"
+version = "0.54.0"
+dependencies = [
+ "anyhow",
+ "everruns",
+ "everruns-agentd",
+ "everruns-capabilities",
+ "everruns-contracts",
+ "everruns-core",
+ "everruns-integrations",
+ "futures",
+ "reqwest",
+ "serde_json",
+ "tikv-jemallocator",
+ "tokio",
+]
+
+[[package]]
 name = "everruns-agentd-testkit"
 version = "0.54.0"
 dependencies = [
@@ -3970,8 +3987,10 @@ dependencies = [
  "clap",
  "everruns",
  "everruns-agentd",
+ "everruns-agentd-hosted",
  "everruns-contracts",
  "everruns-core",
+ "everruns-edge",
  "everruns-llmsim",
  "fsdmount",
  "futures",
@@ -4430,6 +4449,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "everruns-edge"
+version = "0.54.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "clap",
+ "everruns-agentd",
+ "everruns-contracts",
+ "jsonwebtoken",
+ "lru 0.19.2",
+ "parking_lot 0.13.0",
+ "reqwest",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tikv-jemallocator",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "everruns-example-demo"
 version = "0.1.0"
 dependencies = [
@@ -4812,12 +4856,14 @@ dependencies = [
  "dotenvy",
  "everruns",
  "everruns-agentd",
+ "everruns-agentd-hosted",
  "everruns-capabilities",
  "everruns-cli-contract",
  "everruns-contracts",
  "everruns-core",
  "everruns-drivers",
  "everruns-durable",
+ "everruns-edge",
  "everruns-integrations",
  "everruns-internal-protocol",
  "everruns-llmsim",

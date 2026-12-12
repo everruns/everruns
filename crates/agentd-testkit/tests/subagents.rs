@@ -321,6 +321,12 @@ async fn a_background_subagent_wakes_its_parent() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_org_subagent_is_recorded_and_its_push_secret_is_not_kept() {
     let (fleet, cp) = org_fleet(&[]).await;
+    let team = everruns_agentd_testkit::definition("team").unwrap();
+    let catalog = cp.runtime_catalog();
+    let projected = catalog.project(&team).unwrap();
+    everruns_agentd_testkit::host_with_catalog(catalog)
+        .agent(&projected)
+        .expect("the hosted team definition must hydrate");
     let ack = cp
         .push_config(
             &fleet.base(),
@@ -333,7 +339,7 @@ async fn an_org_subagent_is_recorded_and_its_push_secret_is_not_kept() {
                     "kind": "Agent",
                     "agent_id": "team",
                     "revision": 1,
-                    "package": everruns_agentd_testkit::definition("team").unwrap(),
+                    "package": team,
                 })],
             },
         )

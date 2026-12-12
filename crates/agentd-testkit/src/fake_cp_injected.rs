@@ -50,6 +50,75 @@ fn platform_command(operation: &str) -> &'static str {
 }
 
 impl FakeCp {
+    /// The fake CP is an explicit operator producer for new generic adapters.
+    /// These are contract fixtures; real canonical handlers are qualified by
+    /// the separately owned CP-process test, not by this answer ledger.
+    ///
+    /// # Panics
+    /// Panics if the static fixture definition cannot be decoded.
+    #[allow(clippy::expect_used)]
+    pub fn runtime_catalog(
+        &self,
+    ) -> everruns_contracts::runtime::capability_catalog::CapabilityCatalog {
+        let def = |name: &str, runtime: Value| {
+            serde_json::from_value::<InjectedCapabilityDefinition>(json!({
+                "name":name,"description":"Fixture service","server":{"url":self.server_url(name)},
+                "tools":"native","runtime_services":runtime,
+            }))
+            .expect("valid static injected capability fixture")
+        };
+        let platform = def(
+            "platform_chat",
+            json!({"cli":[{"root":"everruns","tool":"execute","parameter":"commands"}]}),
+        );
+        let scripts = def("agent_scripts", json!({"saved_scripts":true}));
+        let maps = [
+            ("platform", platform),
+            ("user_mcp", def("user_mcp", json!({}))),
+            ("dreaming", def("dreaming_metadata", json!({}))),
+        ];
+        let endpoint =
+            |name: &str| everruns_contracts::runtime::capability_catalog::RuntimeMcpEndpoint {
+                name: name.into(),
+                url: self.server_url(name),
+            };
+        everruns_contracts::runtime::capability_catalog::CapabilityCatalog {
+            version: 1,
+            hooks: everruns_contracts::runtime::capability_catalog::RuntimeHooks {
+                turn_discovery: Some(endpoint("turn_mcp")),
+                credentials: Some(endpoint(CREDENTIALS)),
+                authority: None,
+            },
+            mappings: maps
+                .into_iter()
+                .map(|(source, target)| {
+                    everruns_contracts::runtime::capability_catalog::CapabilityMapping {
+                        source: source.into(),
+                        when: Default::default(),
+                        target,
+                    }
+                })
+                .collect(),
+            always: vec![scripts],
+        }
+    }
+    /// Panics if the fallback fixture definition cannot be decoded.
+    #[allow(clippy::expect_used)]
+    fn runtime_definition(&self, name: &str) -> InjectedCapabilityDefinition {
+        let catalog = self.runtime_catalog();
+        catalog
+            .mappings
+            .into_iter()
+            .map(|m| m.target)
+            .chain(catalog.always)
+            .find(|d| d.name() == name)
+            .unwrap_or_else(|| {
+                serde_json::from_value(
+                    json!({"name":name,"description":name,"server":{"url":self.server_url(name)}}),
+                )
+                .expect("valid fallback injected capability fixture")
+            })
+    }
     /// The URLs of its injected servers, by name, as a create carries them
     /// (`servers`).
     pub fn servers(&self) -> Value {
@@ -135,13 +204,7 @@ pub(super) async fn serve(
     let Ok(message) = serde_json::from_str::<Value>(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let Ok(definition) = serde_json::from_value(json!({
-        "name": name,
-        "description": name,
-        "server": { "url": cp.server_url(&name) },
-    })) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
+    let definition = cp.runtime_definition(&name);
     let service = Server {
         definition,
         name,
@@ -168,6 +231,8 @@ impl InjectedCapabilityService for Server {
     async fn tools(&self, session: &VerifiedSession) -> Result<Vec<Box<dyn Tool>>> {
         let names: &[&str] = match self.name.as_str() {
             CREDENTIALS => &[CREDENTIAL_TOOL],
+            "turn_mcp" => &[everruns_contracts::runtime::mcp_discovery::TURN_MCP_TOOL],
+            "platform_chat" => &["execute"],
             PLATFORM_COMMANDS => &[PLATFORM_COMMAND_TOOL],
             PERSON_MCP => &[PERSON_MCP_STORE_TOOL, PERSON_MCP_SERVERS_TOOL],
             _ => &[],
@@ -190,6 +255,38 @@ impl InjectedCapabilityService for Server {
 
     fn serves_files(&self) -> bool {
         self.name == MEMORY_FILES
+    }
+
+    async fn saved_scripts(
+        &self,
+        session: &VerifiedSession,
+        request: everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsRequest,
+    ) -> Result<everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsResponse> {
+        use everruns_contracts::runtime::mcp_saved_scripts::{
+            SavedScriptsRequest, SavedScriptsResponse,
+        };
+        let saving = matches!(&request, SavedScriptsRequest::Save { .. });
+        let (command, params) = match request {
+            SavedScriptsRequest::List {} => ("list_agent_scripts", json!({})),
+            SavedScriptsRequest::Save { script } => ("agent_script_save", json!({"script":script})),
+        };
+        match self.cp.ask(session, command, params) {
+            Answer::Value(value) => {
+                if saving {
+                    Ok(SavedScriptsResponse::Saved {
+                        script: serde_json::from_value(value)?,
+                    })
+                } else {
+                    Ok(SavedScriptsResponse::Listed {
+                        scripts: serde_json::from_value(value)?,
+                    })
+                }
+            }
+            Answer::Error { kind: 3, .. } if !saving => {
+                Ok(SavedScriptsResponse::Listed { scripts: vec![] })
+            }
+            Answer::Error { message, .. } => Err(anyhow::anyhow!("{message}")),
+        }
     }
 
     async fn files(
@@ -231,11 +328,60 @@ impl Tool for Call {
     }
 
     fn parameters_schema(&self) -> Value {
-        json!({ "type": "object" })
+        if self.tool == "execute" {
+            json!({"type":"object","properties":{"commands":{"type":"string"}},"required":["commands"]})
+        } else if self.tool == everruns_contracts::runtime::mcp_discovery::TURN_MCP_TOOL {
+            json!({"type":"object","properties":{"context":{"type":"object"}},"required":["context"]})
+        } else {
+            json!({"type":"object"})
+        }
     }
 
     async fn execute(&self, arguments: Value) -> ToolExecutionResult {
         match self.tool.as_str() {
+            everruns_contracts::runtime::mcp_discovery::TURN_MCP_TOOL => {
+                let Some(context) = arguments.get("context") else {
+                    return ToolExecutionResult::tool_error("missing turn MCP context");
+                };
+                let context: everruns_contracts::runtime::mcp_discovery::TurnMcpContext =
+                    match serde_json::from_value(context.clone()) {
+                        Ok(context) => context,
+                        Err(error) => {
+                            return ToolExecutionResult::tool_error(format!(
+                                "invalid turn MCP context: {error}"
+                            ));
+                        }
+                    };
+                if let Err(error) = context.validate() {
+                    return ToolExecutionResult::tool_error(error);
+                }
+                let personal = self.session.claims.act.is_some()
+                    && context
+                        .capabilities
+                        .iter()
+                        .any(|id| id == "user_mcp" || id == "injected:user_mcp");
+                if !personal && context.session_servers.is_empty() {
+                    return text(json!({"ok":{}}));
+                }
+                match self.cp.ask(
+                    &self.session,
+                    "user_mcp_servers",
+                    json!({"turn_mcp_context": context}),
+                ) {
+                    Answer::Value(value) => text(value),
+                    Answer::Error { message, .. } => ToolExecutionResult::tool_error(message),
+                }
+            }
+            "execute" => {
+                match self.cp.ask(
+                    &self.session,
+                    "platform_command_surface",
+                    json!({"operation":"execute","arguments":arguments}),
+                ) {
+                    Answer::Value(value) => ToolExecutionResult::success(value),
+                    Answer::Error { message, .. } => ToolExecutionResult::tool_error(message),
+                }
+            }
             CREDENTIAL_TOOL => {
                 let call = arguments["call"].as_str().unwrap_or_default();
                 let params = match arguments.get("params") {

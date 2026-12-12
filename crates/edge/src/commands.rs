@@ -1,4 +1,4 @@
-//! The CLI's command transport through the edge (`edge.rs`).
+//! The CLI's command transport through the edge (`router.rs`).
 //!
 //! `everruns-cli` sends every call as `POST /v1/commands/{name}` with an
 //! envelope (`{ "params": ..., "api_version": ... }`) to the control plane,
@@ -131,6 +131,7 @@ pub(crate) fn answer(name: &str, envelope: &Value, output: Value) -> Value {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

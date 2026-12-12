@@ -101,6 +101,14 @@ pub struct PullRequest {
     /// dying (`dispatch.rs`, "quarantine").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quarantine: bool,
+    /// New declarations are offered only to executors that advertise this
+    /// runtime adapter; old callers deserialize as unsupported.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub injected_runtime: bool,
+    /// Total execution slots, independent of this pull's free credits. Legacy
+    /// executors omit it and cannot authorize a new runtime capability.
+    #[serde(default)]
+    pub capacity: usize,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -275,6 +283,7 @@ pub fn merge(state: &mut ShardState, session: SessionId, delta: SessionDelta) ->
 /// its hosting reads.
 pub struct Remote {
     pub id: ExecutorId,
+    capacity: std::sync::atomic::AtomicUsize,
     /// The mirror: the sessions this executor runs (or ran recently).
     pub shared: Arc<Shared>,
     http: crate::shard_http::ShardHttp,
@@ -315,6 +324,7 @@ impl Remote {
         );
         Ok(Arc::new(Self {
             id,
+            capacity: Default::default(),
             shared: Shared::new(store, ShardId::MAX),
             http,
             shards: Default::default(),
@@ -327,6 +337,12 @@ impl Remote {
             deliver: Default::default(),
             quarantine: Default::default(),
         }))
+    }
+
+    /// Declared total slots accompany both polls and zero-credit heartbeats.
+    pub fn set_capacity(&self, capacity: usize) {
+        self.capacity
+            .store(capacity, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Pull as a quarantine executor from now on.
@@ -711,6 +727,8 @@ impl Remote {
     ) -> anyhow::Result<Vec<(SessionId, Option<String>)>> {
         let body = PullRequest {
             executor: self.id,
+            injected_runtime: true,
+            capacity: self.capacity.load(std::sync::atomic::Ordering::Relaxed),
             credits,
             wait_ms: wait.as_millis() as u64,
             quarantine: self.quarantine.load(std::sync::atomic::Ordering::Relaxed),
@@ -1116,7 +1134,14 @@ mod batch_protocol_tests {
         };
         let view = delta(&shard, 1, SessionId::new(), None);
         assert_eq!(view.active_protocol, 3);
-        assert_eq!(crate::protocol::MAX_PROTOCOL_VERSION, 4);
+        let current = ShardState {
+            active_protocol_version: crate::protocol::MAX_PROTOCOL_VERSION,
+            ..Default::default()
+        };
+        assert_eq!(
+            delta(&current, 1, SessionId::new(), None).active_protocol,
+            crate::protocol::MAX_PROTOCOL_VERSION
+        );
     }
 
     #[test]

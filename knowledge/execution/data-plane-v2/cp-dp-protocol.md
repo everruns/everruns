@@ -82,6 +82,10 @@ per-organization lanes. One org's failing record cannot hold another org's
 acknowledgment or billing. Capacity exhaustion remains explicit backpressure:
 nothing advances when the inbox cannot take custody.
 
+The Everruns platform edge is the separate `everruns-edge` process; generic
+agentd does not contain its token-exchange or Platform command router. Legacy
+`agentd edge` commands launch the sibling binary during migration.
+
 **Session traffic is not part of this protocol.** Messages, SSE and webhooks go from the edge router straight to the data plane. If the control plane is down, running sessions continue; edits and new orgs wait until it is back.
 
 **Placement is not part of this protocol either.** The control plane only says which data plane an org uses. Inside the data plane, any shard may host sessions of any org, and sessions move freely between shards (see "Placement" in [design.md](design.md)).
@@ -307,6 +311,71 @@ struct AllowanceGrant {
                             // default when absent (additive, step 6)
 }
 ```
+
+## Runtime authority and typed policy
+
+Delegation uses an operator-installed `RuntimeAuthority` hook, exported by the
+controller's runtime catalog. The generic executor knows only two typed
+decisions: detached-session authorization and child sandbox preparation. It
+never selects a resolver URL from an agent/session declaration and has no
+arbitrary command transport. The signed context fixes the parent, tenant and
+exact input actor; body identity/operation fields are rejected. Ordinary child
+preparation can act as no person. Detached preparation is input-bound and the
+controller rechecks the current management permission before recording or
+pinning the peer. The controller retains identity, membership, connection
+resolution and budget-root authority. Refused, unavailable and malformed
+answers do not fall back to another service. See
+[`RuntimeAuthority`](../../../crates/contracts/src/runtime/runtime_authority.rs).
+
+Approval (including each owner's personal restrictions), egress grants, helper
+models and web-search defaults arrive as one typed `RuntimePolicy`, not magic
+connection identifiers. The directory replaces this policy whole, so revoked
+grants and removed people disappear together; a full snapshot cannot retain an
+omitted policy. Only the recorded session owner selects personal restrictions.
+An unreadable policy fails approval/search/helper lookups and never grants
+egress; an absent policy on a standalone host retains the existing absent-host
+behavior. No connection or credential fallback supplies a missing policy.
+Controller-owned legacy connection projections remain only for old deployments.
+See [`RuntimePolicy`](../../../crates/contracts/src/runtime/runtime_policy.rs).
+
+Initial typed policy publication requires protocol5 and the finalized fleet
+runtime feature. After negotiation, its durable plane floor keeps policy
+revocations and config delivery active through temporary executor-readiness
+loss. CP-owned typed policy rows created before that floor keep the settings sync
+owed until the current plane negotiates; an org-keyed policy is not proof
+about a different destination after a move. User-authored org settings cannot
+supply that proof. New runtime capability attachment still requires fresh
+supporting capacity.
+Before attaching a new runtime-bearing definition (including an existing
+session's refresh), the controller synchronizes and delivers the typed policy.
+Old4 deployments keep their legacy projection and executors until that boundary;
+a portable declaration that carries no new wire data can still use a legacy
+claim. Runtime declarations, policy config and supporting claims cannot be
+emitted before5. Operator catalog endpoints retain normal runtime egress and
+DNS protections; a private service needs an explicit trusted origin, never an
+agent-provided exemption.
+
+## Authenticated conversation input provenance
+
+Protocol-5 persisted runtime definitions can install a neutral conversation
+sender. Before finalization the CP keeps its operator hydration catalog's Always
+sender absent and admits the legacy wire unchanged. After protocol5 readiness,
+the CP's normal message producer attaches an opaque authenticated input envelope;
+the durable runtime floor retains that behavior during failover/capacity loss.
+The envelope is an AES-GCM value under the CP's existing rotating storage KEK,
+not a tenant or executor signing key. Its domain, organization, session, message
+id and canonical digest bind content, metadata and external actor before the CP
+accepts its stored server-authored provenance. A caller-controlled reserved key
+alone is insufficient. Copying a valid envelope to another input or changing its
+Slack/thread metadata cannot authorize delivery. Restores/moves keep the exact
+input and proof; retained history needs the corresponding old CP KEKs, as for
+other encrypted retained data. See [conversation sender](../injected-capabilities.md#conversation-sender).
+
+The canonical CP dispatcher still owns reply/thread resolution. A trusted earlier
+reply reference stays in that earlier thread; an automatic turn in a requester-
+bound conversation posts top-level. Public gateway admission excludes arbitrary
+metadata, while private CP/fleet input routes require link authority. No new
+provenance value is trusted solely because a data plane persisted it.
 
 ## Org tokens
 

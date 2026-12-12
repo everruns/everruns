@@ -311,7 +311,7 @@ pub(crate) fn message_of(event: &Event) -> Option<Value> {
         "output.message.completed" => "agent",
         _ => return None,
     };
-    let data = serde_json::to_value(&event.data).ok()?;
+    let data = serde_json::to_value(event.data.clone().into_public()).ok()?;
     let message = &data["message"];
     let mut out = json!({
         "id": message["id"],
@@ -678,9 +678,14 @@ async fn events(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
             HeaderValue::from_static("X-Total-Count, X-Has-More"),
         );
-        Ok::<_, ApiError>((headers, Json(json!({ "data": chosen }))).into_response())
+        Ok::<_, ApiError>((headers, Json(public_events_response(chosen))).into_response())
     };
     run.await.unwrap_or_else(IntoResponse::into_response)
+}
+
+/// Only the public response projects events; journal readers retain originals.
+fn public_events_response(events: Vec<Event>) -> Value {
+    json!({"data": events.into_iter().map(Event::into_public).collect::<Vec<_>>()})
 }
 
 /// `GET /v1/sessions/{id}/events/summary`: counts by type (by name), first
@@ -845,6 +850,10 @@ async fn sse(
 }
 
 #[cfg(test)]
+#[path = "gateway_v1_public_tests.rs"]
+mod public_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use everruns_core::events::{EventContext, SessionActivatedData};
@@ -884,8 +893,10 @@ mod tests {
 
     #[test]
     fn a_plain_read_stops_at_the_byte_bound_and_says_more() {
-        let one = crate::event_pages::json_size(&events(1)[0]);
-        let read = gathered("", events(10), one * 3);
+        // Timestamp precision varies. Measure the exact events being read.
+        let page = events(10);
+        let bound = page[..3].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("", page, bound);
         // Stops once past the bound: four events (the fourth crosses it).
         assert_eq!(seqs(&read.events), vec![1, 2, 3, 4]);
         assert!(read.more);
@@ -896,8 +907,9 @@ mod tests {
 
     #[test]
     fn a_newest_read_keeps_the_newest_within_the_bound() {
-        let one = crate::event_pages::json_size(&events(1)[0]);
-        let read = gathered("order_desc=true", events(10), one * 3 + 64);
+        let page = events(10);
+        let bound = page[7..].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("order_desc=true", page, bound);
         assert_eq!(seqs(&read.events), vec![8, 9, 10]);
         assert!(read.more, "older events were left out for size");
         let limited = gathered("limit=2", events(10), usize::MAX);

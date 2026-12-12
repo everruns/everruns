@@ -1113,6 +1113,38 @@ pub async fn invoke_agent_trigger(
     agent_id: &str,
     trigger_id: &str,
 ) -> Result<AgentTriggerInvocationResult, CommandError> {
+    let (trigger_row, agent) = active_invocation(db, org_id, agent_id, trigger_id).await?;
+    let outcome = super::schedule_invocation::dispatch_schedule(
+        db,
+        session_service,
+        message_service,
+        channels,
+        encryption,
+        &trigger_row,
+        &agent,
+        None,
+    )
+    .await?;
+    match outcome {
+        events::TriggerEventOutcome::Dispatched(result) => Ok(result),
+        // A schedule event has no filter or event id, and the event limits
+        // apply only to outside sources, so none of these can occur.
+        events::TriggerEventOutcome::Filtered { .. }
+        | events::TriggerEventOutcome::Duplicate
+        | events::TriggerEventOutcome::Skipped { .. }
+        | events::TriggerEventOutcome::Coalesced { .. } => Err(CommandError::internal(
+            anyhow::anyhow!("schedule event was not dispatched"),
+        )),
+    }
+}
+
+/// Current authority for a durable trigger attempt, shared with channel preparation.
+pub(super) async fn active_invocation(
+    db: &Arc<StorageBackend>,
+    org_id: i64,
+    agent_id: &str,
+    trigger_id: &str,
+) -> Result<(crate::storage::AgentTriggerRow, AgentRow), CommandError> {
     let trigger_id = parse_trigger_id(trigger_id)?;
     let trigger_row = db
         .get_agent_trigger(org_id, trigger_id)
@@ -1146,28 +1178,7 @@ pub async fn invoke_agent_trigger(
         return Err(CommandError::not_found("Agent trigger"));
     }
 
-    let outcome = super::schedule_invocation::dispatch_schedule(
-        db,
-        session_service,
-        message_service,
-        channels,
-        encryption,
-        &trigger_row,
-        &agent,
-        None,
-    )
-    .await?;
-    match outcome {
-        events::TriggerEventOutcome::Dispatched(result) => Ok(result),
-        // A schedule event has no filter or event id, and the event limits
-        // apply only to outside sources, so none of these can occur.
-        events::TriggerEventOutcome::Filtered { .. }
-        | events::TriggerEventOutcome::Duplicate
-        | events::TriggerEventOutcome::Skipped { .. }
-        | events::TriggerEventOutcome::Coalesced { .. } => Err(CommandError::internal(
-            anyhow::anyhow!("schedule event was not dispatched"),
-        )),
-    }
+    Ok((trigger_row, agent))
 }
 
 #[derive(Debug, Clone)]

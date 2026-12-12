@@ -56,8 +56,40 @@ pub(super) async fn create(
         .client_message_id
         .map(MessageId::from_uuid)
         .unwrap_or_default();
-    let mut metadata: HashMap<String, Value> = req.metadata.unwrap_or_default();
+    let mut supplied = req.metadata;
+    everruns_core::message::strip_reserved_message_metadata(&mut supplied);
+    let mut metadata: HashMap<String, Value> = supplied.unwrap_or_default();
     metadata.extend(platform_metadata);
+    if let Some(provenance) = &ctx.event_metadata {
+        let parts = serde_json::to_value(&content)?;
+        let metadata_value = if metadata.is_empty() {
+            Value::Null
+        } else {
+            serde_json::to_value(&metadata)?
+        };
+        let actor = serde_json::to_value(&req.external_actor)?;
+        if let Some(envelope) = super::super::trusted_provenance::seal_for_plane(
+            cp,
+            plane.as_ref(),
+            super::super::trusted_provenance::Input {
+                org: ctx.org_id,
+                session,
+                message: id,
+                parts: &parts,
+                metadata: &metadata_value,
+                actor: &actor,
+            },
+            provenance,
+        )
+        .await?
+        {
+            metadata.insert(
+                everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY.into(),
+                envelope,
+            );
+        }
+    }
+
     let metadata = (!metadata.is_empty()).then_some(metadata);
     let reply = plane
         .session_command(

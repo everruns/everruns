@@ -346,6 +346,7 @@ mod tests {
                 now_ms: 1,
             },
             Command::Claim {
+                injected_runtime: false,
                 session: id,
                 holder: "delayed".into(),
                 node: 1,

@@ -130,6 +130,25 @@ durable 9.1m to 2-3m.
 
 ## Constraints
 
+- **Server release builds bound compiler concurrency.** The product server's
+  release library compiler was killed with two jobserver slots on a standard
+  runner. Its image build retries at one slot after a two-slot attempt while
+  retaining the production optimization and LTO settings. Other packages
+  retain their existing parallelism; this is not an alternate release profile.
+- **Server and tools image completion have bounded headroom and progress evidence.** The
+  [amd64 server job](https://github.com/everruns/everruns/actions/runs/48357756934/job/148495794584)
+  reached its 120-minute deadline after about 85 minutes without a Cargo progress
+  line; the log showed neither a Rust diagnostic nor a completed build. The
+  [tools job](https://github.com/everruns/everruns/actions/runs/48431598329/job/148759603623)
+  also exhausted that deadline before producing its binaries. Both groups get
+  the same bounded build allowance and observer; exact limits live in the
+  [image workflow](../../.github/workflows/docker-publish.yml). A 60-second
+  observer reports descendant CPU, summed RSS, and compiler/crate or linker labels
+  without logging full arguments or environment. Samples cannot identify an
+  internal LLVM pass, prove a hang, or guarantee completion within the new limit.
+  Cancellation terminates and reaps only owned children with bounded escalation.
+  Production profiles, features, compiler concurrency and required checks stay
+  unchanged. No native Cargo cache is introduced by this deadline change.
 - **Core has no workspace-docs build dependency.** Its old build script
   emitted a documentation-presence flag with no consumers in the core crate
   and watched the entire documentation tree. Cargo consequently rebuilt the
@@ -335,17 +354,24 @@ compiling and 251.9s executing library/contracts. Remaining ordinary-PR latency 
 still dominated by Rust compilation; sub-ten-minute whole PR latency is unproven.
 Private database isolation is unchanged. See [concurrency trial](https://github.com/everruns/everruns/actions/runs/38659951614).
 
+Explicit full dispatches also run the offline CLI chat check against the candidate
+server with an enabled LlmSim model. Provider credentials stay out of that job.
+
 The control-plane history custody consumer reuses the qualification executable
 from the existing llm-core invocation and the shared server binary producer. Cargo
 JSON identifies the executable from that invocation; a revision/checksum manifest
 and exact case inventory prevent selecting an older target directory artifact.
-The PostgreSQL consumer performs no Cargo build. Its additional wall time remains
+After [v1 retirement](../execution/data-plane-v2/v1-retirement.md), the same server
+runs the persisted channel trigger through its cluster job pool. The runtime case
+requires a completed durable task, a single canonical admission and one captured
+provider delivery. The PostgreSQL consumer performs no Cargo build. Its additional wall time remains
 to be measured in hosted CI; binary reuse alone is not a measured speedup.
 
 ## Success Bar
 
 The agentd mixed-version workflow caches the same dedicated Cargo target directory
-used by both the previous and current source builds. Its former cache selected the
+with the previous source isolated in a nested target. The staged old executable
+is verified before and after cleaning its workspace artifacts. Its former cache selected the
 repository's default `target/`, while the build redirected output elsewhere, so no
 compiled dependency artifacts survived. The corrected cache generation includes the
 actual target path; the old and new binaries are still rebuilt and the live upgrade
@@ -372,3 +398,15 @@ Compilation took 42m28s; all 4,764 server and 81 contract tests passed, then
 repository suite had no final verdict. Domain retains sixty minutes and durable
 forty; selected tests, assertions, profiles and concurrency are unchanged. Extra
 time permits completion and does not make the cancelled run green.
+
+Independent unit suites finish after one fails, so a fixture failure cannot cancel
+the producer of the real control-plane process tests. Process qualification can
+consume its same-run, revision-verified artifacts after an unrelated suite fails;
+missing artifacts remain a hard failure. Both exact process cases and every unit
+suite still gate the aggregate result. A compiled process executable is inventoried
+and exported even if an ordinary test in its producer fails; a missing or invalid
+executable fails inventory, and only a successful inventory is uploaded. This
+uses the original Cargo invocation and leaves the unit failure red. Explicit
+cancellation stops qualification.
+The [workflow policy tests](../../.github/scripts/ci/test_policy.py) preserve those
+failure and cancellation boundaries.

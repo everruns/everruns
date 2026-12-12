@@ -666,7 +666,9 @@ set these; the Compose guide's `.env` needs the first two.
 
 When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
 also needs nonempty `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and
-`AGENTD_DATA_PLANE`; the edge needs `AGENTD_DATA_PLANE`. An install gateway
+`AGENTD_DATA_PLANE`; the platform `everruns-edge` binary also needs
+`AGENTD_DATA_PLANE` and retains the existing `AGENTD_EDGE_*` settings. Stage its
+qualified binary beside agentd before using the legacy `agentd edge` launcher. An install gateway
 needs `AGENTD_DP_TOKEN` for its shard requests even when TLS client-certificate
 authentication protects its inbound API. Missing
 settings now stop startup rather than leaving the link or org-token scope open.
@@ -715,6 +717,7 @@ The UI makes all REST API requests (including SSE) to `/api/*` paths. The backen
 | `DATABASE_POOL_MAX` | Derived | Maximum PostgreSQL connections in the request pool. See [Database pool sizing](#database-pool-sizing). |
 | `DATABASE_POOL_MIN` | `5` | Minimum PostgreSQL connections kept open, never above the request pool's maximum. |
 | `SECRETS_ENCRYPTION_KEY_PREVIOUS` | Unset | Previous encryption key, kept during key rotation so existing values still decrypt. See [Encryption key rotation](/sre/runbooks/encryption-key-rotation/). |
+| `SECRETS_ENCRYPTION_KEYS_PREVIOUS` | Unset | JSON array of previous versioned encryption keys, combined with the legacy single previous key. Keep every key still needed by retained input proofs; duplicate key IDs are rejected. |
 | `EXPECTED_INSTANCES` | `1` | Number of control-plane instances behind the load balancer. Divides the global and per-org SSE connection limits across instances. Per-session limits are not divided. Above 1 without `NATS_URL`, live session events are polled from PostgreSQL (degraded). |
 
 ## Database pool sizing

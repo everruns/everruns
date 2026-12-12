@@ -7,6 +7,8 @@ pub mod files;
 mod image_store;
 mod internal_commands;
 use image_store::DirectImageArtifactStore;
+mod data_plane_maintenance;
+mod data_plane_tasks;
 pub(crate) mod mcp;
 mod message_projection;
 mod model_selection;
@@ -73,98 +75,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub(crate) struct DirectBudgetChecker {
-    pub(crate) budget_service: Arc<BudgetService>,
-    pub(crate) org_id: i64,
-    pub(crate) agent_id: Option<String>,
-}
+mod budget_checker;
+pub(crate) use budget_checker::DirectBudgetChecker;
+use budget_checker::DirectProviderCredentialStore;
 
-struct DirectProviderCredentialStore {
-    provider_resolver: Arc<ProviderResolverService>,
-    org_id: i64,
-}
-
-#[async_trait]
-impl BudgetChecker for DirectBudgetChecker {
-    async fn check_budgets(&self, session_id: &str) -> Result<BudgetToolResponse> {
-        let all_budgets = self
-            .budget_service
-            .list_budgets_for_session_hierarchy(self.org_id, session_id, self.agent_id.as_deref())
-            .await;
-
-        if all_budgets.is_empty() {
-            return Ok(BudgetToolResponse {
-                status: "no_budgets".to_string(),
-                budgets: vec![],
-                hint: Some(
-                    "No budgets are configured for this session. You can proceed without budget constraints.".to_string(),
-                ),
-            });
-        }
-
-        let check = self
-            .budget_service
-            .check_budgets_for_session(self.org_id, session_id, self.agent_id.as_deref())
-            .await;
-
-        let budgets = all_budgets
-            .into_iter()
-            .map(|budget| {
-                let percent_remaining = if budget.limit > 0.0 {
-                    (budget.balance / budget.limit * 100.0).clamp(0.0, 100.0)
-                } else {
-                    100.0
-                };
-
-                BudgetSummary {
-                    budget_id: Some(BudgetId::from_uuid(budget.id).to_string()),
-                    currency: budget.currency,
-                    limit: budget.limit,
-                    balance: budget.balance,
-                    soft_limit: budget.soft_limit,
-                    percent_remaining: (percent_remaining * 10.0).round() / 10.0,
-                    status: budget.status,
-                }
-            })
-            .collect::<Vec<_>>();
-
-        let status = match check.action.as_str() {
-            "stop" => "exhausted",
-            "pause" => "paused",
-            "warn" => "warning",
-            _ => "active",
-        }
-        .to_string();
-
-        let hint = if status == "active" {
-            let min_pct = budgets
-                .iter()
-                .map(|budget| budget.percent_remaining)
-                .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                .unwrap_or(100.0);
-            if min_pct < 50.0 {
-                Some(format!(
-                    "{min_pct}% of budget remaining. Consider prioritizing task completion."
-                ))
-            } else {
-                Some(format!("{min_pct}% of budget remaining."))
-            }
-        } else {
-            check.message.clone()
-        };
-
-        Ok(BudgetToolResponse {
-            status,
-            budgets,
-            hint,
-        })
-    }
-}
-
-/// Direct storage-backed worker adapters for in-process worker
 #[derive(Clone)]
 pub struct DirectWorkerAdapters {
     input_message_id: Option<Uuid>,
+    /// External maintenance may read only a bounded committed history window.
+    data_plane_maintenance: bool,
+    maintenance_before_sequence: Option<i64>,
     pub(crate) db: Arc<StorageBackend>,
     event_service: Arc<EventService>,
     budget_service: Option<Arc<BudgetService>>,
@@ -560,6 +480,15 @@ impl WorkerAdapters for DirectWorkerAdapters {
     }
 
     async fn load_messages(&self, session_id: Uuid) -> Result<Vec<RuntimeMessage>> {
+        if self.data_plane_maintenance
+            && let Some(history) = self
+                .data_plane_history(everruns_core::MessageQuery::new(SessionId::from_uuid(
+                    session_id,
+                )))
+                .await?
+        {
+            return Ok(history.messages);
+        }
         let events = self
             .event_service
             .list_message_events(session_id)
@@ -580,6 +509,11 @@ impl WorkerAdapters for DirectWorkerAdapters {
         &self,
         query: everruns_core::MessageQuery,
     ) -> Result<everruns_core::MessageHistory> {
+        if self.data_plane_maintenance
+            && let Some(history) = self.data_plane_history(query.clone()).await?
+        {
+            return Ok(history);
+        }
         everruns_core::MessageRetriever::load_filtered_history(
             &crate::storage::DbMessageRetriever::new(self.db.clone()),
             query,
@@ -592,6 +526,11 @@ impl WorkerAdapters for DirectWorkerAdapters {
     // =========================================================================
 
     async fn emit_event(&self, request: EventRequest) -> Result<Event> {
+        if self.data_plane_maintenance
+            && let Some(event) = self.emit_data_plane_metadata(&request).await?
+        {
+            return Ok(event);
+        }
         self.event_service
             .emit(request)
             .await
@@ -1268,7 +1207,16 @@ impl WorkerAdapters for DirectWorkerAdapters {
         &self,
         org_id: i64,
     ) -> Option<Arc<dyn everruns_core::session_task::SessionTaskRegistry>> {
-        Some(self.command_session_task_registry(org_id))
+        let local = self.command_session_task_registry(org_id);
+        Some(if self.data_plane_maintenance {
+            Arc::new(data_plane_tasks::ExternalTasks {
+                db: self.db.clone(),
+                org: org_id,
+                local,
+            })
+        } else {
+            local
+        })
     }
 
     fn schedule_store(&self, org_id: i64) -> Arc<dyn session_services::SessionScheduleStore> {

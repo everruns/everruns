@@ -491,6 +491,92 @@ async fn a_message_starts_a_turn_and_replays_from_the_cursor() {
 }
 
 #[tokio::test]
+async fn stable_slack_input_keeps_its_actor_and_server_authored_provenance() {
+    let mut fixture = Fixture::new("slack").await;
+    let input = everruns_contracts::typed_id::MessageId::new();
+    fixture.scope.stable_input_id = Some(input);
+    let session = fixture.session().await;
+    let actor = everruns_contracts::runtime::channel::ExternalActor {
+        actor_id: "U_STABLE".into(),
+        actor_name: Some("Stable sender".into()),
+        source: "slack".into(),
+        metadata: None,
+    };
+    let message = InputMessage::user("stable Slack input")
+        .with_external_actor(actor.clone())
+        // Non-email metadata cannot turn this into an email receipt.
+        .with_metadata("email_intake_id", json!(Uuid::new_v4()));
+    let outcome = fixture
+        .port
+        .send(&fixture.config(), &session, message.clone())
+        .await
+        .unwrap();
+    let SendOutcome::Started { input_message_id } = outcome else {
+        panic!("expected a started turn, got {outcome:?}");
+    };
+    let canonical: everruns_contracts::typed_id::MessageId = input_message_id.parse().unwrap();
+    let client_id = input.uuid().to_string();
+    let stored = fixture
+        .db
+        .find_input_message_by_client_id(session.parse().unwrap(), &client_id)
+        .await
+        .unwrap()
+        .expect("the stable client input");
+    assert_eq!(stored.data["message"]["id"], json!(canonical));
+    assert_eq!(
+        stored.data["message"]["metadata"][everruns_core::message::CLIENT_MESSAGE_ID_METADATA_KEY],
+        json!(client_id)
+    );
+    assert_eq!(stored.data["message"]["external_actor"], json!(actor));
+    let participant = stored.metadata.as_ref().unwrap()["participant_id"]
+        .as_str()
+        .expect("the channel participant is recorded");
+    let participant_id: everruns_contracts::typed_id::SessionParticipantId =
+        participant.parse().unwrap();
+    let participants = fixture
+        .db
+        .list_session_participants(DEFAULT_ORG_ID, session.parse().unwrap())
+        .await
+        .unwrap();
+    assert!(participants.iter().any(|row| {
+        row.id == participant_id
+            && row.kind == "user"
+            && row.principal_id == fixture.scope.context.owner_principal_id
+    }));
+    let mut expected = crate::execution_metadata::channel_message_metadata(
+        fixture.scope.context.public_id,
+        fixture.scope.context.owner_principal_id,
+        fixture.scope.context.actor_id,
+    );
+    expected["participant_id"] = json!(participant);
+    expected["agent_id"] = json!(fixture.scope.context.agent_id);
+    assert_eq!(stored.metadata, Some(expected));
+    let retry = fixture
+        .port
+        .send(&fixture.config(), &session, message)
+        .await
+        .unwrap();
+    assert_eq!(
+        retry,
+        SendOutcome::Started { input_message_id },
+        "a retry must return the same canonical input"
+    );
+    let messages = fixture
+        .db
+        .list_message_events_limited(session.parse().unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|event| event.event_type == "input.message")
+            .count(),
+        1,
+        "a retry must not store a second input"
+    );
+}
+
+#[tokio::test]
 async fn the_host_binds_one_session_per_conversation_on_postgres() {
     let fixture = Fixture::new("ag_ui").await;
     let host = ChannelHost::builder(Arc::new(fixture.port.clone()))
@@ -964,7 +1050,9 @@ async fn a_v2_channel_session_runs_on_its_data_plane() {
     use crate::domains::data_plane::{ControlPlane, Link, enable_org};
     // Org 2 is the data plane tests' org: no test keeps it on v1.
     const ORG: i64 = 2;
-    let fixture = Fixture::in_org("slack", json!({}), ORG).await;
+    let mut fixture = Fixture::in_org("slack", json!({}), ORG).await;
+    let input = everruns_contracts::typed_id::MessageId::new();
+    fixture.scope.stable_input_id = Some(input);
     let session = fixture.session().await;
     let (url, seen) = stub_data_plane().await;
     let encryption = Arc::new(
@@ -1013,14 +1101,14 @@ async fn a_v2_channel_session_runs_on_its_data_plane() {
     };
     let message = InputMessage::user("what's new?")
         .with_metadata("slack_thread_ts", json!("1700000000.0001"))
-        .with_external_actor(actor);
+        .with_external_actor(actor.clone());
     let outcome = fixture
         .port
         .send(&fixture.config(), &session, message)
         .await
         .unwrap();
     assert!(
-        matches!(outcome, SendOutcome::Started { .. }),
+        matches!(&outcome, SendOutcome::Started { input_message_id } if input_message_id == &input.to_string()),
         "{outcome:?}"
     );
     assert!(
@@ -1047,9 +1135,14 @@ async fn a_v2_channel_session_runs_on_its_data_plane() {
         assert_eq!(commands, ["messages", "cancel-turn", "seed"]);
         let (to, _, body) = &seen[0];
         assert_eq!(to, &session);
+        assert_eq!(
+            body["id"],
+            json!(input),
+            "the durable input identity survives"
+        );
         assert_eq!(body["parts"][0]["text"], "what's new?");
         assert_eq!(body["metadata"]["slack_thread_ts"], "1700000000.0001");
-        assert_eq!(body["external_actor"]["actor_id"], "U1", "{body}");
+        assert_eq!(body["external_actor"], json!(actor), "{body}");
         assert_eq!(
             seen[2].2["messages"][0]["content"][0]["text"],
             "earlier in the thread"

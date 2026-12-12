@@ -70,8 +70,6 @@ pub struct ExecutorConfig {
     pub mirror_sessions: usize,
     /// How long a shard may hold this executor's credits.
     pub pull_wait: Duration,
-    /// How often due dreams are looked for (`Executor::dreams_loop`).
-    pub dream_sweep: Duration,
     /// Memory limit in bytes; 0: the container's, if any.
     pub memory_limit: u64,
     /// The linked control plane's API root (`AGENTD_CONTROL_PLANE`): its
@@ -80,6 +78,10 @@ pub struct ExecutorConfig {
     pub control_plane: Option<String>,
     /// Operator-named MCP service roots used when hydrating definitions.
     pub services: BTreeMap<String, String>,
+    /// Operator-declared turn MCP discovery; no legacy fallback when set.
+    pub turn_mcp: Option<crate::turn_mcp::McpServiceHook>,
+    /// Operator-declared typed external credential resolver.
+    pub credential_mcp: Option<crate::turn_mcp::McpServiceHook>,
     /// Bearer token on internal shard requests; standalone passes its
     /// generated token, hosted executors use `AGENTD_DP_TOKEN`.
     pub link_token: Option<String>,
@@ -90,6 +92,8 @@ pub struct ExecutorConfig {
 
 pub struct Executor {
     pub cfg: ExecutorConfig,
+    /// Validated operator catalog endpoint, never a session-provided URL.
+    authority: Option<crate::turn_mcp::McpServiceHook>,
     pub remote: Arc<Remote>,
     pub hosting: RaftHosting,
     pub engine: everruns::Engine,
@@ -125,10 +129,36 @@ impl Executor {
     /// Standalone `serve` shares its gateway's topology and load polling
     /// with the node and public listener.
     pub(crate) fn start_with_gateway(
-        cfg: ExecutorConfig,
+        mut cfg: ExecutorConfig,
         host: Arc<dyn Host>,
         gateway: Arc<crate::gateway::Gateway>,
     ) -> anyhow::Result<Arc<Self>> {
+        let authority = host
+            .capability_catalog()
+            .and_then(|catalog| catalog.hooks.authority.clone())
+            .map(|endpoint| format!("{}={}", endpoint.name, endpoint.url).parse())
+            .transpose()
+            .map_err(anyhow::Error::msg)?;
+        if let Some(catalog) = host.capability_catalog() {
+            if cfg.turn_mcp.is_none() {
+                cfg.turn_mcp = catalog
+                    .hooks
+                    .turn_discovery
+                    .as_ref()
+                    .map(|endpoint| format!("{}={}", endpoint.name, endpoint.url).parse())
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?;
+            }
+            if cfg.credential_mcp.is_none() {
+                cfg.credential_mcp = catalog
+                    .hooks
+                    .credentials
+                    .as_ref()
+                    .map(|endpoint| format!("{}={}", endpoint.name, endpoint.url).parse())
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?;
+            }
+        }
         anyhow::ensure!(
             cfg.id >= crate::remote::EXECUTOR_IDS,
             "executor ids start at {}",
@@ -136,13 +166,14 @@ impl Executor {
         );
         let remote = Remote::new(cfg.id, cfg.store.clone())?;
         remote.set_quarantine(cfg.quarantine);
+        remote.set_capacity(cfg.slots);
         remote.set_link_token(cfg.link_token.clone());
         remote.set_shards(cfg.topology.read()?.shards);
         let hosting = RaftHosting::remote(remote.clone());
         let sandboxes = Arc::new(crate::sandbox::OrgSandboxes::default());
         hosting.set_sandboxes(sandboxes.clone());
         gateway.set_link_token(cfg.link_token.clone());
-        hosting.set_gateway(gateway);
+        hosting.set_gateway(gateway.clone());
         let orgs = Arc::new(crate::providers::OrgProviders::default());
         let mcp = Arc::new(crate::mcp::OrgMcp::from_env());
         let services = crate::host::OrgServices {
@@ -151,9 +182,12 @@ impl Executor {
             controller: cfg.control_plane.clone(),
             services: cfg.services.clone(),
         };
+        gateway.set_capability_registry(host.capability_registry());
+        gateway.set_capability_catalog(host.capability_catalog());
         let engine = crate::node::engine(hosting.clone(), host, Some(services));
         let executor = Arc::new(Self {
             free: AtomicUsize::new(cfg.slots),
+            authority,
             cfg,
             remote,
             hosting,
@@ -208,7 +242,6 @@ impl Executor {
     /// the tenants.
     pub fn spawn(self: &Arc<Self>) {
         tokio::spawn(self.clone().tenants_loop());
-        tokio::spawn(self.clone().dreams_loop());
         tokio::spawn(self.clone().leases_loop());
         tokio::spawn(self.clone().memory_loop());
         let executor = self.clone();
@@ -531,48 +564,6 @@ impl Executor {
         }
     }
 
-    /// Run the due dreams of the sessions this executor mirrors.
-    ///
-    /// Decision: a turn that leaves a dream owed runs it from its own timer
-    /// (`after_turn` in core's dreaming host); this sweep is what a v1
-    /// worker's `run_due` is, for a dream that timer did not finish (a
-    /// retry, a restart, a budget that reopened). A session's dreaming
-    /// state is its own (`session_records.rs`), so the sweep reads the due
-    /// time from the sessions it mirrors. Every executor may sweep the same
-    /// session: the dream's claim is a compare-exchange, so one runs it.
-    async fn dreams_loop(self: Arc<Self>) {
-        let mut tick = tokio::time::interval(self.cfg.dream_sweep);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tick.tick().await;
-            if self.draining.load(Ordering::SeqCst) {
-                return;
-            }
-            let now = everruns_contracts::rt::utc_now().timestamp();
-            let due: Vec<SessionId> = self
-                .remote
-                .shared
-                .state
-                .read()
-                .sessions
-                .iter()
-                .filter(|(id, s)| s.platform.dream_due(**id, now))
-                .map(|(id, _)| *id)
-                .take(32)
-                .collect();
-            for session in due {
-                match self.engine.maintain_dreaming(session).await {
-                    Ok(ran) => self
-                        .stats
-                        .inc(&[("event", if ran { "dreamed" } else { "dream_waited" })]),
-                    Err(error) => {
-                        tracing::warn!(%session, %error, "a due dream did not run");
-                    }
-                }
-            }
-        }
-    }
-
     /// Release provider resources after asking each shard leader for due
     /// leases, including sessions this executor no longer mirrors.
     async fn leases_loop(self: Arc<Self>) {
@@ -664,15 +655,13 @@ impl Executor {
             }
             let credits = self.take_credits();
             if credits == 0 {
-                // A quarantine executor's one slot pulls from one shard at a
-                // time; the others still have to know it is there, or they
-                // give their quarantined turns to ordinary executors.
-                if self.cfg.quarantine
-                    && announced.is_none_or(|at| at.elapsed() >= QUARANTINE_ANNOUNCE)
-                {
+                // Every busy executor keeps its total-capacity/support receipt
+                // fresh on each shard, even while it has no credit to offer.
+                // This also preserves quarantine executor presence.
+                if announced.is_none_or(|at| at.elapsed() >= QUARANTINE_ANNOUNCE) {
                     announced = Some(std::time::Instant::now());
                     if let Err(error) = self.remote.pull(shard, 0, Duration::ZERO).await {
-                        tracing::debug!(shard, %error, "quarantine announce failed");
+                        tracing::debug!(shard, %error, "executor capability heartbeat failed");
                     }
                     continue;
                 }
@@ -960,6 +949,29 @@ pub fn router(executor: Arc<Executor>) -> axum::Router {
 
 #[async_trait::async_trait]
 impl crate::providers::OrgMaterial for Executor {
+    fn credential_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.cfg.credential_mcp.clone()
+    }
+    fn turn_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.cfg.turn_mcp.clone()
+    }
+    fn runtime_authority_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.authority.clone()
+    }
+    async fn runtime_policy(
+        &self,
+        org: &str,
+    ) -> anyhow::Result<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>> {
+        let directory = self.cfg.topology.read()?.directory_shard;
+        self.remote
+            .post(
+                directory,
+                &format!("/shard/orgs/{org}/runtime-policy"),
+                &serde_json::json!({}),
+                Duration::from_secs(5),
+            )
+            .await
+    }
     fn tenant(&self, session: SessionId) -> Option<String> {
         self.remote
             .shared
@@ -1087,6 +1099,10 @@ impl crate::providers::OrgMaterial for Executor {
     fn owner(&self, session: SessionId) -> Option<String> {
         let state = self.remote.shared.state.read();
         state.sessions.get(&session)?.platform.owner.clone()
+    }
+
+    fn service_roots(&self) -> BTreeMap<String, String> {
+        self.cfg.services.clone()
     }
 
     fn controller_url(&self, session: SessionId, name: &str) -> Option<String> {

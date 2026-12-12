@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # These source revisions wrote the old protocols. The published v0.53.1 has
 # no agentd binary; rebuilding these exact sources is the prior-writer proof.
 BASELINES = {
+    # Atomic protocol-four family, squash-merged in PR #6002.
+    4: "b057e82e27cd150e6f380dde51c6d320436cc777",
     1: "85f48181869628f4a90463a5e63a2619e74770f4",
     3: 'c77fb4a716ecd480e50fc66619101bda70df0260',
 }

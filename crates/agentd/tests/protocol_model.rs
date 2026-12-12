@@ -582,6 +582,7 @@ impl World {
                 (
                     shard,
                     Command::Claim {
+                        injected_runtime: false,
                         session,
                         holder,
                         node: 1,

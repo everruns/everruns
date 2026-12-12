@@ -193,6 +193,14 @@ impl SessionCommandService {
                 ))
             })?;
 
+        if req.name == "dream" {
+            crate::domains::data_plane::dreaming::prepare_command(
+                &self.db,
+                caller.org_id,
+                session_id,
+            )
+            .await?;
+        }
         let ctx = CommandExecutionContext::new(
             session_id,
             Arc::new(self.command_host(caller.org_id, session_id)),
@@ -220,7 +228,9 @@ impl SessionCommandService {
             self.driver_registry.clone(),
             self.sqldb_store.clone(),
         );
-        adapters = adapters.with_encryption(self.encryption.clone());
+        adapters = adapters
+            .with_encryption(self.encryption.clone())
+            .with_data_plane_maintenance(None);
         if let Some(registry) = &self.virtual_registry {
             adapters = adapters.with_virtual_registry(registry.clone());
         }

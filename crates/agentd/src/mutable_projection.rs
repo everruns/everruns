@@ -7,7 +7,10 @@ use everruns_contracts::typed_id::SessionId;
 pub(crate) fn mirrors(op: &RecordOp) -> bool {
     !matches!(
         op,
-        RecordOp::CodeClaim { .. } | RecordOp::CodeSettle { .. } | RecordOp::Dream { .. }
+        RecordOp::CodeClaim { .. }
+            | RecordOp::CodeSettle { .. }
+            | RecordOp::Dream { .. }
+            | RecordOp::RetireRetained { .. }
     )
 }
 fn rejected(reason: &str) -> Response {

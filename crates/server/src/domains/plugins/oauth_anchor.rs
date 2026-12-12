@@ -310,6 +310,7 @@ mod tests {
             features: Vec::new(),
             risk_level: everruns_core::capabilities::RiskLevel::Low,
             environment: None,
+            runtime_services: Default::default(),
         }
     }
 

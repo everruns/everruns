@@ -46,6 +46,7 @@ on:
       - '.github/workflows/sandbox-images.yml'
       - 'scripts/docker-release-source.py'
       - 'scripts/test-docker-release-source.sh'
+      - '.github/scripts/ci/observe_build.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -131,7 +132,7 @@ jobs:
       - name: Install build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git pkg-config clang musl-tools make
+          apt-get install -y --no-install-recommends git pkg-config clang musl-tools make python3
           rm -rf /var/lib/apt/lists/*
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -178,12 +179,20 @@ jobs:
             cp "target/$target/release/fsdmount" "out/$ARCH/"
             exit 0
           fi
+          if [ "$GROUP" = shard ]; then
+            cargo tree --locked -p everruns-agentd --edges normal,features --prefix none > "$RUNNER_TEMP/agentd-generic-tree.txt"
+            python3 .github/scripts/ci/runtime_composition.py --check-tree "$RUNNER_TEMP/agentd-generic-tree.txt"
+            cargo build --locked --release -p everruns-agentd --bin agentd
+            cp target/release/agentd "out/$ARCH/agentd"
+            sha256sum "out/$ARCH/agentd" > "out/$ARCH/agentd.sha256"
+          fi
           case "$GROUP" in
             server) bins=(everruns-server everruns-egress-proxy reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
-            shard) bins=(agentd); pkg=everruns-agentd ;;
+            shard) bins=(agentd-hosted everruns-edge); pkg=everruns-agentd-hosted ;;
             *) echo "unknown binary group: $GROUP" >&2; exit 1 ;;
           esac
           args=(-p "$pkg")
+          [ "$GROUP" != shard ] || args+=(-p everruns-edge)
           for bin in "${bins[@]}"; do args+=(--bin "$bin"); done
           # Shipped server binaries carry all-in-one mode (links agentd).
           if [ "$pkg" = everruns-server ]; then
@@ -198,13 +207,14 @@ jobs:
           # dependencies are done by then and only the big crate is rebuilt
           # (about 95 minutes on its own).
           if [ "$pkg" = everruns-server ]; then
-            cargo build --locked --release -j 2 "${args[@]}" \
-              || cargo build --locked --release -j 1 "${args[@]}"
+            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${args[@]}" \
+              || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${args[@]}"
           else
             cargo build --locked --release "${args[@]}"
           fi
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
+          [ "$GROUP" != shard ] || sha256sum --check "out/$ARCH/agentd.sha256"
           if [ "$GROUP" = server ]; then
             cargo install sqlx-cli --no-default-features --features postgres,rustls --locked --root /tmp/sqlx-cli
             cp /tmp/sqlx-cli/bin/sqlx "out/$ARCH/"
@@ -370,7 +380,7 @@ jobs:
               arm64) target=aarch64-unknown-linux-gnu; musl=aarch64-unknown-linux-musl ;;
             esac
             # agentd: the single binary `agentd serve` runs a whole install from.
-            for bin in everruns-server agentd everruns-sandbox-guest; do
+            for bin in everruns-server agentd agentd-hosted everruns-edge everruns-sandbox-guest; do
               triple="$target"
               # The Dev Container Feature downloads this one by its musl name.
               [ "$bin" = everruns-sandbox-guest ] && triple="$musl"

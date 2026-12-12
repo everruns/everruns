@@ -376,6 +376,32 @@ impl Fleet {
         limit: u64,
         quarantine: bool,
     ) -> Arc<Executor> {
+        self.executor_started_with_host(
+            n,
+            slots,
+            limit,
+            quarantine,
+            Arc::new(everruns_agentd_testkit::host()),
+        )
+    }
+
+    /// Exercise an operator-composed host without changing process-global env.
+    pub fn executor_with_host(
+        &mut self,
+        n: u64,
+        host: Arc<dyn everruns_agentd::Host>,
+    ) -> Arc<Executor> {
+        self.executor_started_with_host(n, 64, 0, false, host)
+    }
+
+    fn executor_started_with_host(
+        &mut self,
+        n: u64,
+        slots: usize,
+        limit: u64,
+        quarantine: bool,
+        host: Arc<dyn everruns_agentd::Host>,
+    ) -> Arc<Executor> {
         let rt = runtime();
         let cfg = ExecutorConfig {
             id: EXECUTOR_IDS + n,
@@ -384,13 +410,14 @@ impl Fleet {
             slots,
             mirror_sessions: 64,
             pull_wait: Duration::from_secs(2),
-            dream_sweep: Duration::from_millis(500),
             memory_limit: limit,
             control_plane: self
                 .configs
                 .values()
                 .find_map(|cfg| cfg.control_plane.as_ref().map(|cp| cp.url.clone())),
             services: Default::default(),
+            turn_mcp: None,
+            credential_mcp: None,
             link_token: self
                 .configs
                 .values()
@@ -399,7 +426,7 @@ impl Fleet {
         };
         let executor = {
             let _guard = rt.enter();
-            let executor = Executor::start(cfg, Arc::new(everruns_agentd_testkit::host())).unwrap();
+            let executor = Executor::start(cfg, host).unwrap();
             executor.spawn();
             executor
         };
@@ -674,10 +701,41 @@ impl Fleet {
     }
 
     pub async fn events(&self, session: &str) -> Vec<Value> {
-        self.get(&format!("/v1/sessions/{session}/events")).await["data"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
+        // Fixtures inspect the owned journal, including runtime authority.
+        // Public history deliberately removes that metadata and replay state.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            self.check();
+            let gateway = everruns_agentd::gateway::Gateway::new(self.topology());
+            gateway.set_link_token(self.configs.values().find_map(|config| {
+                config
+                    .control_plane
+                    .as_ref()
+                    .and_then(|cp| cp.token.clone())
+            }));
+            if let Ok(shard) = gateway.locate(session.parse().unwrap()).await {
+                let leader = self.leader(shard).await;
+                let address = &self.nodes[&(shard, leader)].0;
+                if let Ok(response) = self
+                    .http
+                    .get(format!("http://{address}/shard/sessions/{session}/events"))
+                    .send()
+                    .await
+                    && let Ok(value) = response.json::<Value>().await
+                    && value["found"] == "here"
+                {
+                    return value["value"]
+                        .as_array()
+                        .expect("owned journal events")
+                        .clone();
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "owned journal unavailable: {session}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     /// Wait until an executor holds `session`; its id.

@@ -85,8 +85,9 @@ Pack tests protect retained custody before an archived snapshot exists. See the
 The existing qualification executable contains a process fixture that launches the
 built server against a fresh disposable PostgreSQL database and a real two-shard
 Fleet. The [runner](../../../scripts/agentd/prove_cp_history_custody.py) inventories
-and explicitly executes its one required case; filtered runs and missing success
-reports fail. Main/nightly Rust CI consumes the already-linked qualification and
+both exact ignored process cases in the shared executable and explicitly runs
+each selected case; filtered runs, wrong case inventories and missing success
+reports fail. Legacy history-only artifacts authorize only the history case. Main/nightly Rust CI consumes the already-linked qualification and
 server binaries, so this boundary adds neither a server development dependency nor
 another Cargo invocation. The exact process fixture exception is checked by the
 repository's ignored-test guard and the job gates Build Check.
@@ -403,7 +404,7 @@ measurements of the remaining uncounted holders.
 | Overload sheds instead of failing | `executors.rs` memory and stopped-commit tests; load runs (0 OOM kills gate) |
 | A node reads what an earlier release wrote | `state_format_tests.rs` (exact JSON of every shard command and the registry part of a snapshot) |
 | Restores | `recovery.rs` point-in-time and one-org; `restore.rs` and `restore_points.rs` tests; store check |
-| Tenancy | `edge.rs` `no_token_reaches_another_orgs_session` |
+| Tenancy | `crates/edge/src/router.rs` `no_token_reaches_another_orgs_session` |
 
 ## Controlled restart with a stalled peer
 
@@ -541,6 +542,22 @@ Profiling has overhead, so compare
 fresh same-revision profiled samples and a normal qualification run. Old soak
 remainders and a capacity-only unit example do not qualify final heap/RSS benefit.
 
+## Neutral per-turn MCP discovery
+
+[`turn_mcp_tests.rs`](../../../crates/agentd/src/turn_mcp_tests.rs) exercises the
+real signed MCP client against an in-process discovery service: exact recorded
+actor and input, bounded context, concurrent-call coalescing, once-per-turn
+refresh, failure without legacy fallback, signer/local-process rejection and
+activation/address/turn-scoped grants. A custom discovery and typed credential
+service are exercised together through the actual signed MCP and auth adapters,
+without a control plane. The external credential tests also cover explicit
+refusals without controller fallback. The shared contract tests cap context and
+reply work; the CLI test covers executor and standalone configuration.
+[`injected/tests/mod.rs`](../../../crates/server/src/injected/tests/mod.rs) sends the
+neutral request through the real authenticated CP router and checks that body
+identity and role hints cannot replace the JWT, and that context reaches the
+resolver directly instead of asking the legacy DP storage reader.
+
 ## Multipart Health and scoped monitoring
 
 The real-PostgreSQL `domains::data_plane::tests::feed_health` regressions drive
@@ -601,3 +618,128 @@ workloads before assessing apply-lock latency. The normal memory benchmark does
 not measure this percentile. Source tests establish quantile/count/boundary and
 bounded-storage semantics; they do not establish workload performance or a
 before/after improvement. Source: [prof.rs](../../../crates/agentd/src/prof.rs).
+
+## Platform edge ownership and rollout
+
+`everruns-edge` unit tests retain the original routing/command/uncertain-lookup
+regressions. Live fleet edge/latency tests in `agentd-testkit` import the platform
+crate directly, preserving org authority, credential stripping, command
+idempotency, SSE and CP-down behavior. Generic agentd integration tests cover the
+legacy launcher forwarding exact argv and Unix exit status, and the actionable
+missing-binary instruction. The control-plane-call guard rejects the platform
+token-exchange path anywhere in generic agentd sources.
+
+Local full-stack startup builds/executes the platform binary. Published images,
+Helm/Compose smoke paths, native release assets and CI binary artifacts include
+it. Use matching chart/image releases; stage the qualified edge binary beside
+agentd before migrating a legacy process command. The extraction changes no
+HTTP route or Raft format and performs no deployment or placement migration.
+
+## Runtime5 conversation delivery qualification
+
+The existing `qualification` target's
+`history_custody::runtime_capabilities::real_cp_runtime5_injection_and_external_maintenance`
+case (`scripts/agentd/prove_cp_history_custody.py --case runtime5`) runs the actual
+CP process against its owned private PostgreSQL database and real Raft/executor
+Fleet. Its Slack transport is explicitly an owned loopback CONNECT/TLS capture,
+not Slack: fresh fixture CA, synthetic credentials, CP-child-only proxy/trust
+environment, no outbound provider connection. Python, OpenSSL and psql are fixture
+prerequisites. The owner acquires each child before readiness assertions, kills
+and reaps on unwind, and the capture's worker threads are daemon threads.
+
+Main/nightly Rust CI runs this exact case after history custody using the same
+inventoried executable and same-run built server and task worker, with a separate
+owned database and evidence directory. Runtime5 requires the production worker;
+history custody does not. Both cases gate the existing job; no second build is added.
+Repository Guards explicitly installs its policy YAML parser; producing the
+shared executable inventory needs only Python standard-library modules.
+The runtime case retains its eight-minute bound and the history case its
+four-minute bound inside a twenty-minute setup-and-run job budget. Artifact
+selection verifies both inventories, the current source revision and binary
+digest before creating a database; zero executed tests never qualify.
+
+The composed fixture selects its simulator through the managed-provider driver
+registry, keeping arbitrary CP provider names and the real credential path.
+A local model alias would bypass that boundary. Helper task details are read
+from their owning shard and CP child authority is checked independently in its
+canonical sessions row. Detached spawning has left the public model tool schema;
+an explicitly composed operator-only fixture tool invokes the native delegate
+with the original input-bound context and fixed arguments. Its real CP authority,
+child preparation and budget-root assertions remain required. This proves the
+lower runtime boundary, not a public detached-spawn model API. Replacing a fixture executor
+also requires restoring its operator-owned encryption authority. See
+[`runtime_host.rs`](../../../crates/agentd-testkit/src/runtime_host.rs) and
+[`runtime_capabilities.rs`](../../../crates/agentd-testkit/tests/qualification/runtime_capabilities.rs).
+
+Canonical authorization reads the original admitted input through a dedicated
+private, link-authenticated, org-scoped read. Public event/message/SSE projections
+cannot serve as authority: they intentionally remove the sealed metadata and
+replay state. The private read retains the exact body needed to verify its
+binding, filters out non-input events and keeps the existing row/byte bounds.
+Ordinary CP and DP history remains projected. Route and projection regressions
+cover wrong credentials/tenant, unchanged canonical bodies and public canaries.
+
+The case creates/publishes a channel in its private fixture, sends two HMAC-
+verified ingress messages into one requester session, then runs actual
+`send_message` through the declared generic MCP sender and canonical CP action
+handler. It asserts the earlier `reply_to` thread and provider receipt, automatic
+wake top-level targeting, refusal of untrusted references, direct public DP
+metadata/origin forgery under a real CP-issued org token, and copied-envelope
+message/session reuse. Only external model/provider responses are simulated.
+`runtime_conversation::tests` are narrower in-process signed-MCP component tests;
+`domains::messages::trusted_provenance::tests` cover cryptographic binding and
+retained-KEK rotation. Authoring or formatting these tests does not qualify their
+Rust execution. Mixed4/5 qualification requires the immutable merged version4
+baseline and an executed mixed-version proof; a source pin alone does not qualify.
+
+The runtime case also creates a distinct channel with no prior conversation and
+fires its persisted durable schedule. Its authenticated task worker must finish
+the actual schedule task, retaining one terminal receipt and stable canonical
+input, a committed conversation binding, CP provenance and one provider delivery.
+This covers the first channel session's preparation and admission boundary: a
+manual trigger endpoint is exempt from the durable wrapper and cannot prove it.
+The existing bound-session shard-schedule/feed proof remains a separate phase.
+The worker runs against the CP's owned database without dev mode, which would
+substitute a different database and require legacy hosting. Its process and log
+belong to the fixture owner and are cleaned up on unwind; evidence records the
+server and worker hashes with the source revision. See the
+[process fixture](../../../crates/agentd-testkit/tests/qualification/runtime_capabilities.rs)
+and [channel proof](../../../crates/agentd-testkit/tests/qualification/runtime_slack.rs).
+
+## Mixed-version build artifact provenance
+
+The pre-rename protocol3 baseline does not qualify actor-valued schedule owners
+across the separate [actor rename](../../runtime-resources/virtual-users.md).
+That rename changed the serialized principal kind while still advertising
+protocol3 and requires the upstream control-plane/data-plane cutover; version
+numbers alone cannot distinguish those writers. The current4/5 proof uses the
+actual merged actor-aware version4 baseline. Preserve legacy read aliases and
+opaque historical provenance rather than rewriting authenticated input bytes.
+
+The old executable is staged outside the shared target and hashed before the
+current build. The runner then cleans only explicit workspace package IDs from
+metadata of the pinned, unchanged old checkout. Third-party dependency artifacts
+remain cached. The staged hash is verified again after cleanup. This prevents a
+current crate from compiling against same-version artifacts from the old source;
+ambiguous metadata, source mismatch or failed cleanup stops the proof.
+
+## Generic and hosted executable composition
+
+Both entry points retain the established allocator and page reclamation policy;
+extracting catalog composition preserves that operational configuration.
+
+The required full-Rust runtime composition CI job consumes same-run generic,
+hosted and edge binaries. Generic is built alone under the existing functional
+release-ci profile, its normal/features dependency tree excludes product crates
+and catalogs, and the binary is copied and hashed before product features unify.
+Hosted and edge artifacts are produced even when only the Rust filter changes.
+Revision, workflow-run and digest inventories bind the binaries at execution.
+
+The [harness](../../../scripts/agentd/runtime_composition/README.md) runs24 mocked
+controls and19 native cases, including actual active-turn drain/reopen and bounded
+catalog refusal, plus all three CLI help commands. It uses only synthetic owned
+loopback model/controller responses, no production credentials. Explicit report,
+log and cleanup artifacts exclude WAL/data/key directories. The20-minute runtime
+job reuses the producer's binaries without another build and gates Build Check.
+Existing realCP/runtime5/mixed-version and release-performance gates remain
+separate; authoring these CI steps is not a native execution result.

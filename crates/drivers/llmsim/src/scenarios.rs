@@ -53,9 +53,10 @@ use llmsim::{SimError, SimTurn};
 /// `verifiers/agents-1m/workload/generate.py`, which agents-75k keeps an
 /// identical copy of; do not edit by hand). They are parsed by
 /// `local_scenarios_are_valid`.
-const LOCAL_SCENARIOS: [&str; 2] = [
+const LOCAL_SCENARIOS: [&str; 3] = [
     include_str!("../scenarios/subagent-fanout.json"),
     include_str!("../scenarios/coding-profile.json"),
+    include_str!("../scenarios/dreaming-empty.json"),
 ];
 
 static BUILTIN_SET: LazyLock<ScenarioSet> = LazyLock::new(|| {

@@ -131,6 +131,12 @@ pub const SCHEDULE_CHANGE: SessionCommand = command(
 
 /// Event rows in a sequence range, by type or message.
 pub const EVENTS: SessionCommand = read("events", "event rows in a range, by type or message");
+/// Exact admitted input bodies for CP authority verification. Private link only;
+/// public history keeps its reviewed projection, including through the CP.
+pub const CANONICAL_INPUTS: SessionCommand = read(
+    "canonical-inputs",
+    "exact admitted inputs for control-plane authority verification",
+);
 /// The committed log in public form, a page after a sequence (an export).
 pub const LOG: SessionCommand = read("log", "the committed log in public form (an export)");
 /// The session's trace rows.
@@ -140,6 +146,50 @@ pub const TRACE: SessionCommand = read("trace", "the session's trace rows");
 pub const PROMPT_PARTS: SessionCommand = read(
     "prompt-parts",
     "stored parts of the session's model-call prompts, by digest",
+);
+/// Trusted external host access to the generic task registry.
+pub const TASK_STATE: SessionCommand = command("task-state", "external host task registry");
+#[cfg(feature = "runtime")]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum TaskStateRequest {
+    Create {
+        input: crate::runtime::session_task::CreateSessionTask,
+    },
+    Update {
+        task_id: String,
+        update: Box<crate::runtime::session_task::SessionTaskUpdate>,
+    },
+    Get {
+        task_id: String,
+    },
+    List {
+        kind: Option<String>,
+        state: Option<crate::runtime::session_task::SessionTaskState>,
+    },
+    Cancel {
+        task_id: String,
+    },
+    Message {
+        task_id: String,
+        message: crate::runtime::session_task::NewTaskMessage,
+    },
+    Messages {
+        task_id: String,
+        limit: Option<u32>,
+        after_id: Option<String>,
+    },
+}
+/// Retire a frozen opaque row only after its external owner durably imported it.
+pub const RETAINED_STATE_RETIRE: SessionCommand = command(
+    "retained-state",
+    "retire durably imported retained maintenance state",
+);
+/// Opaque maintenance rows retained from an older execution host. Read-only
+/// after the runtime ownership ratchet; bounded pages for an external owner.
+pub const RETAINED_STATE: SessionCommand = read(
+    "retained-state",
+    "retained maintenance state for external ownership",
 );
 /// Schedule history, including stopped and deleted schedules.
 pub const SCHEDULES: SessionCommand = read("schedules", "the session's schedule history");
@@ -165,6 +215,8 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     SEED,
     TOOL_RESULTS,
     RECORD,
+    TASK_STATE,
+    RETAINED_STATE_RETIRE,
     CLAIM_APPROVAL,
     STORAGE,
     STORAGE_BATCH,
@@ -176,9 +228,11 @@ pub const SESSION_COMMANDS: &[SessionCommand] = &[
     DEFINITION,
     SCHEDULE_CHANGE,
     EVENTS,
+    CANONICAL_INPUTS,
     LOG,
     TRACE,
     PROMPT_PARTS,
+    RETAINED_STATE,
     SCHEDULES,
     STORAGE_READ,
     SECRETS,

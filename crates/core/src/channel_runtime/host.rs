@@ -776,6 +776,29 @@ impl ChannelHost {
     ) -> Result<(Conversation, SendOutcome), ChannelError> {
         let channel = self.channel(channel.into()).await?;
         let driver = channel.require_driver()?;
+        let title = message
+            .content
+            .iter()
+            .find_map(|part| part.as_text())
+            .unwrap_or_default();
+        let conversation = self.prepare_conversation(&channel, key, title).await?;
+        let message = with_channel(message, channel.name());
+        let outcome = self
+            .send_and_deliver(&channel, &driver, &conversation.session_id, message, target)
+            .await?;
+        Ok((conversation, outcome))
+    }
+
+    /// Create and bind a messaging conversation without admitting an input.
+    /// Durable producers commit preparation before sending to another journal.
+    pub async fn prepare_conversation<'a>(
+        &self,
+        channel: impl Into<ChannelRef<'a>>,
+        key: &str,
+        title: &str,
+    ) -> Result<Conversation, ChannelError> {
+        let channel = self.channel(channel.into()).await?;
+        channel.require_driver()?;
         let conversation = match self.inner.store.session_for(channel.name(), key).await? {
             Some(session_id) => Conversation {
                 session_id,
@@ -788,13 +811,7 @@ impl ChannelHost {
                     .create_session(NewChannelSession {
                         channel: channel.config.clone(),
                         binding_key: Some(key.to_string()),
-                        title: title_for(
-                            message
-                                .content
-                                .iter()
-                                .find_map(|part| part.as_text())
-                                .unwrap_or_default(),
-                        ),
+                        title: title_for(title),
                         metadata: json!({
                             "channel": channel.name(),
                             "kind": channel.platform(),
@@ -805,11 +822,7 @@ impl ChannelHost {
                 self.bind_created(&channel, key, created).await?
             }
         };
-        let message = with_channel(message, channel.name());
-        let outcome = self
-            .send_and_deliver(&channel, &driver, &conversation.session_id, message, target)
-            .await?;
-        Ok((conversation, outcome))
+        Ok(conversation)
     }
 
     /// The session behind conversation `key` of streaming channel `channel`,

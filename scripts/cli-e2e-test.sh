@@ -7,8 +7,8 @@
 # - CLI binary built: cargo build -p everruns-cli
 # - EVERRUNS_API_KEY set (any value works with AUTH_MODE=none)
 #
-# Usage: ./scripts/cli-e2e-test.sh [--skip-chat]
-#   --skip-chat: Skip chat test (requires LLM API keys)
+# Usage: ./scripts/cli-e2e-test.sh
+# Set CLI_E2E_LLMSIM=1 only on a disposable server to provision an offline model.
 
 set -euo pipefail
 
@@ -46,7 +46,6 @@ detect_api_url() {
 }
 
 API_URL="$(detect_api_url)"
-SKIP_CHAT="${1:-}"
 
 # Resolve CLI binary: PATH > release build > debug build > build from source
 if command -v everruns >/dev/null 2>&1; then
@@ -153,10 +152,20 @@ fi
 # Test: Agents CRUD
 # ========================================
 
+# Data plane v2 requires a model before it will admit the first message.
+# Leave the provider configuration of manually selected servers alone.
+model_args=()
+if [ "${CLI_E2E_LLMSIM:-0}" = 1 ]; then
+  source "$SCRIPT_DIR/lib/smoke-turn.sh"
+  fail() { log_fail "$1" >&2; exit 1; }
+  model="$(smoke_llmsim_model "$API_URL/v1/platform" "${EVERRUNS_API_KEY:-test}")"
+  model_args=(--model "$model")
+fi
+
 # Create agent
 log_test "agents create"
 AGENT_OUTPUT=$("$CLI" --api-url "$API_URL" agents create \
-  --name "cli-test-agent" \
+  "${model_args[@]}" --name "cli-test-agent" \
   --system-prompt "You are a test agent for CLI e2e testing." \
   --description "Test agent created by CLI e2e tests" \
   --output json 2>&1) || {
@@ -258,8 +267,7 @@ fi
 # ========================================
 # Test: Chat
 # ========================================
-# --no-stream sends the message and returns: a full turn needs an LLM key,
-# which this job does not have.
+# --no-stream returns after admission. Check the recorded input directly.
 log_test "chat --no-stream"
 CHAT_OUTPUT=$("$CLI" --api-url "$API_URL" chat "Hello from the CLI e2e" --session "$SESSION_ID" --no-stream 2>&1) || {
   log_fail "chat --no-stream failed"

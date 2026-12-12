@@ -72,6 +72,10 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/sessions/{session}/schedules", post(schedules))
         .route("/shard/sessions/{session}/tasks", post(tasks))
         .route("/shard/sessions/{session}/task", post(task))
+        .route(
+            "/shard/sessions/{session}/task-state",
+            post(external_tasks::call),
+        )
         .route("/shard/sessions/{session}/push-configs", post(push_configs))
         .route("/shard/sessions/{session}/record", post(record))
         .route(
@@ -88,6 +92,10 @@ pub fn router(node: Arc<Node>) -> Router {
         )
         .route("/shard/sessions/{session}/secrets", get(secrets))
         .route("/shard/sessions/{session}/prompt-parts", get(prompt_parts))
+        .route(
+            "/shard/sessions/{session}/retained-state",
+            get(retained_state::read).post(retained_state::retire),
+        )
         .route("/shard/sessions/{session}/sender", post(sender))
         .route("/shard/sessions/{session}/activate", post(activate))
         .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
@@ -901,3 +909,9 @@ async fn sender(
         Lookup::Missing => ShardReply::NotFound,
     }))
 }
+
+#[path = "api_retained_state.rs"]
+mod retained_state;
+
+#[path = "api_external_tasks.rs"]
+mod external_tasks;

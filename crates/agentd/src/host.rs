@@ -21,26 +21,26 @@ use serde_json::Value;
 pub struct OrgServices {
     pub providers: HostProviders,
     pub mcp: Arc<crate::mcp::OrgMcp>,
-    /// The linked control plane's API root, when there is one: a
-    /// definition's injected capabilities call it at their well-known
-    /// addresses ([`point_injected_at`]).
+    /// The operator-configured controller root used by legacy transports.
+    /// Capability URLs themselves come from declarations or named services.
     pub controller: Option<String>,
     /// Operator-named service roots for MCP URLs such as
     /// `${services.catalog}/mcp`.
     pub services: BTreeMap<String, String>,
 }
 
-/// The agent `definition` describes, its injected capabilities pointed at
-/// the linked control plane when `orgs` has one ([`point_injected_at`]).
+/// Hydrate the declared agent after operator-owned catalog composition and
+/// named service expansion. No capability prefix implies an authority URL.
 pub fn hydrate(
     host: &dyn Host,
     definition: &Value,
     orgs: Option<&OrgServices>,
 ) -> Result<Agent, String> {
-    let pointed = orgs
-        .and_then(|orgs| orgs.controller.as_deref())
-        .and_then(|controller| point_injected_at(definition, controller));
-    let definition = pointed.as_ref().unwrap_or(definition);
+    let projected = host
+        .capability_catalog()
+        .map(|catalog| catalog.project(definition))
+        .transpose()?;
+    let definition = projected.as_ref().unwrap_or(definition);
     let expanded = orgs
         .map(|orgs| expand_service_urls(definition, &orgs.services))
         .transpose()?
@@ -134,56 +134,48 @@ pub fn expand_service_urls(
     visit(&mut expanded, services, false).map(|changed| changed.then_some(expanded))
 }
 
-/// `definition` with each injected capability's server at its well-known
-/// address under `controller` (`injected_server_url`), or None when every
-/// one already is.
-///
-/// Decision: an `injected:` capability is the control plane's to attach,
-/// never an author's to name (`injected::attach` on the control plane
-/// replaces any such ref with its own definition), so only its address is
-/// rewritten, and only to the control plane this data plane is linked to:
-/// a definition made before the control plane moved its servers (a public
-/// address to the cluster's own) reaches them where they are now.
-pub fn point_injected_at(definition: &Value, controller: &str) -> Option<Value> {
-    use everruns_contracts::runtime::capabilities::injected::{
-        injected_server_url, parse_injected_capability_id,
-    };
-    let mut definition = definition.clone();
-    let mut changed = false;
-    for entry in definition
-        .get_mut("capabilities")
-        .and_then(Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        let Some(name) = entry
-            .get("ref")
-            .and_then(Value::as_str)
-            .and_then(parse_injected_capability_id)
-            .map(str::to_owned)
-        else {
-            continue;
-        };
-        let url = injected_server_url(controller, &name);
-        for server in entry
-            .pointer_mut("/config/mcp_servers")
-            .and_then(Value::as_object_mut)
-            .into_iter()
-            .flat_map(|servers| servers.values_mut())
-        {
-            let Some(current) = server.get_mut("url") else {
-                continue;
-            };
-            if current.as_str() != Some(url.as_str()) {
-                *current = Value::String(url.clone());
-                changed = true;
-            }
-        }
-    }
-    changed.then_some(definition)
+/// Provider cleanup supplied by the embedding application. The runtime owns
+/// claim/finish/retry authority; the implementation receives only that claim's
+/// existing session-scoped resolver and storage ports.
+pub trait LeasedResourceCleanup: Send + Sync {
+    fn cleanup<'a>(
+        &'a self,
+        resource: &'a everruns_contracts::runtime::LeasedResource,
+        resolver: &'a dyn everruns_core::UserConnectionResolver,
+        storage: &'a dyn everruns_core::session_services::SessionStorageStore,
+    ) -> futures::future::BoxFuture<'a, anyhow::Result<String>>;
 }
 
 pub trait Host: Send + Sync + 'static {
+    /// Native capabilities explicitly composed by the embedding application.
+    /// The generic binary supplies only the portable Framework catalog.
+    fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+        portable_registry()
+    }
+
+    /// Operator-owned composition data; never selected by a session/tool.
+    fn capability_catalog(
+        &self,
+    ) -> Option<Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>> {
+        None
+    }
+
+    /// Provider-specific release code. Missing support remains a retryable
+    /// cleanup failure; a generic host never pretends a lease was released.
+    fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
+        None
+    }
+
+    /// Optional executor for organization-selected decision models. Without
+    /// one, the neutral decision service reports unavailable and never falls
+    /// back to deployment credentials for an organization-selected model.
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
+        None
+    }
+
     /// Build the agent `definition` describes, or say why this node cannot.
     fn agent(&self, definition: &Value) -> Result<Agent, String>;
 
@@ -217,12 +209,16 @@ type CapabilityOverrides = BTreeMap<&'static str, Arc<dyn everruns_core::capabil
 ///
 /// A definition's `tools` are bound by name from the tools registered here;
 /// its `capabilities` are the Framework's, the platform ones this crate
-/// implements, or the hosted catalog the v1 worker registers;
+/// implements, or the registry supplied by the deployment;
 /// its `model.provider` must be registered here.
 #[derive(Default, Clone)]
 pub struct StandardHost {
     tools: BTreeMap<String, ToolFactory>,
+    capabilities: Option<Arc<everruns_core::capabilities::CapabilityRegistry>>,
     providers: BTreeMap<String, ModelFactory>,
+    lease_cleanup: Option<Arc<dyn LeasedResourceCleanup>>,
+    decision_executor:
+        Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>,
     /// The agents' outbound boundary, when not the Framework's own.
     egress: Option<Arc<dyn everruns_core::EgressService>>,
     /// Model drivers beyond the open-source set.
@@ -235,6 +231,29 @@ pub struct StandardHost {
 impl StandardHost {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Compose application capabilities without coupling the runtime crate to
+    /// an application's integration catalog or embedded documentation.
+    pub fn with_capability_registry(
+        mut self,
+        registry: Arc<everruns_core::capabilities::CapabilityRegistry>,
+    ) -> Self {
+        self.capabilities = Some(registry);
+        self
+    }
+
+    pub fn with_lease_cleanup(mut self, cleanup: Arc<dyn LeasedResourceCleanup>) -> Self {
+        self.lease_cleanup = Some(cleanup);
+        self
+    }
+
+    pub fn with_decision_model_executor(
+        mut self,
+        executor: Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    ) -> Self {
+        self.decision_executor = Some(executor);
+        self
     }
 
     /// Offer a tool to every definition that names it.
@@ -387,6 +406,19 @@ pub fn package_with_bindings(
 }
 
 impl Host for StandardHost {
+    fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
+        self.lease_cleanup.clone()
+    }
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
+        self.decision_executor.clone()
+    }
+
+    fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+        self.capabilities.clone().unwrap_or_else(portable_registry)
+    }
     fn agent(&self, definition: &Value) -> Result<Agent, String> {
         self.agent_with(definition, None)
     }
@@ -464,7 +496,12 @@ impl Host for StandardHost {
             services =
                 services.register(everruns_capabilities::capabilities::SpawnAgentsCapability);
         }
-        services = hosted_capabilities(services, &manifest.capabilities, &self.overrides());
+        services = registered_capabilities(
+            services,
+            &manifest.capabilities,
+            &self.capability_registry(),
+            &self.overrides(),
+        );
         let model = match (manifest.model.as_ref(), orgs) {
             (Some(spec), orgs) => {
                 // A direct host provider takes precedence over the org's provider.
@@ -496,11 +533,11 @@ impl Host for StandardHost {
         };
         // An org's MCP servers get their credentials per call, from the
         // calling session's org (`mcp.rs`).
-        // A turn's person's own servers (`user_mcp.rs`) too, and injected
+        // Operator-discovered per-turn servers too, and declared
         // capabilities' servers a session token.
         if let Some(orgs) = orgs
             && (!manifest.mcp_servers.is_empty()
-                || crate::user_mcp::user_mcp(&manifest.capabilities) == Some(true)
+                || orgs.mcp.has_turn_discovery()
                 || manifest.capabilities.iter().any(|c| {
                     everruns_contracts::runtime::capabilities::injected::is_injected_capability(
                         c.id(),
@@ -539,26 +576,24 @@ impl Host for StandardHost {
     }
 }
 
-/// The hosted catalog the v1 worker registers (portable builtins, the
-/// integrations, the hosted product capabilities), for this deployment's
-/// grade. Built once per process.
-pub(crate) fn hosted_registry() -> &'static everruns_core::capabilities::CapabilityRegistry {
-    static REGISTRY: std::sync::OnceLock<everruns_core::capabilities::CapabilityRegistry> =
+/// The generic binary's portable catalog. Product composition is an embedder's
+/// responsibility and is passed through `Host::capability_registry`.
+pub(crate) fn portable_registry() -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+    static REGISTRY: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>> =
         std::sync::OnceLock::new();
-    REGISTRY.get_or_init(|| {
-        everruns_capabilities::integrations_catalog::oss_capability_registry_for_grade(
-            everruns_core::DeploymentGrade::from_env(),
-        )
-    })
+    REGISTRY
+        .get_or_init(|| {
+            Arc::new(everruns_capabilities::capabilities::portable_capability_registry())
+        })
+        .clone()
 }
 
 /// Register on `services` the hosted capabilities `named` reaches (with the
 /// ones they depend on) that neither the Framework nor this host already
 /// serves.
 ///
-/// Decision (step 11.6b): a shard runs the capabilities a v1 worker runs,
-/// from the same catalog, so an org's agents build the same on either
-/// plane. Only what the agent names is registered: a registered
+/// The registry is portable by default. A distribution can provide its own
+/// catalog. Only what the agent names is registered: a registered
 /// capability can change a turn even unnamed (as `tool_approval` would).
 /// What a capability's tools need at call time (an org's keys, the control
 /// plane's stores) is checked per capability by the matrix in
@@ -566,12 +601,12 @@ pub(crate) fn hosted_registry() -> &'static everruns_core::capabilities::Capabil
 ///
 /// A capability in `overrides` (the host's own, such as its web search) is
 /// registered in place of the catalog's, dependencies followed the same way.
-fn hosted_capabilities(
+fn registered_capabilities(
     mut services: HostServices,
     named: &[everruns::CapabilityRef],
+    registry: &everruns_core::capabilities::CapabilityRegistry,
     overrides: &CapabilityOverrides,
 ) -> HostServices {
-    let registry = hosted_registry();
     let served: std::collections::BTreeSet<String> =
         services.capability_ids().into_iter().collect();
     let mut seen = std::collections::BTreeSet::new();
@@ -645,37 +680,6 @@ mod tests {
             });
             assert!(expand_service_urls(&definition, &roots).is_err());
         }
-    }
-
-    /// A definition's injected capabilities call the linked control plane
-    /// at their well-known addresses, whatever address they were made with
-    /// (the control plane's public URL, before it moved its servers);
-    /// anything else keeps the address it names.
-    #[test]
-    fn injected_capabilities_call_the_linked_control_plane_where_it_is_now() {
-        let server = |url: &str| serde_json::json!({ "url": url, "auth_mode": "session_token" });
-        let definition = serde_json::json!({
-            "capabilities": [
-                { "ref": "injected:knowledge", "config": { "name": "knowledge",
-                    "mcp_servers": { "knowledge": server("https://app.example/api/v1/injected/knowledge/mcp") } } },
-                { "ref": "web_fetch" },
-                { "ref": "mcp_tools", "config": {
-                    "mcp_servers": { "theirs": server("https://app.example/api/v1/injected/knowledge/mcp") } } },
-            ],
-        });
-        let internal = "http://server.cluster:9000/api";
-        let pointed = point_injected_at(&definition, internal).unwrap();
-        assert_eq!(
-            pointed.pointer("/capabilities/0/config/mcp_servers/knowledge/url"),
-            Some(&serde_json::json!(
-                "http://server.cluster:9000/api/v1/injected/knowledge/mcp"
-            ))
-        );
-        assert_eq!(pointed["capabilities"][1], definition["capabilities"][1]);
-        // Not an injected capability: an author's own server stays put.
-        assert_eq!(pointed["capabilities"][2], definition["capabilities"][2]);
-        // Already at the well-known address: nothing to rewrite.
-        assert_eq!(point_injected_at(&pointed, internal), None);
     }
 
     #[test]
@@ -791,7 +795,12 @@ mod tests {
         assert_eq!(details["provider"], "hosted");
         assert_eq!(details["provider_label"], "Deployment search");
 
-        let services = hosted_capabilities(HostServices::new(), &web_search_ref(), &overrides);
+        let services = registered_capabilities(
+            HostServices::new(),
+            &web_search_ref(),
+            &host.capability_registry(),
+            &overrides,
+        );
         assert_eq!(
             services
                 .capability_ids()
@@ -808,9 +817,12 @@ mod tests {
     #[test]
     fn the_catalog_search_serves_when_the_host_brings_none() {
         assert!(StandardHost::new().overrides().is_empty());
-        let services = hosted_capabilities(
+        let mut catalog = everruns_capabilities::capabilities::portable_capability_registry();
+        catalog.register(everruns_integrations::web_search::WebSearchCapability::default());
+        let services = registered_capabilities(
             HostServices::new(),
             &web_search_ref(),
+            &catalog,
             &CapabilityOverrides::new(),
         );
         assert!(
@@ -819,9 +831,10 @@ mod tests {
                 .contains(&"web_search".to_string())
         );
 
-        let unnamed = hosted_capabilities(
+        let unnamed = registered_capabilities(
             HostServices::new(),
             &[],
+            &portable_registry(),
             &with_deployment_search().overrides(),
         );
         assert!(unnamed.capability_ids().is_empty());
@@ -847,3 +860,33 @@ mod tests {
         }
     }
 }
+
+/// Layer the selected service over existing activation extensions, preserving
+/// an explicitly supplied per-turn executor and every other embedder service.
+pub(crate) fn attach_decision_executor(
+    mut backends: everruns_core::host::HostBackends,
+    executor: Option<
+        &Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    >,
+) -> everruns_core::host::HostBackends {
+    use everruns_contracts::runtime::connection_services::DecisionModelExecutorExt;
+    let Some(executor) = executor.cloned() else {
+        return backends;
+    };
+    let embedder = backends.tool_context_extensions_factory.take();
+    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+        let mut extensions = embedder
+            .as_ref()
+            .map(|factory| factory(org, session))
+            .unwrap_or_default();
+        if extensions.get::<DecisionModelExecutorExt>().is_none() {
+            extensions.insert(Arc::new(DecisionModelExecutorExt(executor.clone())));
+        }
+        extensions
+    }));
+    backends
+}
+
+#[cfg(test)]
+#[path = "host_services_tests.rs"]
+mod service_tests;

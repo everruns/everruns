@@ -40,11 +40,9 @@ use everruns_core::{
 use serde_json::Value;
 
 use crate::authority::{ProactiveAttempt, WriteOp};
-use crate::mcp::ControllerServer;
 use crate::memory::SessionMemory;
 use crate::node::{Node, now_ms};
 use crate::state::{Checkpoint, Command, Response, SessionState};
-use crate::user_mcp;
 
 /// The agent behavior version sessions are bound to. Decision: this is NOT
 /// the binary's version. Engine's `AgentBuild::build_id` names retained Agent
@@ -64,6 +62,14 @@ pub fn build_for(definition: &Value, build_id: &str) -> everruns::hosting::Agent
 
 struct Inner {
     source: Source,
+    lease_cleanup: std::sync::OnceLock<Arc<dyn crate::host::LeasedResourceCleanup>>,
+    decision_executor: std::sync::OnceLock<
+        Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    >,
+    capabilities: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>>,
+    catalog: std::sync::OnceLock<
+        Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>,
+    >,
     /// Per session, the newest log index this node wrote: reads wait for it.
     fences: parking_lot::Mutex<HashMap<SessionId, u64>>,
     /// Per session, Engine's change hint (`SessionHosting::changes`).
@@ -145,6 +151,10 @@ impl RaftHosting {
         Self {
             inner: Arc::new(Inner {
                 source,
+                lease_cleanup: Default::default(),
+                decision_executor: Default::default(),
+                capabilities: Default::default(),
+                catalog: Default::default(),
                 fences: Default::default(),
                 hints: Default::default(),
                 hand_offs: Default::default(),
@@ -460,7 +470,7 @@ impl SessionHosting for RaftHosting {
         let backends = crate::platform_store::attach(session, backends, Port(self.inner.clone()));
         // Read the lease proof with the material already needed for this
         // activation, so a remote executor makes only one mirror read here.
-        let (holder, memory, definition, servers) = self
+        let (holder, memory, definition) = self
             .inner
             .read(session, |s| {
                 (
@@ -471,10 +481,10 @@ impl SessionHosting for RaftHosting {
                         .map(|holder| holder.name.clone()),
                     SessionMemory::of(&s.platform),
                     s.definition.clone(),
-                    s.platform.servers.clone(),
                 )
             })
             .await?;
+        let definition = self.catalog_definition(definition)?;
         let holder = holder.ok_or_else(|| store_err("the execution epoch is no longer held"))?;
         let backends = self
             .inner
@@ -488,9 +498,10 @@ impl SessionHosting for RaftHosting {
         let backends = crate::subagents::attach(session, backends, Port(self.inner.clone())).await;
         // The session's Memory, in the control plane (`memory.rs`), and the
         // read-only files its capabilities bring (`capability_files.rs`).
-        let backends = crate::capability_files::attach(backends, &definition);
+        let backends =
+            crate::capability_files::attach(backends, &definition, &self.capability_registry());
         let material = self.inner.material.get();
-        let servers = crate::platform::current_servers(material, session, servers);
+        let backends = crate::runtime_services::attach(backends, &definition, material, session)?;
         let memory = memory.on_linked(material, session);
         let backends = crate::memory::attach(backends, material, session, &memory);
         // The session's resources and leases (`session_records.rs`).
@@ -498,20 +509,11 @@ impl SessionHosting for RaftHosting {
             backends,
             crate::session_records::ShardRecords::new(Port(self.inner.clone()), session),
         );
-        // The person's own MCP servers and the session's MCP records (`user_mcp.rs`).
-        let person_mcp = servers.get(user_mcp::SERVER).and_then(|url| {
-            ControllerServer::for_session(material, session, user_mcp::SERVER, url)
-        });
-        let backends = user_mcp::attach(
-            backends,
-            person_mcp,
-            Port(self.inner.clone()),
-            session,
-            &definition,
-        );
+        let backends =
+            crate::turn_mcp::attach(backends, material, Port(self.inner.clone()), session);
         let backends =
             sqldb::attach_databases(backends, self.databases().for_epoch(session, fence));
-        Ok(match self.inner.sandboxes.get() {
+        let backends = match self.inner.sandboxes.get() {
             Some(sandboxes) => sandboxes.attach(
                 session,
                 backends,
@@ -519,7 +521,11 @@ impl SessionHosting for RaftHosting {
                 &definition,
             ),
             None => backends,
-        })
+        };
+        Ok(crate::host::attach_decision_executor(
+            backends,
+            self.inner.decision_executor.get(),
+        ))
     }
 
     async fn command(&self, session: SessionId, command: SessionCommand) -> Result<Value> {
@@ -635,11 +641,16 @@ impl SessionHosting for RaftHosting {
         holder: &str,
         ttl: Duration,
     ) -> Result<Option<SessionActivation>> {
+        let injected_runtime = self
+            .inner
+            .read(session, crate::runtime_services::required_at_claim)
+            .await?;
         let response = self
             .inner
             .propose(
                 session,
                 Command::Claim {
+                    injected_runtime,
                     session,
                     holder: holder.to_owned(),
                     node: self.inner.holder_id()?,
@@ -1303,17 +1314,14 @@ impl SessionEpoch for Ports {
     }
     fn backends(&self) -> HostBackends {
         let mut backends = HostBackends::in_memory();
+        // External maintenance owns persistence and wakeups. Never fall back to
+        // the portable host's process-local maintenance defaults.
+        backends.dreaming_store =
+            Arc::new(everruns_core::engine::dreaming::UnsupportedDreamingStore);
         backends.event_log = Arc::new(self.clone());
         backends.session_store = Arc::new(self.clone());
         backends.storage_store = Arc::new(self.clone());
         backends.compaction_checkpoint_store = Arc::new(self.clone());
-        // Dreaming's state is the session's own (`session_records.rs`):
-        // the turn that records it and a later sweep that runs the dream
-        // (`Executor::dreams_loop`, through reader ports) use it.
-        backends.dreaming_store = Arc::new(crate::session_records::ShardRecords::new(
-            Port(self.inner.clone()),
-            self.session,
-        ));
         // An activation attaches the session's Memory from its caught-up
         // record (`prepare_activation`); reader ports, which a dream sweep
         // runs on, attach it from what this replica holds now.
@@ -1414,3 +1422,6 @@ mod org_tests {
 }
 #[path = "hosting_leases.rs"]
 mod leases;
+
+#[path = "hosting_catalog.rs"]
+mod catalog;

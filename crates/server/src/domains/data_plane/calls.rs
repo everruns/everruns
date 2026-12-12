@@ -151,13 +151,15 @@ pub async fn answer(
             message: "Session not found".to_owned(),
         });
     }
-    if call.person
-        && let Err(error) = record_turn(cp, ctx, &params).await
-    {
-        // The lookup then finds no invocation and answers nothing.
-        tracing::warn!(call = call.name, %error, "could not record the turn's invocation");
-    }
-    let answer = run(cp, ctx, call, params).await;
+    let recorded = if call.person {
+        record_turn(cp, ctx, &params).await
+    } else {
+        Ok(())
+    };
+    let answer = match dispatch_after_recording(call, recorded, || run(cp, ctx, call, params)) {
+        Ok(dispatch) => dispatch.await,
+        Err(refused) => Ok(refused),
+    };
     let outcome = match &answer {
         Ok(Answer::Value(_)) => "ok",
         Ok(Answer::Error { .. }) => "refused",
@@ -170,6 +172,26 @@ pub async fn answer(
     )
     .increment(1);
     answer
+}
+
+/// A failed person record must not let a roles handler answer as the agent.
+/// Dispatch is lazy so no role query starts before this identity boundary.
+fn dispatch_after_recording<T>(
+    call: &Call,
+    recorded: anyhow::Result<()>,
+    dispatch: impl FnOnce() -> T,
+) -> std::result::Result<T, Answer> {
+    if let Err(error) = recorded {
+        tracing::warn!(call = call.name, %error, "could not record the turn's invocation");
+        if call.name == ROLES {
+            return Err(Answer::Error {
+                kind: everruns_internal_protocol::proto::command_error::Kind::Unavailable as i32,
+                message: "Role authority is unavailable until this turn's identity is recorded"
+                    .into(),
+            });
+        }
+    }
+    Ok(dispatch())
 }
 
 async fn run(
@@ -330,5 +352,58 @@ async fn slack_action(ctx: &Ctx, params: &serde_json::Value) -> serde_json::Valu
     match outcome {
         Ok(outcome) => serde_json::json!({ "outcome": outcome }),
         Err(error) => serde_json::json!({ "error": error }),
+    }
+}
+
+#[cfg(test)]
+mod role_recording_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn a_failed_person_record_never_queries_roles_or_borrows_agent_authority() {
+        let Some(call) = by_name(ROLES) else {
+            panic!("roles call missing")
+        };
+        let queried = Cell::new(false);
+        let result = dispatch_after_recording(
+            call,
+            Err(anyhow::anyhow!("invocation storage unavailable")),
+            || {
+                queried.set(true);
+                Answer::Value(serde_json::json!({"kind": "authority", "roles": ["Owner"]}))
+            },
+        );
+        assert!(
+            !queried.get(),
+            "the roles handler must not run after failed recording"
+        );
+        assert!(matches!(result, Err(Answer::Error { kind, .. })
+            if kind == everruns_internal_protocol::proto::command_error::Kind::Unavailable as i32));
+    }
+
+    #[test]
+    fn successful_person_and_unattended_records_keep_their_role_answers() {
+        let Some(call) = by_name(ROLES) else {
+            panic!("roles call missing")
+        };
+        for actor in ["bound speaker", "agent itself"] {
+            let result = dispatch_after_recording(call, Ok(()), || {
+                Answer::Value(serde_json::json!({"actor": actor, "roles": ["Maintainer"]}))
+            });
+            assert!(matches!(result, Ok(Answer::Value(value)) if value["actor"] == actor));
+        }
+    }
+
+    #[test]
+    fn unrelated_lookup_recording_failure_keeps_its_existing_dispatch_behavior() {
+        let Some(call) = by_name(CONNECTION_TOKEN) else {
+            panic!("connection call missing")
+        };
+        let result =
+            dispatch_after_recording(call, Err(anyhow::anyhow!("recording failed")), || {
+                Answer::Value(serde_json::json!("existing connection answer"))
+            });
+        assert!(matches!(result, Ok(Answer::Value(_))));
     }
 }

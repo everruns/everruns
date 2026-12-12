@@ -13519,11 +13519,13 @@ export interface components {
          * @description Whether the server's tools are listed only when the model asks for
          *     them through tool search (`false`, the default, lists them at turn
          *     start).
+         * @example true
          */
         deferred?: boolean;
         /**
          * @description Searchable server context supplied by its attachment or catalog. It is
          *     metadata, not an instruction or a credential.
+         * @example Issue tracker tools
          */
         description?: string | null;
         /** @description Which elicitation modes this server may use (`url` by default). */
@@ -13536,11 +13538,20 @@ export interface components {
         headers?: {
           [key: string]: string;
         };
+        /**
+         * @description Controller-owned injected servers may retain native model tool names.
+         *     Every call still routes to its exact namespaced MCP operation.
+         * @example false
+         */
+        native_tool_names?: boolean;
         /** @description Provider id used to resolve a user-scoped bearer token. */
         oauth_provider_id?: string | null;
         /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */
         protocol_mode?: components["schemas"]["McpProtocolMode"];
-        /** @description Whether to discover tool definitions live from this server. */
+        /**
+         * @description Whether to discover tool definitions live from this server.
+         * @example true
+         */
         tool_discovery?: boolean;
         /**
          * @description Risk labels for this server's tools, by the tool's own name:
@@ -13565,6 +13576,7 @@ export interface components {
         /**
          * @description URL of the remote MCP server endpoint. Required for HTTP transport;
          *     empty/ignored for stdio.
+         * @example https://mcp.example.com/mcp
          */
         url?: string;
         use?: components["schemas"]["McpServerPresetRef"] | null;
@@ -33049,11 +33061,13 @@ export interface components {
        * @description Whether the server's tools are listed only when the model asks for
        *     them through tool search (`false`, the default, lists them at turn
        *     start).
+       * @example true
        */
       deferred?: boolean;
       /**
        * @description Searchable server context supplied by its attachment or catalog. It is
        *     metadata, not an instruction or a credential.
+       * @example Issue tracker tools
        */
       description?: string | null;
       /** @description Which elicitation modes this server may use (`url` by default). */
@@ -33066,11 +33080,20 @@ export interface components {
       headers?: {
         [key: string]: string;
       };
+      /**
+       * @description Controller-owned injected servers may retain native model tool names.
+       *     Every call still routes to its exact namespaced MCP operation.
+       * @example false
+       */
+      native_tool_names?: boolean;
       /** @description Provider id used to resolve a user-scoped bearer token. */
       oauth_provider_id?: string | null;
       /** @description Protocol-era adoption policy for the MCP client (`auto` negotiates). */
       protocol_mode?: components["schemas"]["McpProtocolMode"];
-      /** @description Whether to discover tool definitions live from this server. */
+      /**
+       * @description Whether to discover tool definitions live from this server.
+       * @example true
+       */
       tool_discovery?: boolean;
       /**
        * @description Risk labels for this server's tools, by the tool's own name:
@@ -33095,6 +33118,7 @@ export interface components {
       /**
        * @description URL of the remote MCP server endpoint. Required for HTTP transport;
        *     empty/ignored for stdio.
+       * @example https://mcp.example.com/mcp
        */
       url?: string;
       use?: components["schemas"]["McpServerPresetRef"] | null;
