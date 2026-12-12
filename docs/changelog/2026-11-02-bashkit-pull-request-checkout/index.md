@@ -35,5 +35,10 @@ PR Reviewer template now checks the pull request out before reviewing it.
 `find` and `ls -R` over a 3,700-file checkout now finish in under a second
 instead of timing out.
 
+The checkout streams: it downloads, unpacks and writes at once and stores
+files in batches, so it holds a few megabytes whatever the repository's size.
+Many reviews checking out at the same time no longer run the agent's host out
+of memory and stall for 15 minutes or more.
+
 Session files can also now hold names that start with `_`, such as
 `__init__.py` and `__tests__/`; only the top-level `_` folder stays reserved.

@@ -474,3 +474,75 @@ fn the_root_lists_where_memory_hangs() {
     );
     assert!(memory_roots(session, &entries, &mounts(&["/memory/user"])).is_empty());
 }
+
+/// A batch write is a few commits, not one per file, and reads back like
+/// single writes: inline and stored contents, one result per file, and a
+/// refused file answered on its own without failing the rest (Bashkit
+/// reviewer, 2026-12-11: a 4,300-file checkout was 4,300 commits).
+#[tokio::test]
+async fn write_files_commits_a_batch_at_once() {
+    use everruns_core::session_files::SessionFileSystem;
+
+    let shard = shard().await;
+    let files = shard._node.hosting.workspace_api();
+    let session = shard.session;
+    files
+        .commit(
+            session,
+            vec![crate::files::Change::Put {
+                path: "/repo/locked.md".into(),
+                encoding: "text".into(),
+                content: crate::files::Content::Inline {
+                    data: "keep".into(),
+                },
+                size: 4,
+                readonly: true,
+                if_absent: false,
+                expected: None,
+            }],
+        )
+        .await
+        .unwrap();
+    let before = files.snapshot(session).await.unwrap().0;
+
+    let big = "b".repeat(crate::files::INLINE_MAX + 1);
+    let mut batch: Vec<(String, String)> = (0..300)
+        .map(|n| (format!("/repo/src/f{n}.rs"), format!("fn f{n}() {{}}\n")))
+        .collect();
+    batch.push(("/repo/big.txt".into(), big.clone()));
+    batch.push(("/repo/locked.md".into(), "overwrite".into()));
+    let results = files.write_files(session, batch).await;
+    assert_eq!(results.len(), 302);
+    assert!(results[..301].iter().all(Result::is_ok), "{results:?}");
+
+    let after = files.snapshot(session).await.unwrap().0;
+    let commits = after - before;
+    assert!(commits <= 4, "{commits} commits for 301 files");
+    assert_eq!(
+        files
+            .read_file(session, "/repo/src/f299.rs")
+            .await
+            .unwrap()
+            .and_then(|f| f.content)
+            .as_deref(),
+        Some("fn f299() {}\n")
+    );
+    assert_eq!(
+        files
+            .read_file(session, "/repo/big.txt")
+            .await
+            .unwrap()
+            .and_then(|f| f.content),
+        Some(big)
+    );
+    assert!(results[301].is_err(), "a read-only file is refused");
+    assert_eq!(
+        files
+            .read_file(session, "/repo/locked.md")
+            .await
+            .unwrap()
+            .and_then(|f| f.content)
+            .as_deref(),
+        Some("keep")
+    );
+}
