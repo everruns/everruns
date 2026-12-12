@@ -62,6 +62,35 @@ async fn embedded_host_loads_authenticated_catalog_and_product_adapters() {
 }
 
 #[tokio::test]
+async fn embedded_host_keeps_the_deployments_own_base_host() {
+    // A deployment (SaaS agentd) builds its own host with its drivers and
+    // tools; the product composition must add to it, not replace it.
+    let base = everruns_agentd::StandardHost::new().tool(|| {
+        everruns::FunctionTool::new(
+            "deployment_tool",
+            "A tool only this deployment offers.",
+            serde_json::json!({"type":"object"}),
+            |_| async { Ok::<_, String>(serde_json::json!({})) },
+        )
+    });
+    let body = serde_json::json!({"version":1,"hooks":{}});
+    let (root, request) = controller("200 OK", body).await;
+    let host = configured_host_for_controller_with(base, &root, "embedded-operator-token")
+        .await
+        .unwrap();
+    request.await.unwrap();
+    let tools = host.inner.tool_definitions();
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool.to_string().contains("deployment_tool"))
+    );
+    assert!(host.capability_registry().get("slack").is_some());
+    assert!(host.lease_cleanup().is_some());
+    assert!(host.decision_model_executor().is_some());
+}
+
+#[tokio::test]
 async fn embedded_host_refuses_missing_or_invalid_controller_catalog() {
     for (status, body, expected) in [
         (
