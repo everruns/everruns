@@ -2,6 +2,9 @@
 
 ## 2026-12-10
 
+- [LlmSim](foundations/llm-drivers.md) keeps scripted tool retries distinct
+  from calls already recorded before a restart.
+
 - [CI build time](project/ci-build-time.md) records separate mixed-version build
   directories and the persisted trigger check under server-owned background jobs.
 
